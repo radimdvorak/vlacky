@@ -37,6 +37,9 @@ const PILE_SOUNDS := {"autumn": &"leaves", "summer": &"hay", "winter": &"puff"}
 const PILE_DB := {&"leaves": -19.0, &"hay": -20.0, &"puff": -17.0}
 const PILE_CREEP_DB := -14.0
 const PILE_GAP_SECONDS := 0.45
+## The foam of a wash around the vehicle: quiet soap bubbles.
+const BUBBLES_DB := -27.0
+const BUBBLES_SECONDS := 2.0
 const CHIME_SECONDS := 0.7
 const REVERSING := -2.0
 ## Engine notes: whole cycles per loop, so that the loop has no seam, the strength of
@@ -56,6 +59,7 @@ var one_shot := AudioSettings.sfx_player()
 var rustle := AudioStreamPlayer.new()
 ## A pile run through: one voice, so that quick hits never add up.
 var pile := AudioStreamPlayer.new()
+var bubbles := AudioStreamPlayer.new()
 ## The last discrete sound and how many there were (the checks read them).
 var last_shot: StringName = &""
 var shots := 0
@@ -65,6 +69,7 @@ var _pitch := PITCH_IDLE
 var _engine_db := SILENT_DB
 var _surface_db := SILENT_DB
 var _rustle_db := SILENT_DB
+var _bubbles_db := SILENT_DB
 ## From the ground sound (0) over to the rustle (1).
 var _field := 0.0
 var _voice: StringName = &""
@@ -85,7 +90,8 @@ var _made: Dictionary = {}
 func _ready() -> void:
 	rustle.bus = &"Ambient"
 	pile.bus = &"Ambient"
-	for player in [engine, surface, one_shot, rustle, pile]: add_child(player)
+	bubbles.bus = &"Ambient"
+	for player in [engine, surface, one_shot, rustle, pile, bubbles]: add_child(player)
 
 
 func _exit_tree() -> void:
@@ -103,6 +109,7 @@ func update(drive, delta: float, audible: bool, vehicle := true, ambient := true
 		return
 	_step_rustle(drive, delta, ambient)
 	_step_piles(drive, delta, vehicle, ambient)
+	_step_bubbles(drive, delta, ambient)
 	if not vehicle:
 		silence_vehicle()
 		return
@@ -132,7 +139,9 @@ func silence() -> void:
 func silence_ambient() -> void:
 	if rustle.playing: rustle.stop()
 	if pile.playing: pile.stop()
+	if bubbles.playing: bubbles.stop()
 	_rustle_db = SILENT_DB
+	_bubbles_db = SILENT_DB
 	_field = 0.0
 
 
@@ -222,6 +231,13 @@ func _step_piles(drive, delta: float, vehicle: bool, ambient: bool) -> void:
 	pile.play()
 
 
+## Soap bubbles while the driven vehicle is covered with foam.
+func _step_bubbles(drive, delta: float, ambient: bool) -> void:
+	var foam: float = drive.car.foam if ambient else 0.0
+	if foam > 0.0 and _task < 0 and not _streams.has(&"bubbles"): _start_making([&"bubbles"])
+	_bubbles_db = _voice_level(bubbles, &"bubbles", _bubbles_db, BUBBLES_DB + _effects_db() if foam > 0.0 else SILENT_DB, delta, 5.0, foam)
+
+
 static func _effects_db() -> float:
 	var bus := AudioServer.get_bus_index(&"SFX")
 	return minf(0.0, AudioServer.get_bus_volume_db(bus)) if bus >= 0 else 0.0
@@ -275,7 +291,7 @@ func _shoot(sound: StringName, volume: float) -> void:
 ## Starts making what driving this kind needs and is not there yet.
 func _prepare(kind: String) -> void:
 	var missing: Array[StringName] = []
-	var wanted: Array[StringName] = [StringName("engine_" + kind), &"asphalt", &"grass", &"dirt", &"snow", &"plank", &"rails", &"rustle"]
+	var wanted: Array[StringName] = [StringName("engine_" + kind), &"asphalt", &"grass", &"dirt", &"snow", &"plank", &"rails", &"rustle", &"bubbles"]
 	wanted.append_array(PILE_SOUNDS.values())
 	if kind in RoadKind.LONG: wanted.append(StringName("horn_" + kind))
 	if kind == RoadKind.TRUCK: wanted.append(&"chime")
@@ -322,6 +338,7 @@ static func make(sound: StringName) -> AudioStreamWAV:
 		&"dirt": return _noise(3, 1300.0, 180.0, 0.2, 46)
 		&"snow": return _noise(4, 1900.0, 420.0, 0.3, 24)
 		&"rustle": return _noise(5, 3000.0, 900.0, 0.45, 30, RUSTLE_SECONDS)
+		&"bubbles": return _fizz(9, BUBBLES_SECONDS)
 		&"leaves": return _burst(6, 1.3, 2700.0, 650.0, 4.2, 70)
 		&"hay": return _burst(7, 1.0, 1900.0, 420.0, 5.0, 44)
 		&"puff": return _burst(8, 0.7, 420.0, 45.0, 8.0, 0)
@@ -377,6 +394,25 @@ static func _noise(random_seed: int, low_pass: float, high_pass: float, swell: f
 			base += (second - base) * slow
 			result[i] = second - base
 	return _stream(result, 0.9, true)
+
+
+## A loop of small soap bubbles: soft rising blips of many sizes, a few of them low.
+static func _fizz(random_seed: int, seconds: float) -> AudioStreamWAV:
+	var random := RandomNumberGenerator.new()
+	random.seed = random_seed
+	var samples := PackedFloat32Array()
+	samples.resize(int(seconds * RATE))
+	for blip in 44:
+		var at := random.randi_range(0, samples.size() - 1)
+		var low := random.randf_range(280.0, 620.0) if blip % 4 == 0 else random.randf_range(700.0, 1500.0)
+		var length := int(RATE * random.randf_range(0.03, 0.05) * (1.8 if blip % 4 == 0 else 1.0))
+		var loud := random.randf_range(0.25, 1.0)
+		var turn := 0.0
+		for i in length:
+			var share := float(i) / length
+			turn += TAU * low * (1.0 + 0.6 * share) / RATE
+			samples[(at + i) % samples.size()] += sin(turn) * loud * sin(PI * share) * (1.0 - share)
+	return _stream(samples, 0.9, true)
 
 
 ## A soft swell of filtered noise that dies away by `decay`, with `grains` crackles.

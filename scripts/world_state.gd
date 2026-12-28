@@ -236,6 +236,12 @@ class VehiclePose extends RefCounted:
 	var susp_bounce := 0.0
 	var surface_kind: StringName = &"asphalt"
 	var speed := 0.0
+	## Mud in whole steps, and a wash at the filling station (see RoadCar.mud and .foam).
+	## Live, never in the 3D rebuild signature.
+	var mud_step := 0
+	var foam := 0.0
+	var shine := 0.0
+	var wash_clock := 0.0
 
 
 class ServiceBay extends RefCounted:
@@ -534,6 +540,10 @@ func read_vehicles_run() -> Array[VehiclePose]:
 		pose.brake = car.braking()
 		pose.blinker = car.blinker_lit()
 		pose.doors_open = car.doors_open()
+		pose.mud_step = car.mud_step()
+		pose.foam = car.foam
+		pose.shine = car.shine
+		pose.wash_clock = car.wash_clock
 		if car.free_drive:
 			pose.driven = true
 			pose.steer_visual = car.steer_visual

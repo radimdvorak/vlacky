@@ -727,6 +727,7 @@ func _run() -> void:
 	await _canonical_road_save()
 	await _road_sign_save()
 	await _traffic_light_save()
+	await _mud_save()
 	await _bridge_post_save()
 	await _road_count_restore()
 	await _audio_config_checks()
@@ -1023,6 +1024,39 @@ func _road_count_restore() -> void:
 	Store.restore(_world, dense_data)
 	_check(_world._roads.paths.size() == 4 and _world._roads.bridges.size() == 2 and walkways.pedestrian_crossings.roads.size() == 1
 		and walkways.graph_version == loaded_version + 1, "Loading more roads rebuilds the footpaths once, after the road network")
+
+
+## The mud of a vehicle is an optional field: worlds without it load clean, and a value
+## that makes no sense is refused.
+func _mud_save() -> void:
+	var path := _directory.path_join("mud.json")
+	await _fresh_world(path)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 350), Vector2(1100, 350)])])
+	for i in 2:
+		var car := Main.RoadCar.new()
+		car.world = _world
+		car.kind = ["car", "truck"][i]
+		car.color = Color("d66b4e")
+		car.road = 0
+		car.offset = 200.0 + 200.0 * i
+		_world.add_child(car)
+		_world._cars.append(car)
+	_world._traffic.adopt_network()
+	_world._cars[0].mud = 0.625
+	var data := Store.capture(_world)
+	_check(Store.validate(data) and int(data.version) == Store.VERSION and data.cars[0].mud == 0.625 and not data.cars[1].has("mud"), "Mud is saved with its vehicle, a clean one writes nothing")
+	_check(Store.save_world(path, data) == OK, "A world with a muddy car is written")
+	await _fresh_world(path)
+	_check(_world._cars.size() == 2 and _world._cars[0].mud == 0.625 and _world._cars[1].mud == 0.0 and _world._cars[0].foam == 0.0, "Loading brings the mud back")
+	var old := data.duplicate(true)
+	old.cars[0].erase("mud")
+	_check(Store.validate(old) and Store.save_world(path, old) == OK, "A world from before the mud validates")
+	await _fresh_world(path)
+	_check(_world._cars.size() == 2 and _world._cars.all(func(car): return car.mud == 0.0), "And loads with clean vehicles")
+	for bad in [null, "0.5", -0.1, 1.5, NAN, [0.5], true]:
+		var broken := data.duplicate(true)
+		broken.cars[0].mud = bad
+		_check(not Store.validate(broken), "Mud of %s is refused" % str(bad))
 
 
 ## Traffic lights survive saving and loading by junction place; worlds

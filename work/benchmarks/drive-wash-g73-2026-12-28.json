@@ -1,0 +1,808 @@
+{
+    "prep":  [
+
+             ],
+    "windows":  [
+
+                ],
+    "people":  [
+
+               ],
+    "results":  [
+                    {
+                        "camera":  "cab",
+                        "car_distance_world":  10638.8,
+                        "draw_calls_mean":  248.6,
+                        "driven":  556.6,
+                        "fixture":  "regular",
+                        "frames":  699,
+                        "max_ms":  133.69,
+                        "mean_ms":  26.76,
+                        "measured_seconds":  18.71,
+                        "mode":  "road_cab_cold_0",
+                        "p50_ms":  25.54,
+                        "p95_ms":  36.45,
+                        "p99_ms":  43.32,
+                        "primitives_mean":  165857,
+                        "profile":  "drive_wash",
+                        "repeat":  0,
+                        "scene":  "road",
+                        "train_distance_world":  2401.6,
+                        "variant":  "cold",
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "field":  {
+                                      "builds":  0,
+                                      "first_foam_ms":  29.4,
+                                      "first_mud_ms":  41.2,
+                                      "foam_ms":  [
+                                                      0.0253,
+                                                      0.071,
+                                                      0.207
+                                                  ],
+                                      "mode":  "road_cab_cold_0",
+                                      "mud_ms":  [
+                                                     0.0,
+                                                     0.0,
+                                                     0.0
+                                                 ],
+                                      "over":  {
+                                                   "over_100":  1,
+                                                   "over_33":  81,
+                                                   "over_40":  15,
+                                                   "over_50":  4
+                                               },
+                                      "parts":  {
+                                                    "after":  [
+                                                                  108,
+                                                                  33.2,
+                                                                  133.7
+                                                              ],
+                                                    "cruise":  [
+                                                                   181,
+                                                                   41.2,
+                                                                   64.0
+                                                               ],
+                                                    "stand":  [
+                                                                  410,
+                                                                  29.7,
+                                                                  38.2
+                                                              ]
+                                                },
+                                      "view_sync_ms":  3.932,
+                                      "wash_ms":  [
+                                                      0.0513,
+                                                      0.104,
+                                                      0.336
+                                                  ]
+                                  }
+                    },
+                    {
+                        "camera":  "cab",
+                        "car_distance_world":  8466.7,
+                        "draw_calls_mean":  238.2,
+                        "driven":  377.6,
+                        "fixture":  "regular",
+                        "frames":  602,
+                        "max_ms":  49.7,
+                        "mean_ms":  24.75,
+                        "measured_seconds":  14.9,
+                        "mode":  "road_cab_wash_1",
+                        "p50_ms":  24.34,
+                        "p95_ms":  31.12,
+                        "p99_ms":  35.58,
+                        "primitives_mean":  158653,
+                        "profile":  "drive_wash",
+                        "repeat":  1,
+                        "scene":  "road",
+                        "train_distance_world":  2726.9,
+                        "variant":  "wash",
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "field":  {
+                                      "builds":  0,
+                                      "foam_ms":  [
+                                                      0.0293,
+                                                      0.095,
+                                                      0.161
+                                                  ],
+                                      "mode":  "road_cab_wash_1",
+                                      "mud_ms":  [
+                                                     0.0,
+                                                     0.0,
+                                                     0.0
+                                                 ],
+                                      "over":  {
+                                                   "over_100":  0,
+                                                   "over_33":  11,
+                                                   "over_40":  1,
+                                                   "over_50":  0
+                                               },
+                                      "parts":  {
+                                                    "after":  [
+                                                                  119,
+                                                                  31.9,
+                                                                  37.2
+                                                              ],
+                                                    "cruise":  [
+                                                                   70,
+                                                                   35.8,
+                                                                   49.7
+                                                               ],
+                                                    "stand":  [
+                                                                  413,
+                                                                  30.3,
+                                                                  33.1
+                                                              ]
+                                                },
+                                      "view_sync_ms":  3.713,
+                                      "wash_ms":  [
+                                                      0.05,
+                                                      0.105,
+                                                      0.22
+                                                  ]
+                                  }
+                    },
+                    {
+                        "camera":  "cab",
+                        "car_distance_world":  7905.8,
+                        "draw_calls_mean":  241.2,
+                        "driven":  379.5,
+                        "fixture":  "regular",
+                        "frames":  605,
+                        "max_ms":  50.4,
+                        "mean_ms":  24.66,
+                        "measured_seconds":  14.92,
+                        "mode":  "road_cab_clean_1",
+                        "p50_ms":  24.35,
+                        "p95_ms":  30.27,
+                        "p99_ms":  33.82,
+                        "primitives_mean":  161668,
+                        "profile":  "drive_wash",
+                        "repeat":  1,
+                        "scene":  "road",
+                        "train_distance_world":  5627.3,
+                        "variant":  "clean",
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "field":  {
+                                      "builds":  0,
+                                      "foam_ms":  [
+                                                      0.0038,
+                                                      0.005,
+                                                      0.009
+                                                  ],
+                                      "mode":  "road_cab_clean_1",
+                                      "mud_ms":  [
+                                                     0.0,
+                                                     0.0,
+                                                     0.0
+                                                 ],
+                                      "over":  {
+                                                   "over_100":  0,
+                                                   "over_33":  8,
+                                                   "over_40":  2,
+                                                   "over_50":  1
+                                               },
+                                      "parts":  {
+                                                    "after":  [
+                                                                  119,
+                                                                  30.9,
+                                                                  36.1
+                                                              ],
+                                                    "cruise":  [
+                                                                   70,
+                                                                   34.5,
+                                                                   50.4
+                                                               ],
+                                                    "stand":  [
+                                                                  416,
+                                                                  29.6,
+                                                                  33.8
+                                                              ]
+                                                },
+                                      "view_sync_ms":  3.924,
+                                      "wash_ms":  [
+                                                      0.0257,
+                                                      0.04,
+                                                      0.092
+                                                  ]
+                                  }
+                    },
+                    {
+                        "camera":  "cab",
+                        "car_distance_world":  8906.7,
+                        "draw_calls_mean":  241.1,
+                        "driven":  377.6,
+                        "fixture":  "regular",
+                        "frames":  606,
+                        "max_ms":  46.87,
+                        "mean_ms":  24.58,
+                        "measured_seconds":  14.9,
+                        "mode":  "road_cab_clean_2",
+                        "p50_ms":  24.13,
+                        "p95_ms":  30.99,
+                        "p99_ms":  34.55,
+                        "primitives_mean":  160460,
+                        "profile":  "drive_wash",
+                        "repeat":  2,
+                        "scene":  "road",
+                        "train_distance_world":  3443.8,
+                        "variant":  "clean",
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "field":  {
+                                      "builds":  0,
+                                      "foam_ms":  [
+                                                      0.004,
+                                                      0.006,
+                                                      0.054
+                                                  ],
+                                      "mode":  "road_cab_clean_2",
+                                      "mud_ms":  [
+                                                     0.0,
+                                                     0.0,
+                                                     0.0
+                                                 ],
+                                      "over":  {
+                                                   "over_100":  0,
+                                                   "over_33":  14,
+                                                   "over_40":  1,
+                                                   "over_50":  0
+                                               },
+                                      "parts":  {
+                                                    "after":  [
+                                                                  116,
+                                                                  33.2,
+                                                                  35.1
+                                                              ],
+                                                    "cruise":  [
+                                                                   71,
+                                                                   35.0,
+                                                                   46.9
+                                                               ],
+                                                    "stand":  [
+                                                                  419,
+                                                                  29.1,
+                                                                  36.7
+                                                              ]
+                                                },
+                                      "view_sync_ms":  3.923,
+                                      "wash_ms":  [
+                                                      0.0261,
+                                                      0.042,
+                                                      0.185
+                                                  ]
+                                  }
+                    },
+                    {
+                        "camera":  "cab",
+                        "car_distance_world":  7094.8,
+                        "draw_calls_mean":  241.4,
+                        "driven":  379.2,
+                        "fixture":  "regular",
+                        "frames":  604,
+                        "max_ms":  49.56,
+                        "mean_ms":  24.7,
+                        "measured_seconds":  14.92,
+                        "mode":  "road_cab_wash_2",
+                        "p50_ms":  24.35,
+                        "p95_ms":  31.32,
+                        "p99_ms":  35.2,
+                        "primitives_mean":  158747,
+                        "profile":  "drive_wash",
+                        "repeat":  2,
+                        "scene":  "road",
+                        "train_distance_world":  1634.5,
+                        "variant":  "wash",
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "field":  {
+                                      "builds":  0,
+                                      "foam_ms":  [
+                                                      0.0306,
+                                                      0.095,
+                                                      0.22
+                                                  ],
+                                      "mode":  "road_cab_wash_2",
+                                      "mud_ms":  [
+                                                     0.0,
+                                                     0.0,
+                                                     0.0
+                                                 ],
+                                      "over":  {
+                                                   "over_100":  0,
+                                                   "over_33":  14,
+                                                   "over_40":  1,
+                                                   "over_50":  0
+                                               },
+                                      "parts":  {
+                                                    "after":  [
+                                                                  117,
+                                                                  31.8,
+                                                                  35.9
+                                                              ],
+                                                    "cruise":  [
+                                                                   71,
+                                                                   35.3,
+                                                                   49.6
+                                                               ],
+                                                    "stand":  [
+                                                                  416,
+                                                                  29.5,
+                                                                  39.3
+                                                              ]
+                                                },
+                                      "view_sync_ms":  3.813,
+                                      "wash_ms":  [
+                                                      0.0554,
+                                                      0.152,
+                                                      0.287
+                                                  ]
+                                  }
+                    },
+                    {
+                        "camera":  "behind",
+                        "car_distance_world":  7740.4,
+                        "draw_calls_mean":  244.8,
+                        "driven":  377.5,
+                        "fixture":  "regular",
+                        "frames":  521,
+                        "max_ms":  50.9,
+                        "mean_ms":  28.58,
+                        "measured_seconds":  14.89,
+                        "mode":  "road_behind_wash_1",
+                        "p50_ms":  28.54,
+                        "p95_ms":  34.15,
+                        "p99_ms":  37.37,
+                        "primitives_mean":  160948,
+                        "profile":  "drive_wash",
+                        "repeat":  1,
+                        "scene":  "road",
+                        "train_distance_world":  3941.6,
+                        "variant":  "wash",
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "field":  {
+                                      "builds":  0,
+                                      "foam_ms":  [
+                                                      0.3576,
+                                                      1.104,
+                                                      2.256
+                                                  ],
+                                      "mode":  "road_behind_wash_1",
+                                      "mud_ms":  [
+                                                     0.0,
+                                                     0.0,
+                                                     0.0
+                                                 ],
+                                      "over":  {
+                                                   "over_100":  0,
+                                                   "over_33":  39,
+                                                   "over_40":  2,
+                                                   "over_50":  1
+                                               },
+                                      "parts":  {
+                                                    "after":  [
+                                                                  111,
+                                                                  32.9,
+                                                                  34.7
+                                                              ],
+                                                    "cruise":  [
+                                                                   61,
+                                                                   37.2,
+                                                                   50.9
+                                                               ],
+                                                    "stand":  [
+                                                                  349,
+                                                                  33.4,
+                                                                  38.4
+                                                              ]
+                                                },
+                                      "view_sync_ms":  5.199,
+                                      "wash_ms":  [
+                                                      0.0668,
+                                                      0.19,
+                                                      0.43
+                                                  ]
+                                  }
+                    },
+                    {
+                        "camera":  "behind",
+                        "car_distance_world":  7933.5,
+                        "draw_calls_mean":  240.3,
+                        "driven":  382.7,
+                        "fixture":  "regular",
+                        "frames":  519,
+                        "max_ms":  40.78,
+                        "mean_ms":  28.75,
+                        "measured_seconds":  14.92,
+                        "mode":  "road_behind_clean_1",
+                        "p50_ms":  28.89,
+                        "p95_ms":  33.64,
+                        "p99_ms":  37.74,
+                        "primitives_mean":  161210,
+                        "profile":  "drive_wash",
+                        "repeat":  1,
+                        "scene":  "road",
+                        "train_distance_world":  5235.1,
+                        "variant":  "clean",
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "field":  {
+                                      "builds":  0,
+                                      "foam_ms":  [
+                                                      0.0048,
+                                                      0.006,
+                                                      0.096
+                                                  ],
+                                      "mode":  "road_behind_clean_1",
+                                      "mud_ms":  [
+                                                     0.0,
+                                                     0.0,
+                                                     0.0
+                                                 ],
+                                      "over":  {
+                                                   "over_100":  0,
+                                                   "over_33":  30,
+                                                   "over_40":  1,
+                                                   "over_50":  0
+                                               },
+                                      "parts":  {
+                                                    "after":  [
+                                                                  113,
+                                                                  32.4,
+                                                                  34.3
+                                                              ],
+                                                    "cruise":  [
+                                                                   61,
+                                                                   37.9,
+                                                                   39.6
+                                                               ],
+                                                    "stand":  [
+                                                                  345,
+                                                                  33.2,
+                                                                  40.8
+                                                              ]
+                                                },
+                                      "view_sync_ms":  4.924,
+                                      "wash_ms":  [
+                                                      0.0303,
+                                                      0.047,
+                                                      0.126
+                                                  ]
+                                  }
+                    },
+                    {
+                        "camera":  "behind",
+                        "car_distance_world":  7386.5,
+                        "draw_calls_mean":  240.0,
+                        "driven":  377.9,
+                        "fixture":  "regular",
+                        "frames":  519,
+                        "max_ms":  47.66,
+                        "mean_ms":  28.71,
+                        "measured_seconds":  14.9,
+                        "mode":  "road_behind_clean_2",
+                        "p50_ms":  28.6,
+                        "p95_ms":  33.54,
+                        "p99_ms":  36.49,
+                        "primitives_mean":  163269,
+                        "profile":  "drive_wash",
+                        "repeat":  2,
+                        "scene":  "road",
+                        "train_distance_world":  2602.4,
+                        "variant":  "clean",
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "field":  {
+                                      "builds":  0,
+                                      "foam_ms":  [
+                                                      0.0048,
+                                                      0.006,
+                                                      0.008
+                                                  ],
+                                      "mode":  "road_behind_clean_2",
+                                      "mud_ms":  [
+                                                     0.0,
+                                                     0.0,
+                                                     0.0
+                                                 ],
+                                      "over":  {
+                                                   "over_100":  0,
+                                                   "over_33":  26,
+                                                   "over_40":  2,
+                                                   "over_50":  0
+                                               },
+                                      "parts":  {
+                                                    "after":  [
+                                                                  109,
+                                                                  32.1,
+                                                                  35.3
+                                                              ],
+                                                    "cruise":  [
+                                                                   60,
+                                                                   38.8,
+                                                                   47.7
+                                                               ],
+                                                    "stand":  [
+                                                                  350,
+                                                                  32.8,
+                                                                  38.5
+                                                              ]
+                                                },
+                                      "view_sync_ms":  5.056,
+                                      "wash_ms":  [
+                                                      0.0333,
+                                                      0.049,
+                                                      0.7
+                                                  ]
+                                  }
+                    },
+                    {
+                        "camera":  "behind",
+                        "car_distance_world":  8157.2,
+                        "draw_calls_mean":  240.4,
+                        "driven":  376.1,
+                        "fixture":  "regular",
+                        "frames":  516,
+                        "max_ms":  49.63,
+                        "mean_ms":  28.86,
+                        "measured_seconds":  14.89,
+                        "mode":  "road_behind_wash_2",
+                        "p50_ms":  28.73,
+                        "p95_ms":  34.06,
+                        "p99_ms":  37.31,
+                        "primitives_mean":  164630,
+                        "profile":  "drive_wash",
+                        "repeat":  2,
+                        "scene":  "road",
+                        "train_distance_world":  2224.9,
+                        "variant":  "wash",
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "field":  {
+                                      "builds":  0,
+                                      "foam_ms":  [
+                                                      0.3563,
+                                                      1.154,
+                                                      1.473
+                                                  ],
+                                      "mode":  "road_behind_wash_2",
+                                      "mud_ms":  [
+                                                     0.0,
+                                                     0.0,
+                                                     0.0
+                                                 ],
+                                      "over":  {
+                                                   "over_100":  0,
+                                                   "over_33":  36,
+                                                   "over_40":  1,
+                                                   "over_50":  0
+                                               },
+                                      "parts":  {
+                                                    "after":  [
+                                                                  111,
+                                                                  31.5,
+                                                                  36.1
+                                                              ],
+                                                    "cruise":  [
+                                                                   59,
+                                                                   38.5,
+                                                                   49.6
+                                                               ],
+                                                    "stand":  [
+                                                                  346,
+                                                                  33.2,
+                                                                  39.9
+                                                              ]
+                                                },
+                                      "view_sync_ms":  5.247,
+                                      "wash_ms":  [
+                                                      0.0624,
+                                                      0.149,
+                                                      0.614
+                                                  ]
+                                  }
+                    }
+                ],
+    "draws_2d":  [
+
+                 ],
+    "mesh":  [
+
+             ],
+    "cpu":  [
+
+            ],
+    "provenance":  {
+                       "Format":  "vlacky-benchmark-provenance/1",
+                       "Status":  "verified",
+                       "Reason":  null,
+                       "Kind":  "android-3d",
+                       "Commit":  "d07177dc13d178ded26dd2d55b8a84c0b77f6bef",
+                       "Dirty":  false,
+                       "DiffHash":  null,
+                       "StartedAt":  "2026-12-28T19:56:16.163Z",
+                       "FinishedAt":  "2026-12-28T19:59:40.993Z",
+                       "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+                       "Launcher":  {
+                                        "Status":  "verified",
+                                        "Reason":  null,
+                                        "Commit":  "d07177dc13d178ded26dd2d55b8a84c0b77f6bef",
+                                        "Dirty":  false,
+                                        "DiffHash":  null,
+                                        "GodotVersion":  "4.7.2.stable.official.ed1daf0bf"
+                                    },
+                       "Configuration":  {
+                                             "Script":  "tools/experiment-3d-android.ps1",
+                                             "Fixture":  "regular",
+                                             "Profiles":  [
+                                                              "drive_wash"
+                                                          ],
+                                             "Scenario":  "",
+                                             "FrameGuard":  "on",
+                                             "RenderingMethod":  "",
+                                             "PictureFactor":  0,
+                                             "RenderScale":  1,
+                                             "CharacterVariant":  "",
+                                             "PerfFixes":  "",
+                                             "ReferencePeople":  false,
+                                             "PeopleOnly":  false,
+                                             "PeopleViews":  [
+
+                                                             ],
+                                             "IncludeCrowd":  false,
+                                             "AnimalCrowd":  false,
+                                             "ScriptDiag":  false,
+                                             "SwitchDiag":  false,
+                                             "FixedStep":  false,
+                                             "LongRun":  false,
+                                             "ReuseInstalled":  true,
+                                             "NoScreenshots":  true,
+                                             "TimeoutSeconds":  300,
+                                             "MeasureSeconds":  0,
+                                             "SteadyFromSeconds":  0,
+                                             "HitchThreshold":  0,
+                                             "HitchMinorThreshold":  0,
+                                             "HitchViews":  "both",
+                                             "HitchNoProbes":  false,
+                                             "HitchShadows":  "",
+                                             "HitchWalkLimit":  "",
+                                             "HitchWalkShader":  false,
+                                             "HitchTrafficOff":  false,
+                                             "HitchViewportScale":  1,
+                                             "SkyBenchPhase":  "",
+                                             "SkyBenchMode":  "",
+                                             "SkyBenchRenderer":  "",
+                                             "SkyBenchDatetime":  "",
+                                             "SkyBenchWeather":  "",
+                                             "SkyBenchMilkyWay":  "",
+                                             "SkyBenchPlanets":  "",
+                                             "SkyBenchVoice":  "",
+                                             "SkyExplorerScenario":  "",
+                                             "DayAuto":  "",
+                                             "DayAutoMinutes":  0,
+                                             "DayProgress":  -1,
+                                             "SeasonAutoSeconds":  0,
+                                             "VcSeason":  "",
+                                             "VcChristmas":  "",
+                                             "WorldFileSupplied":  false
+                                         },
+                       "Device":  {
+                                      "Status":  "verified",
+                                      "Reason":  null,
+                                      "Manufacturer":  "motorola",
+                                      "Model":  "moto g73 5G",
+                                      "Device":  "devonf",
+                                      "AndroidRelease":  "14",
+                                      "AndroidSdk":  "34",
+                                      "Abi":  "arm64-v8a",
+                                      "Hardware":  "mt6855",
+                                      "GlesVendor":  "Imagination Technologies",
+                                      "Gpu":  "PowerVR B-Series BXM-8-256",
+                                      "GlesApi":  "OpenGL ES 3.2 build 1.15@6133110",
+                                      "Renderer":  "gl_compatibility/OpenGL ES",
+                                      "GodotOs":  "Android",
+                                      "GodotModel":  "moto g73 5G"
+                                  },
+                       "Apk":  {
+                                   "Status":  "verified",
+                                   "Reason":  null,
+                                   "Sha256":  "401bb9c9c7d51add465fefba872cbe174b5230a36449566a27fbd2e5c7535d13",
+                                   "Package":  "cz.vlacky.hra.benchmark",
+                                   "VersionCode":  "22001",
+                                   "VersionName":  "0.22.1",
+                                   "SizeBytes":  139231725,
+                                   "Build":  {
+                                                 "Format":  "vlacky-apk-build-record/1",
+                                                 "Status":  "verified",
+                                                 "Reason":  null,
+                                                 "ApkSha256":  "401bb9c9c7d51add465fefba872cbe174b5230a36449566a27fbd2e5c7535d13",
+                                                 "SourceCommit":  "d07177dc13d178ded26dd2d55b8a84c0b77f6bef",
+                                                 "SourceDirty":  false,
+                                                 "SourceDiffHash":  null,
+                                                 "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+                                                 "BuiltAt":  "2026-12-28T19:55:12.882Z"
+                                             },
+                                   "Reuse":  {
+                                                 "Requested":  true,
+                                                 "Decision":  "hash-mismatch",
+                                                 "Action":  "installed-correct-apk",
+                                                 "HashSource":  "adb-shell-sha256sum",
+                                                 "InstalledSha256Before":  "c6e3e882779549c79d91714c31fc62fbcc046fca608a0d9df93484b56745a923",
+                                                 "InstalledSha256AfterInstall":  "401bb9c9c7d51add465fefba872cbe174b5230a36449566a27fbd2e5c7535d13",
+                                                 "InstalledVersionCodeBefore":  "22001",
+                                                 "VerifiedAfterInstall":  true
+                                             }
+                               }
+                   },
+    "activity":  [
+
+                 ],
+    "hitches":  [
+
+                ],
+    "hitch_files":  [
+                        "%USERPROFILE%\\AppData\\Local\\Temp\\vlacky-tablet-3d-6579acdfcf054e00a2ae49ef054add3a\\drive_wash-hitch-01_cab_cold_0.json",
+                        "%USERPROFILE%\\AppData\\Local\\Temp\\vlacky-tablet-3d-6579acdfcf054e00a2ae49ef054add3a\\drive_wash-hitch-02_cab_wash_1.json",
+                        "%USERPROFILE%\\AppData\\Local\\Temp\\vlacky-tablet-3d-6579acdfcf054e00a2ae49ef054add3a\\drive_wash-hitch-03_cab_clean_1.json",
+                        "%USERPROFILE%\\AppData\\Local\\Temp\\vlacky-tablet-3d-6579acdfcf054e00a2ae49ef054add3a\\drive_wash-hitch-04_cab_clean_2.json",
+                        "%USERPROFILE%\\AppData\\Local\\Temp\\vlacky-tablet-3d-6579acdfcf054e00a2ae49ef054add3a\\drive_wash-hitch-05_cab_wash_2.json",
+                        "%USERPROFILE%\\AppData\\Local\\Temp\\vlacky-tablet-3d-6579acdfcf054e00a2ae49ef054add3a\\drive_wash-hitch-06_behind_wash_1.json",
+                        "%USERPROFILE%\\AppData\\Local\\Temp\\vlacky-tablet-3d-6579acdfcf054e00a2ae49ef054add3a\\drive_wash-hitch-07_behind_clean_1.json",
+                        "%USERPROFILE%\\AppData\\Local\\Temp\\vlacky-tablet-3d-6579acdfcf054e00a2ae49ef054add3a\\drive_wash-hitch-08_behind_clean_2.json",
+                        "%USERPROFILE%\\AppData\\Local\\Temp\\vlacky-tablet-3d-6579acdfcf054e00a2ae49ef054add3a\\drive_wash-hitch-09_behind_wash_2.json"
+                    ],
+    "queues_2d":  [
+
+                  ],
+    "metadata":  {
+                     "cases":  9,
+                     "clock":  "realtime",
+                     "device":  "PowerVR B-Series BXM-8-256",
+                     "fixture":  "regular",
+                     "fixture_stats":  {
+                                           "cars":  10,
+                                           "field_cells":  152,
+                                           "trains":  3,
+                                           "world_size":  [
+                                                              2496,
+                                                              1728
+                                                          ]
+                                       },
+                     "frame_guard":  "off",
+                     "measure_seconds":  20.0,
+                     "model":  "moto g73 5G",
+                     "os":  "Android",
+                     "profile":  "drive_wash",
+                     "renderer":  "gl_compatibility/OpenGL ES",
+                     "method":  "One live world; FreeDrive steps along a fixed line, some of them in advance, then real frames; variants in A/B/B/A order",
+                     "method_revision":  "drive-tracks-v1"
+                 },
+    "switch_diag":  [
+
+                    ],
+    "memory":  [
+
+               ],
+    "character_variant":  "D"
+}

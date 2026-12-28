@@ -184,7 +184,7 @@ func _ready() -> void:
 	column.move_child(fieldroad_cost_button, 10)
 	buttons["fieldroad_cost"] = fieldroad_cost_button
 	fieldroad_cost_button.pressed.connect(start.bind("fieldroad_cost"))
-	for entry in [["field_cost", "Plodiny polí (A/B)"], ["field_heavy_cost", "Plodiny: samá pole (A/B)"], ["field_winter_cost", "Plodiny v zimě (A/B)"], ["field_press_cost", "Pokládání plodin (A/B)"], ["drive_tracks", "Stopy při volné jízdě (A/B)"], ["drive_tracks_return", "Stopy: návrat z mapy"], ["drive_piles", "Hromady při volné jízdě (A/B)"], ["drive_lift", "Svezení postavičky (A/B)"], ["drive_hitches", "Záseky při volné jízdě"], ["drive_sheets", "Záseky: obrázky aut"]]:
+	for entry in [["field_cost", "Plodiny polí (A/B)"], ["field_heavy_cost", "Plodiny: samá pole (A/B)"], ["field_winter_cost", "Plodiny v zimě (A/B)"], ["field_press_cost", "Pokládání plodin (A/B)"], ["drive_tracks", "Stopy při volné jízdě (A/B)"], ["drive_tracks_return", "Stopy: návrat z mapy"], ["drive_piles", "Hromady při volné jízdě (A/B)"], ["drive_lift", "Svezení postavičky (A/B)"], ["drive_wash", "Bláto a mytí auta (A/B)"], ["drive_hitches", "Záseky při volné jízdě"], ["drive_sheets", "Záseky: obrázky aut"]]:
 		var field_button := Button.new()
 		field_button.text = entry[1]
 		field_button.custom_minimum_size = Vector2(390, 44)
@@ -774,7 +774,7 @@ func start(action: String) -> void:
 		comparison.sky_bench_planets = request_sky_planets
 		comparison.sky_bench_voice = request_sky_voice
 		comparison.sky_explorer_scenario = request_sky_explorer_scenario
-	if action in ["drive_tracks", "drive_tracks_return", "drive_piles", "drive_lift", "drive_hitches", "drive_sheets"]:
+	if action in ["drive_tracks", "drive_tracks_return", "drive_piles", "drive_lift", "drive_wash", "drive_hitches", "drive_sheets"]:
 		comparison.queue_free()
 		comparison = load("res://experiments/view3d/drive_tracks_bench.gd").new()
 		comparison.profile_label = action

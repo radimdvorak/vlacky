@@ -4,8 +4,11 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-Vlak, který jede sám, si na výhybkách střídá směr. V kabině mu ho vybereš šipkou a ve 3D ho ukážou zlaté kolejnice.
+Auta se v terénu zablátí a umyjí v pěně u stanice. Vlaky si na výhybkách střídají směr a ve 3D ho ukážou zlaté kolejnice.
 
+- Auto, autobus i náklaďák se při volné jízdě mimo silnici pomalu zašpiní od bláta, v zimě od rozbředlého sněhu. Bláto se ukládá s vozidlem.
+- Zastav se špinavým vozidlem pod střechou čerpací stanice: zahalí ho pěna s bublinkami a za chvilku se leskne čistotou. Ve 3D se na mytí podíváš rovnou z kabiny.
+- Čerpací stanice má ve 3D vyšší střechu, takže pod ni zajede i autobus a náklaďák, a sloupky už autům nestojí v cestě.
 - Vlak, který jede sám, si na rozvětvení sám přestaví výhybku opačně, než jel naposledy – jednou jede rovně a příště odbočí. Když výhybku přestavíš sám, platí tvoje nastavení pro nejbližší průjezd.
 - Nastavený směr výhybky je ve 3D vidět na zlatých kolejnicích, z nadhledu i z kabiny, ve všech ročních obdobích i v noci.
 - Před rozvětvením se u sledovaného vlaku objeví velké šipky „Kam pojedeme?“ jako u aut. Ťuknutím na šipku výhybku nastavíš tam, kam chceš jet – i u vlaku, který zrovna nejede sám.

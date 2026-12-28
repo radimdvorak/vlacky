@@ -56,6 +56,16 @@ tools/experiment-3d-android.ps1 -Fixture regular -Profile drive_lift -Device <id
 - `slow`: the frames of 50 ms and more (at most 200) with their part, the last moment before them (`after`) and what ran in them: `before_ms` (from the end of the last drawing to the first node: system, input), `update_ms` (the nodes; `split` and `parts_us` divide it), `draw_ms` (drawing, including the wait for the driver and the screen), new pictures, nodes and builds.
 - `frames`, `frame_parts`, `lift_us`: every frame of the ride.
 
+### The wash at the filling station: `drive_wash` (regular)
+
+The same drive of about 20 s nine times: to the station, a stop of 10 s under its roof, and away. The first ride (`cold`, in the cab) does not belong to the averages: it starts with all cars clean, sets `mud = 1.0` on all cars about 30 frames after settling ends while the view is still behind the car (measuring the first mud overlay as `moments.mud`), and then shows the foam for the first time (`moments.foam`). Then come eight rides in the order A/B/B/A, first in the cab and then from behind: `wash` with every vehicle fully muddy and the foam, `clean` with the same stops and no mud. The view behind the vehicle keeps the camera outside, which the game itself does only when the child chooses it. Together with the installation and the preparation about 5 minutes.
+
+```powershell
+tools/experiment-3d-android.ps1 -Fixture regular -Profile drive_wash -Device <id> -KeepInstalled -NoScreenshots
+```
+
+`BENCH_3D` and `BENCH_FIELD` are as in `drive_lift`; `wash_ms`, `foam_ms` and `mud_ms` are the mean, the P95 and the longest step of `car_wash.gd`, `wash_foam.gd` and `vehicle_mud.gd`. For the `cold` case, `BENCH_FIELD` also reports `first_mud_ms` and `first_foam_ms` (the longest frame of each moment). The files `drive_wash-hitch-NN_<case>.json` have the `parts` (`cruise`, `stand`, `after`), the `moments` (`mud` in `cold`, `roof`, `foam`, `glint`, `away`) and the `slow` frames. The cost of the foam itself is the difference between `wash` and `clean` in the part `stand`.
+
 ## Family Link and the package
 
 - Keep the benchmark `cz.vlacky.hra.benchmark` installed and update it over the existing installation. Repeated fresh installs may trigger Family Link notifications.

@@ -236,6 +236,9 @@ func _run() -> void:
 	_group_begin("_drive_pile_view_checks")
 	await _drive_pile_view_checks()
 	_group_end()
+	_group_begin("_car_wash_view_checks")
+	await _car_wash_view_checks()
+	_group_end()
 	_group_begin("_drive_crop_view_checks")
 	await _drive_crop_view_checks()
 	await _season_during_first_build()
@@ -1897,6 +1900,102 @@ func _drive_pile_view_checks() -> void:
 	_check(spring.drive_piles.heaps == null, "Spring prepares nothing")
 	spring.queue_free()
 	await process_frame
+
+
+## Mud and the foam of a wash in 3D: shared overlays on the live models only, two fixed
+## slots of foam ready before the first wash, and nothing rebuilt or left behind.
+func _car_wash_view_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world.set_process(false)
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1900, 400)])])
+	for i in 3:
+		var car := Main.RoadCar.new()
+		car.world = _world
+		car.kind = ["car", "bus", "truck"][i]
+		car.color = Color("d66b4e")
+		car.road = 0
+		car.offset = 300.0 + 200.0 * i
+		_world.add_child(car)
+		_world._cars.append(car)
+	_world._traffic.adopt_network()
+	var state := _world.world_state
+	for baked in [true, false]:
+		var view := WorldView.new()
+		view.model_lod_enabled = baked
+		root.add_child(view)
+		await view.rebuild(state)
+		var overlays := func() -> Array: return view.vehicle_root.find_children("*", "MeshInstance3D", true, false).filter(func(part): return part.material_overlay != null)
+		var foam = view.wash_foam
+		var drawn := func() -> Array: return foam.get_children().filter(func(node): return node.visible)
+		var children: int = foam.get_child_count()
+		_check(drawn.call().size() == children and children == foam.SLOTS * 3 + 1, "Foam and mud are drawn once under the notice (LOD %s)" % baked)
+		for i in foam.WARM_FRAMES + 1: view.sync(1.0 / 60.0)
+		_check(drawn.call().is_empty() and overlays.call().is_empty(), "Clean vehicles draw nothing more")
+		var builds := view.geometry_builds
+		var before := WorldView.signature(state.read_geometry(), state.read_crossings(), view.options)
+		if baked:
+			for car in _world._cars:
+				var near: Node3D = view.models[car.get_instance_id()]
+				near.set_meta("lod_level", 0)
+				view.model_lod._refresh_live_parts(near)
+		for car in _world._cars: car.mud = 0.52
+		view.sync(1.0 / 60.0)
+		var bodies: Array = _world._cars.map(func(car): return view.models[car.get_instance_id()].get_child(0))
+		_check(bodies.all(func(body): return body.material_overlay != null) and overlays.call().size() == 3, "Every dirty body wears mud, and only the body (LOD %s)" % baked)
+		_check(bodies[1].material_overlay == bodies[2].material_overlay and bodies[0].material_overlay != bodies[1].material_overlay, "The long vehicles share one material, the car has its own")
+		if baked:
+			var glass = view.models[_world._cars[0].get_instance_id()].get_meta("glass")
+			_check(glass.material_overlay == null, "The windows stay clean")
+		var worn: Material = bodies[1].material_overlay
+		for car in _world._cars: car.mud = 0.54
+		view.sync(1.0 / 60.0)
+		_check(bodies[1].material_overlay == worn, "A little more mud changes nothing yet")
+		var bus = _world._cars[1]
+		var model: Node3D = view.models[bus.get_instance_id()]
+		view.model_lod.set_bus_doors(model, bus.color, 0.5)
+		view.model_lod.set_steering(model, bus.color, 0.4)
+		view.sync(1.0 / 60.0)
+		var parts: Array = model.get_meta("door_leaves", []) + model.get_meta("steer_wheels", [])
+		_check(parts.size() == 4 and parts.all(func(part): return part.material_overlay != null), "Open doors and turned wheels are as dirty as the bus (LOD %s)" % baked)
+		if baked:
+			for level in [1, 2, 0]:
+				model.set_meta("lod_level", level)
+				view.model_lod._refresh_live_parts(model)
+				view.sync(1.0 / 60.0)
+				_check(model.get_child(0).material_overlay != null, "Level %d keeps the mud" % level)
+		_world._set_season("winter")
+		view.vehicle_mud.sync(model, state.read_vehicles().filter(func(pose): return pose.id == bus.get_instance_id())[0], true)
+		_check(model.get_child(0).material_overlay != worn, "Winter turns mud into slush")
+		_world._set_season("summer")
+		# Three washes, two slots; the third simply has no foam, unless the child drives it.
+		for car in _world._cars: car.foam = 0.8
+		view.sync(1.0 / 60.0)
+		var third = _world._cars[2]
+		_check(foam.suds.all(func(one): return one.id != third.get_instance_id()), "The third wash waits outside")
+		third.free_drive = true
+		view.sync(1.0 / 60.0)
+		_check(foam.suds.filter(func(one): return one.id == third.get_instance_id() and one.kind == third.kind and one.clumps.visible).size() == 1, "The driven vehicle always gets its foam")
+		third.free_drive = false
+		_check(foam.suds.filter(func(one): return one.id != 0 and one.clumps.visible and one.bubbles.visible).size() == 2, "Two vehicles foam at once (LOD %s)" % baked)
+		_check(not foam.suds[0].stars.visible, "The glint waits")
+		var washed: int = foam.suds[0].id
+		view.set_cab_subject(washed)
+		view.sync(1.0 / 60.0)
+		_check(not foam.suds[0].clumps.visible, "From its own cab a vehicle shows no foam around")
+		view.set_cab_subject(0)
+		for car in _world._cars:
+			car.foam = 0.0
+			car.mud = 0.0
+			car.shine = 0.7
+		view.sync(1.0 / 60.0)
+		_check(foam.suds[0].stars.visible and not foam.suds[0].clumps.visible and overlays.call().is_empty(), "The glint comes without foam, and no mud is left")
+		for car in _world._cars: car.shine = 0.0
+		view.sync(1.0 / 60.0)
+		_check(drawn.call().is_empty() and foam.suds.all(func(one): return one.id == 0) and foam.get_child_count() == children, "After the wash nothing is drawn and no node is left")
+		_check(view.geometry_builds == builds and WorldView.signature(state.read_geometry(), state.read_crossings(), view.options) == before, "Mud and a wash rebuild nothing (LOD %s)" % baked)
+		view.queue_free()
+		await process_frame
 
 
 ## The crops of a 3D field lie along the living path, also after a rebuild and a stay on

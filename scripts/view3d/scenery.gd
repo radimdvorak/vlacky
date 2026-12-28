@@ -1719,11 +1719,17 @@ func _fuel(feature) -> void:
 	view.box(shell, Vector3(18 * k, 9 * k, 0.04), Vector3((booth.position.x + 30) * k, 11.5 * k, front), Color("86b8c1"))
 	var canopy: Rect2 = Station.CANOPY
 	var canopy_centre := Vector3((canopy.position.x + canopy.size.x * 0.5) * k, 0.0, (canopy.position.y + canopy.size.y * 0.5) * k)
-	var canopy_height: float = Station.CANOPY_HEIGHT * k * 1.2
-	view.box(shell, Vector3(canopy.size.x * k, 0.08, canopy.size.y * k), canopy_centre + Vector3(0, canopy_height, 0), Color("c0624f"))
-	view.box(shell, Vector3(canopy.size.x * k, 0.03, canopy.size.y * k), canopy_centre + Vector3(0, canopy_height + 0.055, 0), Color("f0f3eb") if winter else Color("d6cdb4"))
-	for corner in [Vector2(canopy.position.x + 4, canopy.position.y + 4), Vector2(canopy.end.x - 4, canopy.position.y + 4), Vector2(canopy.position.x + 4, canopy.end.y - 4), Vector2(canopy.end.x - 4, canopy.end.y - 4)]:
-		view.box(shell, Vector3(0.05, canopy_height, 0.05), Vector3(corner.x * k, canopy_height * 0.5, corner.y * k), Color("b29870"))
+	var roof: float = Station.ROOF_3D
+	view.box(shell, Vector3(canopy.size.x * k, 0.08, canopy.size.y * k), canopy_centre + Vector3(0, roof + 0.04, 0), Color("c0624f"))
+	view.box(shell, Vector3(canopy.size.x * k, 0.03, canopy.size.y * k), canopy_centre + Vector3(0, roof + 0.095, 0), Color("f0f3eb") if winter else Color("d6cdb4"))
+	# Two posts behind the pumps carry the roof, with a slanting brace each: a beam below
+	# the slab would hang before the eyes in the cab of a bus.
+	var thick: float = Station.POST_3D
+	for post in Station.POSTS:
+		var foot := Vector3(post.x * k, 0.0, post.y * k)
+		view.box(shell, Vector3(thick, roof, thick), foot + Vector3(0, roof * 0.5, 0), Color("b29870"))
+		var brace: MeshInstance3D = view.box(shell, Vector3(thick * 0.8, 0.36, thick * 0.8), foot + Vector3(0, roof - 0.16, -0.13), Color("b29870"))
+		brace.rotation.x = -PI * 0.25
 	for slot in Station.STALL_COUNT:
 		var x: float = Station.STALL_X[slot] * k
 		view.box(shell, Vector3(0.17, 0.34, 0.13), Vector3(x, 0.17, 15 * k), Color("f0f3eb") if winter else Color("dfe4dc"))
@@ -1755,14 +1761,21 @@ func _fuel(feature) -> void:
 	if view.fake_shadows and not view.painted_shadows:
 		var dark: Color = view.Palette.ground(geometry.season).darkened(0.32)
 		_blob(own_chunk, feature.transform * (booth.position + booth.size * 0.5), booth.size.x * k * 1.1, 0.5, -0.004, dark)
-		_blob(own_chunk, feature.transform * (canopy.position + canopy.size * 0.5), canopy.size.x * k, 0.55, -0.004, dark)
+		for x in [0.25, 0.75]: _blob(own_chunk, feature.transform * (canopy.position + canopy.size * Vector2(x, 0.5)), canopy.size.x * k * 0.5, 0.2, -0.004, dark)
 	if view.painted_shadows:
-		var points := PackedVector3Array()
-		for part in shell.get_children():
-			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			var vertices: PackedVector3Array = part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-			for vertex in vertices: points.append(shell.transform * part.transform * vertex)
-		house_shadows.append(points)
+		for part in shell.get_children(): part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Each part has a hull of its own: one around the high roof and the booth would
+		# darken the whole forecourt.
+		var solids := [
+			AABB(Vector3(canopy.position.x * k, roof, canopy.position.y * k), Vector3(canopy.size.x * k, 0.11, canopy.size.y * k)),
+			AABB(Vector3((booth.position.x - 5) * k, wall_height, (booth.position.y - 5) * k), Vector3((booth.size.x + 10) * k, 0.1, (booth.size.y + 10) * k)),
+			AABB(Vector3(booth.position.x * k, 0, booth.position.y * k), Vector3(booth.size.x * k, wall_height, booth.size.y * k))]
+		for post in Station.POSTS: solids.append(AABB(Vector3(post.x * k - thick * 0.5, 0, post.y * k - thick * 0.5), Vector3(thick, roof, thick)))
+		for x in Station.STALL_X: solids.append(AABB(Vector3(x * k - 0.085, 0, 15 * k - 0.065), Vector3(0.17, 0.34, 0.13)))
+		for solid in solids:
+			var points := PackedVector3Array()
+			for corner in 8: points.append(shell.transform * solid.get_endpoint(corner))
+			house_shadows.append(points)
 	# The hedge behind the pumps is a row of ordinary shrubs, so it shares the three bush LODs.
 	var hedge_rng := RandomNumberGenerator.new()
 	hedge_rng.seed = absi(int(origin.x) * 19349663 ^ int(origin.y) * 83492791) + 29

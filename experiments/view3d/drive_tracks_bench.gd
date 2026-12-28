@@ -29,6 +29,12 @@ extends "res://experiments/view3d/comparison.gd"
 ## figure getting in, a junction, getting out ...) is given next to the frames around it.
 ## The first ride of the world is a case of its own (`cold`). The details of a case are too long
 ## for a line of the Android log, so they go to a file, as those of `drive_hitches` do.
+## The profile `drive_wash` measures mud and the wash at the filling station: a drive along
+## the road, a stop under the roof and on, once with every vehicle muddy and the driven one
+## washed (`wash`), once with all of them clean (`clean`) and the same stop; from the cab, into
+## which the game moves the camera by itself, and from behind, as a child may choose it. The
+## first wash of the world is again a case of its own (`cold`), starting clean and dirtying
+## all vehicles after settling so the first mud is measured too, and details go to files.
 ## `stress` measures the field only; `regular` also the full buffer and the way from the
 ## map to 3D with it. A discarded case comes first.
 const Tracks := preload("res://scripts/drive_tracks.gd")
@@ -39,6 +45,10 @@ const VehicleAtlas := preload("res://scripts/vehicle_atlas.gd")
 const FreeDrive := preload("res://scripts/free_drive.gd")
 const LiftWishes := preload("res://scripts/lift_wishes.gd")
 const PileBatch := preload("res://scripts/view3d/drive_pile_batch.gd")
+const CarWash := preload("res://scripts/car_wash.gd")
+const WashFoam := preload("res://scripts/view3d/wash_foam.gd")
+const VehicleMud := preload("res://scripts/view3d/vehicle_mud.gd")
+const FuelStation := preload("res://scripts/fuel_station.gd")
 const HITCH_PROFILES := ["drive_hitches", "drive_sheets"]
 const PILE_PROFILES := ["drive_piles", "drive_hitches", "drive_sheets"]
 const HITCH_MS := 50.0
@@ -63,6 +73,14 @@ const LIFT_LIMIT_SECONDS := 80.0
 const LIFT_SLOW_FRAMES := 200
 ## The parts of the drive, one after the other.
 const LIFT_PARTS := ["cruise", "invited", "pickup", "ride", "goal", "after"]
+## The drive of `drive_wash`: where the station may stand, its corners from there, and the
+## seconds spent under the roof and after it.
+const WASH_PLACES := [Vector2(1500, 440), Vector2(1400, 440), Vector2(1600, 440), Vector2(1300, 440), Vector2(1200, 440), Vector2(1700, 440), Vector2(1100, 440)]
+const WASH_ROUTE := [Vector2(-360, -35), Vector2(-85, -35), Vector2(-30, -3), Vector2(30, -3), Vector2(105, -35), Vector2(420, -35)]
+const WASH_STAND_SECONDS := 10.0
+const WASH_AFTER_SECONDS := 3.0
+const WASH_MUD_FRAME := 30
+const WASH_PARTS := ["cruise", "stand", "after"]
 ## A moment is judged by this many frames after it, against the ones around them.
 const MOMENT_FRAMES := 10
 const MOMENT_AROUND := 20
@@ -72,7 +90,7 @@ const AROUND_FRAMES := 12
 
 ## Microseconds of the parts in the running frame.
 class Parts:
-	static var spent := {"step": 0, "drive": 0, "ribbon": 0, "crops": 0, "piles": 0, "batch": 0, "lift": 0}
+	static var spent := {"step": 0, "drive": 0, "ribbon": 0, "crops": 0, "piles": 0, "batch": 0, "lift": 0, "wash": 0, "foam": 0, "mud": 0}
 
 class TimedTracks extends Tracks:
 	func step(delta: float, season: String, generation: int, editing := false) -> void:
@@ -131,6 +149,24 @@ class BenchLifts extends LiftWishes:
 	func _places(item, from: Vector2) -> Array:
 		super(item, from)
 		return [target]
+
+class TimedWash extends CarWash:
+	func step(delta: float, driven: Node2D) -> void:
+		var from := Time.get_ticks_usec()
+		super(delta, driven)
+		Parts.spent.wash += Time.get_ticks_usec() - from
+
+class TimedFoam extends WashFoam:
+	func sync(view, washed: Array) -> void:
+		var from := Time.get_ticks_usec()
+		super(view, washed)
+		Parts.spent.foam += Time.get_ticks_usec() - from
+
+class TimedMud extends VehicleMud:
+	func sync(model: Node3D, pose, winter: bool) -> void:
+		var from := Time.get_ticks_usec()
+		super(model, pose, winter)
+		Parts.spent.mud += Time.get_ticks_usec() - from
 
 ## Where the time of a frame's update goes, and what was made for the first time in it.
 class Phases:
@@ -194,6 +230,8 @@ var _keeping := false
 var _kept_longest := {"ribbon": 0.0, "crops": 0.0}
 ## The cases of `drive_lift`; a PC tries two of them.
 var lift_order := ["cold", "lift", "nolift", "nolift", "lift", "lift", "nolift", "nolift", "lift"]
+## The cases of `drive_wash`: variant and camera.
+var wash_order := [["cold", "cab"], ["wash", "cab"], ["clean", "cab"], ["clean", "cab"], ["wash", "cab"], ["wash", "behind"], ["clean", "behind"], ["clean", "behind"], ["wash", "behind"]]
 ## Frames as long as this are described in the file of `drive_lift`.
 var slow_ms := HITCH_MS
 var _lifts: BenchLifts
@@ -237,6 +275,7 @@ func _run_inner() -> Dictionary:
 			break
 	var results: Array = []
 	if profile_label == "drive_lift": return await _run_lift(results)
+	if profile_label == "drive_wash": return await _run_wash(results)
 	if profile_label == "drive_piles": return await _run_piles(results)
 	if profile_label == "drive_hitches": return await _run_hitches(results)
 	if profile_label == "drive_sheets": return await _run_sheets(results)
@@ -306,6 +345,168 @@ func _run_lift(results: Array) -> Dictionary:
 			return {}
 		results.append(result)
 	return await _finish(results)
+
+
+func _run_wash(results: Array) -> Dictionary:
+	_measure_frames()
+	var wash := TimedWash.new()
+	wash.world = _world
+	_world._car_wash = wash
+	var station := FuelStation.new()
+	station.world = _world
+	_world.add_child(station)
+	if not WASH_PLACES.any(func(place): return station.place_near(place)):
+		push_error("The world has no place for the station")
+		return {}
+	_world._features.append(station)
+	_world.world_state.notify_edited()
+	_world.invalidate_free_drive_obstacles()
+	_line = _rounded(WASH_ROUTE.map(func(corner): return station.to_global(corner)), 24.0)
+	# The view is built anew with the timed parts, so that they are prepared as in the game.
+	_view.wash_foam.queue_free()
+	_view.wash_foam = TimedFoam.new()
+	_view.add_child(_view.wash_foam)
+	_view.vehicle_mud = TimedMud.new()
+	await _scene("summer")
+	var stop := _nearest_on_line(station.to_global(Vector2(15, -3)))
+	var repeats := {}
+	for entry in wash_order:
+		var name := "%s_%s" % entry
+		repeats[name] = repeats.get(name, 0) + 1
+		var result := await _wash_case(station, entry[0], entry[1], stop, 0 if entry[0] == "cold" else repeats[name])
+		if result.is_empty():
+			await _finish(results)
+			return {}
+		results.append(result)
+	return await _finish(results)
+
+
+## One drive to the station, the stop under its roof and a little of the way on.
+func _wash_case(station: Node2D, variant: String, camera: String, stop: int, repeat: int) -> Dictionary:
+	var cold := variant == "cold"
+	var dirty := variant != "clean"
+	_experiment.controller.set_mode(2, _car.get_instance_id())
+	if not _world.request_free_drive_start(_car.get_instance_id()):
+		push_error("Free Drive did not start")
+		return {}
+	_drive.assist_enabled = false
+	_world.set_chase_camera(true)
+	_world._car_wash.clear()
+	_car.support_road = -1
+	_drive.support = null
+	for car in _world._cars:
+		car.mud = 1.0 if dirty and not cold else 0.0
+		car.foam = 0.0
+		car.shine = 0.0
+	await _wipe()
+	# The first drive waits for the prepared 3D view, or a part of the way would be driven before it.
+	while _experiment.controller.preparing: await get_tree().process_frame
+	_place()
+	var times: Array[float] = []
+	var parts: Array[int] = []
+	var own := {"wash": [], "foam": [], "mud": []}
+	var moments := {}
+	var part := 0
+	var stood := 0.0
+	var part_seconds := 0.0
+	var builds: int = _view.geometry_builds
+	var sync := 0.0
+	var draws := 0.0
+	var primitives := 0.0
+	var driven := 0.0
+	var traffic := 0.0
+	var trains := 0.0
+	var slow: Array = []
+	var sizes := {}
+	_first_uses(sizes)
+	Phases.reset()
+	var started := Time.get_ticks_usec()
+	var previous := started
+	while part < WASH_PARTS.size():
+		await get_tree().process_frame
+		var update_from := Time.get_ticks_usec()
+		_steer()
+		if part == 0:
+			var left: float = (stop - _goal) * 6.0
+			if _drive.drive_speed * _drive.drive_speed >= 2.0 * FreeDrive.BRAKE_DECEL * 0.45 * maxf(left, 0.0):
+				_drive.gas_held = false
+				_drive.brake_held = _drive.drive_speed > 6.0
+			else: _drive.brake_held = false
+		elif part == 1:
+			_drive.clear_inputs()
+			_drive.brake_held = _drive.drive_speed > 0.5
+		if camera == "behind" and _world._wash_cab: _world.set_chase_camera(true)
+		if cold and not moments.has("mud") and times.size() >= WASH_MUD_FRAME:
+			for car in _world._cars: car.mud = 1.0
+			moments.mud = times.size()
+		for name in Parts.spent: Parts.spent[name] = 0
+		var at := _car.position
+		var cars: Array = _world._cars.map(func(car): return car.position)
+		var heads: Array = _world._trains.map(func(train): return train.cars[0].global_position)
+		await RenderingServer.frame_post_draw
+		var now := Time.get_ticks_usec()
+		var ms := (now - previous) / 1000.0
+		var index := times.size()
+		var settling := (now - started) / 1000000.0 < SETTLE_SECONDS
+		var made := _first_uses(sizes)
+		if ms >= slow_ms and slow.size() < LIFT_SLOW_FRAMES:
+			var facts := _slow_frame(previous, update_from, now, made)
+			facts.merge({"part": "settle" if settling else WASH_PARTS[part], "index": -1 if settling else index, "second": (now - started) / 1000000.0, "after": "" if moments.is_empty() else moments.keys()[-1]})
+			slow.append(facts)
+		Phases.reset()
+		previous = now
+		if (now - started) / 1000000.0 > LIFT_LIMIT_SECONDS:
+			push_error("The drive got stuck in the part %s at %s" % [WASH_PARTS[part], str(station.to_local(_car.position))])
+			return {}
+		if settling: continue
+		times.append(ms)
+		parts.append(part)
+		for name in own: own[name].append(Parts.spent[name] / 1000.0)
+		part_seconds += ms / 1000.0
+		sync += _experiment.controller.last_sync_ms
+		draws += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+		primitives += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+		driven += at.distance_to(_car.position)
+		for i in cars.size():
+			if _world._cars[i] != _car: traffic += cars[i].distance_to(_world._cars[i].position)
+		for i in heads.size(): trains += heads[i].distance_to(_world._trains[i].cars[0].global_position)
+		if part == 1 and absf(_drive.drive_speed) < 0.5: stood += ms / 1000.0
+		# What has just been drawn for the first time; without mud the same moments by the clock.
+		if _world._under_wash and not moments.has("roof"): moments.roof = index
+		if part == 1:
+			if (_car.foam > 0.0 if dirty else stood >= 0.4) and not moments.has("foam"): moments.foam = index
+			if (_car.shine > 0.0 if dirty else stood >= 8.4) and not moments.has("glint"): moments.glint = index
+		if part == 2 and not _world._under_wash and not moments.has("away"): moments.away = index
+		var done := false
+		match part:
+			0: done = _goal >= stop - 4 and _drive.drive_speed < 8.0
+			1: done = stood >= WASH_STAND_SECONDS
+			2: done = part_seconds >= WASH_AFTER_SECONDS
+		if not done: continue
+		if part == 1 and dirty and _car.mud > 0.0:
+			push_error("The car was not washed at %s (%.2f)" % [str(station.to_local(_car.position)), _car.mud])
+			return {}
+		part += 1
+		part_seconds = 0.0
+	_world.request_free_drive_stop(false)
+	var line := {"mode": "road_%s_%s_%d" % [camera, variant, repeat], "builds": _view.geometry_builds - builds, "view_sync_ms": snappedf(sync / times.size(), 0.001)}
+	for name in own: line[name + "_ms"] = _spread(_sorted(own[name]))
+	var details := {"mode": line.mode, "parts": {}, "moments": {}, "slow": slow, "frames": times, "frame_parts": parts}
+	for i in WASH_PARTS.size():
+		var spread := _spread(_sorted(range(times.size()).filter(func(at): return parts[at] == i).map(func(at): return times[at])))
+		# Frames, P95, the longest.
+		details.parts[WASH_PARTS[i]] = [parts.count(i), snappedf(spread[1], 0.1), snappedf(spread[2], 0.1)]
+	for name in moments:
+		var from: int = moments[name]
+		var around: Array = _sorted(times.slice(maxi(0, from - MOMENT_AROUND), from) + times.slice(from + MOMENT_FRAMES, from + MOMENT_FRAMES + MOMENT_AROUND))
+		# The longest of its first frames, the median and the longest of those around.
+		if not around.is_empty(): details.moments[name] = [snappedf(times.slice(from, from + MOMENT_FRAMES).max(), 0.1), snappedf(around[around.size() / 2], 0.1), snappedf(around[-1], 0.1)]
+	line.parts = details.parts
+	if cold:
+		if details.moments.has("mud"): line.first_mud_ms = details.moments.mud[0]
+		if details.moments.has("foam"): line.first_foam_ms = details.moments.foam[0]
+	_save_file("%s_%s_%d" % [camera, variant, repeat], details)
+	return _report("road", camera, variant, repeat, times, line, {"driven": snappedf(driven, 0.1), "car_distance_world": snappedf(traffic, 0.1), "train_distance_world": snappedf(trains, 0.1), "draw_calls_mean": snappedf(draws / times.size(), 0.1), "primitives_mean": roundi(primitives / times.size())})
 
 
 ## The figure stands by the road again, as before the first ride.
@@ -840,7 +1041,7 @@ func _case(scene: String, camera: String, variant: String, ahead: float, seconds
 			if from > 0: burst_at.append(times.size())
 		if from > 0:
 			times.append((now - previous) / 1000.0)
-			for part in Parts.spent: parts[part].append(Parts.spent[part] / 1000.0)
+			for part in parts: parts[part].append(Parts.spent[part] / 1000.0)
 			sync += _experiment.controller.last_sync_ms
 			draws += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
 			primitives += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)

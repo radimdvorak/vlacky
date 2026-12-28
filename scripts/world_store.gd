@@ -188,6 +188,7 @@ static func capture(world, include_landscape := true) -> Dictionary:
 		record.erase("support_road")
 		record.erase("support_offset")
 		record.erase("support_at")
+		if car.mud <= 0.0: record.erase("mud")  # Optional: without it the vehicle is clean.
 		record.position = _v(record.position)
 		record.color = [car.color.r, car.color.g, car.color.b, car.color.a]
 		if not record.turn.is_empty():
@@ -1088,6 +1089,7 @@ static func _valid_cars(data: Dictionary) -> bool:
 		if not car.get("color") is Array or car.color.size() != 4: return false
 		for component in car.color:
 			if not _number(component) or component < 0 or component > 1: return false
+		if car.has("mud") and (not _number(car.mud) or car.mud < 0 or car.mud > 1): return false
 		if not car.get("turn") is Dictionary: return false
 		if car.has("parked"):
 			var parked = car.parked

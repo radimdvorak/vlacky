@@ -246,6 +246,7 @@ func _leave(elapsed: float) -> void:
 		if _stays[car] > 0.0: continue
 		var lot = car.parked_lot
 		if lot.kind == "fuel":
+			if world._car_wash.washing(car): continue
 			_leave_fuel(car, lot)
 			continue
 		var entry := entry_of(lot)

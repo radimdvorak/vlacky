@@ -208,11 +208,9 @@ func _fuel(frame: Transform2D) -> void:
 	_box(frame, Fuel.BOOTH, Vector2(0, height))
 	_box(frame, Fuel.BOOTH.grow(5), Vector2(height, height + 0.2), false)
 	var canopy: Rect2 = Fuel.CANOPY
-	var roof: float = Fuel.CANOPY_HEIGHT * SCALE * 1.2
-	_box(frame, canopy, Vector2(roof - 0.04, roof + 0.07), false)
-	for x in [canopy.position.x + 4, canopy.end.x - 4]:
-		for y in [canopy.position.y + 4, canopy.end.y - 4]:
-			_model_box(frame, Vector2(x, y) * SCALE, Vector2(0.05, 0.05), Vector2(0, roof))
+	_box(frame, canopy, Vector2(Fuel.ROOF_3D, Fuel.ROOF_3D + 0.11), false)
+	for post in Fuel.POSTS:
+		_model_box(frame, post * SCALE, Vector2.ONE * Fuel.POST_3D, Vector2(0, Fuel.ROOF_3D))
 	for x in Fuel.STALL_X:
 		_model_box(frame, Vector2(x, 15) * SCALE, Vector2(0.17, 0.13), Vector2(0, 0.34))
 
