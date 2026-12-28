@@ -4,6 +4,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+## [0.54.1] – 2026-12-28
+
+Plynulejší jízda ve 3D: obraz méně cukne, když se poprvé objeví obláček s přáním nebo brzdící auto.
+
 - Jízda ve 3D je plynulejší: obraz už tolik necukne, když se objeví nový obláček s přáním nebo když nějaké auto poprvé zabrzdí.
 
 ## [0.54.0] – 2026-12-28

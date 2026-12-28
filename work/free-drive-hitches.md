@@ -114,7 +114,7 @@ PC only (RTX 4060, Compatibility renderer, medians):
 - The rare slow redraw of 30 to 40 ms.
 - The time of the cloud sheet alone: it is the whole canvas part of the frame, in which nothing else was drawn anew.
 - Moto G73, other worlds, the cab and the evening. A world with more colours has a larger sheet (up to 32 pictures on a page).
-- None of the proposed fixes was tried.
+- The fixes on a tablet: 0.54.1 was released with PC measurements only, by the decision of the user (2026-12-28). A later check: `drive_hitches` before and after.
 
 ## Tools
 
