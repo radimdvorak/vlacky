@@ -189,7 +189,8 @@ function Get-GodotVersionText {
     $previous = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
-        $line = & $Godot --version 2>$null | Select-Object -First 1
+        # Select-Object -First would stop Godot early and leave exit code -1 behind.
+        $line = @(& $Godot --version 2>$null)[0]
         if ($null -ne $line -and -not [string]::IsNullOrWhiteSpace([string]$line)) { return ([string]$line).Trim() }
         return $null
     } catch {
