@@ -4,10 +4,13 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-Při volné jízdě můžeš vyrazit přes louku i daleko od silnic a staveb. Už tě nezastaví neviditelná hranice.
+## [0.54.0] – 2026-12-28
 
+Projížděj hromadami listí, sněhu a sena a vyraz autem přes louku tak daleko, jak budeš chtít.
+
+- Při volné jízdě můžeš vyrazit přes louku i daleko od silnic a staveb. Už tě nezastaví neviditelná hranice.
 - Tlačítkem ▶ pošleš zaparkované auto zpátky na volnou silnici i z velké dálky. Návrat ke kolejišti tě zavede zpátky ke stavbám.
-- Při volné jízdě občas na louce objevíš u lesa hromadu zlatého listí, v zimě závěj a v létě u pole kupku sena v barvě obilí. Když do ní vjedeš, měkce se rozletí a zašustí nebo udělá „puf“; auto jede klidně dál.
+- Na podzim občas objevíš u lesa hromadu zlatého listí, v létě u pole kupku sena a v zimě na louce závěj. Když do ní při volné jízdě vjedeš, měkce se rozletí a zašustí nebo udělá „puf“; auto jede klidně dál. Zvuk vypne přepínač Zvuky okolí.
 
 ## [0.53.0] – 2026-12-27
 
