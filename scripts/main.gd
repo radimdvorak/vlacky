@@ -8527,6 +8527,7 @@ func request_free_drive_stop(return_to_road := false) -> bool:
 	if _free_drive_audio != null: _free_drive_audio.silence()
 	_under_wash = false
 	_wash_cab = false
+	_car_wash.end_drive()
 	set_chase_camera(_free_chase_before)
 	if view_mode != null and is_instance_valid(view_mode): view_mode.notify_free_drive_changed()
 	if is_instance_valid(driven): _request_save()

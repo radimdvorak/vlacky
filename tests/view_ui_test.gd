@@ -1486,9 +1486,9 @@ func _wash_glint_checks(view, car) -> void:
 	_check(car.shine == 0.0 and wash._unseen == null, "A vehicle dirty again has nothing to glint with")
 	begin.call()
 	step.call(40)
+	_check(wash._unseen == car, "The glint waits for the view from behind")
 	_world.request_free_drive_stop(false)
-	step.call(1)
-	_check(wash._unseen == null, "The end of the drive forgets the glint")
+	_check(wash._unseen == null, "The end of the drive forgets the glint at once")
 	# Away while the foam still fades: one glint, behind the vehicle.
 	begin.call()
 	step.call(40)
@@ -1497,7 +1497,10 @@ func _wash_glint_checks(view, car) -> void:
 	car.mud = 0.3
 	car.position = station.to_global(Vector2(22, 0))
 	_world._sync_wash_camera()
-	while car.mud > 0.0: step.call(1)
+	for i in 400:
+		if car.mud <= 0.0: break
+		step.call(1)
+	_check(car.mud == 0.0, "The short wash finishes")
 	leave.call()
 	_check(car.foam > 0.0 and car.shine == 0.0, "Leaving under the last foam does not glint yet")
 	step.call(37)

@@ -89,6 +89,10 @@ func _roof_over(feature: Node2D, car: Node2D, margin := 0.0) -> bool:
 func washing(car: Node2D) -> bool: return _wash_of(car) != null
 
 
+## The next drive, even of the same vehicle, does not start with the glint of this one.
+func end_drive() -> void: _unseen = null
+
+
 func _soil(driven: Node2D) -> void:
 	if driven != null and driven == _driven and driven.surface_kind not in CLEAN_GROUNDS:
 		var moved := driven.position.distance_to(_driven_at)

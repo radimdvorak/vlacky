@@ -4174,7 +4174,7 @@ func _fuel_wash_stay() -> void:
 		park._start_in(car, station, 0)
 		var stood := 0.0
 		var there := false
-		while stood < 30.0:
+		for i in 60 * 60:
 			park._process(1.0 / 60.0)
 			_world._car_wash.step(1.0 / 60.0, null)
 			if park._stays.has(car):
