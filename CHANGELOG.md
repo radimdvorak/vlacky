@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+## [0.56.0] – 2026-12-28
+
 Auta se v terénu zablátí a umyjí v pěně u stanice. Vlaky si na výhybkách střídají směr a ve 3D ho ukážou zlaté kolejnice.
 
 - Auto, autobus i náklaďák se při volné jízdě mimo silnici pomalu zašpiní od bláta, v zimě od rozbředlého sněhu. Bláto se ukládá s vozidlem.
