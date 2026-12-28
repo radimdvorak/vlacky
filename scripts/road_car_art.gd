@@ -2,13 +2,6 @@ extends RefCounted
 const RoadKind := preload("res://scripts/road_kind.gd")
 ## Elevated top view, shared by the toy and its menu miniature; front is +X.
 const BODY_BOUNDS := Rect2(-16, -9, 32, 19)
-## Road vehicles and train cars whose 2D drawing was skipped while the map was hidden;
-## the view calls `redraw_after_cull` on them when the map is shown again.
-const CULLED_DRAWS := "vehicle_culled_draws"
-## Benchmark A/B and test counters for the drawing of the vehicles on the map.
-static var skip_culled_draws := true
-static var skipped_draws := 0
-static var drawn := 0
 
 
 static func box(canvas, rect: Rect2, color: Color, radius: int) -> void:

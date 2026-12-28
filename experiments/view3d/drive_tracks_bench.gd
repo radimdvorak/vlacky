@@ -29,7 +29,6 @@ const Ribbon := preload("res://scripts/view3d/drive_track_ribbon.gd")
 const DriveCrops := preload("res://scripts/view3d/drive_crops.gd")
 const Piles := preload("res://scripts/drive_piles.gd")
 const VehicleAtlas := preload("res://scripts/vehicle_atlas.gd")
-const RoadCarArt := preload("res://scripts/road_car_art.gd")
 const PileBatch := preload("res://scripts/view3d/drive_pile_batch.gd")
 const HITCH_PROFILES := ["drive_hitches", "drive_sheets"]
 const PILE_PROFILES := ["drive_piles", "drive_hitches", "drive_sheets"]
@@ -238,7 +237,6 @@ func _measure_frames() -> void:
 
 
 func _run_sheets(results: Array) -> Dictionary:
-	RoadCarArt.skip_culled_draws = false  # Or the hidden map would ask for no picture at all.
 	_measure_frames()
 	await _scene("autumn")
 	await _case("discarded", "chase", "nopiles", START_SECONDS, 5.0)

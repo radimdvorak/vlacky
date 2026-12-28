@@ -167,11 +167,13 @@ func _wish_cloud_checks() -> void:
 		and view._wish_viewport != null and warm[0].texture == view._wish_viewport.get_texture() and warm[0].region \
 		and warm[1].texture == view._wish_dots_viewport.get_texture()
 	_check(drawn_in_advance, "Preparing 3D draws one cloud with its dots in advance, too small to be seen")
-	var bubbles := func(): return view.find_children("*", "Sprite3D", true, false).filter(func(node): return node.get_meta("wish_bubble", false))
-	_check(view._wish_warm == null and bubbles.call().is_empty() and view._wish_slots.is_empty()
+	var bubbles := func(of: WorldView): return of.find_children("*", "Sprite3D", true, false).filter(func(node): return node.get_meta("wish_bubble", false))
+	_check(view._wish_warm == null and bubbles.call(view).is_empty() and view._wish_slots.is_empty()
 		and view._wish_sheet != null and view._wish_sheet.items.is_empty() and view._wish_sheet.get_child_count() == 0,
 		"The advance cloud leaves no sprite, no picture and no used slot behind")
 	_check(not view.needs_build(_world.world_state), "The advance cloud is not part of the 3D rebuild signature")
+	view.rebuild(_world.world_state)
+	_check(view._wish_warm == null and view._wish_sheet.get_child_count() == 0, "A view draws the advance cloud once, not again on a rebuild")
 	var first: int = view._wish_slot("house")
 	await process_frame
 	var drawn := []
@@ -183,10 +185,36 @@ func _wish_cloud_checks() -> void:
 	_check(first == 0 and second == 1 and view._wish_sheet.get_child_count() == 2 and drawn == [1],
 		"Adding a cloud to the sheet draws that cloud only (%s)" % str(drawn))
 	await _leave_to_map(_world._toolbar)
+	# Back to the map at once: no sync is left to count the advance cloud down.
+	_world = await TestSupport.fresh_world(self, _world)
+	root.canvas_cull_mask = ViewMode.ALL_LAYERS
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	var controller = _world.view_mode
+	var cancelled: bool = controller.preparing
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
+	for i in 600:
+		await process_frame
+		if not controller.preparing and not controller._notice.visible: break
+	view = controller.view
+	_check(cancelled and not _world.in_3d() and view._wish_sheet != null and view._wish_warm == null and view._wish_sheet.get_child_count() == 0
+		and bubbles.call(view).is_empty(), "A cancelled preparation leaves no advance cloud behind")
+	controller.synchronous_preparation = true
+	_world.world_state.generation += 1
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	var pending: bool = view._wish_warm != null
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
+	_check(pending and view._wish_warm == null and view._wish_sheet.get_child_count() == 0 and bubbles.call(view).is_empty(),
+		"Returning to the map ends the advance cloud at once")
 	# A real cloud that arrives before the advance one is gone takes its place.
 	var fresh := WorldView.new()
 	root.add_child(fresh)
 	fresh.rebuild(_world.world_state)
+	var replaced = fresh._wish_warm
+	var had_one: bool = replaced != null
+	_world.world_state.generation += 1
+	fresh.rebuild(_world.world_state)
+	_check(had_one and not is_instance_valid(replaced) and fresh._wish_warm != null and fresh._wish_sheet.get_child_count() == 1,
+		"A replaced world ends the advance cloud of the old one")
 	var waiting: bool = fresh._wish_warm != null
 	var slot: int = fresh._wish_slot("boat0")
 	_check(waiting and slot == 0 and fresh._wish_warm == null and fresh._wish_sheet.items == ["boat0"] and fresh._wish_sheet.get_child_count() == 1,

@@ -428,6 +428,8 @@ var _wish_sheet: WishSheet
 var _wish_slots: Dictionary = {}
 var _wish_warm: Node3D
 var _wish_warm_left := 0
+## Set once the advance cloud has been part of a shown picture.
+var _wish_warmed := false
 ## The bubble fades to this transparency while its figure walks (0.65 opacity).
 const WISH_WALK_TRANSPARENCY := 0.35
 var bounds := Rect2(Vector2.ZERO, Vector2(1280, 720))
@@ -707,6 +709,7 @@ func rebuild(state: State, cold := false) -> void:
 		source.edited.connect(_on_edited)
 	_built_generation = state.generation
 	if world_changed:
+		end_wish_warm()
 		_ground_target = Rect2()
 		model_lod.release_world_cache()
 		if _person_walk != null:
@@ -3106,7 +3109,7 @@ func _wish_slot(wish: String) -> int:
 		wish = wish.left(wish.length() - 2) + "|n"
 	if _wish_slots.has(wish): return _wish_slots[wish]
 	if _wish_slots.size() >= WISH_ATLAS_COLS * WISH_ATLAS_ROWS: return -1
-	_end_wish_warm()  # Its picture lies where the next cloud goes.
+	end_wish_warm()  # Its picture lies where the next cloud goes.
 	var slot := _wish_slots.size()
 	_wish_slots[wish] = slot
 	_draw_wish_picture(wish)
@@ -3132,7 +3135,7 @@ func _draw_wish_picture(wish: String) -> void:
 ## drawn under the preparation notice instead, too small to be seen and never culled, and
 ## thrown away a few frames later. It takes no slot: a real cloud draws over its picture.
 func _warm_wish_cloud() -> void:
-	if _wish_warm != null or not _wish_slots.is_empty(): return
+	if _wish_warmed or _wish_warm != null or not _wish_slots.is_empty(): return
 	_draw_wish_picture("house|n")
 	_wish_warm = Node3D.new()
 	add_child(_wish_warm)
@@ -3146,11 +3149,13 @@ func _warm_wish_cloud() -> void:
 
 func _step_wish_warm() -> void:
 	if _wish_warm == null: return
+	_wish_warmed = true
 	if _wish_warm_left > 0: _wish_warm_left -= 1
-	else: _end_wish_warm()
+	else: end_wish_warm()
 
 
-func _end_wish_warm() -> void:
+## Also when the preparation is over or the map returns: no syncs count down there.
+func end_wish_warm() -> void:
 	if _wish_warm == null: return
 	_wish_warm.free()
 	_wish_warm = null

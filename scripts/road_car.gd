@@ -394,18 +394,7 @@ func refresh_visual() -> void:
 		queue_redraw()
 
 
-func redraw_after_cull() -> void:
-	remove_from_group(Art.CULLED_DRAWS)
-	queue_redraw()
-
-
 func _draw() -> void:
-	# In 3D nobody sees this: no drawing and no new picture on the vehicle sheet.
-	if Art.skip_culled_draws and get_viewport().canvas_cull_mask & visibility_layer == 0:
-		Art.skipped_draws += 1
-		add_to_group(Art.CULLED_DRAWS)
-		return
-	Art.drawn += 1
 	var atlas := Atlas.find(self)
 	var lights: bool = world._evening and parked_lot == null  # Parked cars switch off.
 	var brake := braking()
