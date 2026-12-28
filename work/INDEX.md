@@ -10,6 +10,7 @@ Files that are read during work and are maintained.
 
 - `ai-workflow.md`: agent roles, delegation, Relay and quotas
 - `ai-workflow-evidence.md`: measured consumption and quotas when using the AI workflow
+- `model-task-stats.md` + `.csv`: time, tokens, limits and review findings of delegated tasks by model (one row per task)
 - `maintenance-audit.md`: audit of architecture and AI efficiency (Maintenance I)
 - `maintenance-benchmarks.md`: frozen tasks T1–T4 and measurement protocol (Maintenance II)
 - `maintenance-ii.md`: results of Maintenance II (probe isolation, AI context, test splitting)

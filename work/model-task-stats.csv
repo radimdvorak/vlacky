@@ -1,0 +1,8 @@
+date,task,type,model,effort,rounds,active_min,tablet_min,lines_changed,output_tokens,uncached_input_tokens,cache_write_tokens,cache_read_tokens,limit_5h_before,limit_5h_after,limit_week_before,limit_week_after,ran_alongside,review_p1,review_p2,review_p3,lead_findings,outcome,note
+2026-12-27,Tyre tracks and pressed crops,feature 2D+3D,claude-opus-5-6,high,4,56.8,0,?,150569,114,619968,13043453,?,?,?,?,yes,0,?,?,?,accepted (0.53.0),
+2026-12-27,New 3D fields and track measurement,feature 3D + measurement,claude-opus-5-6,high,4,107.0,?,?,161596,161,715686,20731857,?,?,?,?,yes,0,?,?,?,accepted (0.53.0),time includes the tablet
+2026-12-28,Piles to drive through,feature 2D+3D + measurement,claude-opus-5-6,high,2,33.2,?,1707,?,?,?,?,?,?,?,?,no,0,2,5,1,accepted (0.54.0),tokens only together with the hitch diagnosis: output 193329 / cache write 1119588 / cache read 23612838
+2026-12-28,Piles by woods and fields and new colours,feature change,muse-ember-1.1,max,2,25.6,0,289,102381,303544,0,28275544,?,<=2,?,0,no,0,0,3,1,accepted (0.54.0),time includes a short pause between the rounds
+2026-12-28,Diagnosis of long frames on the tablet,diagnosis + measurement,claude-opus-5-6,high,1,64.2,28,318,?,?,?,?,0,37,0,4,lead session,,,,0,accepted,the rise of the limits includes the lead session
+2026-12-28,Fix of first-draw long frames,performance fix 2D+3D,claude-sonnet-5-6,high,?,?,?,?,?,?,?,?,37,?,4,?,lead session,?,?,?,?,in progress,
+2026-12-28,Four reviews: tracks and fields (2) and piles (2),review,gpt-6.2-sol,medium,4,10.4,0,0,23529,694130,0,7520066,?,?,?,?,?,,,,,useful findings in every round,rounds of 3.9 / 2.6 / 2.5 / 1.4 min
