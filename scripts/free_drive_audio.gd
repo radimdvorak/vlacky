@@ -74,6 +74,8 @@ var _knock_wait := 0.0
 var _chime_wait := 0.0
 var _pile_wait := 0.0
 var _pile_hits := 0
+## The level of the last hit, before the volume of the game sounds.
+var _pile_db := SILENT_DB
 ## The kind whose sounds were not asked for yet, and the worker making some.
 var _unprepared := ""
 var _task := -1
@@ -204,7 +206,9 @@ func _step_rustle(drive, delta: float, ambient: bool) -> void:
 func _step_piles(drive, delta: float, vehicle: bool, ambient: bool) -> void:
 	if drive.piles == null: return
 	_pile_wait = maxf(0.0, _pile_wait - delta)
-	if not ambient and pile.playing: pile.stop()
+	if pile.playing:
+		if ambient: pile.volume_db = _pile_db + _effects_db()
+		else: pile.stop()
 	var sound: StringName = PILE_SOUNDS.get(drive.piles.season, &"")
 	# Usually made with the engine; that one goes first.
 	if ambient and _task < 0 and (_running or not vehicle) and sound != &"" and not _streams.has(sound): _start_making([sound])
@@ -213,7 +217,8 @@ func _step_piles(drive, delta: float, vehicle: bool, ambient: bool) -> void:
 	if not hit or not ambient or _pile_wait > 0.0 or not _streams.has(sound): return
 	_pile_wait = PILE_GAP_SECONDS
 	pile.stream = _streams[sound]
-	pile.volume_db = PILE_DB[sound] + PILE_CREEP_DB * (1.0 - sqrt(drive.piles.last_force)) + _effects_db()
+	_pile_db = PILE_DB[sound] + PILE_CREEP_DB * (1.0 - sqrt(drive.piles.last_force))
+	pile.volume_db = _pile_db + _effects_db()
 	pile.play()
 
 

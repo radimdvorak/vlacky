@@ -111,7 +111,7 @@ func step(delta: float, for_season: String, generation: int, vehicle: Node2D = n
 		_generation = generation
 		clear()
 	if _check and not editing: _compare()
-	if delta <= 0.0 or (vehicle == null and count == 0): return
+	if delta <= 0.0 or not Art.LOOKS.has(season) or (vehicle == null and count == 0): return
 	clock += delta
 	for pile in piles:
 		if pile.state != NONE:
@@ -119,7 +119,7 @@ func step(delta: float, for_season: String, generation: int, vehicle: Node2D = n
 		elif vehicle != null: pile.wait -= delta
 	_parked = 0.0 if vehicle != null else _parked + delta
 	_look -= delta
-	if _look > 0.0 or not Art.LOOKS.has(season): return
+	if _look > 0.0: return
 	_look = LOOK_SECONDS
 	_let_go(vehicle)
 	if vehicle != null: _fill(vehicle)
@@ -171,16 +171,19 @@ func place(at: Vector2, radius: float) -> Pile:
 	return null
 
 
-## Whether the middle of a pile may be there: clear of water, roads, footpaths, rails,
-## buildings and yards, and of any other ground than meadow.
+## Whether everything within `clearance` of the middle is open meadow: no other ground in
+## the square around it, no water, road, footpath, rails, building or yard.
 func open_meadow(point: Vector2, clearance := CLEARANCE) -> bool:
 	if world == null: return true
-	var cells: Dictionary = world._landscape.cells
-	var banks: Array = world._streams.pond_banks()
-	for corner in [Vector2.ZERO, Vector2(-0.8, -0.8), Vector2(0.8, -0.8), Vector2(0.8, 0.8), Vector2(-0.8, 0.8)]:
-		var place: Vector2 = point + corner * clearance
-		if cells.get(Vector2i((place / world._landscape.CELL).floor()), "meadow") != "meadow": return false
-		if banks.any(func(pool): return Geometry2D.is_point_in_polygon(place, pool.bank)): return false
+	var area := Rect2(point, Vector2.ZERO).grow(clearance)
+	var low := Vector2i((area.position / world._landscape.CELL).floor())
+	var high := Vector2i((area.end / world._landscape.CELL).floor())
+	for x in range(low.x, high.x + 1):
+		for y in range(low.y, high.y + 1):
+			if world._landscape.cells.get(Vector2i(x, y), "meadow") != "meadow": return false
+	var square := PackedVector2Array([area.position, Vector2(area.end.x, area.position.y), area.end, Vector2(area.position.x, area.end.y)])
+	for pool in world._streams.pond_banks():
+		if pool.bounds.intersects(area) and not Geometry2D.intersect_polygons(pool.bank, square).is_empty(): return false
 	return world._landscape.decoration_clear(point, clearance)
 
 
@@ -221,7 +224,9 @@ func _fill(vehicle: Node2D) -> void:
 		return # One try a time.
 
 
+## The footprint is the pile itself, always inside the CLEARANCE it was placed with, so
+## only an edit close to it can take it away.
 func _compare() -> void:
 	_check = false
 	for pile in piles:
-		if pile.state != NONE and not open_meadow(pile.at, pile.radius - 8.0): _remove(pile)
+		if pile.state != NONE and not open_meadow(pile.at, pile.radius): _remove(pile)

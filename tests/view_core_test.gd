@@ -1774,18 +1774,24 @@ func _drive_pile_view_checks() -> void:
 			view.sync(1.0 / 60.0)
 		_check(batch.writes == writes, "Standing piles write nothing (%s)" % season)
 		piles.drive(Vector2(480, 300), 0.0, 80.0, false)
+		# The poses the batch writes; the dummy renderer of a headless run keeps none.
+		var poses := func() -> Array: return art.pieces(season).map(func(piece): return batch.pose(piece, season, season == "winter", pile, piles.age(pile), 0.05, batch.LYING))
+		var start: Array = poses.call()
+		var highest: Array = start.map(func(at): return at.origin.y)
 		var upright := true
-		var over := 0.0
 		for i in 60:
 			piles.step(1.0 / 60.0, season, state.generation, _world)
 			view.sync(1.0 / 60.0)
-			if DisplayServer.get_name() == "headless": continue
+			var now: Array = poses.call()
 			for bit in art.PIECES:
-				var at: Transform3D = batch.bits.multimesh.get_instance_transform(bit)
+				var at: Transform3D = now[bit]
 				upright = upright and absf(at.basis.y.x) + absf(at.basis.y.z) < 0.0001 and at.basis.y.y > 0.0
-				over = maxf(over, at.origin.y)
+				highest[bit] = maxf(highest[bit], at.origin.y)
 		_check(batch.writes >= writes + 60 and upright, "A burst is written while it flies, lit from above like the ground (%s)" % season)
+		_check(range(art.PIECES).all(func(bit): return highest[bit] > start[bit].origin.y + 0.05) and highest.max() > 0.6, "Every piece rises, the highest over the car (%s, %.2f m)" % [season, highest.max()])
 		piles.step(art.flight(season, pile.force) + 1.0, season, state.generation, _world)
+		var rest: Array = poses.call()
+		_check(rest.all(func(at): return at.origin.y > 0.0 and at.origin.y < 0.02) and rest.map(func(at): return at.origin.x).max() > 11.0, "Then they lie on the ground, scattered along the drive (%s)" % season)
 		view.sync(1.0 / 60.0)
 		view.sync(1.0 / 60.0)
 		writes = batch.writes

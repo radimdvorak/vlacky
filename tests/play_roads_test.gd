@@ -10016,6 +10016,16 @@ func _piles_places() -> void:
 			["a footpath", Vector2(1500, 900)], ["a lake", Vector2(1500, 1350)], ["a shore", Vector2(1300, 1350)], ["a stream", Vector2(2000, 1200)], ["a field", Vector2(400, 1580)], ["the edge of a field", Vector2(215, 1580)], ["a forest", Vector2(400, 840)], ["a building", Vector2(2500, 900)]]:
 		_check(not piles.open_meadow(spot[1]), "No pile on %s" % spot[0])
 	_check(piles.open_meadow(Vector2(1500, 700)) and piles.open_meadow(Vector2(50000, -40000)), "Open meadow takes one, also far beyond the layout")
+	# A single cell of a field, reached only between the corners and the middle of the pile.
+	var beside := Vector2(-5, 24)
+	var free: bool = piles.open_meadow(beside)
+	_world._landscape.cells[Vector2i.ZERO] = "field"
+	_check(free and not piles.open_meadow(beside) and not piles.open_meadow(beside, 18.0) and piles.open_meadow(Vector2(-41, 24)), "No pile reaches into a single cell of a field")
+	_world._landscape.cells.erase(Vector2i.ZERO)
+	_world._streams.pools = [Vector2(2000, 1500)]
+	var bank: Rect2 = _world._streams.pond_banks()[0].bounds
+	_check(not piles.open_meadow(Vector2(2000, 1500)) and not piles.open_meadow(Vector2(bank.end.x + 30.0, 1500)) and piles.open_meadow(Vector2(bank.end.x + 80.0, 1500)), "No pile on a pool or its bank")
+	_world._streams.pools = []
 	_check(_world.out_of_sight(_world._visible_world_rect().end + Vector2(300, 0), 25.0) and not _world.out_of_sight(_world._visible_world_rect().get_center(), 25.0) and not _world.out_of_sight(_world._visible_world_rect().get_center(), 25.0, 0.0), "On the map nothing appears in the picture, however far")
 	_place_driven(_world._free_drive, Vector2(1500, 700), 0.0)
 	var seen := {}
@@ -10023,12 +10033,17 @@ func _piles_places() -> void:
 	var most := 0
 	var first := -1.0
 	var in_reach := true
+	var lasting := true
 	for round in 1600:
 		# The map looks at the car, so a good part of the reach is in the picture.
 		_world._camera.position = car.position - _world.get_viewport_rect().size * 0.5 / _world._camera.zoom
 		_world._camera.force_update_scroll()
 		in_reach = in_reach and _world._visible_world_rect().grow(-piles.NEAREST).has_point(car.position)
 		_pile_steps(car, 0.25)
+		var there: int = piles.count
+		piles.recheck()
+		piles.step(0.0, piles.season, _world.world_state.generation, car)
+		lasting = lasting and piles.count == there
 		most = maxi(most, piles.count)
 		for pile in _whole_piles():
 			if seen.has(pile.at): continue
@@ -10043,10 +10058,13 @@ func _piles_places() -> void:
 			piles.clear()
 			car.position = Vector2(400 + (round * 97) % 2600, 600 + (round * 61) % 1200)
 	_check(in_reach and seen.size() > 60 and good, "Every pile that appears lies free on the meadow and out of sight (%d)" % seen.size())
+	_check(lasting, "None of them is taken away by an edit elsewhere")
 	_check(most == piles.MOST and most <= 5 and first >= piles.FIRST_SECONDS, "There are never more than %d, the first one after a moment (%.1f s)" % [most, first])
 	piles.clear()
 	_pile_steps(car, 60.0, "spring")
-	_check(piles.is_empty(), "Nothing appears in spring")
+	var spring: float = piles.clock
+	_pile_steps(car, 1.0, "spring")
+	_check(piles.is_empty() and piles.clock == spring, "Nothing appears in spring, and nothing is counted")
 	for season in ["summer", "winter"]:
 		_pile_steps(car, 60.0, season)
 		_check(piles.count > 0, "Piles appear in %s" % season)
@@ -10187,6 +10205,17 @@ func _piles_lifetime() -> void:
 	_check(piles.count == 3, "While the finger draws nothing changes yet")
 	piles.step(0.0, "autumn", generation)
 	_check(piles.count == 1 and _whole_piles().size() == 1 and _whole_piles()[0].at == Vector2(1300, 800), "A road built over a pile and a field over a rest take them away, also in a pause")
+	# The pile reaches from y 780 to 820, the cell begins at 816, the other one at x 1344.
+	_world._landscape.cells[Vector2i(28, 16)] = "field"
+	_world.invalidate_free_drive_obstacles()
+	piles.step(0.0, "autumn", generation)
+	_check(piles.count == 1, "A field beside a pile leaves it")
+	_world._landscape.cells[Vector2i(27, 17)] = "field"
+	_world.invalidate_free_drive_obstacles()
+	piles.step(0.0, "autumn", generation)
+	_check(piles.is_empty(), "A field under its edge takes it away")
+	for cell in [Vector2i(28, 16), Vector2i(27, 17)]: _world._landscape.cells.erase(cell)
+	piles.place(Vector2(1300, 800), 20.0)
 	piles.step(0.0, "winter", generation)
 	_check(piles.is_empty(), "Another season takes them away")
 	piles.place(Vector2(1300, 800), 20.0)
@@ -10275,10 +10304,16 @@ func _piles_sounds() -> void:
 	_check(not sound.pile.playing, "And nothing comes after it")
 	var bus := AudioServer.get_bus_index(&"SFX")
 	var level := AudioServer.get_bus_volume_db(bus)
-	AudioServer.set_bus_volume_db(bus, level - 6.0)
 	hit.call(80.0)
 	tick.call(1)
-	_check(sound.pile.playing and sound.pile.volume_db <= loud - 5.0, "A lower Herní zvuky lowers it")
+	var full: float = sound.pile.volume_db
+	AudioServer.set_bus_volume_db(bus, level - 6.0)
+	tick.call(1)
+	_check(sound.pile.playing and full > loud - 0.1 and sound.pile.volume_db <= loud - 5.0, "A lower Herní zvuky lowers it, also while it sounds")
+	tick.call(40)
+	hit.call(80.0)
+	tick.call(1)
+	_check(sound.pile.playing and sound.pile.volume_db <= loud - 5.0, "And the next one")
 	AudioServer.set_bus_volume_db(bus, level)
 	_world.request_free_drive_stop()
 	tick.call(1)

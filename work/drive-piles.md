@@ -17,6 +17,8 @@ when), `scripts/drive_pile_art.gd` (look and flight), `scripts/drive_piles_2d.gd
 - The batches are drawn unseen for a few frames after a rebuild, ready for the first hit.
 - No levels of detail and no cast shadow: at most five piles, 84 pieces each.
 - Parked vehicles, crates and figures on a meadow are not avoided; a rare overlap is only a look.
+- In 3D a pile more than 25 m away may grow in within the picture; it is small there and takes 3 s.
+- A vehicle put back on the ground by a recovery bursts a pile it lands on like any other hit.
 
 ## Measurement on Galaxy Tab A7
 

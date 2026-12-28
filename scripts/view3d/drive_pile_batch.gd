@@ -167,20 +167,22 @@ func _write_burst(slot: int, pile: Piles.Pile, age: float, share: float) -> void
 	var table := Art.pieces(_season)
 	var round := _season == "winter"
 	for i in Art.PIECES:
-		var piece := table[i]
-		var done := Art.progress(piece, _season, pile.force, age)
-		var place := Art.place(piece, _season, pile, done)
-		var bit := maxf(piece.size * SCALE * Art.kept(i, share), 0.00001)
-		var at := Vector3((pile.at.x + place.x) * SCALE, place.y * SCALE + LYING + i * 0.00004, (pile.at.y + place.z) * SCALE)
-		if round:
-			bits.multimesh.set_instance_transform(slot * Art.PIECES + i, Transform3D(Basis.from_scale(Vector3.ONE * bit), at))
-			continue
-		var left := 1.0 - done
-		var long := Vector2.from_angle(piece.yaw + piece.spin * 0.25 * left)
-		var tilt := piece.spin * left
-		var flat := cos(tilt) * bit
-		bits.multimesh.set_instance_transform(slot * Art.PIECES + i, Transform3D(Basis(
-			Vector3(-long.y, 0.0, long.x) * bit, Vector3(0, bit, 0), Vector3(long.x * flat, sin(tilt) * bit, long.y * flat)), at))
+		var bit := table[i].size * SCALE * (Art.kept(i, share) if share < 1.0 else 1.0)
+		bits.multimesh.set_instance_transform(slot * Art.PIECES + i, pose(table[i], _season, round, pile, age, maxf(bit, 0.00001), LYING + i * 0.00004))
+
+
+## Where and how one piece of a burst pile is, in the air or `lying` above the ground;
+## `bit` is its size.
+static func pose(piece: Art.Piece, season: String, round: bool, pile: Piles.Pile, age: float, bit: float, lying: float) -> Transform3D:
+	var done := Art.progress(piece, season, pile.force, age)
+	var place := Art.place(piece, season, pile, done)
+	var at := Vector3((pile.at.x + place.x) * SCALE, place.y * SCALE + lying, (pile.at.y + place.z) * SCALE)
+	if round: return Transform3D(Basis.from_scale(Vector3.ONE * bit), at)
+	var left := 1.0 - done
+	var long := Vector2.from_angle(piece.yaw + piece.spin * 0.25 * left)
+	var tilt := piece.spin * left
+	var flat := cos(tilt) * bit
+	return Transform3D(Basis(Vector3(-long.y, 0.0, long.x) * bit, Vector3(0, bit, 0), Vector3(long.x * flat, sin(tilt) * bit, long.y * flat)), at)
 
 
 # --- Meshes ---------------------------------------------------------------------

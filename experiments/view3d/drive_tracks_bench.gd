@@ -72,6 +72,10 @@ class TimedPiles extends Piles:
 		Parts.spent.piles += Time.get_ticks_usec() - from
 		return force
 
+## For the other profiles: none ever appears, so none is hit or drawn either.
+class NoPiles extends Piles:
+	func step(_delta: float, _season: String, _generation: int, _vehicle: Node2D = null, _editing := false) -> void: pass
+
 class TimedBatch extends PileBatch:
 	func sync(piles: Piles, season: String) -> void:
 		var from := Time.get_ticks_usec()
@@ -196,18 +200,18 @@ func _install() -> void:
 	_view.drive_ribbon = TimedRibbon.new()
 	_view.add_child(_view.drive_ribbon)
 	_view._drive_crops = TimedCrops.new()
-	if profile_label != "drive_piles":
-		_drive.piles = null
-		return
-	_piles = TimedPiles.new()
-	_piles.world = _world
+	var model: Piles = TimedPiles.new() if profile_label == "drive_piles" else NoPiles.new()
+	model.world = _world
+	_world._drive_piles = model
+	_world._drive_piles_2d.piles = model
+	_world.world_state.drive_piles = model
+	_drive.piles = model
+	if profile_label != "drive_piles": return
+	_piles = model
 	_piles.rng.seed = 7
-	_world._drive_piles = _piles
-	_world._drive_piles_2d.piles = _piles
 	_view.drive_piles.queue_free()
 	_view.drive_piles = TimedBatch.new()
 	_view.add_child(_view.drive_piles)
-	_world.world_state.drive_piles = _piles
 
 
 ## Loops that wander over the whole place.
