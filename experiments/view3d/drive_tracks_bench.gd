@@ -280,7 +280,7 @@ func _fresh_atlas() -> void:
 
 ## The keys of everything made on first use and kept: 2D pictures and 3D models.
 func _kept_keys() -> Dictionary:
-	return {"atlas": _world.get_meta("vehicle_atlas")._slots, "lod": _view.model_lod.templates, "shapes": _view.model_lod.shapes, "animals": _view.model_lod.animal_templates, "models": _view._model_meshes, "looks": _view._templates}
+	return {"atlas": _world.get_meta("vehicle_atlas")._slots, "lod": _view.model_lod.templates, "shapes": _view.model_lod.shapes, "animals": _view.model_lod.animal_templates, "models": _view._model_meshes, "looks": _view._templates, "clouds": _view._wish_slots}
 
 
 ## What a frame made on first use, or nothing. `sizes` keeps the counts between the frames.
@@ -545,7 +545,7 @@ func _case(scene: String, camera: String, variant: String, ahead: float, seconds
 			var split := _phases(update_from)
 			splits.append(["first", "game", "view", "last", "flush", "sheet", "paint"].map(func(part): return snappedf(split.get(part, 0.0), 0.01)))
 			var made := _first_uses(sizes)
-			if not made.is_empty() or ms >= HITCH_MS or Phases.sheet_us > 0 or _piles.hits != hits:
+			if not made.is_empty() or ms >= HITCH_MS or Phases.sheet_us > 0 or split.flush > 5.0 or _piles.hits != hits:
 				var nodes: Array = Phases.added.filter(func(node): return is_instance_valid(node)).map(func(node): return "%s %s < %s" % [node.get_class(), node.get_script().resource_path.get_file() if node.get_script() != null else "", node.get_parent().name if node.get_parent() != null else ""])
 				first_uses.append({"index": goals.size(), "t": (now - started) / 1000000.0, "ms": ms, "made": made, "kept": _world.get_meta("vehicle_atlas")._slots.size(), "split": split, "pictures_us": Phases.pictures, "draws": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), "hit": _piles.hits != hits, "nodes": nodes})
 			Phases.reset()
