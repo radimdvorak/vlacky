@@ -33,7 +33,8 @@ extends "res://experiments/view3d/comparison.gd"
 ## the road, a stop under the roof and on, once with every vehicle muddy and the driven one
 ## washed (`wash`), once with all of them clean (`clean`) and the same stop; from the cab, into
 ## which the game moves the camera by itself, and from behind, as a child may choose it. The
-## first wash of the world is again a case of its own (`cold`), and details go to files.
+## first wash of the world is again a case of its own (`cold`), starting clean and dirtying
+## all vehicles after settling so the first mud is measured too, and details go to files.
 ## `stress` measures the field only; `regular` also the full buffer and the way from the
 ## map to 3D with it. A discarded case comes first.
 const Tracks := preload("res://scripts/drive_tracks.gd")
@@ -78,6 +79,7 @@ const WASH_PLACES := [Vector2(1500, 440), Vector2(1400, 440), Vector2(1600, 440)
 const WASH_ROUTE := [Vector2(-360, -35), Vector2(-85, -35), Vector2(-30, -3), Vector2(30, -3), Vector2(105, -35), Vector2(420, -35)]
 const WASH_STAND_SECONDS := 10.0
 const WASH_AFTER_SECONDS := 3.0
+const WASH_MUD_FRAME := 30
 const WASH_PARTS := ["cruise", "stand", "after"]
 ## A moment is judged by this many frames after it, against the ones around them.
 const MOMENT_FRAMES := 10
@@ -381,6 +383,7 @@ func _run_wash(results: Array) -> Dictionary:
 
 ## One drive to the station, the stop under its roof and a little of the way on.
 func _wash_case(station: Node2D, variant: String, camera: String, stop: int, repeat: int) -> Dictionary:
+	var cold := variant == "cold"
 	var dirty := variant != "clean"
 	_experiment.controller.set_mode(2, _car.get_instance_id())
 	if not _world.request_free_drive_start(_car.get_instance_id()):
@@ -392,7 +395,7 @@ func _wash_case(station: Node2D, variant: String, camera: String, stop: int, rep
 	_car.support_road = -1
 	_drive.support = null
 	for car in _world._cars:
-		car.mud = 1.0 if dirty else 0.0
+		car.mud = 1.0 if dirty and not cold else 0.0
 		car.foam = 0.0
 		car.shine = 0.0
 	await _wipe()
@@ -433,6 +436,9 @@ func _wash_case(station: Node2D, variant: String, camera: String, stop: int, rep
 			_drive.clear_inputs()
 			_drive.brake_held = _drive.drive_speed > 0.5
 		if camera == "behind" and _world._wash_cab: _world.set_chase_camera(true)
+		if cold and not moments.has("mud") and times.size() >= WASH_MUD_FRAME:
+			for car in _world._cars: car.mud = 1.0
+			moments.mud = times.size()
 		for name in Parts.spent: Parts.spent[name] = 0
 		var at := _car.position
 		var cars: Array = _world._cars.map(func(car): return car.position)
@@ -496,6 +502,9 @@ func _wash_case(station: Node2D, variant: String, camera: String, stop: int, rep
 		# The longest of its first frames, the median and the longest of those around.
 		if not around.is_empty(): details.moments[name] = [snappedf(times.slice(from, from + MOMENT_FRAMES).max(), 0.1), snappedf(around[around.size() / 2], 0.1), snappedf(around[-1], 0.1)]
 	line.parts = details.parts
+	if cold:
+		if details.moments.has("mud"): line.first_mud_ms = details.moments.mud[0]
+		if details.moments.has("foam"): line.first_foam_ms = details.moments.foam[0]
 	_save_file("%s_%s_%d" % [camera, variant, repeat], details)
 	return _report("road", camera, variant, repeat, times, line, {"driven": snappedf(driven, 0.1), "car_distance_world": snappedf(traffic, 0.1), "train_distance_world": snappedf(trains, 0.1), "draw_calls_mean": snappedf(draws / times.size(), 0.1), "primitives_mean": roundi(primitives / times.size())})
 
