@@ -4,6 +4,12 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+Vlak, který jezdí sám, si na rozvětvení střídá strany. Ve 3D teď zlaté kolejnice ukazují nastavený směr výhybky a v kabině můžeš směr vybrat šipkami i u vlaku.
+
+- Vlak s automatickou jízdou si na rozvětvení sám přestaví výhybku opačně, než jel naposledy – jednou jede rovně a příště odbočí. Když výhybku přestavíš sám, platí tvoje nastavení pro nejbližší průjezd.
+- Nastavený směr výhybky je ve 3D vidět na zlatých kolejnicích, z nadhledu i z kabiny, ve všech ročních obdobích i v noci.
+- Před rozvětvením se u sledovaného vlaku objeví velké šipky „Kam pojedeme?“ jako u aut. Ťuknutím na šipku výhybku nastavíš tam, kam chceš jet – i u vlaku, který zrovna nejezdí sám.
+
 ## [0.55.0] – 2026-12-28
 
 Svez autem postavičku, která na tebe u silnice zamává. Cestu k cíli ti ve 3D ukáže velká žlutá šipka.

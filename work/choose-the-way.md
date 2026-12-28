@@ -165,3 +165,33 @@ wish); nine or more exits on a very low window may overlap.
   switch and a U-turn, wording); all fixed with tests.
 - Not done: Android devices, trying it with the child.
 - A road edit renumbers the junctions, so the first arrows after it may wait out the gap once.
+
+## 9. Trains at switches (2026-12-28)
+
+The same arrows now also serve a followed train at a railway switch, under the same
+offer contract (`node`, `from`, `distance`, `seconds`, `locked`, `chosen`, `intended`,
+`exits`):
+
+- `RailNetwork.switch_ahead()` is the one shared query (also used by the automatic
+  alternation below): the next real switch entered from the stem, measured from the
+  leading vehicle, passing plain joints and switches entered from a branch, with a
+  look-ahead of `max(300, 4 s · MAX_SPEED · speed_scale)`.
+- `RailNetwork.train_way()` maps it onto the contract: `from` is the entry port (0, the
+  stem), `exits` are the switch ports 1/2 sorted left to right by angle, taken where the
+  routes have visibly parted (the tangents at the junction are nearly equal). No offer
+  while another train is nearer to that stem; `locked` once the network would refuse.
+  `intended` is where the train will go as things stand (the automatic alternation
+  included when it will flip); `chosen` is the selected route when the child set it by
+  hand since the last stem passage, else -1.
+- `RailNetwork.choose_train_way()` validates against a fresh offer. A real change sets
+  `selected` + `by_hand`, clicks, and commits the manual-toggle Undo frame through
+  `Main.request_vehicle_way()`; confirming the shown route only notes `by_hand` (no Undo
+  step, no save). Road vehicles are unchanged.
+- The switch setting is also visible in 3D as gold rails (`WorldView._switch_routes`):
+  live meshes outside the rebuild signature, crossfaded by the junction blade position.
+
+The automatic alternation itself (a self-driving train flips the switch to the other
+route than the last stem passage took, the child's own setting winning for the next
+passage) is a train behaviour, not an arrow feature; see `ARCHITECTURE.md`
+("Train switches"). Trains covered here: every followed train, also without
+`auto_drive`; turning the train round by the cab button refreshes the offer.

@@ -49,6 +49,9 @@ var auto_drive := false
 ## Waiting at the end of the track for the automatic restart.
 var _end_waiting := false
 var _puff_timer := 0.0
+## Throttle of the automatic switch query (the network query itself is
+## the shared one the 3D arrows use; this train asks about 10x/s).
+var _switch_clock := 0.0
 var _length := 0.0
 var _min_head := 0.0
 var _max_head := 0.0
@@ -393,6 +396,7 @@ func _run_process(delta: float) -> void:
 	if stopped:
 		if is_instance_valid(_waiting_station): _sync_station_mode()
 		if _departure_remaining >= 0.0 and (is_instance_valid(_waiting_station) or _end_waiting):
+			_maybe_flip_switch(delta)
 			_departure_remaining = maxf(0.0, _departure_remaining - delta)
 			_wait_indicator.queue_redraw()
 			if _departure_remaining <= 0.0:
@@ -419,6 +423,7 @@ func _run_process(delta: float) -> void:
 			set_stopped(true)
 			_place_cars()
 			return
+	_maybe_flip_switch(delta)
 	var station_distance := _distance_to_station()
 	if station_distance >= 0.0:
 		_speed = minf(_speed, sqrt(2.0 * ACCEL * station_distance) + 8.0)
@@ -510,6 +515,17 @@ func _drive_garage(delta: float) -> void:
 	if remaining < INF: _speed = minf(_speed, sqrt(2.0 * ACCEL * maxf(remaining, 0.0)) + 8.0)
 	_head += _dir * minf(_speed * delta, maxf(remaining, 0.0) if remaining < INF else INF)
 	_place_cars()
+
+
+## Throttled automatic switch flip (see RailNetwork.auto_flip_for):
+## only a self-driving train, running or in its automatic timed wait,
+## asks the network about 10x/s instead of scanning every frame.
+func _maybe_flip_switch(delta: float) -> void:
+	_switch_clock -= delta
+	if _switch_clock > 0.0: return
+	_switch_clock = 0.1
+	if network != null and auto_drive:
+		network.auto_flip_for(self)
 
 
 func _gate_ahead() -> Dictionary:

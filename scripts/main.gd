@@ -8873,19 +8873,32 @@ func request_vehicle_turn(vehicle_id: int) -> bool:
 	return false
 
 
-## The exits offered to a road vehicle driving by itself at the junction ahead (see
-## RoadTraffic.way_ahead), or {}.
+## The exits offered to a vehicle driving by itself at the junction ahead: a road
+## vehicle at a road junction (see RoadTraffic.way_ahead), or a train at the next
+## switch entered from its stem (see RailNetwork.train_way), or {}.
 func vehicle_way(vehicle_id: int) -> Dictionary:
 	for car in world_state.road_cars:
 		if car.get_instance_id() == vehicle_id: return _traffic.way_ahead(car)
+	for train in world_state.trains:
+		if not train.cars.is_empty() and train.cars[0].get_instance_id() == vehicle_id: return _network.train_way(train)
 	return {}
 
 
-## Wishes for one of the exits `vehicle_way` offers on the approach `from`; false once it
-## is no longer on offer.
+## Chooses one of the exits `vehicle_way` offers on the approach `from`; false once it
+## is no longer on offer. For a train a real change of the switch route is a manual
+## toggle (Undo step and save, like the 2D tap); confirming the route the switch
+## already shows only notes the child's setting and makes no Undo step.
 func request_vehicle_way(vehicle_id: int, node: int, from: int, exit: int) -> bool:
 	for car in world_state.road_cars:
 		if car.get_instance_id() == vehicle_id: return _traffic.choose_way(car, node, from, exit)
+	for train in world_state.trains:
+		if train.cars.is_empty() or train.cars[0].get_instance_id() != vehicle_id: continue
+		if _active_index != -1 or simulation_paused or train.editing: return false
+		_action_before = _capture_history_state() if record_object_history else {}
+		var result: int = _network.choose_train_way(train, node, from, exit)
+		if result == 1: _commit_object_action()
+		_action_before = {}
+		return result >= 0
 	return false
 
 

@@ -349,6 +349,12 @@ class SwitchData extends RefCounted:
 	var selected := 1
 	var direction := Vector2.RIGHT
 	var active := true
+	## Static port geometry for the 3D route highlight, one
+	## {"track_id", "offset", "direction"} per junction port. The live
+	## blade position (0 = straight shown, 1 = branch) rides along for
+	## the sync but stays out of the rebuild signature, like `selected`.
+	var ports: Array = []
+	var shown := -1.0
 
 
 class Geometry extends RefCounted:
@@ -439,7 +445,7 @@ func read_geometry() -> Geometry:
 		if not is_instance_valid(feature) or not feature.is_visible_in_tree(): continue
 		result.features.append(_feature(feature))
 		if feature.kind == "garden": result.gardens[feature.get_instance_id()] = feature.growth.duplicate()
-	result.switches = read_switches()
+	result.switches = read_switches(true)
 	return result
 
 
@@ -576,14 +582,16 @@ func read_heading_ahead(id: int, seconds: float) -> float:
 	return NAN
 
 
-func read_switches() -> Array[SwitchData]:
+## Live switch records for the view sync. The static port geometry is
+## built only for a geometry read (rebuild/signature), never per frame.
+func read_switches(with_ports := false) -> Array[SwitchData]:
 	Probe.begin("state.read_switches")
-	var result: Array[SwitchData] = read_switches_run()
+	var result: Array[SwitchData] = read_switches_run(with_ports)
 	Probe.end()
 	return result
 
 
-func read_switches_run() -> Array[SwitchData]:
+func read_switches_run(with_ports := false) -> Array[SwitchData]:
 	var result: Array[SwitchData] = []
 	result.resize(switches.size())
 	for index in switches.size():
@@ -593,6 +601,11 @@ func read_switches_run() -> Array[SwitchData]:
 		record.position = junction.global_position
 		record.active = junction.active
 		record.selected = junction.selected
+		record.shown = junction.shown
+		if with_ports:
+			for port in junction.ports:
+				var port_track = port.get("track")
+				record.ports.append({"track_id": port_track.get_instance_id() if is_instance_valid(port_track) else 0, "offset": float(port.get("offset", 0.0)), "direction": float(port.get("direction", 1.0))})
 		if junction.selected >= 0 and junction.selected < junction.ports.size():
 			record.direction = junction.ports[junction.selected].tangent
 		if not junction.ports.is_empty() and is_instance_valid(junction.ports[0].track):

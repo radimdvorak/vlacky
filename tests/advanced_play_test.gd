@@ -60,7 +60,7 @@ func _run() -> void:
 		_characters_and_menu, _world_upload, _upload_probe, _upload_probe_profile, _hand_mode, _selection_timeout, _hand_carry_camera, _sound_and_music, _sky_voice,
 		_music_catalog, _seasonal_music, _music_playlists, _music_transitions, _music_loader, _music_widget, _audio_settings_panel, _audio_panel_narrow,
 		_menu_touch_scroll, _train_in_hand, _train_transfer_safety, _train_capacity, _switch_motion_refresh, _short_network_approach, _pause_play,
-		_switch_join_undo, _switch_end_reversal, _branch_network, _living_world, _traffic_regressions, _world_reset, _day_controls, _sky_panel_checks
+		_switch_join_undo, _switch_end_reversal, _branch_network, _living_world, _traffic_regressions, _world_reset, _train_switch_choices, _day_controls, _sky_panel_checks
 	]
 	if "--smoke" in OS.get_cmdline_user_args():
 		scenarios = [_multiple_stations, _consists_and_people, _branch_network, _world_reset]
@@ -2825,6 +2825,317 @@ func _branch_network() -> void:
 	_check(Main.WorldStore.validate(Main.WorldStore.capture(_world)), "Detached switch ports remain valid for saving after rail erasing")
 	_world._undo_last_track()
 	_check(junction.active and stem in _world._tracks, "Undo track erase reconnects original graph ports")
+
+
+## A stem from the west with one real switch at x=800 (offset 600) and a
+## branch bending up (mirror=false, a left turn heading east) or down
+## (mirror=true, a right turn), and one train parked at the stem start.
+## The train's process is off; scenarios step it by hand.
+func _train_way_world(mirror: bool) -> Dictionary:
+	await _fresh()
+	_stroke([Vector2(200, 430), Vector2(1150, 430)])
+	var stem = _world._tracks[0]
+	_tool(Action.TRACK)
+	if mirror:
+		_stroke([Vector2(800, 430), Vector2(950, 560), Vector2(1150, 660)])
+	else:
+		_stroke([Vector2(800, 430), Vector2(950, 300), Vector2(1150, 200)])
+	var branch = _world._tracks[1]
+	var junction = _world._switches[0]
+	_tool(Action.TRAIN)
+	_stroke([Vector2(330, 430)])
+	var train = _world._trains[0]
+	train.set_process(false)
+	Support.settle_animations(self)
+	_tool(Action.TRACK)
+	return {"stem": stem, "branch": branch, "junction": junction, "train": train}
+
+
+## Parks the train at the stem start (head offset 192, well before
+## the switch) and sets the switch scenario state directly.
+func _train_way_reset(parts: Dictionary, selected: int, last_taken: int, by_hand: bool, auto := true) -> void:
+	var train = parts.train
+	var junction = parts.junction
+	train.set_process(false)
+	train.auto_drive = auto
+	train.speed_scale = 1.0
+	train._route_choices.clear()
+	if train.track != parts.stem:
+		train.rebind_track(parts.stem, 192.0, false)
+	else:
+		train.park_at(192.0)
+	train._dir = 1.0
+	train._speed = 0.0
+	train._switch_clock = 0.0
+	junction.selected = selected
+	junction.last_taken = last_taken
+	junction.by_hand = by_hand
+	junction._process(1.0)
+
+
+func _drive_until(train, frames: int, condition: Callable) -> bool:
+	for i in frames:
+		train._process(1.0 / 60.0)
+		if condition.call(): return true
+	return condition.call()
+
+
+## The branch a train took, or 0 while it is still on the stem.
+func _took_branch(parts: Dictionary) -> int:
+	var train = parts.train
+	if train.track == parts.branch: return 2
+	return 1 if train._head > float(parts.junction.ports[0].offset) else 0
+
+
+func _train_switch_choices() -> void:
+	# Alternation over several passages of one self-driving train: the
+	# first passage (unknown memory) goes where the switch points, the
+	# next flips to the branch, the one after back to straight.
+	var parts: Dictionary = await _train_way_world(false)
+	var train = parts.train
+	var junction = parts.junction
+	var branch = parts.branch
+	_train_way_reset(parts, 1, 0, false, true)
+	train.honk()
+	var first: bool = _drive_until(train, 1800, func(): return _took_branch(parts) != 0)
+	_check(first and _took_branch(parts) == 1 and junction.last_taken == 1 and not junction.by_hand, "First stem passage keeps the setting and records it (took %d, last %d)" % [_took_branch(parts), junction.last_taken])
+	var second: bool = _drive_until(train, 9000, func(): return train.track == branch)
+	_check(second and junction.selected == 2 and junction.last_taken == 2, "Second stem passage flips to the branch by itself (selected %d)" % junction.selected)
+	var third: bool = _drive_until(train, 9000, func(): return train.track == parts.stem and train._head > 650.0)
+	_check(third and junction.selected == 1 and junction.last_taken == 1, "Third stem passage flips back to straight (selected %d)" % junction.selected)
+
+	# The child's setting wins for the nearest train, then alternation
+	# resumes: by_hand blocks the flip, the passage it forces clears
+	# by_hand, and the next passage alternates again.
+	_train_way_reset(parts, 1, 1, true, true)
+	train.honk()
+	var held: bool = _drive_until(train, 1800, func(): return _took_branch(parts) != 0)
+	_check(held and _took_branch(parts) == 1 and junction.selected == 1 and junction.last_taken == 1 and not junction.by_hand, "Child-set straight wins over the alternation (took %d)" % _took_branch(parts))
+	train._route_choices.clear()
+	train.park_at(192.0)
+	train._dir = 1.0
+	train._speed = 0.0
+	train._switch_clock = 0.0
+	train.honk()
+	var resumed: bool = _drive_until(train, 1800, func(): return _took_branch(parts) != 0)
+	_check(resumed and _took_branch(parts) == 2 and junction.last_taken == 2, "Alternation resumes after the child's passage (took %d)" % _took_branch(parts))
+
+	# A train without auto_drive never flips; a hand-stopped train does
+	# not flip either, but its automatic timed wait does.
+	_train_way_reset(parts, 1, 1, false, false)
+	train.honk()
+	var manual: bool = _drive_until(train, 1800, func(): return _took_branch(parts) != 0)
+	_check(manual and _took_branch(parts) == 1 and junction.selected == 1, "Train without auto_drive never flips the switch (took %d)" % _took_branch(parts))
+	_train_way_reset(parts, 1, 1, false, true)
+	train.honk()
+	train.set_stopped(true)
+	for i in 120: train._process(1.0 / 60.0)
+	_check(train.stopped and junction.selected == 1, "Hand-stopped auto train does not flip the switch")
+	train._end_waiting = true
+	train._departure_remaining = 10.0
+	train._switch_clock = 0.0
+	for i in 30: train._process(1.0 / 60.0)
+	_check(junction.selected == 2 and not junction.by_hand, "Timed-waiting auto train flips without a child setting (selected %d)" % junction.selected)
+
+	# Occupied switch: a second train standing at the junction locks it,
+	# so the approaching auto train leaves the setting alone.
+	_train_way_reset(parts, 1, 1, false, true)
+	_tool(Action.TRAIN)
+	_stroke([Vector2(1150, 200)])
+	_tool(Action.TRACK)
+	var blocker = _world._trains[-1]
+	blocker.set_process(false)
+	blocker.rebind_track(parts.stem, 600.0, false)
+	train.honk()
+	for i in 60: train._process(1.0 / 60.0)
+	_check(junction.selected == 1 and _world._network.locked(junction), "Occupied switch is not flipped by the approaching train")
+	blocker.set_stopped(true)
+	_world._trains.erase(blocker)
+	blocker.queue_free()
+
+	# Wagons first: the distance is measured from the leading wagon, so
+	# the flip still happens in time and the branch is taken.
+	_train_way_reset(parts, 1, 1, false, true)
+	train.restore_parked(0.0, -1.0, 1.0, Main.Train.CAR_SPACING)
+	train._switch_clock = 0.0
+	var lead_distance: float = _world._network.switch_ahead(train, 600.0).get("distance", -1.0)
+	var lead_expected: float = float(junction.ports[0].offset) - train.car_span()
+	_check(absf(lead_distance - lead_expected) < 2.0, "Wagons-first distance is measured from the leading wagon (got %.1f, want %.1f)" % [lead_distance, lead_expected])
+	train.honk()
+	var wagons_first: bool = _drive_until(train, 1800, func(): return train.track == branch)
+	_check(wagons_first and junction.selected == 2 and junction.last_taken == 2, "Wagons-first train flips and takes the branch")
+
+	# Entering from a branch is not a stem passage: no flip, no memory.
+	_train_way_reset(parts, 1, 2, true, true)
+	train.rebind_track(branch, 350.0, false)
+	train.turn_around()
+	train.honk()
+	var from_branch: bool = _drive_until(train, 1800, func(): return train.track == parts.stem and train._head < 550.0)
+	_check(from_branch and junction.selected == 1 and junction.last_taken == 2 and junction.by_hand, "Branch entry passes to the stem without flipping or recording (last %d)" % junction.last_taken)
+
+	# A plain joint (two ports) between the train and the switch is
+	# passed through: the query still finds the stem switch behind it.
+	parts = await _train_way_world(false)
+	train = parts.train
+	junction = parts.junction
+	branch = parts.branch
+	var joint = preload("res://scripts/rail_junction.gd").new()
+	joint.position = Vector2(500, 430)
+	joint.ports = [
+		{"track": parts.stem, "offset": 300.0, "direction": -1.0, "tangent": Vector2.LEFT, "origin": parts.stem},
+		{"track": parts.stem, "offset": 300.0, "direction": 1.0, "tangent": Vector2.RIGHT, "origin": parts.stem}]
+	_world.add_child(joint)
+	_world._switches.append(joint)
+	_world._network.refresh()
+	_train_way_reset(parts, 1, 1, false, true)
+	var joint_distance: float = _world._network.switch_ahead(train, 600.0).get("distance", -1.0)
+	train.honk()
+	var joint_passed: bool = _drive_until(train, 1800, func(): return train.track == branch)
+	_check(joint_passed and absf(joint_distance - (float(junction.ports[0].offset) - 192.0)) < 2.0 and junction.selected == 2, "Plain joint is passed and the switch behind it flips (distance %.1f)" % joint_distance)
+	_world._switches.erase(joint)
+	joint.queue_free()
+	_world._network.refresh()
+
+	# Two trains in a row: only the nearer one flips the switch (and is
+	# offered the arrows); the farther leaves it alone.
+	parts = await _train_way_world(false)
+	train = parts.train
+	junction = parts.junction
+	branch = parts.branch
+	_tool(Action.TRAIN)
+	_stroke([Vector2(1150, 200)])
+	_tool(Action.TRACK)
+	var near_train = _world._trains[-1]
+	near_train.set_process(false)
+	_train_way_reset(parts, 1, 1, false, true)
+	train.park_at(192.0)
+	near_train.auto_drive = true
+	near_train._route_choices.clear()
+	# Parked by hand onto the stem, 300 ahead of the far train's head:
+	# the two formations overlap on paper, but trains do not react to
+	# each other and only their distances to the switch matter here.
+	near_train.rebind_track(parts.stem, 280.0, false)
+	near_train._dir = 1.0
+	near_train._switch_clock = 0.0
+	train._switch_clock = 0.0
+	_check(_world.vehicle_way(train.cars[0].get_instance_id()).is_empty() and not _world.vehicle_way(near_train.cars[0].get_instance_id()).is_empty(), "Only the nearer train is offered the switch arrows")
+	train.honk()
+	near_train.honk()
+	for i in 30:
+		near_train._process(1.0 / 60.0)
+		train._process(1.0 / 60.0)
+	_check(junction.selected == 2, "Near train flips once; the far train does not flip it back (selected %d)" % junction.selected)
+
+	# A road crossing right behind the switch on the branch: the
+	# automatic flip happens while the switch is still far ahead, so
+	# the gates see the train coming on the branch in time.
+	parts = await _train_way_world(false)
+	train = parts.train
+	junction = parts.junction
+	branch = parts.branch
+	var branch_route: PackedVector2Array = junction._route(junction.ports[2], 140.0)
+	var crossing_point: Vector2 = junction.to_global(branch_route[-1])
+	var branch_dir: Vector2 = (branch_route[-1] - branch_route[-4]).normalized()
+	var road_dir: Vector2 = branch_dir.orthogonal()
+	_world._roads.replace([PackedVector2Array([crossing_point - road_dir * 140.0, crossing_point + road_dir * 140.0])])
+	_world._roads.prepare_network()
+	_world._traffic.adopt_network()
+	var crossing = null
+	for node in _world._roads._crossing_nodes:
+		if node.attached_track == branch: crossing = node
+	_train_way_reset(parts, 1, 1, false, true)
+	train.honk()
+	var flip_distance := -1.0
+	var gates_closed_ahead := false
+	var reached_branch := false
+	for i in 3600:
+		var before_selected: int = junction.selected
+		train._process(1.0 / 60.0)
+		if crossing != null: crossing._process(1.0 / 60.0)
+		if before_selected == 1 and junction.selected == 2 and flip_distance < 0.0:
+			# The train head has not crossed yet, so the switch
+			# distance at the flip is this far ahead of it.
+			flip_distance = float(junction.ports[0].offset) - train._head
+		if train.track == branch:
+			reached_branch = true
+			if crossing != null and crossing.barrier > 0.8 and train._head < crossing.dock_offset - 20.0:
+				gates_closed_ahead = true
+		if reached_branch and crossing != null and train._head > crossing.dock_offset + 120.0: break
+		if reached_branch and crossing == null: break
+	_check(crossing != null and flip_distance >= 260.0 and gates_closed_ahead, "Automatic flip ahead of the branch crossing closes its gates in time (flip at %.0f, barrier %.2f)" % [flip_distance, crossing.barrier if crossing != null else -1.0])
+
+	# Undo/Redo and save/load after automatic flips: the flip itself is
+	# no Undo step, a manual toggle after it undoes and redoes cleanly
+	# on the automatic route, and the save format gains no new field.
+	parts = await _train_way_world(false)
+	train = parts.train
+	junction = parts.junction
+	branch = parts.branch
+	_train_way_reset(parts, 1, 1, false, true)
+	var history_before: int = _world._history.size()
+	train.honk()
+	var flipped: bool = _drive_until(train, 600, func(): return junction.selected == 2)
+	_check(flipped and _world._history.size() == history_before, "Automatic flip makes no Undo step")
+	var took_branch: bool = _drive_until(train, 1800, func(): return train.track == branch and train._head > 340.0)
+	var saved := Main.WorldStore.capture(_world)
+	_check(took_branch and junction.last_taken == 2 and Main.WorldStore.validate(saved) and int(saved.get("version", -1)) == Main.WorldStore.VERSION, "World saves after automatic flips with the same format version")
+	_check(not (saved.switches[0] as Dictionary).has("last_taken") and not (saved.switches[0] as Dictionary).has("by_hand"), "No alternation memory is saved in the switch record")
+	await _fresh()
+	Main.WorldStore.restore(_world, saved)
+	train = _world._trains[0]
+	train.set_process(false)
+	junction = _world._switches[0]
+	_check(junction.selected == 2 and junction.last_taken == 0 and not junction.by_hand, "Reload restores the route with fresh alternation memory")
+	_check(_world.request_switch_toggle(junction.get_instance_id()) and junction.selected == 1 and junction.by_hand, "Manual toggle after reload sets by hand")
+	_world._undo_last_track()
+	_check(junction.selected == 2 and train.track.get_instance_id() == _world._switches[0].ports[2].track.get_instance_id(), "Undo returns to the automatic route without moving the train onto the other one")
+	_world._redo_last_action()
+	_check(junction.selected == 1, "Redo reapplies the manual toggle")
+
+	# The arrow offer for a train, in both mirror images: exits left to
+	# right by angle, the branch up is left (negative) heading east and
+	# the branch down is right (positive). A tap sets the switch by
+	# hand; confirming the glowing route makes no Undo step.
+	for mirror in [false, true]:
+		parts = await _train_way_world(mirror)
+		train = parts.train
+		junction = parts.junction
+		_train_way_reset(parts, 1, 0, false, false)
+		var loco_id: int = train.cars[0].get_instance_id()
+		var offer: Dictionary = _world.vehicle_way(loco_id)
+		var exits: Array = offer.get("exits", [])
+		var angles_ok: bool = exits.size() == 2 and float(exits[0]["angle"]) <= float(exits[1]["angle"])
+		var straight_angle := 99.0
+		var branch_angle := 99.0
+		for entry in exits:
+			if int(entry["exit"]) == 1: straight_angle = float(entry["angle"])
+			if int(entry["exit"]) == 2: branch_angle = float(entry["angle"])
+		var side_ok: bool = absf(straight_angle) < 0.35 and (branch_angle < -0.15 if not mirror else branch_angle > 0.15)
+		_check(not offer.is_empty() and int(offer.get("node", -1)) == junction.get_instance_id() and int(offer.get("from", -1)) == 0 and angles_ok and side_ok and int(offer.get("intended", -1)) == 1 and int(offer.get("chosen", -2)) == -1 and absf(float(offer.get("seconds", 0.0)) - float(offer.get("distance", 0.0)) / 150.0) < 0.01, "Train offer lists straight and the %s branch left to right (exits %s)" % ["right" if mirror else "left", str(exits)])
+		var history_at_offer: int = _world._history.size()
+		var node_id: int = junction.get_instance_id()
+		_check(_world.request_vehicle_way(loco_id, node_id, 0, 1) and junction.selected == 1 and junction.by_hand and _world._history.size() == history_at_offer, "Tapping the glowing straight arrow only notes the child's setting")
+		_check(_world.request_vehicle_way(loco_id, node_id, 0, 2) and junction.selected == 2 and junction.by_hand and _world._history.size() == history_at_offer + 1, "Tapping the branch arrow flips the switch with an Undo step")
+		var chosen_offer: Dictionary = _world.vehicle_way(loco_id)
+		_check(int(chosen_offer.get("chosen", -1)) == 2 and int(chosen_offer.get("intended", -1)) == 2, "After the tap the branch is chosen and intended")
+		_check(not _world.request_vehicle_way(loco_id, node_id, 1, 1) and not _world.request_vehicle_way(loco_id, node_id + 1, 0, 1), "Stale approach or junction choices are refused")
+		# The child's branch now wins over the alternation (which would
+		# want straight after a branch passage) until the passage.
+		junction.last_taken = 2
+		var held_offer: Dictionary = _world.vehicle_way(loco_id)
+		_check(int(held_offer.get("intended", -1)) == 2 and int(held_offer.get("chosen", -1)) == 2, "By-hand branch stays intended against the alternation")
+		# Locked: parked at the switch, a car stands within 80 units.
+		train.park_at(560.0)
+		var locked_offer: Dictionary = _world.vehicle_way(loco_id)
+		_check(not locked_offer.is_empty() and bool(locked_offer.get("locked", false)) and not _world.request_vehicle_way(loco_id, node_id, 0, 1) and junction.selected == 2, "Locked switch offers but refuses the choice")
+		train.park_at(192.0)
+		# Reversing the train refreshes the offer onto the other side:
+		# turned round at the stem start it now looks west, away from
+		# the switch, so nothing is offered until it turns back.
+		train.turn_around()
+		_check(_world.vehicle_way(loco_id).is_empty(), "After turning round no switch ahead is offered")
+		train.turn_around()
+		_check(not _world.vehicle_way(loco_id).is_empty(), "Turning back brings the offer back")
 
 
 ## Stem with an inner switch 114 px from one end: the long side is the stem

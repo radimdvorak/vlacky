@@ -20,6 +20,11 @@ var active := true:
 		active = value
 		RailNetwork.revision += 1
 var blocked := 0.0
+## Live, unsaved alternation memory (never in the world file): the route
+## the last train that entered from the stem took (0 = unknown yet), and
+## whether the child set the switch by hand since that passage.
+var last_taken := 0
+var by_hand := false
 ## 0 = straight shown, 1 = branch shown; follows `selected` so blades visibly slide.
 var shown := -1.0
 var _route_canvas  # BatchCanvas while the route overlay draws.
@@ -47,10 +52,35 @@ func is_switch() -> bool:
 	return ports.size() > 2
 
 
+## A manual flip (2D tap, switch command): the child's setting wins over
+## the automatic alternation until the next passage from the stem.
 func toggle() -> void:
+	by_hand = true
+	_flip()
+
+
+## The automatic alternation flip: the same click and sliding rails as a
+## tap, but it is not the child's setting, so `by_hand` stays untouched.
+func flip_auto() -> void:
+	_flip()
+
+
+func _flip() -> void:
 	selected = 2 if selected == 1 and is_switch() else 1
 	_click.play()
 	queue_redraw()
+
+
+## The child's choice of one route (the 3D arrows). Sets `by_hand` even
+## when the switch already points that way; returns true only when the
+## route really changed (click, and the caller makes an Undo step).
+func choose_route(route: int) -> bool:
+	by_hand = true
+	if route == selected or route not in [1, 2]: return false
+	selected = route
+	_click.play()
+	queue_redraw()
+	return true
 
 
 func _target() -> float:

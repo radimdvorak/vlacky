@@ -482,6 +482,18 @@ var walk_refreshes := 0
 ## Static meshes merge per square region of this many 3D units (~600 world units).
 const MERGE_REGION := 12.0
 var _switches: Dictionary = {}
+## Live gold route highlight per switch id (stem/straight/branch meshes
+## outside the static merge), driven by the junction's blade position.
+## Built on a rebuild; a changed route only reweights these meshes in
+## sync(), never the rebuild signature.
+var _switch_routes: Dictionary = {}
+## Gold of the selected route in 3D light (the 2D ROUTE_GOLD of
+## rail_junction.gd, a touch warmer for the lit material), how far it
+## reaches along each port (the 2D reach, the stem half of it), and
+## how far the small live meshes stay visible.
+const SWITCH_ROUTE_GOLD := Color("e8b73c")
+const SWITCH_ROUTE_REACH := 110.0
+const SWITCH_ROUTE_RANGE := 48.0
 ## Shared junction sign meshes by kind and season (sign_models.gd).
 var _sign_meshes: Dictionary = {}
 ## Shared traffic light meshes and materials (traffic_light_models.gd), the
@@ -775,6 +787,7 @@ func rebuild(state: State, cold := false) -> void:
 		child.queue_free()
 	field_crops.begin(self)
 	_switches.clear()
+	_switch_routes.clear()
 	_traffic_light_rig = {}
 	_synced_traffic_light_revision = -1
 	if is_instance_valid(service_bay_pad): service_bay_pad.queue_free()
@@ -933,6 +946,7 @@ func rebuild(state: State, cold := false) -> void:
 		box(marker, Vector3(0.7, 0.07, 0.11), Vector3(0.2, 0, 0), Color("e0ad2f"))
 		marker.set_meta("animated", true)
 		_switches[junction.id] = marker
+		_build_switch_route(junction)
 	_flush_surfaces()
 	_merge_static()
 	await _phase("merge")
@@ -2169,7 +2183,10 @@ static func signature(geometry: State.Geometry, crossings: Array, render_options
 		out.append([feature.id, feature.kind, feature.transform, feature.track_id, feature.offset, feature.half_length, feature.small, feature.creates_water, feature.automatic, feature.road_direction, feature.road_origin])
 		if feature.kind == "rocks": out.append([feature.variant, feature.stones])
 		if feature.kind == "pier": out.append(feature.flag)
-	for junction in geometry.switches: out.append([junction.id, junction.position, junction.direction, junction.active])
+	# The stem tangent and the port geometry are static; the selected
+	# route (and its tangent) and the blade position are live and stay
+	# out, so flipping a switch never rebuilds the world.
+	for junction in geometry.switches: out.append([junction.id, junction.position, junction.tangent, junction.active, junction.ports])
 	if render_options != null:
 		out.append([
 			render_options.road_style, render_options.gravel_style, render_options.lake_style,
@@ -2291,6 +2308,7 @@ func sync(delta := 0.0) -> void:
 		var along: float = float(node.get_meta("rail_slope", 0.0)) * junction.direction.normalized().dot(node.get_meta("rail_tangent", Vector2.RIGHT))
 		var pitch := atan(along)
 		if node.rotation.z != pitch: node.rotation.z = pitch
+		_sync_switch_route(junction)
 	Probe.end()
 	if not _traffic_light_rig.is_empty():
 		Probe.begin("view.traffic_lights")
@@ -2436,6 +2454,106 @@ func _sync_traffic_lights(force := false) -> void:
 	if not force and source.traffic_light_revision == _synced_traffic_light_revision: return
 	TrafficLightModels.sync_lights(_traffic_light_rig, source.traffic_light_aspects)
 	_synced_traffic_light_revision = source.traffic_light_revision
+
+
+## The gold rails of one switch: stem and both exits as their own
+## meshes on the rails (never merged into the static world, so a
+## changed route reweights them in sync() instead of rebuilding).
+## Built on a rebuild from the port geometry; a switch without three
+## valid ports (a plain joint, a broken graph) gets none.
+func _build_switch_route(junction) -> void:
+	if junction.ports.size() < 3: return
+	for port in junction.ports:
+		if int(port.track_id) == 0 or not infrastructure.tracks.has(int(port.track_id)): return
+	var root := Node3D.new()
+	root.set_meta("animated", true)
+	root.set_meta("switch_route", true)
+	static_root.add_child(root)
+	var stem := _switch_route_mesh(junction.ports[0], SWITCH_ROUTE_REACH * 0.5, _switch_route_material())
+	var straight := _switch_route_mesh(junction.ports[1], SWITCH_ROUTE_REACH, _switch_route_material())
+	var branch := _switch_route_mesh(junction.ports[2], SWITCH_ROUTE_REACH, _switch_route_material())
+	if stem == null or straight == null or branch == null:
+		static_root.remove_child(root)
+		root.free()
+		return
+	for mesh in [stem, straight, branch]: root.add_child(mesh)
+	_switch_routes[junction.id] = {"root": root, "stem": stem, "straight": straight, "branch": branch, "applied": -999.0}
+	_sync_switch_route(junction)
+
+
+## One gold rail pair along a port: sampled like the 2D route, sitting
+## a hair above the steel rail head so it never z-fights, following
+## the rail height and its ramps point by point.
+func _switch_route_mesh(port: Dictionary, reach: float, mat: Material) -> MeshInstance3D:
+	var track_id := int(port.track_id)
+	var track = infrastructure.tracks[track_id]
+	var length: float = track.length()
+	var path := PackedVector2Array()
+	var heights := PackedFloat32Array()
+	var steps := maxi(2, int(reach / 6.0))
+	for i in steps + 1:
+		var offset: float = float(port.offset) + float(port.direction) * reach * float(i) / float(steps)
+		if track.closed: offset = fposmod(offset, length)
+		elif offset < 0.0 or offset > length: break
+		path.append(track.sample(offset).origin)
+		heights.append(infrastructure.rail_height(track_id, offset))
+	if path.size() < 2: return null
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for side in [-1.0, 1.0]:
+		rail_strip(surface, path, 2.1 * SCALE, RAIL_HEAD_HEIGHT + 0.012, side * 9.0 * SCALE, heights)
+	var node := MeshInstance3D.new()
+	node.mesh = surface.commit()
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.visibility_range_end = SWITCH_ROUTE_RANGE
+	node.set_meta("unmerged", true)
+	return node
+
+
+## A gold route material whose alpha carries its share of the blade
+## transition (one per mesh, so the two routes crossfade). A soft
+## emission keeps the gold readable at night and in snow without
+## turning it neon by day.
+func _switch_route_material() -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(SWITCH_ROUTE_GOLD, 1.0)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.roughness = 0.55
+	mat.metallic_specular = 0.35
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.emission_enabled = true
+	mat.emission = Color(SWITCH_ROUTE_GOLD.r * 0.55, SWITCH_ROUTE_GOLD.g * 0.55, SWITCH_ROUTE_GOLD.b * 0.55)
+	mat.emission_energy_multiplier = 0.5
+	return mat
+
+
+## Shows the lead route the junction's blades currently show: stem
+## always, the exits by the blade position crossfading into each
+## other. At rest this is one float compare per switch; the meshes
+## and materials are touched only while the blades actually move.
+## An inactive switch hides its routes with the marker.
+func _sync_switch_route(record) -> void:
+	var routes = _switch_routes.get(record.id)
+	if routes == null: return
+	var root: Node3D = routes.root
+	if root.visible != record.active: root.visible = record.active
+	if not record.active: return
+	var wanted := clampf(record.shown, 0.0, 1.0) if record.shown >= 0.0 else (1.0 if record.selected > 1 else 0.0)
+	if is_equal_approx(float(routes.applied), wanted): return
+	routes.applied = wanted
+	_apply_switch_weight(routes.straight, 1.0 - wanted)
+	_apply_switch_weight(routes.branch, wanted)
+
+
+func _apply_switch_weight(mesh, weight: float) -> void:
+	if mesh == null: return
+	mesh.visible = weight > 0.02
+	var mat: StandardMaterial3D = mesh.material_override as StandardMaterial3D
+	if mat != null and not is_equal_approx(mat.albedo_color.a, weight):
+		var color: Color = mat.albedo_color
+		color.a = weight
+		mat.albedo_color = color
 
 
 ## The glowing bay in front of a bus or truck in Free Drive: one flat live mesh,

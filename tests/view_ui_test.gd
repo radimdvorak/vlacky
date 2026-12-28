@@ -222,6 +222,9 @@ func _run() -> void:
 	_group_begin("_way_arrows_e2e_checks")
 	await _way_arrows_e2e_checks()
 	_group_end()
+	_group_begin("_train_way_arrows_e2e_checks")
+	await _train_way_arrows_e2e_checks()
+	_group_end()
 	_group_begin("_truck_cab")
 	await _truck_cab()
 	_group_end()
@@ -488,7 +491,11 @@ func _way_arrows_checks() -> void:
 	await process_frame
 	view.refresh_way_arrows()
 	_check(picker_hidden and arrows.visible, "Opening the cab picker hides way arrows")
-	for kind in ["locomotive", "boat", "person", ""]:
+	var loco_reads_before := int(_way_state["reads"])
+	view._subject_kind = "locomotive"
+	view._sync_way_arrows(0.2)
+	_check(arrows.visible and int(_way_state["reads"]) == loco_reads_before + 1, "Way arrows poll a locomotive subject like a road vehicle")
+	for kind in ["boat", "person", ""]:
 		var reads_before := int(_way_state["reads"])
 		view._subject_kind = kind
 		view._sync_way_arrows(0.2)
@@ -1000,6 +1007,72 @@ func _way_arrows_e2e_checks() -> void:
 	root.size = old_size
 	await process_frame
 	_check_input_clean(view, "way arrows e2e")
+
+
+## The same arrows for a followed train: a real switch on a built
+## railway, the real facade offer in the cab (also without auto_drive),
+## a tap on the branch arrow sets the switch by hand, and turning the
+## train round by the cab button refreshes the offer away.
+func _train_way_arrows_e2e_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._traffic.set_process(false)
+	var stem := Main.Track.new()
+	_world._track_layer.add_child(stem)
+	stem.points = PackedVector2Array([Vector2(200, 430), Vector2(1150, 430)])
+	stem.finalize(false)
+	var branch := Main.Track.new()
+	_world._track_layer.add_child(branch)
+	branch.points = PackedVector2Array([Vector2(800, 430), Vector2(950, 300), Vector2(1150, 200)])
+	branch.finalize(false)
+	_world._tracks.assign([stem, branch])
+	var junction = preload("res://scripts/rail_junction.gd").new()
+	junction.position = Vector2(800, 430)
+	junction.ports = [
+		{"track": stem, "offset": 600.0, "direction": -1.0, "tangent": Vector2.LEFT, "origin": stem},
+		{"track": stem, "offset": 600.0, "direction": 1.0, "tangent": Vector2.RIGHT, "origin": stem},
+		{"track": branch, "offset": 0.0, "direction": 1.0, "tangent": Vector2(150, -130).normalized(), "origin": branch}]
+	_world.add_child(junction)
+	_world._switches.append(junction)
+	_world._network.refresh()
+	var train := Main.Train.new()
+	train.network = _world._network
+	train.setup(stem, Color.RED, 2)
+	_world._train_layer.add_child(train)
+	_world._trains.append(train)
+	train.set_process(false)
+	train.park_at(192.0)
+	var loco_id: int = train.cars[0].get_instance_id()
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	var view = _world.view_mode
+	var arrows = view._way_arrows
+	view.set_mode(ViewMode.CAB, loco_id)
+	await process_frame
+	for i in 60:
+		view._sync_way_arrows(0.11)
+		if arrows.visible:
+			break
+		await process_frame
+	var offer: Dictionary = _world.vehicle_way(loco_id)
+	_check(arrows.visible and not offer.is_empty() and int(offer.get("node", -1)) == junction.get_instance_id() and (offer.get("exits", []) as Array).size() == 2, "Train in the cab is offered the switch arrows without auto_drive (offer %s)" % str(offer))
+	_check(view._way_arrows_eligible(), "Train cab is eligible for the way arrows")
+	arrows._animate(0.35)
+	var branch_index := -1
+	for i in (arrows.offer.get("exits", []) as Array).size():
+		if int(arrows.offer["exits"][i]["exit"]) == 2:
+			branch_index = i
+	_check(branch_index >= 0, "Branch arrow plate exists for the train (offer %s)" % str(arrows.offer))
+	var branch_centre: Vector2 = arrows.plate_rect(branch_index).get_center()
+	_touch_tap(3, branch_centre)
+	await process_frame
+	_check(junction.selected == 2 and junction.by_hand, "Tap on the branch arrow sets the switch by hand (selected %d)" % junction.selected)
+	_check(int(_world.vehicle_way(loco_id).get("chosen", -1)) == 2, "Real facade reports the branch as chosen for the train")
+	view._turn_vehicle()
+	await process_frame
+	await process_frame
+	view._sync_way_arrows(0.2)
+	_check(_world.vehicle_way(loco_id).is_empty(), "Turning the train round refreshes the offer away")
+	_check_input_clean(view, "train way arrows e2e")
 
 
 func show_toolbar_blocked(view) -> bool:
