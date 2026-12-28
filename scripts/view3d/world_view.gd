@@ -2469,7 +2469,7 @@ func _build_switch_route(junction) -> void:
 	root.set_meta("animated", true)
 	root.set_meta("switch_route", true)
 	static_root.add_child(root)
-	var stem := _switch_route_mesh(junction.ports[0], SWITCH_ROUTE_REACH * 0.5, _switch_route_material())
+	var stem := _switch_route_mesh(junction.ports[0], SWITCH_ROUTE_REACH * 0.5, _switch_route_material(true))
 	var straight := _switch_route_mesh(junction.ports[1], SWITCH_ROUTE_REACH, _switch_route_material())
 	var branch := _switch_route_mesh(junction.ports[2], SWITCH_ROUTE_REACH, _switch_route_material())
 	if stem == null or straight == null or branch == null:
@@ -2511,14 +2511,15 @@ func _switch_route_mesh(port: Dictionary, reach: float, mat: Material) -> MeshIn
 	return node
 
 
-## A gold route material whose alpha carries its share of the blade
-## transition (one per mesh, so the two routes crossfade). A soft
-## emission keeps the gold readable at night and in snow without
-## turning it neon by day.
-func _switch_route_material() -> StandardMaterial3D:
+## A gold route material (one per mesh, so the two routes can
+## crossfade). At rest it is opaque — the stem always, an exit whenever
+## it carries the full route — and only the short blade blend runs on
+## the transparent path. A soft emission keeps the gold readable at
+## night and in snow without turning it neon by day.
+func _switch_route_material(opaque := false) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(SWITCH_ROUTE_GOLD, 1.0)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED if opaque else BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.roughness = 0.55
 	mat.metallic_specular = 0.35
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -2549,8 +2550,20 @@ func _sync_switch_route(record) -> void:
 func _apply_switch_weight(mesh, weight: float) -> void:
 	if mesh == null: return
 	mesh.visible = weight > 0.02
+	if not mesh.visible: return
 	var mat: StandardMaterial3D = mesh.material_override as StandardMaterial3D
-	if mat != null and not is_equal_approx(mat.albedo_color.a, weight):
+	if mat == null: return
+	if weight >= 0.999:
+		if mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+		if not is_equal_approx(mat.albedo_color.a, 1.0):
+			var color: Color = mat.albedo_color
+			color.a = 1.0
+			mat.albedo_color = color
+		return
+	if mat.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA:
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if not is_equal_approx(mat.albedo_color.a, weight):
 		var color: Color = mat.albedo_color
 		color.a = weight
 		mat.albedo_color = color

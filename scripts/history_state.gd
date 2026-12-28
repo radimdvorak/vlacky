@@ -70,7 +70,11 @@ static func capture(world) -> Dictionary:
 	return state
 
 
-static func apply(world, state: Dictionary, restore_sky := false, obstacle_geometry_changed := true) -> void:
+## `restore_selected` false keeps the live route of every switch that
+## already exists here (an automatic flip after the snapshot survives);
+## only an explicit toggle frame or a full world restore asks for the
+## recorded routes back.
+static func apply(world, state: Dictionary, restore_sky := false, obstacle_geometry_changed := true, restore_selected := false) -> void:
 	if world._helpers != null: world._helpers.reset_pending_visits()
 	if world._crate_wishes != null: world._crate_wishes.reset()
 	for car in world._cars: car.hide()
@@ -93,6 +97,7 @@ static func apply(world, state: Dictionary, restore_sky := false, obstacle_geome
 	# and bridges. The refresh below runs once everything is back.
 	world._walkways.paths = state.get("walkways", []).duplicate()
 	var previous_trains: Array = world._trains.duplicate()
+	var previous_switches: Array = world._switches.duplicate()
 	var old_curves: Dictionary = {}
 	for track in world._tracks:
 		old_curves[track] = track.curve
@@ -123,7 +128,8 @@ static func apply(world, state: Dictionary, restore_sky := false, obstacle_geome
 	world._switches.clear()
 	for record in state.switches:
 		record.node.ports = record.ports.duplicate(true)
-		record.node.selected = record.selected
+		if restore_selected or not (record.node in previous_switches):
+			record.node.selected = record.selected
 		record.node.show()
 		world._switches.append(record.node)
 	world._network.refresh()
@@ -131,8 +137,12 @@ static func apply(world, state: Dictionary, restore_sky := false, obstacle_geome
 	for record in state.trains:
 		var train = record.node
 		train.network = world._network
-		train._route_choices = record.choices.duplicate(true)
 		var same: bool = train in previous_trains and train.track == record.track and train.cars == record.cars and train.facing == record.facing and train._car_spacing == record.spacing
+		# An unchanged running train keeps its live route memory: the
+		# route it took since the snapshot (through switches flipped
+		# after it) is the one it is actually on.
+		if not same:
+			train._route_choices = record.choices.duplicate(true)
 		var point: Vector2 = train.cars[0].position
 		train.cars.assign(record.cars)
 		for car in train.cars:

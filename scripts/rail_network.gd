@@ -3,9 +3,10 @@ extends RefCounted
 const Stats := preload("res://scripts/simulation_stats.gd")
 ## Bumped by every switch change and graph refresh; cached routes compare it.
 static var revision := 0
-## Closest distance at which a self-driving train still flips a switch
-## by itself (the brief asks for about 260; 280 keeps the road gates
-## behind the switch inside their normal look-ahead with margin).
+## Inside this distance a self-driving train only flips a switch when
+## the proposed route meets no road crossing within the gates'
+## look-ahead (see _route_crossing_near); further out the flip is
+## always early enough for the gates behind the switch.
 const AUTO_FLIP_MIN_DISTANCE := 280.0
 var world
 
@@ -87,7 +88,26 @@ func _exit(junction, entry: int, choices: Dictionary, remember: bool) -> int:
 	return exit_port
 
 
-func walk(track, offset: float, distance: float, choices: Dictionary, follow_selection := false) -> Dictionary:
+## The one decision event of a wagons-first passage: the leading vehicle
+## entering a switch from the stem takes the present `selected` as this
+## train's choice for the switch, replacing any stale remembered choice
+## (the junction is locked while the formation straddles it, so nothing
+## may contradict it afterwards). With `record`, the passage is also the
+## alternation passage: `last_taken` becomes this route and `by_hand`
+## expires. The locomotive and every wagon follow the stored choice.
+func _decide_switch(junction, choices: Dictionary, record: bool) -> int:
+	var exit_port: int = junction.selected
+	if not choices.has(junction): choices[junction] = {}
+	choices[junction].erase(2 if exit_port == 1 else 1)
+	choices[junction][0] = exit_port
+	choices[junction][exit_port] = 0
+	if record:
+		junction.last_taken = exit_port
+		junction.by_hand = false
+	return exit_port
+
+
+func walk(track, offset: float, distance: float, choices: Dictionary, follow_selection := false, decide_ahead := false, record_passage := false) -> Dictionary:
 	Stats.rail_walks += 1
 	var direction := 1.0 if distance >= 0 else -1.0
 	var remaining := absf(distance)
@@ -104,7 +124,8 @@ func walk(track, offset: float, distance: float, choices: Dictionary, follow_sel
 			offset = clampf(offset + direction * remaining, 0, track.length())
 			return {"track": track, "offset": offset, "direction": direction, "position": track.curve.sample_baked(offset), "overflow": maxf(0, remaining - available) if next.is_empty() else 0.0}
 		remaining -= available
-		var out: Dictionary = next.node.ports[_exit(next.node, next.entry, choices, follow_selection)]
+		var exit_port := _decide_switch(next.node, choices, record_passage) if decide_ahead and next.entry == 0 and next.node.is_switch() else _exit(next.node, next.entry, choices, follow_selection)
+		var out: Dictionary = next.node.ports[exit_port]
 		track = out.track
 		direction = out.direction
 		offset = out.offset + direction * 0.002
@@ -139,7 +160,8 @@ func _tail_slack(train, cap: float) -> float:
 				return maxf(0.0, total - span)
 			offset = 0.002 if direction > 0 else track.length() - 0.002
 			continue
-		var out: Dictionary = next.node.ports[_exit(next.node, next.entry, train._route_choices, false)]
+		var tail_exit := _decide_switch(next.node, train._route_choices, false) if next.entry == 0 and next.node.is_switch() else _exit(next.node, next.entry, train._route_choices, false)
+		var out: Dictionary = next.node.ports[tail_exit]
 		if out.track == null:
 			return maxf(0.0, total - span)
 		track = out.track
@@ -177,7 +199,14 @@ func move_head(train, distance: float) -> void:
 				continue
 			train.arrive_at_end()
 			break
-		var exit_port := _exit(next.node, next.entry, train._route_choices, true)
+		# Wagons first: the leading vehicles already decided this passage
+		# when they entered from the stem (see _decide_switch); the
+		# locomotive follows that stored choice. Loco first: this
+		# crossing is the decision event and takes the present setting.
+		var decided := -1
+		if next.entry == 0 and next.node.is_switch() and train._dir == -train.facing and train._route_choices.has(next.node) and train._route_choices[next.node].has(next.entry):
+			decided = int(train._route_choices[next.node][next.entry])
+		var exit_port := decided if decided >= 0 else _exit(next.node, next.entry, train._route_choices, true)
 		if next.entry == 0 and next.node.is_switch():
 			# A passage from the stem by any train: the alternation memory
 			# takes this route and the child's setting expires.
@@ -270,11 +299,13 @@ func switch_lookahead(train) -> float:
 
 
 ## Whether another train is nearer than `distance` to the same switch,
-## heading for its stem. Trains in a shed are not heading anywhere.
+## heading for its stem. Only a nearer train matters, so the candidate's
+## own distance is the whole budget for the other train's search.
+## Trains in a shed are not heading anywhere.
 func nearer_to_switch(train, junction, distance: float) -> bool:
 	for other in world._trains:
 		if other == train or other.cars.is_empty() or other.garage != null: continue
-		var found := switch_ahead(other, maxf(switch_lookahead(other), distance))
+		var found := switch_ahead(other, distance)
 		if not found.is_empty() and found.node == junction and float(found.distance) < distance: return true
 	return false
 
@@ -288,13 +319,78 @@ static func alternation_target(junction) -> int:
 
 
 ## Whether the automatic flip may happen for this arrival now: the
-## switch is still at least about 260 units ahead (280 here, so road
-## gates behind it see the new route in their normal look-ahead), it is
-## active and not locked, and no other train is nearer to its stem.
-func _may_flip(train, junction, found: Dictionary) -> bool:
+## switch is active and not locked, and no other train is nearer to its
+## stem. Close to the switch (under AUTO_FLIP_MIN_DISTANCE) the flip is
+## still allowed on a short stem or from a nearby station — unless the
+## proposed route meets a road crossing within the gates' own
+## look-ahead of the leading vehicle, where a late flip would leave the
+## gates open for a train suddenly coming at them (standing trains do
+## not close gates, so no time-based exception can cover that).
+func _may_flip(train, junction, found: Dictionary, target: int) -> bool:
 	if not junction.active or locked(junction): return false
-	if float(found.distance) < AUTO_FLIP_MIN_DISTANCE: return false
+	if float(found.distance) < AUTO_FLIP_MIN_DISTANCE and _route_crossing_near(train, junction, target, float(found.distance)): return false
 	return not nearer_to_switch(train, junction, float(found.distance))
+
+
+## The gates' approach look-ahead plus margin: a proposed route that
+## meets a crossing this close to the leading vehicle must not be
+## switched to late.
+const CROSSING_GUARD_DISTANCE := 270.0
+
+
+## Whether the route through `target_exit` at this switch meets a road
+## crossing (branch crossings included) at or after the switch and
+## within CROSSING_GUARD_DISTANCE of the leading vehicle.
+func _route_crossing_near(train, junction, target_exit: int, switch_distance: float) -> bool:
+	var locations: Array = train.car_locations()
+	var front: Dictionary = locations[0 if train._dir == train.facing else train.cars.size() - 1]
+	var targets := _crossing_targets()
+	if targets.is_empty(): return false
+	var track = front.track
+	var offset: float = front.offset
+	var direction: float = front.direction
+	var traveled := 0.0
+	for iteration in 128:
+		var next := _next(track, offset, direction)
+		var end: float = next.offset if not next.is_empty() else (track.length() if direction > 0 else 0.0)
+		var available := absf(end - offset)
+		for target in targets:
+			if target.track != track: continue
+			var ahead: float = (float(target.offset) - offset) * direction
+			if ahead < -0.001 or ahead > available + 0.001: continue
+			var distance := traveled + maxf(ahead, 0.0)
+			if distance >= switch_distance - 0.001 and distance <= CROSSING_GUARD_DISTANCE: return true
+		if traveled + available > CROSSING_GUARD_DISTANCE: return false
+		traveled += available
+		if next.is_empty():
+			if not track.closed: return false
+			offset = 0.002 if direction > 0 else track.length() - 0.002
+			continue
+		var exit_port := target_exit if next.node == junction and next.entry == 0 else _exit(next.node, next.entry, {}, false)
+		var out: Dictionary = next.node.ports[exit_port]
+		if out.track == null: return false
+		track = out.track
+		direction = out.direction
+		offset = out.offset + direction * 0.002
+	return false
+
+
+## Every road-crossing contact point a route can approach: the automatic
+## crossings and their branch contacts, plus hand-placed crossings.
+func _crossing_targets() -> Array:
+	var targets: Array = []
+	for record in world._roads.rail_crossings:
+		targets.append({"track": record.track, "offset": record.track_offset})
+		var feature = record.get("feature")
+		if feature != null:
+			for branch in feature.crossing_branches():
+				targets.append({"track": branch.track, "offset": branch.track_offset})
+	for feature in world._features:
+		if feature.kind != "crossing" or feature.attached_track == null: continue
+		targets.append({"track": feature.attached_track, "offset": feature._rail_contact()})
+		for branch in feature.crossing_branches():
+			targets.append({"track": branch.track, "offset": branch.track_offset})
+	return targets
 
 
 ## The automatic alternation for a self-driving train: flips the next
@@ -313,7 +409,7 @@ func auto_flip_for(train) -> bool:
 	var junction = found.node
 	var target := alternation_target(junction)
 	if target < 0 or target == junction.selected: return false
-	if not _may_flip(train, junction, found): return false
+	if not _may_flip(train, junction, found, target): return false
 	junction.flip_auto()
 	return true
 
@@ -361,8 +457,9 @@ static func _port_point(port: Dictionary, reach: float) -> Array:
 ## switch from the stem within the look-ahead, or while another train
 ## is nearer to that stem. `from` is the entry port (0, the stem).
 ## `chosen` is the selected route when the child set it by hand since
-## the last passage, else -1. `intended` is where the train will go as
-## things stand, the automatic alternation included when it will flip.
+## the last passage, else -1. `intended` is simply the route the switch
+## shows now; the glow moves when the switch itself moves, never ahead
+## of it on a prediction.
 func train_way(train) -> Dictionary:
 	if train == null or train.cars.is_empty() or train.garage != null: return {}
 	if world._switches.is_empty(): return {}
@@ -373,9 +470,6 @@ func train_way(train) -> Dictionary:
 	var exits := _switch_exits(found)
 	if exits.size() < 2: return {}
 	var intended: int = junction.selected
-	if train.auto_drive:
-		var target := alternation_target(junction)
-		if target > 0 and target != junction.selected and _may_flip(train, junction, found): intended = target
 	var pace: float = train.MAX_SPEED * train.speed_scale
 	return {"node": junction.get_instance_id(), "from": 0, "distance": float(found.distance), "seconds": float(found.distance) / maxf(pace, 0.001),
 		"locked": not junction.active or locked(junction), "chosen": junction.selected if junction.by_hand else -1, "intended": intended, "exits": exits}

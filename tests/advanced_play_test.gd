@@ -60,7 +60,7 @@ func _run() -> void:
 		_characters_and_menu, _world_upload, _upload_probe, _upload_probe_profile, _hand_mode, _selection_timeout, _hand_carry_camera, _sound_and_music, _sky_voice,
 		_music_catalog, _seasonal_music, _music_playlists, _music_transitions, _music_loader, _music_widget, _audio_settings_panel, _audio_panel_narrow,
 		_menu_touch_scroll, _train_in_hand, _train_transfer_safety, _train_capacity, _switch_motion_refresh, _short_network_approach, _pause_play,
-		_switch_join_undo, _switch_end_reversal, _branch_network, _living_world, _traffic_regressions, _world_reset, _train_switch_choices, _day_controls, _sky_panel_checks
+		_switch_join_undo, _switch_end_reversal, _branch_network, _living_world, _traffic_regressions, _world_reset, _train_switch_choices, _train_switch_round2, _day_controls, _sky_panel_checks
 	]
 	if "--smoke" in OS.get_cmdline_user_args():
 		scenarios = [_multiple_stations, _consists_and_people, _branch_network, _world_reset]
@@ -3136,6 +3136,275 @@ func _train_switch_choices() -> void:
 		_check(_world.vehicle_way(loco_id).is_empty(), "After turning round no switch ahead is offered")
 		train.turn_around()
 		_check(not _world.vehicle_way(loco_id).is_empty(), "Turning back brings the offer back")
+
+
+## Per-frame formation guard for the wagons-first tests: every vehicle
+## must stay about one spacing from its neighbour and must never
+## teleport (a route jump at the points shows up as a teleport).
+func _formation_guard(train) -> Dictionary:
+	var previous: Array = []
+	for car in train.cars: previous.append(car.global_position)
+	return {"previous": previous, "teleports": 0, "spacing_bad": 0}
+
+
+func _guard_step(train, guard: Dictionary) -> void:
+	var previous: Array = guard.previous
+	for i in train.cars.size():
+		var at: Vector2 = train.cars[i].global_position
+		if not previous.is_empty() and at.distance_to(previous[i]) > 12.0:
+			guard.teleports = int(guard.teleports) + 1
+		if i > 0:
+			var spacing: float = at.distance_to(train.cars[i - 1].global_position)
+			if spacing < 48.0 or spacing > 80.0:
+				guard.spacing_bad = int(guard.spacing_bad) + 1
+		if i < previous.size(): previous[i] = at
+	guard.previous = previous
+
+
+## Round-2 fixes: the leading vehicle's entry decides a wagons-first
+## passage for the whole formation; Undo keeps switches it did not
+## toggle; alternation works on short stems unless a crossing behind
+## the points would be reached too late.
+func _train_switch_round2() -> void:
+	# Wagons-first shuttle over both routes, route memory never cleared
+	# by the test: alternation flips the switch before each stem entry,
+	# and the formation must follow that one decision without a jump.
+	var parts: Dictionary = await _train_way_world(false)
+	var train = parts.train
+	var junction = parts.junction
+	var branch = parts.branch
+	_train_way_reset(parts, 1, 1, false, true)
+	train.restore_parked(0.0, -1.0, 1.0, Main.Train.CAR_SPACING)
+	train._switch_clock = 0.0
+	train.honk()
+	var guard := _formation_guard(train)
+	var stem_passages := 0
+	var frames := 0
+	while stem_passages < 2 and frames < 14000:
+		train._process(1.0 / 60.0)
+		junction._process(1.0 / 60.0)
+		_guard_step(train, guard)
+		frames += 1
+		if int(junction.last_taken) == 2 and stem_passages == 0 and train.track == branch:
+			stem_passages = 1
+		elif stem_passages == 1 and int(junction.last_taken) == 1 and train.track == parts.stem and train._head > float(junction.ports[0].offset) + 60.0:
+			stem_passages = 2
+	_check(stem_passages == 2 and int(guard.teleports) == 0 and int(guard.spacing_bad) == 0, "Wagons-first shuttle took both routes with one decision per passage (passages %d, teleports %d, spacing breaks %d)" % [stem_passages, int(guard.teleports), int(guard.spacing_bad)])
+
+	# Turning back while only the wagons have passed: the leading entry
+	# already recorded the passage, and the way back is continuous.
+	_train_way_reset(parts, 2, 0, false, false)
+	train.restore_parked(0.0, -1.0, 1.0, Main.Train.CAR_SPACING)
+	train._route_choices[junction] = {0: 1, 1: 0}
+	train._switch_clock = 0.0
+	train.honk()
+	guard = _formation_guard(train)
+	var entered := false
+	for i in 1500:
+		train._process(1.0 / 60.0)
+		_guard_step(train, guard)
+		var lead: Dictionary = train.car_locations()[train.cars.size() - 1]
+		if lead.track == branch or (lead.track == parts.stem and float(lead.offset) > float(junction.ports[0].offset)):
+			entered = true
+			break
+	var took_branch_entry: bool = train.car_locations()[train.cars.size() - 1].track == branch
+	train.turn_around()
+	train.honk()
+	var back := false
+	for i in 2500:
+		train._process(1.0 / 60.0)
+		_guard_step(train, guard)
+		if train.track == parts.stem and train._head < float(junction.ports[0].offset) - 260.0:
+			back = true
+			break
+	_check(entered and took_branch_entry and int(junction.last_taken) == 2 and back and int(guard.teleports) == 0 and int(guard.spacing_bad) == 0, "Wagons-first turn-back records the entry and returns without a jump (entered %s, last %d, back %s, teleports %d)" % [str(entered), int(junction.last_taken), str(back), int(guard.teleports)])
+
+	# Undo of an unrelated edit (a tap that honks the train) keeps an
+	# automatic flip that landed after the edit: the tap goes, the
+	# flip stays.
+	parts = await _train_way_world(false)
+	train = parts.train
+	junction = parts.junction
+	_train_way_reset(parts, 1, 1, false, true)
+	_tool(Action.HAND)
+	Support.settle_animations(self)
+	var loco_point: Vector2 = _screen(train.cars[0].global_position)
+	_mouse(true, loco_point)
+	await process_frame
+	await process_frame
+	_mouse(false, loco_point)
+	await process_frame
+	await process_frame
+	Support.settle_animations(self)
+	var flipped_after: bool = _drive_until(train, 900, func(): return junction.selected == 2)
+	_world._undo_last_track()
+	_check(flipped_after and junction.selected == 2, "Undo of an unrelated edit keeps the later automatic flip (selected %d)" % junction.selected)
+
+	# A switch tap held while the automatic flip lands: the tap's
+	# before-state is taken directly before its toggle, so Undo of
+	# the tap returns to the flipped route, not the pre-flip one.
+	parts = await _train_way_world(false)
+	train = parts.train
+	junction = parts.junction
+	_train_way_reset(parts, 1, 1, false, true)
+	_tool(Action.HAND)
+	Support.settle_animations(self)
+	var switch_point: Vector2 = _screen(junction.position)
+	_mouse(true, switch_point)
+	await process_frame
+	await process_frame
+	train.honk()
+	var flipped_during: bool = _drive_until(train, 900, func(): return junction.selected == 2)
+	_mouse(false, switch_point)
+	await process_frame
+	await process_frame
+	await process_frame
+	Support.settle_animations(self)
+	var toggled_back: bool = junction.selected == 1
+	_world._undo_last_track()
+	_check(flipped_during and toggled_back and junction.selected == 2, "Tap held over a flip undoes to the flipped route (selected %d)" % junction.selected)
+
+	# Undo/Redo of a manual toggle still works, but never turns a
+	# switch that is locked right now.
+	parts = await _train_way_world(false)
+	train = parts.train
+	junction = parts.junction
+	branch = parts.branch
+	_tool(Action.TRAIN)
+	_stroke([Vector2(1150, 200)])
+	_tool(Action.TRACK)
+	var blocker = _world._trains[-1]
+	blocker.set_process(false)
+	blocker.rebind_track(branch, 350.0, false)
+	_train_way_reset(parts, 1, 1, false, false)
+	_check(_world.request_switch_toggle(junction.get_instance_id()) and junction.selected == 2, "Manual toggle sets the branch")
+	blocker.rebind_track(parts.stem, 600.0, false)
+	_check(_world._network.locked(junction), "Blocker stands on the switch")
+	_world._undo_last_track()
+	_check(junction.selected == 2, "Undo does not turn a locked switch (selected %d)" % junction.selected)
+	blocker.rebind_track(branch, 350.0, false)
+	_world._redo_last_action()
+	_check(junction.selected == 2, "Redo of the toggle keeps the branch (selected %d)" % junction.selected)
+	_world._undo_last_track()
+	_check(junction.selected == 1, "Undo of the toggle still works once unlocked (selected %d)" % junction.selected)
+	_world._redo_last_action()
+	_check(junction.selected == 2, "Redo reapplies the toggle once unlocked")
+
+	# Short stem without any road: the switch is always closer than the
+	# old 280 guard, yet the alternation still happens.
+	await _fresh()
+	_stroke([Vector2(500, 430), Vector2(1150, 430)])
+	_tool(Action.TRACK)
+	_stroke([Vector2(800, 430), Vector2(950, 300), Vector2(1150, 200)])
+	parts = {"stem": _world._tracks[0], "branch": _world._tracks[1], "junction": _world._switches[0]}
+	_tool(Action.TRAIN)
+	_stroke([Vector2(560, 430)])
+	_tool(Action.TRACK)
+	parts.train = _world._trains[0]
+	parts.train.set_process(false)
+	Support.settle_animations(self)
+	train = parts.train
+	junction = parts.junction
+	branch = parts.branch
+	_train_way_reset(parts, 1, 1, false, true)
+	var short_distance: float = _world._network.switch_ahead(train, 600.0).get("distance", -1.0)
+	train.honk()
+	var short_took: bool = _drive_until(train, 1200, func(): return train.track == branch)
+	_check(short_distance < 280.0 and short_took and junction.selected == 2 and junction.last_taken == 2, "Short-stem shuttle alternates without a road (switch %.0f ahead)" % short_distance)
+
+	# The same short stem with a crossing right behind the points: no
+	# late flip onto the branch, and the gates stay correctly open for
+	# the straight run.
+	await _fresh()
+	_stroke([Vector2(500, 430), Vector2(1150, 430)])
+	_tool(Action.TRACK)
+	_stroke([Vector2(800, 430), Vector2(950, 300), Vector2(1150, 200)])
+	parts = {"stem": _world._tracks[0], "branch": _world._tracks[1], "junction": _world._switches[0]}
+	_tool(Action.TRAIN)
+	_stroke([Vector2(560, 430)])
+	_tool(Action.TRACK)
+	parts.train = _world._trains[0]
+	parts.train.set_process(false)
+	Support.settle_animations(self)
+	train = parts.train
+	junction = parts.junction
+	branch = parts.branch
+	var short_route: PackedVector2Array = junction._route(junction.ports[2], 140.0)
+	var short_point: Vector2 = junction.to_global(short_route[-1])
+	var short_dir: Vector2 = (short_route[-1] - short_route[-4]).normalized().orthogonal()
+	_world._roads.replace([PackedVector2Array([short_point - short_dir * 140.0, short_point + short_dir * 140.0])])
+	_world._roads.prepare_network()
+	_world._traffic.adopt_network()
+	var short_crossing = null
+	for node in _world._roads._crossing_nodes:
+		if node.attached_track == branch: short_crossing = node
+	_train_way_reset(parts, 1, 1, false, true)
+	train.honk()
+	var straight_done := false
+	for i in 1500:
+		train._process(1.0 / 60.0)
+		if short_crossing != null: short_crossing._process(1.0 / 60.0)
+		if train.track == parts.stem and train._head > float(junction.ports[0].offset) + 120.0:
+			straight_done = true
+			break
+	_check(short_crossing != null and straight_done and junction.selected == 1 and short_crossing.barrier < 0.5, "Crossing behind the points blocks the late flip and stays open (selected %d, barrier %.2f)" % [junction.selected, short_crossing.barrier if short_crossing != null else -1.0])
+
+	# The normal early flip with a real car waiting at the crossing:
+	# the flip lands while the switch is still far ahead, the gates
+	# close, and the car never crosses the rails under the train.
+	parts = await _train_way_world(false)
+	train = parts.train
+	junction = parts.junction
+	branch = parts.branch
+	var car_route: PackedVector2Array = junction._route(junction.ports[2], 140.0)
+	var car_point: Vector2 = junction.to_global(car_route[-1])
+	var car_dir: Vector2 = (car_route[-1] - car_route[-4]).normalized().orthogonal()
+	_world._roads.replace([PackedVector2Array([car_point - car_dir * 260.0, car_point + car_dir * 260.0])])
+	_world._roads.prepare_network()
+	_world._traffic.adopt_network()
+	var car_record: Dictionary = {}
+	var car_crossing = null
+	for record in _world._roads.rail_crossings:
+		if record.track == branch and car_record.is_empty():
+			car_record = record
+			car_crossing = record.feature
+	var road_at: float = float(car_record.get("roads", [{}])[0].get("offset", -1.0))
+	_train_way_reset(parts, 1, 1, false, true)
+	train.honk()
+	var waiting_car = null
+	var car_flip_distance := -1.0
+	var car_gates_closed := false
+	var car_cleared := false
+	for i in 3600:
+		var before_selected: int = junction.selected
+		train._process(1.0 / 60.0)
+		if car_crossing != null: car_crossing._process(1.0 / 60.0)
+		_world._traffic._process(1.0 / 60.0)
+		if i == 210 and road_at > 0.0:
+			# A car already waiting at the crossing line, released as
+			# the gates finish closing: it must hold there, not drive
+			# onto the rails in front of the train.
+			waiting_car = preload("res://scripts/road_car.gd").new()
+			waiting_car.kind = "car"
+			waiting_car.color = Color("4e7fd6")
+			waiting_car.world = _world
+			waiting_car.road = 0
+			waiting_car.offset = road_at - 45.0
+			waiting_car.direction = 1
+			waiting_car.stopped = true
+			_world.add_child(waiting_car)
+			_world._cars.append(waiting_car)
+			_world._traffic.adopt_network()
+		if i == 240 and waiting_car != null:
+			waiting_car.stopped = false
+		if before_selected == 1 and junction.selected == 2 and car_flip_distance < 0.0:
+			car_flip_distance = float(junction.ports[0].offset) - train._head
+		if train.track == branch and car_crossing != null and car_crossing.barrier > 0.8 and train._head < car_crossing.dock_offset - 20.0:
+			car_gates_closed = true
+		if train.track == branch and car_crossing != null and train._head > car_crossing.dock_offset + 150.0:
+			car_cleared = true
+			break
+	_check(car_crossing != null and road_at > 0.0 and car_flip_distance >= 275.0 and car_gates_closed and car_cleared and waiting_car != null, "Early flip with a waiting car at the crossing: gates close in time and the train passes (flip at %.0f)" % car_flip_distance)
 
 
 ## Stem with an inner switch 114 px from one end: the long side is the stem

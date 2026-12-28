@@ -180,9 +180,9 @@ offer contract (`node`, `from`, `distance`, `seconds`, `locked`, `chosen`, `inte
   stem), `exits` are the switch ports 1/2 sorted left to right by angle, taken where the
   routes have visibly parted (the tangents at the junction are nearly equal). No offer
   while another train is nearer to that stem; `locked` once the network would refuse.
-  `intended` is where the train will go as things stand (the automatic alternation
-  included when it will flip); `chosen` is the selected route when the child set it by
-  hand since the last stem passage, else -1.
+  `intended` is the route the switch shows right now (no prediction of a later
+  automatic flip; the glow moves when the switch moves); `chosen` is the selected route
+  when the child set it by hand since the last stem passage, else -1.
 - `RailNetwork.choose_train_way()` validates against a fresh offer. A real change sets
   `selected` + `by_hand`, clicks, and commits the manual-toggle Undo frame through
   `Main.request_vehicle_way()`; confirming the shown route only notes `by_hand` (no Undo
@@ -195,3 +195,11 @@ route than the last stem passage took, the child's own setting winning for the n
 passage) is a train behaviour, not an arrow feature; see `ARCHITECTURE.md`
 ("Train switches"). Trains covered here: every followed train, also without
 `auto_drive`; turning the train round by the cab button refreshes the offer.
+
+Round-2 corrections: one passage event (the leading vehicle entering from the stem)
+decides the whole formation, wagons first included, replacing stale remembered choices;
+Undo restores a switch route only for an explicit manual-toggle frame and never for a
+switch locked right now (an automatic flip during or after an unrelated edit survives
+Undo); on short stems the flip is allowed close to the switch unless the proposed route
+meets a road crossing within the gates' look-ahead; `intended` reports the actual
+`selected`, with no prediction.

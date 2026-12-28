@@ -52,6 +52,9 @@ var _puff_timer := 0.0
 ## Throttle of the automatic switch query (the network query itself is
 ## the shared one the 3D arrows use; this train asks about 10x/s).
 var _switch_clock := 0.0
+## True only for the placement right after this frame's movement, so a
+## wagons-first leading entry records its stem passage exactly then.
+var _driving_placement := false
 var _length := 0.0
 var _min_head := 0.0
 var _max_head := 0.0
@@ -403,6 +406,9 @@ func _run_process(delta: float) -> void:
 				set_stopped(false)
 		return
 	_speed = move_toward(_speed, MAX_SPEED * speed_scale, ACCEL * delta)
+	# Before the crossing limit, so this frame's movement and limit
+	# already follow the route the flip chose.
+	_maybe_flip_switch(delta)
 	if network != null and network.world._traffic != null:
 		var limit: float = network.world._traffic.train_crossing_limit(self, _held_before_road_crossings)
 		if limit >= 0: _speed = minf(_speed, limit / maxf(delta, 0.0001))
@@ -423,7 +429,6 @@ func _run_process(delta: float) -> void:
 			set_stopped(true)
 			_place_cars()
 			return
-	_maybe_flip_switch(delta)
 	var station_distance := _distance_to_station()
 	if station_distance >= 0.0:
 		_speed = minf(_speed, sqrt(2.0 * ACCEL * station_distance) + 8.0)
@@ -445,7 +450,9 @@ func _run_process(delta: float) -> void:
 		if (_dir > 0.0 and _head >= end) or (_dir < 0.0 and _head <= end):
 			_head = end
 			arrive_at_end()
+	_driving_placement = true
 	_place_cars()
+	_driving_placement = false
 
 	# pára z komína, víc když jede rychle (u variant A/B/C ji kreslí sdílený pool ve smoke.gd i 3D)
 	if not SmokeVariants.is_variant() and _speed > 30.0:
@@ -660,9 +667,14 @@ func _locate_cars(key: Array) -> void:
 	_route_key = []
 	_locations = []
 	var walked: bool = network != null and not network.world._switches.is_empty() and garage == null
+	# Wagons first: the walk goes ahead of the locomotive, so a stem
+	# switch it crosses is the leading vehicle's entry decision, never a
+	# stale remembered choice. The passage is recorded only for the
+	# placement that follows actual movement.
+	var wagons_first: bool = _dir == -facing
 	for i in cars.size():
 		if walked:
-			var at: Dictionary = network.walk(track, _head, -i * _car_spacing * facing, _route_choices)
+			var at: Dictionary = network.walk(track, _head, -i * _car_spacing * facing, _route_choices, false, wagons_first, wagons_first and _driving_placement)
 			at.walk_direction = at.direction
 			at.direction = _dir if i == 0 else -at.direction * _dir / facing
 			_locations.append(at)
