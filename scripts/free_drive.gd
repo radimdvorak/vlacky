@@ -16,6 +16,7 @@ const Crossings := preload("res://scripts/free_drive_crossings.gd")
 const Assist := preload("res://scripts/free_drive_assist.gd")
 const Signals := preload("res://scripts/free_drive_signals.gd")
 const DriveTracks := preload("res://scripts/drive_tracks.gd")
+const DrivePiles := preload("res://scripts/drive_piles.gd")
 const RoadArt := preload("res://scripts/road_art.gd")
 const WorldState := preload("res://scripts/world_state.gd")
 const Landscape := preload("res://scripts/landscape.gd")
@@ -88,6 +89,8 @@ const SPRING_STEP := 0.02
 ## Lift in 3D units: the soft waves of the meadow and the knock of a rail.
 const BOB := 0.009
 const HOP_KICK := 0.22
+## ... and the soft rock of a pile run through at full speed.
+const PILE_KICK := 0.14
 const BOUNCE_LOW := -0.005
 const BOUNCE_HIGH := 0.02
 const ROADS := [&"asphalt", &"bridge", &"crossing"]
@@ -171,6 +174,8 @@ var _shown_blinker := 0
 var signals := Signals.new()
 ## Tyre tracks and pressed paths, given by Main; null leaves none.
 var tracks: DriveTracks
+## What there is to run through, given by Main; null is nothing.
+var piles: DrivePiles
 ## The optional Driving Assistant (a device preference, set by Main). While it is
 ## off, `assist` is never asked and driving is exactly the manual one.
 var assist := Assist.new()
@@ -366,6 +371,8 @@ func step(delta: float) -> void:
 	_drive(delta)
 	_step_feel(delta, car.position.distance_to(from))
 	if tracks != null: tracks.drive(car.position, Vector2.from_angle(car.rotation), TRACKED.get(_ground, DriveTracks.NOWHERE), long_body)
+	# Only a rock of the springs: a pile never changes how the vehicle drives.
+	if piles != null: _hop_speed += PILE_KICK * piles.drive(car.position, car.rotation, drive_speed, long_body)
 	refresh_service()
 	if car.kind == RoadKind.TRUCK: _step_cargo(delta, car.position != from)
 

@@ -12,20 +12,30 @@ extends "res://experiments/view3d/comparison.gd"
 ##   kept      (returns from the map only) as `on`, but the hidden 3D view follows the
 ##             tracks on the map as well: a proposal, tried without production code
 ## The profile `drive_tracks_return` measures only `on` against `kept`.
+## The profile `drive_piles` measures the piles run through instead, on an autumn and on a
+## snowy meadow from the chase camera: `piles` puts one in the way every PILE_SECONDS and
+## keeps all places taken, `nopiles` has no model at all. The first burst of each season
+## comes first, in a short case of its own.
 ## `stress` measures the field only; `regular` also the full buffer and the way from the
 ## map to 3D with it. A discarded case comes first.
 const Tracks := preload("res://scripts/drive_tracks.gd")
 const Ribbon := preload("res://scripts/view3d/drive_track_ribbon.gd")
 const DriveCrops := preload("res://scripts/view3d/drive_crops.gd")
+const Piles := preload("res://scripts/drive_piles.gd")
+const PileBatch := preload("res://scripts/view3d/drive_pile_batch.gd")
 const CENTER := Vector2(1248, 1840)
 const FIELD := Rect2i(17, 35, 19, 8)
 const START_SECONDS := 25.0  # Driven at once before a case, for a few hundred samples.
 const SETTLE_SECONDS := 3.0
 const STEP := 1.0 / 30.0
+const PILE_SECONDS := 2.5
+## A burst is judged by its first frames against as many as these around them.
+const BURST_FRAMES := 4
+const AROUND_FRAMES := 12
 
 ## Microseconds of the parts in the running frame.
 class Parts:
-	static var spent := {"step": 0, "drive": 0, "ribbon": 0, "crops": 0}
+	static var spent := {"step": 0, "drive": 0, "ribbon": 0, "crops": 0, "piles": 0, "batch": 0}
 
 class TimedTracks extends Tracks:
 	func step(delta: float, season: String, generation: int, editing := false) -> void:
@@ -51,6 +61,27 @@ class TimedCrops extends DriveCrops:
 	func done() -> bool:
 		return _cursor <= maxi(_done, _tracks.first) and _done == _tracks.next
 
+class TimedPiles extends Piles:
+	func step(delta: float, for_season: String, generation: int, vehicle: Node2D = null, editing := false) -> void:
+		var from := Time.get_ticks_usec()
+		super(delta, for_season, generation, vehicle, editing)
+		Parts.spent.piles += Time.get_ticks_usec() - from
+	func drive(position: Vector2, rotation: float, speed: float, long_body: bool) -> float:
+		var from := Time.get_ticks_usec()
+		var force := super(position, rotation, speed, long_body)
+		Parts.spent.piles += Time.get_ticks_usec() - from
+		return force
+
+## For the other profiles: none ever appears, so none is hit or drawn either.
+class NoPiles extends Piles:
+	func step(_delta: float, _season: String, _generation: int, _vehicle: Node2D = null, _editing := false) -> void: pass
+
+class TimedBatch extends PileBatch:
+	func sync(piles: Piles, season: String) -> void:
+		var from := Time.get_ticks_usec()
+		super(piles, season)
+		Parts.spent.batch += Time.get_ticks_usec() - from
+
 ## Names of the parts to run, for trying the benchmark on a PC; empty means all.
 var only := ""
 ## The hidden view follows on the map; the longest its two parts took there in a frame.
@@ -62,6 +93,8 @@ var _view
 var _drive
 var _car: Node2D
 var _tracks: TimedTracks
+var _piles: TimedPiles
+var _next_pile := INF
 var _line := PackedVector2Array()
 var _goal := 0
 ## Full lock all the time: only that fills the buffer before its beginning fades.
@@ -91,6 +124,7 @@ func _run_inner() -> Dictionary:
 			_car = car
 			break
 	var results: Array = []
+	if profile_label == "drive_piles": return await _run_piles(results)
 	await _scene("field")
 	if profile_label == "drive_tracks_return": only = "return"
 	await _case("discarded", "chase", "on", START_SECONDS, 5.0)
@@ -114,6 +148,40 @@ func _run_inner() -> Dictionary:
 	return await _finish(results)
 
 
+func _run_piles(results: Array) -> Dictionary:
+	for scene in ["autumn", "snow"]:
+		await _scene(scene)
+		await _case("discarded", "chase", "nopiles", START_SECONDS, 5.0)
+		results.append(await _case(scene, "chase", "firstpile", 0.1, 8.0))
+		var order := ["piles", "nopiles", "nopiles", "piles"]
+		for i in order.size(): results.append(await _case(scene, "chase", order[i], START_SECONDS, measure_seconds, 1 + i / 2))
+	return await _finish(results)
+
+
+## Puts a pile on the line ahead of the car, in a free place or in that of the oldest one.
+func _pile_ahead() -> void:
+	var slot = null
+	for pile in _piles.piles:
+		if pile.state == Piles.NONE:
+			slot = pile
+			break
+		if slot == null or pile.born < slot.born: slot = pile
+	if slot.state != Piles.NONE: _piles._remove(slot)
+	_piles.place(_line[mini(_goal + 32, _line.size() - 1)], 22.0)
+
+
+## How much longer the first frames of each burst are than the ones around it.
+func _bursts(times: Array[float], at: Array[int]) -> Array:
+	var bursts: Array = []
+	for frame in at:
+		if frame < AROUND_FRAMES or frame + BURST_FRAMES + AROUND_FRAMES > times.size(): continue
+		var around := times.slice(frame - AROUND_FRAMES, frame) + times.slice(frame + BURST_FRAMES, frame + BURST_FRAMES + AROUND_FRAMES)
+		around.sort()
+		var longest: float = times.slice(frame, frame + BURST_FRAMES).max()
+		bursts.append([snappedf(longest, 0.1), snappedf(around[around.size() / 2], 0.1), snappedf(around[-1], 0.1)])
+	return bursts
+
+
 func _finish(results: Array) -> Dictionary:
 	var stats := {"world_size": [2496, 1728], "field_cells": FIELD.get_area(), "trains": _world._trains.size(), "cars": _world._cars.size()}
 	await dispose(_experiment)
@@ -132,6 +200,18 @@ func _install() -> void:
 	_view.drive_ribbon = TimedRibbon.new()
 	_view.add_child(_view.drive_ribbon)
 	_view._drive_crops = TimedCrops.new()
+	var model: Piles = TimedPiles.new() if profile_label == "drive_piles" else NoPiles.new()
+	model.world = _world
+	_world._drive_piles = model
+	_world._drive_piles_2d.piles = model
+	_world.world_state.drive_piles = model
+	_drive.piles = model
+	if profile_label != "drive_piles": return
+	_piles = model
+	_piles.rng.seed = 7
+	_view.drive_piles.queue_free()
+	_view.drive_piles = TimedBatch.new()
+	_view.add_child(_view.drive_piles)
 
 
 ## Loops that wander over the whole place.
@@ -153,7 +233,7 @@ func _scene(kind: String) -> void:
 			if kind == "field": _world._landscape.cells[Vector2i(x, y)] = "field"
 			else: _world._landscape.cells.erase(Vector2i(x, y))
 	_world._landscape.invalidate_clearance()
-	_world._set_season("summer" if kind == "field" else "winter")
+	_world._set_season({"field": "summer", "snow": "winter"}.get(kind, kind))
 	_world.world_state.notify_edited()
 	_world.set_simulation_paused(false)
 	if _experiment.controller.mode == 0: _experiment.controller.set_mode(1)
@@ -225,6 +305,15 @@ func _wipe() -> void:
 
 
 func _choose(variant: String) -> void:
+	if _piles != null:
+		_piles.clear()
+		var with_piles := variant in ["piles", "firstpile"]
+		_drive.piles = _piles if with_piles else null
+		_world.world_state.drive_piles = _piles if with_piles else null
+		_view.drive_piles.visible = with_piles
+		for pile in _piles.piles: pile.wait = 0.0 if variant == "piles" else INF
+		_next_pile = 0.0 if with_piles else INF
+		return
 	if variant not in ["on", "kept"]: _drive.tracks = null
 	if variant == "off": _world.world_state.drive_tracks = null
 
@@ -241,7 +330,9 @@ func _case(scene: String, camera: String, variant: String, ahead: float, seconds
 	await _wipe()
 	_choose(variant)
 	await _ahead(ahead)
-	var parts := {"step": [], "drive": [], "ribbon": [], "crops": []}
+	var parts := {"step": [], "drive": [], "ribbon": [], "crops": [], "piles": [], "batch": []}
+	var burst_at: Array[int] = []
+	var hits: int = _piles.hits if _piles != null else 0
 	var times: Array[float] = []
 	var sync := 0.0
 	var draws := 0.0
@@ -266,6 +357,12 @@ func _case(scene: String, camera: String, variant: String, ahead: float, seconds
 		var heads: Array = _world._trains.map(func(train): return train.cars[0].global_position)
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
+		if now >= _next_pile and (from > 0 or variant != "firstpile"):
+			_pile_ahead()
+			_next_pile = INF if variant == "firstpile" else now + PILE_SECONDS * 1000000.0
+		if _piles != null and _piles.hits != hits:
+			hits = _piles.hits
+			if from > 0: burst_at.append(times.size())
 		if from > 0:
 			times.append((now - previous) / 1000.0)
 			for part in Parts.spent: parts[part].append(Parts.spent[part] / 1000.0)
@@ -286,6 +383,10 @@ func _case(scene: String, camera: String, variant: String, ahead: float, seconds
 			writes = _view.drive_ribbon.writes
 		previous = now
 	var line := {"mode": "%s_%s_%s_%d" % [scene, camera, variant, repeat], "samples_from": first_count, "samples_to": _tracks.next - _tracks.first, "samples_new": _tracks.next - first_serial, "ribbon_writes": _view.drive_ribbon.writes - writes, "chunks": _view.drive_ribbon.chunks.filter(func(chunk): return chunk.visible).size(), "pressed": _view.field_crops.pressed_count(), "rising": _view.field_crops.rising_count(), "off_ground": off_ground, "line_at": _goal, "box": [roundi(box.size.x), roundi(box.size.y)], "view_sync_ms": snappedf(sync / times.size(), 0.001)}
+	if not burst_at.is_empty():
+		line.bursts = burst_at.size()
+		line.burst_longest_median_max = _bursts(times, burst_at)
+		if variant == "firstpile": line.first_burst_frames = times.slice(maxi(0, burst_at[0] - 15), burst_at[0] + 30).map(func(ms): return snappedf(ms, 0.1))
 	for part in parts:
 		parts[part].sort()
 		line[part + "_ms"] = _spread(parts[part])

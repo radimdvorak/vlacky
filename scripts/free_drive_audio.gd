@@ -31,6 +31,12 @@ const CROSSFADE_SECONDS := 0.8
 const RUSTLE_SECONDS := 1.4
 ## A deck edge or a rail sounds at most this often.
 const KNOCK_SECONDS := 0.5
+## A pile of each season run through at full speed; a creep is this much quieter. A hit
+## this soon after the last one is covered by the sound of that one.
+const PILE_SOUNDS := {"autumn": &"leaves", "summer": &"hay", "winter": &"puff"}
+const PILE_DB := {&"leaves": -19.0, &"hay": -20.0, &"puff": -17.0}
+const PILE_CREEP_DB := -14.0
+const PILE_GAP_SECONDS := 0.45
 const CHIME_SECONDS := 0.7
 const REVERSING := -2.0
 ## Engine notes: whole cycles per loop, so that the loop has no seam, the strength of
@@ -48,6 +54,8 @@ var engine := AudioSettings.sfx_player()
 var surface := AudioSettings.sfx_player()
 var one_shot := AudioSettings.sfx_player()
 var rustle := AudioStreamPlayer.new()
+## A pile run through: one voice, so that quick hits never add up.
+var pile := AudioStreamPlayer.new()
 ## The last discrete sound and how many there were (the checks read them).
 var last_shot: StringName = &""
 var shots := 0
@@ -64,6 +72,10 @@ var _ground: StringName = &""
 var _parked := 0.0
 var _knock_wait := 0.0
 var _chime_wait := 0.0
+var _pile_wait := 0.0
+var _pile_hits := 0
+## The level of the last hit, before the volume of the game sounds.
+var _pile_db := SILENT_DB
 ## The kind whose sounds were not asked for yet, and the worker making some.
 var _unprepared := ""
 var _task := -1
@@ -72,7 +84,8 @@ var _made: Dictionary = {}
 
 func _ready() -> void:
 	rustle.bus = &"Ambient"
-	for player in [engine, surface, one_shot, rustle]: add_child(player)
+	pile.bus = &"Ambient"
+	for player in [engine, surface, one_shot, rustle, pile]: add_child(player)
 
 
 func _exit_tree() -> void:
@@ -86,8 +99,10 @@ func update(drive, delta: float, audible: bool, vehicle := true, ambient := true
 	_collect() # Also in silence: finished sounds wait for the next drive.
 	if drive == null or not drive.active or not audible or not is_instance_valid(drive.car) or _muted():
 		silence()
+		if drive != null and drive.piles != null: _pile_hits = drive.piles.hits
 		return
 	_step_rustle(drive, delta, ambient)
+	_step_piles(drive, delta, vehicle, ambient)
 	if not vehicle:
 		silence_vehicle()
 		return
@@ -116,6 +131,7 @@ func silence() -> void:
 
 func silence_ambient() -> void:
 	if rustle.playing: rustle.stop()
+	if pile.playing: pile.stop()
 	_rustle_db = SILENT_DB
 	_field = 0.0
 
@@ -185,6 +201,27 @@ func _step_rustle(drive, delta: float, ambient: bool) -> void:
 	_rustle_db = _voice_level(rustle, &"rustle", _rustle_db, wanted, delta, 5.0, sin(_field * PI * 0.5) if ambient else 0.0)
 
 
+## The rustle of leaves or hay, or the muffled puff of snow, when a pile is hit. A hit
+## while it was silent is not heard later.
+func _step_piles(drive, delta: float, vehicle: bool, ambient: bool) -> void:
+	if drive.piles == null: return
+	_pile_wait = maxf(0.0, _pile_wait - delta)
+	if pile.playing:
+		if ambient: pile.volume_db = _pile_db + _effects_db()
+		else: pile.stop()
+	var sound: StringName = PILE_SOUNDS.get(drive.piles.season, &"")
+	# Usually made with the engine; that one goes first.
+	if ambient and _task < 0 and (_running or not vehicle) and sound != &"" and not _streams.has(sound): _start_making([sound])
+	var hit: bool = drive.piles.hits != _pile_hits
+	_pile_hits = drive.piles.hits
+	if not hit or not ambient or _pile_wait > 0.0 or not _streams.has(sound): return
+	_pile_wait = PILE_GAP_SECONDS
+	pile.stream = _streams[sound]
+	_pile_db = PILE_DB[sound] + PILE_CREEP_DB * (1.0 - sqrt(drive.piles.last_force))
+	pile.volume_db = _pile_db + _effects_db()
+	pile.play()
+
+
 static func _effects_db() -> float:
 	var bus := AudioServer.get_bus_index(&"SFX")
 	return minf(0.0, AudioServer.get_bus_volume_db(bus)) if bus >= 0 else 0.0
@@ -239,6 +276,7 @@ func _shoot(sound: StringName, volume: float) -> void:
 func _prepare(kind: String) -> void:
 	var missing: Array[StringName] = []
 	var wanted: Array[StringName] = [StringName("engine_" + kind), &"asphalt", &"grass", &"dirt", &"snow", &"plank", &"rails", &"rustle"]
+	wanted.append_array(PILE_SOUNDS.values())
 	if kind in RoadKind.LONG: wanted.append(StringName("horn_" + kind))
 	if kind == RoadKind.TRUCK: wanted.append(&"chime")
 	for sound in wanted:
@@ -284,6 +322,9 @@ static func make(sound: StringName) -> AudioStreamWAV:
 		&"dirt": return _noise(3, 1300.0, 180.0, 0.2, 46)
 		&"snow": return _noise(4, 1900.0, 420.0, 0.3, 24)
 		&"rustle": return _noise(5, 3000.0, 900.0, 0.45, 30, RUSTLE_SECONDS)
+		&"leaves": return _burst(6, 1.3, 2700.0, 650.0, 4.2, 70)
+		&"hay": return _burst(7, 1.0, 1900.0, 420.0, 5.0, 44)
+		&"puff": return _burst(8, 0.7, 420.0, 45.0, 8.0, 0)
 		# A wooden knock, the double knock of a rail, a small bell.
 		&"plank": return _strikes(0.34, [[0.0, 128.0, 17.0, 1.0], [0.0, 207.0, 26.0, 0.5], [0.0, 391.0, 48.0, 0.22]])
 		&"rails": return _strikes(0.42, [[0.0, 168.0, 24.0, 0.8], [0.0, 412.0, 42.0, 0.3], [0.15, 146.0, 19.0, 1.0], [0.15, 372.0, 38.0, 0.34]])
@@ -336,6 +377,31 @@ static func _noise(random_seed: int, low_pass: float, high_pass: float, swell: f
 			base += (second - base) * slow
 			result[i] = second - base
 	return _stream(result, 0.9, true)
+
+
+## A soft swell of filtered noise that dies away by `decay`, with `grains` crackles.
+static func _burst(random_seed: int, seconds: float, low_pass: float, high_pass: float, decay: float, grains: int) -> AudioStreamWAV:
+	var random := RandomNumberGenerator.new()
+	random.seed = random_seed
+	var samples := PackedFloat32Array()
+	samples.resize(int(seconds * RATE))
+	for i in samples.size(): samples[i] = random.randf_range(-1.0, 1.0)
+	for grain in grains:
+		var at := random.randi_range(0, samples.size() - 1)
+		var strength := random.randf_range(0.4, 1.6)
+		for i in mini(320, samples.size() - at): samples[at + i] *= 1.0 + strength * (1.0 - i / 320.0)
+	var smooth := 1.0 - exp(-TAU * low_pass / RATE)
+	var slow := 1.0 - exp(-TAU * high_pass / RATE)
+	var first := 0.0
+	var second := 0.0
+	var base := 0.0
+	for i in samples.size():
+		var time := float(i) / RATE
+		first += (samples[i] - first) * smooth
+		second += (first - second) * smooth
+		base += (second - base) * slow
+		samples[i] = (second - base) * smoothstep(0.0, 0.05, time) * exp(-time * decay) * minf(1.0, (seconds - time) * 12.0)
+	return _stream(samples, 0.6, false)
 
 
 ## Struck wood or metal: each `[start, frequency, decay, strength]`.

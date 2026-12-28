@@ -18,19 +18,20 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _bridge_post_rail, _bridge_post_water_edits, _bridge_post_clearance, _bridge_post_room, _bridge_post_deck_signals, _bridge_post_pedestrian_frames, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
+		_connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
 	if "--service-bays-only" in OS.get_cmdline_user_args(): scenarios = [_drive_bus_doors, _manual_bus_rides, _drive_truck, _manual_truck_cargo, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _manual_truck_guards]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
 	for arg in OS.get_cmdline_user_args():
 		if not arg.begins_with("--assist-only"): continue
 		scenarios = [_free_drive_assist_checks]
 		_assist_only = arg.trim_prefix("--assist-only").trim_prefix("=")
-	if "--feel-only" in OS.get_cmdline_user_args(): scenarios = [_driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _driving_sounds, _field_sounds]
+	if "--feel-only" in OS.get_cmdline_user_args(): scenarios = [_driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _driving_sounds, _field_sounds]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
 	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
 	if "--left-turns-only" in OS.get_cmdline_user_args(): scenarios = [_junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final]
+	if "--piles-only" in OS.get_cmdline_user_args(): scenarios = [_piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _field_sounds]
 	if "--tangent-only" in OS.get_cmdline_user_args(): scenarios = [_tangent_loop_junction_traffic]
 	await _run_scenarios(scenarios)
 	await _finish()
@@ -9973,6 +9974,459 @@ func _driving_tracks_lifetime() -> void:
 	draw.call(50)
 	_world._undo_last_track()
 	_check(tracks.is_empty(), "And so does the old one brought back by Undo")
+
+
+## Steps the piles as the game does, with `car` driven or null; no frame of the world runs.
+func _pile_steps(car: Node2D, seconds: float, season := "autumn") -> void:
+	for i in roundi(seconds * 20.0): _world._drive_piles.step(0.05, season, _world.world_state.generation, car)
+
+
+func _whole_piles() -> Array:
+	return _world._drive_piles.piles.filter(func(pile): return pile.state == _world._drive_piles.WHOLE)
+
+
+## Distance from `point` to the middle of the nearest landscape cell of `kind`, measured
+## here in the test; INF when none lies within 100.
+func _nearest_kind_dist(point: Vector2, kind: String) -> float:
+	var cell_size: float = _world._landscape.CELL
+	var low := Vector2i(((point - Vector2.ONE * 100.0) / cell_size).floor())
+	var high := Vector2i(((point + Vector2.ONE * 100.0) / cell_size).floor())
+	var nearest := INF
+	for x in range(low.x, high.x + 1):
+		for y in range(low.y, high.y + 1):
+			var cell := Vector2i(x, y)
+			if _world._landscape.cells.get(cell) != kind: continue
+			var centre := (Vector2(cell) + Vector2.ONE * 0.5) * cell_size
+			nearest = minf(nearest, centre.distance_to(point))
+	return nearest
+
+
+## The shared placement rules for every season: free on open meadow (also clear of the
+## road and rails of this fixture), out of the picture, in reach, spaced from the other
+## piles alive now, and — with a `kind` — within 100 of that kind's nearest cell middle.
+func _pile_ok(pile, car: Node2D, kind := "") -> bool:
+	var piles = _world._drive_piles
+	var away: float = pile.at.distance_to(car.position)
+	var ok: bool = piles.open_meadow(pile.at) and (absf(pile.at.y - 400.0) > 26.0 + pile.radius or pile.at.x < 100.0 or pile.at.x > 3900.0) and (absf(pile.at.x - 1000.0) > 19.0 + pile.radius or pile.at.y < 100.0 or pile.at.y > 1900.0) \
+		and not _world._visible_world_rect().has_point(pile.at) and away >= piles.NEAREST and away <= piles.FARTHEST and pile.radius >= piles.RADIUS.x and pile.radius <= piles.RADIUS.y \
+		and _whole_piles().all(func(other): return other == pile or other.at.distance_to(pile.at) >= piles.APART)
+	if kind != "": ok = ok and _nearest_kind_dist(pile.at, kind) <= 100.0
+	return ok
+
+
+## Drives the pile search for `seconds` with the camera following the car, as on the map.
+## Piles stay alive together as they come (cleared only when full, as in the main loop);
+## reports how many distinct whole piles appeared, the most alive at once, their places,
+## and whether every one satisfied `_pile_ok` for `kind`.
+func _piles_beside(car: Node2D, season: String, kind: String, seconds: float, spots: Array = []) -> Dictionary:
+	var piles = _world._drive_piles
+	piles.step(0.0, season, _world.world_state.generation, car)
+	piles.clear()
+	piles.rng.seed = 7
+	var seen := {}
+	var good := true
+	var most := 0
+	var spot := 0
+	for i in roundi(seconds * 4.0):
+		# With several spots around a wood or field, look from the next side every 15 s;
+		# piles already lying stay and keep their spacing rules.
+		if not spots.is_empty() and i > 0 and i % 60 == 0:
+			spot = (spot + 1) % spots.size()
+			_place_driven(_world._free_drive, spots[spot][0], spots[spot][1])
+		_world._camera.position = car.position - _world.get_viewport_rect().size * 0.5 / _world._camera.zoom
+		_world._camera.force_update_scroll()
+		_pile_steps(car, 0.25, season)
+		most = maxi(most, piles.count)
+		for pile in _whole_piles():
+			if seen.has(pile.at): continue
+			seen[pile.at] = true
+			good = good and _pile_ok(pile, car, kind)
+		if piles.count == piles.MOST: piles.clear()
+	return {"checked": seen.size(), "most": most, "good": good, "spots": seen.keys()}
+
+
+## Where piles appear: only on open meadow, out of the picture, a few at a time. The general
+## rules are checked in winter, when snow needs neither wood nor field; leaves and hay get
+## their own beside-a-wood / beside-a-field checks below.
+func _piles_places() -> void:
+	var road := PackedVector2Array([Vector2(100, 400), Vector2(3900, 400)])
+	var car := await _assist_world([road])
+	_world.request_free_drive_assist(false)
+	_world.set_process(false)
+	var piles = _world._drive_piles
+	piles.rng.seed = 5
+	var rails := Main.Track.new()
+	rails.add_point(Vector2(1000, 100))
+	rails.add_point(Vector2(1000, 1900))
+	rails.finalize()
+	_world._track_layer.add_child(rails)
+	_world._tracks.append(rails)
+	_world._walkways.replace([PackedVector2Array([Vector2(1300, 900), Vector2(1900, 900)])])
+	_world._streams.lakes.append(PackedVector2Array([Vector2(1300, 1200), Vector2(1700, 1200), Vector2(1700, 1500), Vector2(1300, 1500)]))
+	_world._streams.replace([PackedVector2Array([Vector2(2000, 800), Vector2(2000, 1800)])])
+	for x in range(2, 15):
+		for y in range(27, 40): _world._landscape.cells[Vector2i(x, y)] = "field"
+		for y in range(12, 25): _world._landscape.cells[Vector2i(x, y)] = "forest"
+	var house: Node2D = preload("res://scripts/rail_feature.gd").new()
+	house.world = _world
+	house.kind = "farm"
+	house.position = Vector2(2500, 900)
+	_world.add_child(house)
+	_world._features.append(house)
+	_world._landscape.invalidate_clearance()
+	for spot in [["a road", Vector2(700, 400)], ["the edge of a road", Vector2(700, 450)], ["a level crossing", Vector2(1000, 400)], ["rails", Vector2(1000, 900)], ["beside rails", Vector2(1045, 900)],
+			["a footpath", Vector2(1500, 900)], ["a lake", Vector2(1500, 1350)], ["a shore", Vector2(1300, 1350)], ["a stream", Vector2(2000, 1200)], ["a field", Vector2(400, 1580)], ["the edge of a field", Vector2(60, 1608)], ["a forest", Vector2(400, 840)], ["a building", Vector2(2500, 900)]]:
+		_check(not piles.open_meadow(spot[1]), "No pile on %s" % spot[0])
+	_check(piles.open_meadow(Vector2(1500, 700)) and piles.open_meadow(Vector2(50000, -40000)), "Open meadow takes one, also far beyond the layout")
+	# A single cell of a field, reached only between the corners and the middle of the pile.
+	var beside := Vector2(-5, 24)
+	var free: bool = piles.open_meadow(beside)
+	_world._landscape.cells[Vector2i.ZERO] = "field"
+	_check(free and not piles.open_meadow(beside) and not piles.open_meadow(beside, 18.0) and piles.open_meadow(Vector2(-41, 24)), "No pile reaches into a single cell of a field")
+	_world._landscape.cells.erase(Vector2i.ZERO)
+	_world._streams.pools = [Vector2(2000, 1500)]
+	var bank: Rect2 = _world._streams.pond_banks()[0].bounds
+	_check(not piles.open_meadow(Vector2(2000, 1500)) and not piles.open_meadow(Vector2(bank.end.x + 30.0, 1500)) and piles.open_meadow(Vector2(bank.end.x + 80.0, 1500)), "No pile on a pool or its bank")
+	_world._streams.pools = []
+	_check(_world.out_of_sight(_world._visible_world_rect().end + Vector2(300, 0), 25.0) and not _world.out_of_sight(_world._visible_world_rect().get_center(), 25.0) and not _world.out_of_sight(_world._visible_world_rect().get_center(), 25.0, 0.0), "On the map nothing appears in the picture, however far")
+	_place_driven(_world._free_drive, Vector2(1500, 700), 0.0)
+	var seen := {}
+	var good := true
+	var most := 0
+	var first := -1.0
+	var in_reach := true
+	var lasting := true
+	for round in 1600:
+		# The map looks at the car, so a good part of the reach is in the picture.
+		_world._camera.position = car.position - _world.get_viewport_rect().size * 0.5 / _world._camera.zoom
+		_world._camera.force_update_scroll()
+		in_reach = in_reach and _world._visible_world_rect().grow(-piles.NEAREST).has_point(car.position)
+		_pile_steps(car, 0.25, "winter")
+		var there: int = piles.count
+		piles.recheck()
+		piles.step(0.0, piles.season, _world.world_state.generation, car)
+		lasting = lasting and piles.count == there
+		most = maxi(most, piles.count)
+		for pile in _whole_piles():
+			if seen.has(pile.at): continue
+			if first < 0.0: first = piles.clock
+			seen[pile.at] = true
+			good = good and _pile_ok(pile, car)
+		# Another place to look from, so that many of them are tried.
+		if piles.count == piles.MOST:
+			piles.clear()
+			car.position = Vector2(400 + (round * 97) % 2600, 600 + (round * 61) % 1200)
+	_check(in_reach and seen.size() > 60 and good, "Every pile that appears lies free on the meadow and out of sight (%d)" % seen.size())
+	_check(lasting, "None of them is taken away by an edit elsewhere")
+	_check(most == piles.MOST and most <= 5 and first >= piles.FIRST_SECONDS, "There are never more than %d, the first one after a moment (%.1f s)" % [most, first])
+	piles.clear()
+	_pile_steps(car, 60.0, "spring")
+	var spring: float = piles.clock
+	_pile_steps(car, 1.0, "spring")
+	_check(piles.is_empty() and piles.clock == spring, "Nothing appears in spring, and nothing is counted")
+	_pile_steps(car, 60.0, "winter")
+	_check(piles.count > 0, "Piles appear in winter")
+	# Leaves only beside the wood (x 96..720, y 576..1200), hay only beside the field
+	# (x 96..720, y 1296..1920): the car stands west of each, facing it, so it is in reach ahead.
+	_place_driven(_world._free_drive, Vector2(-350, 888), 0.0)
+	var leaves: Dictionary = _piles_beside(car, "autumn", "forest", 60.0, [[Vector2(-350, 888), 0.0], [Vector2(408, 120), PI * 0.5], [Vector2(1150, 888), PI], [Vector2(408, 1650), -PI * 0.5]])
+	_check(leaves.checked >= 8 and leaves.good and leaves.most >= 3 and leaves.most <= piles.MOST, "Every leaf pile lies beside a forest, by the shared rules (%d checked, %d at once)" % [leaves.checked, leaves.most])
+	_place_driven(_world._free_drive, Vector2(-350, 1608), 0.0)
+	var hay: Dictionary = _piles_beside(car, "summer", "field", 60.0, [[Vector2(-350, 1608), 0.0], [Vector2(408, 850), PI * 0.5], [Vector2(1150, 1608), PI], [Vector2(408, 2370), -PI * 0.5]])
+	_check(hay.checked >= 8 and hay.good and hay.most >= 3 and hay.most <= piles.MOST, "Every hay pile lies beside a field, by the shared rules (%d checked, %d at once)" % [hay.checked, hay.most])
+	# Without that kind in the landscape none appears, even with the other kind in reach;
+	# winter needs neither. The erased cells are put back afterwards.
+	for erased in [["forest", "autumn", Vector2(-350, 1608)], ["field", "summer", Vector2(-350, 888)]]:
+		var kind: String = erased[0]
+		var taken: Array = []
+		for cell in _world._landscape.cells.keys():
+			if _world._landscape.cells[cell] == kind:
+				taken.append(cell)
+				_world._landscape.cells.erase(cell)
+		_world._landscape.invalidate_clearance()
+		_place_driven(_world._free_drive, erased[2], 0.0)
+		_pile_steps(car, 20.0, erased[1])
+		_check(piles.is_empty(), "No piles in %s without a %s in reach (%d erased)" % [erased[1], kind, taken.size()])
+		for cell in taken: _world._landscape.cells[cell] = kind
+		_world._landscape.invalidate_clearance()
+	for cell in _world._landscape.cells.keys():
+		if _world._landscape.cells[cell] in ["forest", "field"]: _world._landscape.cells.erase(cell)
+	_world._landscape.invalidate_clearance()
+	piles.clear()
+	_place_driven(_world._free_drive, Vector2(1500, 700), 0.0)
+	_world._camera.position = car.position - _world.get_viewport_rect().size * 0.5 / _world._camera.zoom
+	_world._camera.force_update_scroll()
+	_pile_steps(car, 20.0, "winter")
+	_check(piles.count > 0, "Winter piles appear with no wood or field anywhere")
+	# A wood with a field cell at its east end (x 4944..4992), the car south of it facing
+	# north: an eastward walk must end at the field, not lay leaves on its far side. On
+	# the old walk they landed there, 120-140 from the wood's nearest cell.
+	for cx in range(100, 103): _world._landscape.cells[Vector2i(cx, 100)] = "forest"
+	_world._landscape.cells[Vector2i(103, 100)] = "field"
+	_world._landscape.invalidate_clearance()
+	_place_driven(_world._free_drive, Vector2(4872, 5600), -PI * 0.5)
+	var strip: Dictionary = _piles_beside(car, "autumn", "forest", 90.0)
+	_check(strip.checked >= 1 and strip.good and strip.spots.all(func(at): return absf(at.y - 4824.0) >= 24.0 or at.x <= 4992.0), "No leaves beyond the field cell at the wood's east end (%d checked)" % strip.checked)
+	# A single forest cell 245 ahead of the car: nearer than a pile may be (320), yet a
+	# pile appears north of it, seen with the camera zoomed in so that place is out of sight.
+	_world._landscape.cells[Vector2i(90, 170)] = "forest"
+	_world._landscape.invalidate_clearance()
+	_place_driven(_world._free_drive, Vector2(4344, 8453), -PI * 0.5)
+	_world._camera.zoom = Vector2.ONE * 2.0
+	var single: Dictionary = _piles_beside(car, "autumn", "forest", 120.0)
+	_world._camera.zoom = Vector2.ONE
+	_check(single.checked >= 1 and single.good, "A pile appears beside a lone forest cell 245 ahead (%d checked)" % single.checked)
+	# On an endless meadow a pile left behind finds a new place within reach.
+	car.position = Vector2(60000, -50000)
+	_pile_steps(car, 60.0, "winter")
+	_check(piles.count == piles.MOST and _whole_piles().all(func(pile): return pile.at.distance_to(car.position) <= piles.FARTHEST), "Far out on the meadow they come along")
+	_world.set_process(true)
+
+
+## A hit: once, softly, larger when faster, and without any effect on the drive.
+func _piles_hits() -> void:
+	var car := await _assist_world([PackedVector2Array([Vector2(100, 400), Vector2(1900, 400)])])
+	_world.request_free_drive_assist(false)
+	_world.set_process(false)
+	var drive = _world._free_drive
+	var piles = _world._drive_piles
+	var art = preload("res://scripts/drive_pile_art.gd")
+	var season: String = "autumn"
+	var ways: Array = []
+	var bounces: Array = []
+	for with_pile in [false, true]:
+		piles.step(0.0, season, _world.world_state.generation, car)
+		piles.clear()
+		_place_driven(drive, Vector2(300, 800), 0.0)
+		drive._reset_feel()
+		drive._speed_factor = drive.MEADOW_SPEED_FACTOR
+		drive.gas_held = true
+		drive.steer_input = 0.12
+		if with_pile: piles.place(ways[0][300] + Vector2(0, 6), 22.0)
+		var way := PackedVector2Array()
+		var bounce := PackedFloat32Array()
+		for i in 300:
+			piles.step(1.0 / 60.0, season, _world.world_state.generation, car)
+			drive.step(1.0 / 60.0)
+			way.append(car.position)
+			way.append(Vector2(car.rotation, drive.drive_speed))
+			bounce.append(car.susp_bounce)
+		ways.append(way)
+		bounces.append(bounce)
+	_check(piles.hits == 1 and piles.piles.any(func(pile): return pile.state == piles.BURST), "A pile in the way bursts once (%d)" % piles.hits)
+	_check(ways[0] == ways[1] and ways[1][-1].y > 60.0 and ways[1].size() == 600, "The hit changes neither the way nor the speed")
+	var rock := 0.0
+	for i in bounces[0].size(): rock = maxf(rock, absf(bounces[1][i] - bounces[0][i]))
+	_check(rock > 0.001 and rock < 0.01, "The body rocks very slightly (%.4f)" % rock)
+	var forces: Array = []
+	for speed in [4.0, 40.0, 88.0, -20.0]:
+		piles.clear()
+		var pile = piles.place(Vector2(600, 800), 20.0)
+		_check(piles.drive(Vector2(600 - signf(speed) * 60.0, 800), 0.0, speed, false) == 0.0 and pile.state == piles.WHOLE, "A vehicle beside it leaves it whole (%.0f)" % speed)
+		forces.append(piles.drive(Vector2(600 - signf(speed) * 26.0, 800), 0.0, speed, false))
+		_check(pile.way.x == signf(speed) and piles.drive(Vector2(600, 800), 0.0, speed, false) == 0.0, "It bursts the way the vehicle goes, and only once (%.0f)" % speed)
+	_check(forces[0] > 0.0 and forces[0] < 0.1 and forces[0] < forces[3] and forces[3] < forces[1] and forces[1] < forces[2] and forces[2] == 1.0, "The faster, the harder (%s)" % str(forces))
+	piles.clear()
+	piles.place(Vector2(600, 800), 20.0)
+	_check(piles.drive(Vector2(600 - 42.0, 800), 0.0, 50.0, false) == 0.0 and piles.drive(Vector2(600 - 42.0, 800), 0.0, 50.0, true) > 0.0, "A bus reaches it with its longer nose")
+	piles.clear()
+	piles.place(Vector2(600, 800), 20.0)
+	_check(piles.drive(Vector2(600, 800), 0.0, 0.0, false) == 0.0, "A standing vehicle does nothing to it")
+	for look in art.LOOKS:
+		var heights: Array = []
+		var reaches: Array = []
+		var still := true
+		for force in [0.05, 1.0]:
+			var pile = piles.piles[0]
+			pile.force = force
+			pile.way = Vector2.RIGHT
+			var high := 0.0
+			var reach := 0.0
+			for piece in art.pieces(look):
+				for i in 21: high = maxf(high, art.place(piece, look, pile, i / 20.0).y)
+				var rest: Vector3 = art.place(piece, look, pile, 1.0)
+				reach = maxf(reach, rest.x)
+				still = still and absf(rest.y) < 0.001 and art.progress(piece, look, force, art.flight(look, force)) == 1.0
+			heights.append(high)
+			reaches.append(reach)
+		_check(still and heights[0] < 22.0 and heights[1] > heights[0] * 2.0 and reaches[1] > reaches[0] * 3.0, "%s flies higher and farther when hit fast and ends on the ground (%s, %s)" % [look, str(heights), str(reaches)])
+		_check(art.heap(0.0, 1.0) == 1.0 and art.heap(0.4, 1.0) == 0.0 and art.heap(0.4, 0.0) > 0.5, "The heap gives way gently at a creep (%s)" % look)
+	_world.set_process(true)
+
+
+## Piles live only in play, and go with their season, their world, the ground and the drive.
+func _piles_lifetime() -> void:
+	var car := await _assist_world([PackedVector2Array([Vector2(100, 400), Vector2(1900, 400)])])
+	_world.request_free_drive_assist(false)
+	_world.set_process(false)
+	var piles = _world._drive_piles
+	var generation: int = _world.world_state.generation
+	var far: Vector2 = _world._visible_world_rect().end + Vector2(600, 600)
+	_place_driven(_world._free_drive, far - Vector2(400, 0), 0.0)
+	var store := preload("res://scripts/world_store.gd")
+	var steps: int = _world._history.size()
+	var written := str(store.capture(_world))
+	piles.step(0.0, "autumn", generation, car)
+	piles.place(far, 20.0)
+	piles.place(far + Vector2(400, 0), 20.0)
+	piles.drive(far, 0.0, 80.0, false)
+	_check(str(store.capture(_world)) == written and _world._history.size() == steps and not str(preload("res://scripts/history_state.gd").capture(_world)).contains("pile"), "Piles are neither saved nor undone")
+	_world.request_free_drive_start(car.get_instance_id())
+	_place_driven(_world._free_drive, far - Vector2(400, 0), 0.0)
+	for pile in piles.piles: pile.wait = INF
+	var burst = piles.piles[0]
+	var held: float = piles.clock
+	for i in 100: piles.step(0.0, "autumn", generation, car)
+	_check(piles.clock == held and piles.count == 2, "A pause holds them")
+	_pile_steps(car, piles.REST_SECONDS - 0.5)
+	_check(piles.share(burst) == 1.0, "What is left lies for a while")
+	_pile_steps(car, piles.FADE_SECONDS * 0.5)
+	var half: float = piles.share(burst)
+	_check(half > 0.3 and half < 0.7, "Then it goes slowly (%.2f)" % half)
+	_pile_steps(car, piles.FADE_SECONDS)
+	_check(burst.state == piles.NONE and burst.wait > 0.0 and piles.count == 1, "And another one may come after some time (%.1f s)" % burst.wait)
+	# The end of the drive: nothing new, what is out of sight goes at once, the rest slowly.
+	piles.place(_world._visible_world_rect().get_center(), 20.0)
+	for pile in piles.piles: pile.wait = 0.0
+	_pile_steps(null, 1.0)
+	_check(piles.count == 1 and _whole_piles().size() == 1 and _whole_piles()[0].leaves_at == INF, "After the drive only a pile in sight stays")
+	_pile_steps(null, piles.LINGER_SECONDS)
+	_check(piles.count == 1 and _whole_piles()[0].leaves_at < INF, "For a while")
+	_pile_steps(null, piles.LEAVE_SECONDS + 1.0)
+	_check(piles.is_empty(), "Then it leaves, and none comes")
+	held = piles.clock
+	_pile_steps(null, 5.0)
+	_check(piles.clock == held, "Without a drive and a pile nothing is done")
+	# Something built, or the ground painted.
+	piles.place(Vector2(800, 800), 20.0)
+	piles.place(Vector2(1300, 800), 20.0)
+	piles.place(Vector2(1300, 1200), 20.0)
+	piles.drive(Vector2(1300, 1200), 0.0, 80.0, false)
+	_world.invalidate_free_drive_obstacles()
+	piles.step(0.0, "autumn", generation, null, true)
+	piles.step(0.0, "autumn", generation)
+	_check(piles.count == 3, "An edit elsewhere takes none away")
+	_world._roads.replace([PackedVector2Array([Vector2(800, 500), Vector2(800, 1100)])])
+	_world._landscape.cells[Vector2i(27, 25)] = "field"
+	_world.invalidate_free_drive_obstacles()
+	piles.step(0.0, "autumn", generation, null, true)
+	_check(piles.count == 3, "While the finger draws nothing changes yet")
+	piles.step(0.0, "autumn", generation)
+	_check(piles.count == 1 and _whole_piles().size() == 1 and _whole_piles()[0].at == Vector2(1300, 800), "A road built over a pile and a field over a rest take them away, also in a pause")
+	# The pile reaches from y 780 to 820, the cell begins at 816, the other one at x 1344.
+	_world._landscape.cells[Vector2i(28, 16)] = "field"
+	_world.invalidate_free_drive_obstacles()
+	piles.step(0.0, "autumn", generation)
+	_check(piles.count == 1, "A field beside a pile leaves it")
+	_world._landscape.cells[Vector2i(27, 17)] = "field"
+	_world.invalidate_free_drive_obstacles()
+	piles.step(0.0, "autumn", generation)
+	_check(piles.is_empty(), "A field under its edge takes it away")
+	for cell in [Vector2i(28, 16), Vector2i(27, 17)]: _world._landscape.cells.erase(cell)
+	piles.place(Vector2(1300, 800), 20.0)
+	piles.step(0.0, "winter", generation)
+	_check(piles.is_empty(), "Another season takes them away")
+	piles.place(Vector2(1300, 800), 20.0)
+	piles.step(0.0, "winter", generation + 1)
+	_check(piles.is_empty(), "So does another world")
+	# The same through the game.
+	_world._set_season("autumn")
+	_world._process(0.01)
+	_check(_world.world_state.drive_piles == piles and _world._free_drive.piles == piles, "One model for the game, the drive and the views")
+	piles.place(_world._visible_world_rect().get_center(), 20.0)
+	_world.set_simulation_paused(true)
+	held = piles.clock
+	_world._process(0.1)
+	_check(piles.clock == held and _world._drive_piles_2d.paints == 0 and _world._drive_piles_2d._items[0].visible, "The game stops them in a pause and shows them on the map")
+	_world.set_simulation_paused(false)
+	_world._process(0.1)
+	_check(piles.clock > held and piles.count == 1, "And lets them live in play")
+	_world._set_season("spring")
+	_world._process(0.01)
+	_check(piles.is_empty() and not _world._drive_piles_2d._items[0].visible, "A season change clears the map")
+	_world._set_season("winter")
+	_world._process(0.01)
+	piles.place(Vector2(1300, 800), 20.0)
+	_world._reset_world()
+	_world._process(0.01)
+	_check(piles.is_empty(), "A new world begins without piles")
+	piles.place(Vector2(1300, 800), 20.0)
+	_world._undo_last_track()
+	_check(piles.is_empty(), "And so does the old one brought back by Undo")
+	_world.set_process(true)
+
+
+## The sound of a hit: quiet, one voice, under Zvuky okolí and the game sound volume.
+func _piles_sounds() -> void:
+	var car := await _assist_world([PackedVector2Array([Vector2(100, 400), Vector2(1900, 400)])])
+	_world.request_free_drive_assist(false)
+	_world.set_process(false)
+	var drive = _world._free_drive
+	var piles = _world._drive_piles
+	var sound = _world._free_drive_audio
+	var hit := func(speed: float):
+		piles.clear()
+		piles.place(Vector2(600, 800), 20.0)
+		piles.drive(Vector2(600, 800), 0.0, speed, false)
+	var tick := func(count: int, vehicle := true, ambient := true, audible := true):
+		for i in count: sound.update(drive, 1.0 / 60.0, audible, vehicle, ambient)
+	piles.step(0.0, "autumn", _world.world_state.generation, car)
+	tick.call(2)
+	sound._collect(true)
+	for season in sound.PILE_SOUNDS:
+		var name: StringName = sound.PILE_SOUNDS[season]
+		var stream: AudioStreamWAV = sound.make(name)
+		_check(sound._streams.has(name) and stream.loop_mode == AudioStreamWAV.LOOP_DISABLED and stream.get_length() < 1.5, "%s has its sound, made with the engine and short" % season)
+		piles.step(0.0, season, _world.world_state.generation, car)
+		tick.call(40)
+		sound.pile.stop()
+		hit.call(80.0)
+		tick.call(1)
+		_check(sound.pile.playing and sound.pile.stream == sound._streams[name] and sound.pile.bus == &"Ambient" and sound.pile.volume_db < -14.0, "A hit is heard softly (%s, %.1f dB)" % [season, sound.pile.volume_db])
+	var loud: float = sound.pile.volume_db
+	var before: float = sound._pile_wait
+	hit.call(80.0)
+	tick.call(1)
+	_check(sound._pile_wait < before and sound.pile.max_polyphony == 1, "A second hit right after it adds nothing")
+	tick.call(40)
+	hit.call(5.0)
+	tick.call(1)
+	_check(sound.pile.playing and sound.pile.volume_db < loud - 6.0, "A creep only whispers (%.1f dB)" % sound.pile.volume_db)
+	tick.call(1, true, false)
+	_check(not sound.pile.playing, "Zvuky okolí off ends it at once")
+	tick.call(40, true, false)
+	hit.call(80.0)
+	tick.call(1, true, false)
+	_check(not sound.pile.playing, "A hit while they are off is silent")
+	tick.call(40)
+	_check(not sound.pile.playing, "A hit while they were off is not heard later")
+	hit.call(80.0)
+	tick.call(1, false, true)
+	_check(sound.pile.playing and not sound.engine.playing, "Zvuky jízdy off leaves it alone")
+	tick.call(1, true, true, false)
+	_check(not sound.pile.playing, "A pause ends it")
+	tick.call(40, true, true, false)
+	hit.call(80.0)
+	tick.call(1, true, true, false)
+	tick.call(40)
+	_check(not sound.pile.playing, "And nothing comes after it")
+	var bus := AudioServer.get_bus_index(&"SFX")
+	var level := AudioServer.get_bus_volume_db(bus)
+	hit.call(80.0)
+	tick.call(1)
+	var full: float = sound.pile.volume_db
+	AudioServer.set_bus_volume_db(bus, level - 6.0)
+	tick.call(1)
+	_check(sound.pile.playing and full > loud - 0.1 and sound.pile.volume_db <= loud - 5.0, "A lower Herní zvuky lowers it, also while it sounds")
+	tick.call(40)
+	hit.call(80.0)
+	tick.call(1)
+	_check(sound.pile.playing and sound.pile.volume_db <= loud - 5.0, "And the next one")
+	AudioServer.set_bus_volume_db(bus, level)
+	_world.request_free_drive_stop()
+	tick.call(1)
+	_check(not sound.pile.playing, "Leaving the vehicle ends it")
+	_world.set_process(true)
 
 
 ## Zvuky jízdy and Zvuky okolí in a field: the rustle takes the place of the grass, and

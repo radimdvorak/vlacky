@@ -135,6 +135,7 @@ const WorldScale := preload("res://scripts/world_scale.gd")
 const ServiceBayArt := preload("res://scripts/service_bay_art.gd")
 const DriveTrackRibbon := preload("res://scripts/view3d/drive_track_ribbon.gd")
 const DriveCrops := preload("res://scripts/view3d/drive_crops.gd")
+const DrivePileBatch := preload("res://scripts/view3d/drive_pile_batch.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 const Streams := preload("res://scripts/streams.gd")
 const Weather := preload("res://scripts/weather.gd")
@@ -498,6 +499,8 @@ var _synced_service_bay_revision := -1
 ## Tyre tracks of the driven vehicle; kept over rebuilds, like their samples.
 var drive_ribbon := DriveTrackRibbon.new()
 var _drive_crops := DriveCrops.new()
+## The piles it runs through; kept over rebuilds as well.
+var drive_piles := DrivePileBatch.new()
 
 
 static func point(p: Vector2, height := 0.0) -> Vector3:
@@ -511,6 +514,7 @@ func _ready() -> void:
 	add_child(boat_root)
 	add_child(_crate_wish_root)
 	add_child(drive_ribbon)
+	add_child(drive_piles)
 	_horizon_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_horizon_ring)
 	astronomical_sky = AstronomicalSky.new()
@@ -958,6 +962,7 @@ func rebuild(state: State, cold := false) -> void:
 		ground_shadows.build_later(self)
 	sync()
 	if source.drive_tracks != null: drive_ribbon.warm_up(season)
+	if source.drive_piles != null: drive_piles.warm_up(season, vertex_material())
 	await _phase("sync")
 	# Waiting for frames is not build time; a build in slices reports its own work.
 	var worked := 0.0
@@ -2236,6 +2241,7 @@ func sync(delta := 0.0) -> void:
 	_driven_id = driven.id if driven != null else 0
 	_sync_puffs(driven, delta)
 	_sync_drive_tracks(driven)
+	if source.drive_piles != null: drive_piles.sync(source.drive_piles, season)
 	for id in models.keys():
 		if not live.has(id):
 			models[id].queue_free()

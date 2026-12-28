@@ -119,6 +119,9 @@ const StationHelpers := preload("res://scripts/station_helpers.gd")
 const ServiceBayArt := preload("res://scripts/service_bay_art.gd")
 const DriveTracks := preload("res://scripts/drive_tracks.gd")
 const DriveTracks2D := preload("res://scripts/drive_tracks_2d.gd")
+const DrivePiles := preload("res://scripts/drive_piles.gd")
+const DrivePiles2D := preload("res://scripts/drive_piles_2d.gd")
+const WorldScale := preload("res://scripts/world_scale.gd")
 const FigureWalks := preload("res://scripts/figure_walks.gd")
 const CarParking := preload("res://scripts/car_parking.gd")
 const ProduceTakers := preload("res://scripts/produce_takers.gd")
@@ -132,6 +135,8 @@ var _free_drive_audio: FreeDriveAudio
 ## Tyre tracks and pressed paths of the driven vehicle, and their picture on the map.
 var _drive_tracks := DriveTracks.new()
 var _drive_tracks_2d: DriveTracks2D
+var _drive_piles := DrivePiles.new()
+var _drive_piles_2d: DrivePiles2D
 var _free_chase_before := false
 var _helpers: Node
 var _invitations: Node
@@ -610,6 +615,12 @@ func _ready() -> void:
 	_drive_tracks_2d.tracks = _drive_tracks
 	_drive_tracks_2d.z_index = -5
 	add_child(_drive_tracks_2d)
+	_drive_piles.world = self
+	world_state.drive_piles = _drive_piles
+	_drive_piles_2d = DrivePiles2D.new()
+	_drive_piles_2d.piles = _drive_piles
+	_drive_piles_2d.z_index = -4
+	add_child(_drive_piles_2d)
 	_streams = Streams.new()
 	_streams.world = self
 	_streams.model = world_state
@@ -636,6 +647,7 @@ func _ready() -> void:
 	_free_drive = FreeDrive.new()
 	_free_drive.world = self
 	_free_drive.tracks = _drive_tracks
+	_free_drive.piles = _drive_piles
 	_free_drive_audio = FreeDriveAudio.new()
 	add_child(_free_drive_audio)
 	_helpers = StationHelpers.new()
@@ -1162,13 +1174,16 @@ func _process(delta: float) -> void:
 			if _dragged_train != null: _update_train_drag(_placement_point)
 			else: _update_placement_preview(_placement_point)
 	_drive_tracks.step(0.0 if simulation_paused else minf(delta, 0.1), _season, world_state.generation, is_editing())
+	_drive_piles.step(0.0 if simulation_paused else minf(delta, 0.1), _season, world_state.generation, _free_drive.car if _free_drive != null and _free_drive.active else null, is_editing())
 	# The toy car drives beside the AI traffic (which skips it while detached);
 	# a held finger is a busy pointer, so this never waits for traffic's loop.
 	if _free_drive != null and _free_drive.active:
 		if not simulation_paused: _free_drive.step(minf(delta, 0.05))
 		else: _free_drive.refresh_service() # Building goes on while paused.
 	if _free_drive_audio != null: _free_drive_audio.update(_free_drive, minf(delta, 0.1), not simulation_paused and not _in_background, bool(_audio.values.drive_sounds_enabled), bool(_audio.values.ambient_sounds_enabled))
-	if not in_3d(): _drive_tracks_2d.sync(_season)
+	if not in_3d():
+		_drive_tracks_2d.sync(_season)
+		_drive_piles_2d.sync()
 	if _bay_glow_revision != world_state.service_bay_revision:
 		_bay_glow_revision = world_state.service_bay_revision
 		_bay_glow.queue_redraw()
@@ -6699,7 +6714,9 @@ func _apply_history_state(frame: Dictionary, target: Dictionary, restore_sky_clo
 	var after: Dictionary = frame.get("after", {})
 	var merged: Dictionary = target.duplicate()
 	var full := bool(frame.get("full_environment", false))
-	if full: _drive_tracks.clear() # Another world.
+	if full: # Another world.
+		_drive_tracks.clear()
+		_drive_piles.clear()
 	if not full:
 		var defaults := {"season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES,
 			"day_phase": "day", "day_auto": false, "day_auto_minutes": WorldState.DAY_AUTO_DEFAULT_MINUTES,
@@ -7071,6 +7088,17 @@ func _screen_radius(pixels: float) -> float:
 func _visible_world_rect() -> Rect2:
 	var start := _screen_to_world(Vector2.ZERO)
 	return Rect2(start, _screen_to_world(get_viewport_rect().size) - start)
+
+
+## Whether something this large on the ground can appear or go at `point` without being
+## seen: it is out of the picture, or in 3D farther than `unseen` map units.
+func out_of_sight(point: Vector2, radius: float, unseen := INF) -> bool:
+	if not in_3d(): return not _visible_world_rect().grow(radius * 2.0).has_point(point)
+	var camera: Camera3D = view_mode.view.camera
+	var place := Vector3(point.x, 0.0, point.y) * WorldScale.SCALE
+	if camera.global_position.distance_to(place) > unseen * WorldScale.SCALE: return true
+	var side := camera.global_basis.x * radius * 2.0 * WorldScale.SCALE
+	return not (camera.is_position_in_frustum(place) or camera.is_position_in_frustum(place - side) or camera.is_position_in_frustum(place + side))
 
 
 ## Eases the view toward the followed vehicle or, in cinema, a wandering point.
@@ -8516,6 +8544,7 @@ func _feature_obstacle_edit(kind: String, creates_water: bool) -> ObstacleEdit:
 func invalidate_free_drive_obstacles() -> void:
 	if _free_drive != null: _free_drive.invalidate_obstacles()
 	_drive_tracks.recheck()
+	_drive_piles.recheck()
 
 
 func _apply_free_drive_edit(change: ObstacleEdit, previous = null) -> void:

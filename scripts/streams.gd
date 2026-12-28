@@ -292,7 +292,7 @@ func pond_banks() -> Array:
 		_pond_banks.clear()
 		for centre in pools:
 			var bank := PondArt.outline(StreamNetwork.pool_course(centre, paths), PondArt.BANK_GROW)
-			if not bank.is_empty(): _pond_banks.append({"centre": centre, "bank": bank})
+			if not bank.is_empty(): _pond_banks.append({"centre": centre, "bank": bank, "bounds": shore_bounds(bank)})
 	return _pond_banks
 
 

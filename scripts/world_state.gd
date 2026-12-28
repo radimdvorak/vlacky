@@ -2,6 +2,7 @@ extends RefCounted
 ## Shared simulation state and presentation-neutral reads. No renderer or JSON IO.
 const Track := preload("res://scripts/track.gd")
 const DriveTracks := preload("res://scripts/drive_tracks.gd")
+const DrivePiles := preload("res://scripts/drive_piles.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
 const Train := preload("res://scripts/train.gd")
 const Station := preload("res://scripts/station.gd")
@@ -60,6 +61,8 @@ var service_bay_revision := 0
 ## What the driven vehicle leaves on the ground (drive_tracks.gd), owned by Main.
 ## Live like the bay: never saved and never in the 3D rebuild signature.
 var drive_tracks: DriveTracks
+## The piles it runs through (drive_piles.gd), just as live.
+var drive_piles: DrivePiles
 var stream_paths: Array = []
 var walkway_paths: Array = []  # Footpaths drawn by the child (saved).
 ## Derived from the footpaths and never serialized: zebra strips, board crossings

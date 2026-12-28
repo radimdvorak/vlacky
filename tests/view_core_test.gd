@@ -230,6 +230,9 @@ func _run() -> void:
 	_group_begin("_drive_track_view_checks")
 	await _drive_track_view_checks()
 	_group_end()
+	_group_begin("_drive_pile_view_checks")
+	await _drive_pile_view_checks()
+	_group_end()
 	_group_begin("_drive_crop_view_checks")
 	await _drive_crop_view_checks()
 	await _season_during_first_build()
@@ -1734,6 +1737,90 @@ func _drive_track_view_checks() -> void:
 		_check(ribbon.chunks.filter(func(item): return item.visible).size() == 1, "A new track starts clean (%s)" % season)
 		view.queue_free()
 		await process_frame
+
+
+## The piles of Free Drive: three fixed batches that rebuild nothing, are written only
+## while something moves, and are ready before the first burst.
+func _drive_pile_view_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world.set_process(false)
+	var state := _world.world_state
+	var piles = _world._drive_piles
+	var art = preload("res://scripts/drive_pile_art.gd")
+	for season in ["autumn", "winter", "summer"]:
+		_world._set_season(season)
+		piles.step(0.0, season, state.generation)
+		var view := WorldView.new()
+		view.model_lod_enabled = true
+		root.add_child(view)
+		await view.rebuild(state)
+		var batch = view.drive_piles
+		var nodes: Array = [batch.heaps, batch.shades, batch.bits]
+		_check(nodes.all(func(node): return node.visible and node.multimesh.mesh != null and node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF) and batch.get_child_count() == 3, "The batches are drawn once under the notice, without a shadow (%s)" % season)
+		for i in batch.WARM_FRAMES: view.sync(1.0 / 60.0)
+		_check(nodes.all(func(node): return not node.visible) and batch.writes == 0, "Without a pile nothing is drawn or written (%s)" % season)
+		var builds := view.geometry_builds
+		var before := WorldView.signature(state.read_geometry(), state.read_crossings(), view.options)
+		var meshes: Array = nodes.map(func(node): return node.multimesh.mesh)
+		var pile = piles.place(Vector2(500, 300), 22.0)
+		piles.place(Vector2(900, 300), 20.0)
+		for slot in piles.piles: slot.wait = INF
+		piles.step(piles.GROW_SECONDS + 0.1, season, state.generation, _world)
+		view.sync(1.0 / 60.0)
+		_check(nodes.all(func(node): return node.visible and node.custom_aabb.has_point(Vector3(10, 0.1, 6)) and node.custom_aabb.has_point(Vector3(18, 0.1, 6))), "Piles appear where they are (%s)" % season)
+		var writes: int = batch.writes
+		for i in 20:
+			piles.step(0.02, season, state.generation, _world)
+			view.sync(1.0 / 60.0)
+		_check(batch.writes == writes, "Standing piles write nothing (%s)" % season)
+		piles.drive(Vector2(480, 300), 0.0, 80.0, false)
+		# The poses the batch writes; the dummy renderer of a headless run keeps none.
+		var poses := func() -> Array: return art.pieces(season).map(func(piece): return batch.pose(piece, season, season == "winter", pile, piles.age(pile), 0.05, batch.LYING))
+		var start: Array = poses.call()
+		var highest: Array = start.map(func(at): return at.origin.y)
+		var upright := true
+		for i in 60:
+			piles.step(1.0 / 60.0, season, state.generation, _world)
+			view.sync(1.0 / 60.0)
+			var now: Array = poses.call()
+			for bit in art.PIECES:
+				var at: Transform3D = now[bit]
+				upright = upright and absf(at.basis.y.x) + absf(at.basis.y.z) < 0.0001 and at.basis.y.y > 0.0
+				highest[bit] = maxf(highest[bit], at.origin.y)
+		_check(batch.writes >= writes + 60 and upright, "A burst is written while it flies, lit from above like the ground (%s)" % season)
+		_check(range(art.PIECES).all(func(bit): return highest[bit] > start[bit].origin.y + 0.05) and highest.max() > 0.6, "Every piece rises, the highest over the car (%s, %.2f m)" % [season, highest.max()])
+		piles.step(art.flight(season, pile.force) + 1.0, season, state.generation, _world)
+		var rest: Array = poses.call()
+		_check(rest.all(func(at): return at.origin.y > 0.0 and at.origin.y < 0.02) and rest.map(func(at): return at.origin.x).max() > 11.0, "Then they lie on the ground, scattered along the drive (%s)" % season)
+		view.sync(1.0 / 60.0)
+		view.sync(1.0 / 60.0)
+		writes = batch.writes
+		for i in 20:
+			piles.step(0.02, season, state.generation, _world)
+			view.sync(1.0 / 60.0)
+		_check(batch.writes == writes and nodes.map(func(node): return node.multimesh.mesh) == meshes and batch.get_child_count() == 3, "The rest lies still, and the burst made no mesh and no node (%s)" % season)
+		_check(view.geometry_builds == builds and not view.needs_build(state) and WorldView.signature(state.read_geometry(), state.read_crossings(), view.options) == before, "Piles rebuild nothing (%s)" % season)
+		await view.rebuild(state)
+		for i in batch.WARM_FRAMES + 1: view.sync(1.0 / 60.0)
+		_check(view.drive_piles == batch and batch.heaps.visible, "A rebuild keeps them (%s)" % season)
+		var map = _world._drive_piles_2d
+		map.sync()
+		_check(map._items.filter(func(item): return item.visible).size() == 2 and map.z_index > _world._drive_tracks_2d.z_index and map.z_index < _world._streams.z_index, "The map shows the pile and the rest, below everything built (%s)" % season)
+		piles.clear()
+		view.sync(1.0 / 60.0)
+		map.sync()
+		_check(nodes.all(func(node): return not node.visible) and not map._items.any(func(item): return item.visible), "Cleared piles leave both views (%s)" % season)
+		view.queue_free()
+		await process_frame
+	_world._set_season("spring")
+	piles.step(0.0, "spring", state.generation)
+	var spring := WorldView.new()
+	root.add_child(spring)
+	await spring.rebuild(state)
+	spring.sync(1.0 / 60.0)
+	_check(spring.drive_piles.heaps == null, "Spring prepares nothing")
+	spring.queue_free()
+	await process_frame
 
 
 ## The crops of a 3D field lie along the living path, also after a rebuild and a stay on
