@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Jízda ve 3D je plynulejší: obraz už tolik necukne, když se objeví nový obláček s přáním nebo když nějaké auto poprvé zabrzdí.
+
 ## [0.54.0] – 2026-12-28
 
 Projížděj hromadami listí, sněhu a sena a vyraz autem přes louku tak daleko, jak budeš chtít.

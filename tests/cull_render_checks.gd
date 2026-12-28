@@ -73,6 +73,7 @@ static func run(t, output := "") -> void:
 	await _boat(t)
 	await _crossing(t)
 	await _wait_indicator(t)
+	await _vehicle_sheet(t)
 	await _traffic_lights(t)
 	await _deterministic_replay(t)
 	await cleanup(t)
@@ -627,6 +628,58 @@ static func _wait_indicator(t) -> void:
 	t._world = await Support.fresh_world(t, world)
 	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
 	t._check(tree.get_nodes_in_group(TrainScript.CULLED_INDICATORS).is_empty(), "Replacing the world leaves no stale indicator in the cull group")
+
+
+## A new picture on the shared vehicle sheet runs the drawing of that one only, and
+## may be used only after it was drawn. Headless renders no frame, so the atlas is
+## told about it by hand.
+static func _vehicle_sheet(t) -> void:
+	t._world = await Support.fresh_world(t, t._world)
+	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
+	var world = t._world
+	var atlas: Node = world.get_meta("vehicle_atlas")
+	var canvas := Node2D.new()
+	world.add_child(canvas)
+	var color := Color("2e86ab")
+	# Pictures are asked for while drawing, as vehicles do.
+	var wanted: Array = [["car", false], ["bus", false], ["loco", false]]
+	var painted: Array = []
+	var drawn: Array = []
+	var before: Array = []
+	canvas.draw.connect(func():
+		painted.clear()
+		for key in wanted:
+			painted.append(atlas.paint(canvas, key[0], color, key[1]))
+		if atlas._pages.is_empty(): return
+		var art: Node2D = atlas._pages[0].art
+		# A picture added just now has not been drawn yet.
+		before.assign([art.rendered, atlas._pages[0].ready])
+		if art.get_child_count() > 3 and art.get_child(3).draw.get_connections().is_empty():
+			art.get_child(3).draw.connect(func(): drawn.append(3)))
+	canvas.queue_redraw()
+	await t.process_frame
+	atlas._finish_pages()
+	await t.process_frame
+	var page: Dictionary = atlas._pages[0]
+	var art: Node2D = page.art
+	t._check(art.get_child_count() == 3 and page.ready == 3 and painted == [true, true, true],
+		"Each vehicle picture is a canvas item of its own, usable once drawn")
+	art.draw.connect(func(): drawn.append(-1))
+	for i in art.get_child_count():
+		art.get_child(i).draw.connect(func(): drawn.append(i))
+	var slots: Dictionary = atlas._slots.duplicate(true)
+	wanted.append(["car", true])
+	canvas.queue_redraw()
+	await t.process_frame
+	t._check(drawn == [3] and art.rendered == 4, "Adding a picture to the vehicle sheet draws that picture only (%s)" % str(drawn))
+	t._check(before == [3, 3] and painted == [true, true, true, false] and page.ready == 3,
+		"A new vehicle picture is not used before the frame that drew it")
+	atlas._finish_pages()
+	await t.process_frame
+	t._check(page.ready == 4 and painted == [true, true, true, true]
+		and slots.keys().all(func(key): return atlas._slots[key] == slots[key]),
+		"The new picture is used after it was drawn and the earlier ones keep their places")
+	canvas.queue_free()
 
 
 ## Signals keep cycling in 3D without painting their 2D overlay; every return to

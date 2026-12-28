@@ -43,10 +43,8 @@ func paint(canvas: CanvasItem, kind: String, color: Color, braking := false, lig
 		var page_index := _slots.size() / PAGE_SLOTS
 		if page_index >= _pages.size(): _new_page()
 		var page: Dictionary = _pages[page_index]
-		var slot: int = page.art.items.size()
-		page.art.items.append(key)
-		_slots[key] = {"page": page_index, "slot": slot}
-		page.art.queue_redraw()
+		_slots[key] = {"page": page_index, "slot": page.art.items.size()}
+		page.art.add(key)
 		page.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	var entry: Dictionary = _slots[key]
 	var page: Dictionary = _pages[entry.page]
@@ -78,23 +76,33 @@ func _finish_pages() -> void:
 	for page in _pages:
 		page.ready = page.art.rendered
 		if page.ready < page.art.items.size():
-			page.art.queue_redraw()
 			page.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	for reference in _waiting.values():
 		var canvas = reference.get_ref()
 		if is_instance_valid(canvas): canvas.queue_redraw()
 	_waiting.clear()
 
+## One canvas item for each picture: it keeps its draw commands, so a new picture runs the
+## drawing of that one only, while the viewport renders the whole page again.
 class Sheet extends Node2D:
 	var items: Array = []
+	## Pictures from the first slot on that have been drawn.
 	var rendered := 0
+	func add(entry: Array) -> void:
+		items.append(entry)
+		add_child(picture())
+	func picture() -> Picture:
+		return Picture.new()
+
+class Picture extends Node2D:
 	func _draw() -> void:
-		for i in items.size():
-			var entry: Array = items[i]
-			draw_set_transform(Vector2(i % COLUMNS, i / COLUMNS) * CELL + CELL * 0.5)
-			if entry[0] == "car": RoadArt.draw_car(self, entry[1], entry[2], entry[3], false)
-			elif entry[0] == "bus": BusArt.draw_bus(self, entry[1], entry[2], entry[3])
-			elif entry[0] == RoadKind.TRUCK: RoadArt.draw_truck(self, entry[1], entry[4], entry[2], entry[3])
-			elif entry[0] == "loco": TrainArt.locomotive(self, entry[1])
-			else: TrainArt.wagon(self, entry[1])
-		rendered = items.size()
+		var sheet := get_parent() as Sheet
+		var i := get_index()
+		var entry: Array = sheet.items[i]
+		draw_set_transform(Vector2(i % COLUMNS, i / COLUMNS) * CELL + CELL * 0.5)
+		if entry[0] == "car": RoadArt.draw_car(self, entry[1], entry[2], entry[3], false)
+		elif entry[0] == "bus": BusArt.draw_bus(self, entry[1], entry[2], entry[3])
+		elif entry[0] == RoadKind.TRUCK: RoadArt.draw_truck(self, entry[1], entry[4], entry[2], entry[3])
+		elif entry[0] == "loco": TrainArt.locomotive(self, entry[1])
+		else: TrainArt.wagon(self, entry[1])
+		sheet.rendered = maxi(sheet.rendered, i + 1)

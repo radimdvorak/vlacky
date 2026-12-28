@@ -615,6 +615,7 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 	get_viewport().canvas_cull_mask = OVERLAY_BIT if shown else ALL_LAYERS
 	# Figures and yards skip their 2D drawing while culled; draw their current state once now.
 	if not shown:
+		view.end_wish_warm()
 		get_tree().call_group("cargo_culled_figures", "redraw_after_cull")  # Cargo.CULLED_FIGURES
 		get_tree().call_group("playground_culled_draws", "redraw_after_cull")  # Playground.CULLED_DRAWS
 		get_tree().call_group("boat_culled_draws", "redraw_after_cull")  # Boat.CULLED_DRAWS
@@ -685,7 +686,9 @@ func _prepare(value: int, vehicle_id := 0) -> void:
 	for i in 3:
 		_set_notice_progress(0.98 + 0.02 * float(i + 1) / 3.0)
 		await get_tree().process_frame
-	if not preparing: _notice.hide()
+	if not preparing:
+		view.end_wish_warm()  # Also after a preparation that was cancelled.
+		_notice.hide()
 
 
 func _choose_subject() -> bool:
