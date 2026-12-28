@@ -5,7 +5,7 @@ param(
     [string]$Apk,
     [string]$WorldFile,
     [ValidateSet("demo","regular","stress")][string]$Fixture = "demo",
-    [ValidateSet('lamps','original','no_msaa','no_shadows','balanced','tablet','breakdown','environment','fog_guard','fog_recovery','camera','prepare','render_cost','compat_cost','grove_diag','forest_hlod','forest_hlod_play','forest_hlod_play_b','forest_hlod_zoom','forest_hlod_prepare','painted_prepare','large_world_hlod','large_world_plain','close_tune','hitch_world','hitch_world_b','hitch_world_short','hitch_gameplay','large_world','cpu_cost','gpu_cost','fog_cost','lod_cost','trunk_cost','meadow_cost','fieldroad_cost','field_cost','field_heavy_cost','field_winter_cost','field_press_cost','drive_tracks','drive_tracks_return','drive_piles','drive_hitches','shore_cost','surface_flicker','details','cost','guard','near','models','model_lod','model_lod_tune','painted','painted_tune','painted_final','models_guard','models_fog','gameplay','gameplay_hitch','gameplay_rocks','gameplay_playground','gameplay_garden','gameplay_forest','gameplay_boats','gameplay_boat_live','gameplay_boat_view','gameplay_boat_streams','gameplay_piers','gameplay_christmas','gameplay_smoke')][string[]]$Profile = @('tablet'),
+    [ValidateSet('lamps','original','no_msaa','no_shadows','balanced','tablet','breakdown','environment','fog_guard','fog_recovery','camera','prepare','render_cost','compat_cost','grove_diag','forest_hlod','forest_hlod_play','forest_hlod_play_b','forest_hlod_zoom','forest_hlod_prepare','painted_prepare','large_world_hlod','large_world_plain','close_tune','hitch_world','hitch_world_b','hitch_world_short','hitch_gameplay','large_world','cpu_cost','gpu_cost','fog_cost','lod_cost','trunk_cost','meadow_cost','fieldroad_cost','field_cost','field_heavy_cost','field_winter_cost','field_press_cost','drive_tracks','drive_tracks_return','drive_piles','drive_hitches','drive_sheets','shore_cost','surface_flicker','details','cost','guard','near','models','model_lod','model_lod_tune','painted','painted_tune','painted_final','models_guard','models_fog','gameplay','gameplay_hitch','gameplay_rocks','gameplay_playground','gameplay_garden','gameplay_forest','gameplay_boats','gameplay_boat_live','gameplay_boat_view','gameplay_boat_streams','gameplay_piers','gameplay_christmas','gameplay_smoke')][string[]]$Profile = @('tablet'),
     [switch]$KeepInstalled,
     [switch]$Play,
     [switch]$PlayOnly,
@@ -394,7 +394,7 @@ try {
         $key = if ($FixedStep) { "${setting}_fixed" } elseif ($LongRun) { "${setting}_long" } else { $setting }
         $requestId = [guid]::NewGuid().ToString('N')
         Stop-Probe
-        if ($setting -in @('hitch_gameplay','drive_hitches')) { Clear-HitchFiles }
+        if ($setting -in @('hitch_gameplay','drive_hitches','drive_sheets')) { Clear-HitchFiles }
         Write-BenchmarkRequest $Fixture $key $requestId ([bool]$ReferencePeople) ([bool]$PeopleOnly)
         $null = Start-Probe -RequestId $requestId
         $hitchFiles = @()
@@ -462,7 +462,7 @@ try {
             }
             Start-Sleep -Seconds 2
         } while ($true)
-        if ($setting -in @('hitch_gameplay','drive_hitches')) { $hitchFiles = @(Pull-HitchFiles $setting) }
+        if ($setting -in @('hitch_gameplay','drive_hitches','drive_sheets')) { $hitchFiles = @(Pull-HitchFiles $setting) }
         $results = @($bench | ForEach-Object { ($_ -replace '^.*?BENCH_3D ', '') | ConvertFrom-Json })
         # The worst interval travels on its own line, so the summary stays inside
         # one log entry; put it back with the case it belongs to.

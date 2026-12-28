@@ -19,6 +19,8 @@ extends "res://experiments/view3d/comparison.gd"
 ## The profile `drive_hitches` looks for single long frames instead: the drives of
 ## `drive_piles`, longer, three rounds in one world (see `_run_hitches`), every frame kept by
 ## hitch_recorder.gd (without probes) with the wall clock, to be matched with a system trace.
+## `drive_sheets` draws the whole sheet of vehicle pictures again every second, as a new look
+## does, while driving and with everything standing still: how long it takes, picture by picture.
 ## Its files start with the SETTLE_SECONDS that the other profiles leave out.
 ## `stress` measures the field only; `regular` also the full buffer and the way from the
 ## map to 3D with it. A discarded case comes first.
@@ -28,9 +30,11 @@ const DriveCrops := preload("res://scripts/view3d/drive_crops.gd")
 const Piles := preload("res://scripts/drive_piles.gd")
 const VehicleAtlas := preload("res://scripts/vehicle_atlas.gd")
 const PileBatch := preload("res://scripts/view3d/drive_pile_batch.gd")
-const PILE_PROFILES := ["drive_piles", "drive_hitches"]
+const HITCH_PROFILES := ["drive_hitches", "drive_sheets"]
+const PILE_PROFILES := ["drive_piles", "drive_hitches", "drive_sheets"]
 const HITCH_MS := 50.0
 const HITCH_SECONDS := 40.0
+const SHEET_SECONDS := 1.0
 const HITCH_FILES := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/"
 const CENTER := Vector2(1248, 1840)
 const FIELD := Rect2i(17, 35, 19, 8)
@@ -97,10 +101,13 @@ class Phases:
 	static var at := []
 	static var sheet_us := 0
 	static var paint_us := 0
+	## Microseconds of each picture on the sheet.
+	static var pictures := []
 	static var added := []
 	static func reset() -> void:
 		at.clear()
 		added.clear()
+		pictures = []
 		sheet_us = 0
 		paint_us = 0
 
@@ -114,9 +121,22 @@ class PhaseMark extends Node:
 
 class TimedSheet extends VehicleAtlas.Sheet:
 	func _draw() -> void:
+		# The same drawing as `super()`, with a clock read after each picture.
 		var from := Time.get_ticks_usec()
-		super()
-		Phases.sheet_us += Time.get_ticks_usec() - from
+		var last := from
+		for i in items.size():
+			var entry: Array = items[i]
+			draw_set_transform(Vector2(i % VehicleAtlas.COLUMNS, i / VehicleAtlas.COLUMNS) * VehicleAtlas.CELL + VehicleAtlas.CELL * 0.5)
+			if entry[0] == "car": VehicleAtlas.RoadArt.draw_car(self, entry[1], entry[2], entry[3], false)
+			elif entry[0] == "bus": VehicleAtlas.BusArt.draw_bus(self, entry[1], entry[2], entry[3])
+			elif entry[0] == VehicleAtlas.RoadKind.TRUCK: VehicleAtlas.RoadArt.draw_truck(self, entry[1], entry[4], entry[2], entry[3])
+			elif entry[0] == "loco": VehicleAtlas.TrainArt.locomotive(self, entry[1])
+			else: VehicleAtlas.TrainArt.wagon(self, entry[1])
+			var now := Time.get_ticks_usec()
+			Phases.pictures.append(now - last)
+			last = now
+		rendered = items.size()
+		Phases.sheet_us += last - from
 
 class TimedAtlas extends VehicleAtlas:
 	func paint(canvas: CanvasItem, kind: String, color: Color, braking := false, lights := false, winter := false) -> bool:
@@ -136,6 +156,9 @@ class TimedAtlas extends VehicleAtlas:
 var only := ""
 var drive_seconds := HITCH_SECONDS
 var hitch_rounds := [1, 2, 3]
+var _sheet_every := 0.0
+## The car and the whole simulation stand still; the picture is drawn as before.
+var _standing := false
 ## The hidden view follows on the map; the longest its two parts took there in a frame.
 var _keeping := false
 var _kept_longest := {"ribbon": 0.0, "crops": 0.0}
@@ -179,6 +202,7 @@ func _run_inner() -> Dictionary:
 	var results: Array = []
 	if profile_label == "drive_piles": return await _run_piles(results)
 	if profile_label == "drive_hitches": return await _run_hitches(results)
+	if profile_label == "drive_sheets": return await _run_sheets(results)
 	await _scene("field")
 	if profile_label == "drive_tracks_return": only = "return"
 	await _case("discarded", "chase", "on", START_SECONDS, 5.0)
@@ -212,13 +236,28 @@ func _run_piles(results: Array) -> Dictionary:
 	return await _finish(results)
 
 
-## Rounds 1 and 2 are the same; before round 3 the 2D pictures of the vehicles are thrown
-## away, so that each look is drawn for the first time once more. Everything else stays.
-func _run_hitches(results: Array) -> Dictionary:
+func _measure_frames() -> void:
 	RenderingServer.viewport_set_measure_render_time(_experiment.viewport_3d.get_viewport_rid(), true)
 	for mark in [["first", -4096], ["game", 99], ["view", 101], ["last", 4096]]: add_child(PhaseMark.new(mark[0], mark[1]))
 	get_tree().node_added.connect(func(node: Node): Phases.added.append(node))
 	_fresh_atlas()
+
+
+func _run_sheets(results: Array) -> Dictionary:
+	_measure_frames()
+	await _scene("autumn")
+	await _case("discarded", "chase", "nopiles", START_SECONDS, 5.0)
+	_sheet_every = SHEET_SECONDS
+	for standing in [false, true]:
+		_standing = standing
+		results.append(await _case("autumn", "chase", "nopiles", START_SECONDS, drive_seconds, 2 if standing else 1))
+	return await _finish(results)
+
+
+## Rounds 1 and 2 are the same; before round 3 the 2D pictures of the vehicles are thrown
+## away, so that each look is drawn for the first time once more. Everything else stays.
+func _run_hitches(results: Array) -> Dictionary:
+	_measure_frames()
 	for repeat in hitch_rounds:
 		if repeat == 3: _fresh_atlas()
 		for scene in ["autumn", "snow"]:
@@ -470,7 +509,7 @@ func _case(scene: String, camera: String, variant: String, ahead: float, seconds
 	var first_uses: Array = []
 	var splits: Array = []
 	var sizes := {}
-	if profile_label == "drive_hitches":
+	if profile_label in HITCH_PROFILES:
 		recorder = HitchRecorder.new()
 		recorder.threshold = HITCH_MS
 		recorder.minor_threshold = HITCH_MS
@@ -478,12 +517,21 @@ func _case(scene: String, camera: String, variant: String, ahead: float, seconds
 		_first_uses(sizes)
 		Phases.reset()
 		recorder.start(_view.model_lod.changes, _view.geometry_builds)
+	if _standing:
+		_drive.clear_inputs()
+		_world.set_simulation_paused(true)
 	var previous := Time.get_ticks_usec()
 	var started := previous
+	var next_sheet := started + _sheet_every * 1000000.0 if _sheet_every > 0.0 else INF
 	while from == 0 or Time.get_ticks_usec() - from < seconds * 1000000.0:
 		await get_tree().process_frame
 		var update_from := Time.get_ticks_usec()
-		_steer()
+		if not _standing: _steer()
+		if update_from >= next_sheet:
+			next_sheet += _sheet_every * 1000000.0
+			var page: Dictionary = _world.get_meta("vehicle_atlas")._pages[0]
+			page.art.queue_redraw()
+			page.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		for part in Parts.spent: Parts.spent[part] = 0
 		var at := _car.position
 		var cars: Array = _world._cars.map(func(car): return car.position)
@@ -497,9 +545,9 @@ func _case(scene: String, camera: String, variant: String, ahead: float, seconds
 			var split := _phases(update_from)
 			splits.append(["first", "game", "view", "last", "flush", "sheet", "paint"].map(func(part): return snappedf(split.get(part, 0.0), 0.01)))
 			var made := _first_uses(sizes)
-			if not made.is_empty() or ms >= HITCH_MS or _piles.hits != hits:
+			if not made.is_empty() or ms >= HITCH_MS or Phases.sheet_us > 0 or _piles.hits != hits:
 				var nodes: Array = Phases.added.filter(func(node): return is_instance_valid(node)).map(func(node): return "%s %s < %s" % [node.get_class(), node.get_script().resource_path.get_file() if node.get_script() != null else "", node.get_parent().name if node.get_parent() != null else ""])
-				first_uses.append({"index": goals.size(), "t": (now - started) / 1000000.0, "ms": ms, "made": made, "pictures": _world.get_meta("vehicle_atlas")._slots.size(), "split": split, "hit": _piles.hits != hits, "nodes": nodes})
+				first_uses.append({"index": goals.size(), "t": (now - started) / 1000000.0, "ms": ms, "made": made, "kept": _world.get_meta("vehicle_atlas")._slots.size(), "split": split, "pictures_us": Phases.pictures, "draws": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), "hit": _piles.hits != hits, "nodes": nodes})
 			Phases.reset()
 			if ms >= HITCH_MS:
 				marks.append({"frame": times.size() if from > 0 else -1, "index": goals.size(), "goal": _goal, "car": [roundi(at.x), roundi(at.y)], "sound_task": _world._free_drive_audio._task, "sync_ms": _experiment.controller.last_sync_ms, "parts_us": Parts.spent.duplicate(), "process_ms": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, "physics_ms": Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, "setup_ms": RenderingServer.get_frame_setup_time_cpu()})
