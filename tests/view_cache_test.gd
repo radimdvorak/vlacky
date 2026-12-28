@@ -7,6 +7,17 @@ const State := preload("res://scripts/world_state.gd")
 const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
 const TreeLayout := preload("res://scripts/tree_layout.gd")
 const RailsideBlockers := preload("res://scripts/railside_blockers.gd")
+const StationFlags := preload("res://scripts/station_flags.gd")
+
+
+## A canvas that only remembers what it was filled with.
+class FillPen:
+	var fills: Array[Color] = []
+	func draw_colored_polygon(_points: PackedVector2Array, color: Color) -> void: fills.append(color)
+	func draw_polyline(_points: PackedVector2Array, _color: Color, _width := 1.0, _smooth := false) -> void: pass
+	func draw_line(_from: Vector2, _to: Vector2, _color: Color, _width := 1.0, _smooth := false) -> void: pass
+	func draw_circle(_at: Vector2, _radius: float, _color: Color, _filled := true, _width := -1.0, _smooth := false) -> void: pass
+	func draw_style_box(_style: StyleBox, _rect: Rect2) -> void: pass
 
 
 func _run() -> void:
@@ -184,6 +195,13 @@ func _wish_cloud_checks() -> void:
 	await process_frame
 	_check(first == 0 and second == 1 and view._wish_sheet.get_child_count() == 2 and drawn == [1],
 		"Adding a cloud to the sheet draws that cloud only (%s)" % str(drawn))
+	# The pennant of a goal that is a stop or a station, in both layouts.
+	var flags := []
+	for spec in ["car>bus1", "car>trip2|c", "car>bus"]:
+		var pen := FillPen.new()
+		WorldView.WishArt.draw_bubble(pen, spec)
+		flags.append([1, 2].filter(func(flag): return StationFlags.color(flag) in pen.fills))
+	_check(flags == [[1], [2], []], "A lift to a stop or a station shows its pennant (%s)" % str(flags))
 	# A full sheet: whoever wishes for something new simply has no cloud.
 	view._wish_slot("car>bus1|c")
 	for i in WorldView.WISH_ATLAS_COLS * WorldView.WISH_ATLAS_ROWS: view._wish_slot("trip%d" % i)

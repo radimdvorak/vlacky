@@ -27,7 +27,8 @@ extends "res://experiments/view3d/comparison.gd"
 ## (`nolift`), with the same stops. Every frame belongs to a part of the drive; besides, the
 ## longest frame right after each single moment (looking for somebody, the invitation, the
 ## figure getting in, a junction, getting out ...) is given next to the frames around it.
-## The first `lift` case is also the first one of the world.
+## The first ride of the world is a case of its own (`cold`). The details of a case are too long
+## for a line of the Android log, so they go to a file, as those of `drive_hitches` do.
 ## `stress` measures the field only; `regular` also the full buffer and the way from the
 ## map to 3D with it. A discarded case comes first.
 const Tracks := preload("res://scripts/drive_tracks.gd")
@@ -59,6 +60,7 @@ const LIFT_HOUSE := Vector2(2028, 1304)
 const LIFT_STAND_SECONDS := 4.0
 const LIFT_AFTER_SECONDS := 4.0
 const LIFT_LIMIT_SECONDS := 80.0
+const LIFT_SLOW_FRAMES := 200
 ## The parts of the drive, one after the other.
 const LIFT_PARTS := ["cruise", "invited", "pickup", "ride", "goal", "after"]
 ## A moment is judged by this many frames after it, against the ones around them.
@@ -191,7 +193,9 @@ var _standing := false
 var _keeping := false
 var _kept_longest := {"ribbon": 0.0, "crops": 0.0}
 ## The cases of `drive_lift`; a PC tries two of them.
-var lift_order := ["lift", "nolift", "nolift", "lift", "lift", "nolift", "nolift", "lift"]
+var lift_order := ["cold", "lift", "nolift", "nolift", "lift", "lift", "nolift", "nolift", "lift"]
+## Frames as long as this are described in the file of `drive_lift`.
+var slow_ms := HITCH_MS
 var _lifts: BenchLifts
 var _figure: Node2D
 var _experiment
@@ -270,6 +274,7 @@ func _run_piles(results: Array) -> Dictionary:
 
 
 func _run_lift(results: Array) -> Dictionary:
+	_measure_frames()
 	_line = _rounded(LIFT_ROUTE, 56.0)
 	_lifts = BenchLifts.new()
 	_lifts.world = _world
@@ -292,7 +297,7 @@ func _run_lift(results: Array) -> Dictionary:
 		push_error("The world has no place for the lift")
 		return {}
 	var stops := [_nearest_on_line(pickup.position), _nearest_on_line(goal.position)]
-	var repeats := {"lift": 0, "nolift": 0}
+	var repeats := {"cold": 0, "lift": 0, "nolift": 0}
 	for variant in lift_order:
 		repeats[variant] += 1
 		var result := await _lift_case(variant, stops, repeats[variant])
@@ -337,7 +342,7 @@ static func _rounded(corners: Array, radius: float) -> PackedVector2Array:
 ## One drive along the route with its two stops. The parts and the moments without a lift
 ## are those of the same places and times.
 func _lift_case(variant: String, stops: Array, repeat: int) -> Dictionary:
-	var with_lift := variant == "lift"
+	var with_lift := variant != "nolift"
 	_experiment.controller.set_mode(2, _car.get_instance_id())
 	_lift_reset()
 	_lifts.off = not with_lift
@@ -370,10 +375,17 @@ func _lift_case(variant: String, stops: Array, repeat: int) -> Dictionary:
 	var driven := 0.0
 	var traffic := 0.0
 	var trains := 0.0
+	var slow: Array = []
+	var sizes := {}
+	_first_uses(sizes)
+	Phases.reset()
+	var lod_changes: int = _view.model_lod.changes
+	var last_builds := builds
 	var started := Time.get_ticks_usec()
 	var previous := started
 	while part < LIFT_PARTS.size():
 		await get_tree().process_frame
+		var update_from := Time.get_ticks_usec()
 		_steer()
 		if part in [0, 1, 3]:
 			# Brakes calmly to stand in the next circle.
@@ -392,12 +404,21 @@ func _lift_case(variant: String, stops: Array, repeat: int) -> Dictionary:
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
 		var ms := (now - previous) / 1000.0
-		previous = now
 		var index := times.size()
+		var settling := (now - started) / 1000000.0 < SETTLE_SECONDS
+		var made := _first_uses(sizes)
+		if ms >= slow_ms and slow.size() < LIFT_SLOW_FRAMES:
+			var facts := _slow_frame(previous, update_from, now, made)
+			facts.merge({"part": "settle" if settling else LIFT_PARTS[part], "index": -1 if settling else index, "second": (now - started) / 1000000.0, "after": "" if moments.is_empty() else moments.keys()[-1], "lod_changes": _view.model_lod.changes - lod_changes, "builds": _view.geometry_builds - last_builds})
+			slow.append(facts)
+		Phases.reset()
+		lod_changes = _view.model_lod.changes
+		last_builds = _view.geometry_builds
+		previous = now
 		if (now - started) / 1000000.0 > LIFT_LIMIT_SECONDS:
 			push_error("The drive got stuck in the part %s at %s" % [LIFT_PARTS[part], str(_car.position)])
 			return {}
-		if (now - started) / 1000000.0 < SETTLE_SECONDS: continue
+		if settling: continue
 		times.append(ms)
 		parts.append(part)
 		lift_us.append(Parts.spent.lift)
@@ -449,24 +470,37 @@ func _lift_case(variant: String, stops: Array, repeat: int) -> Dictionary:
 		part_seconds = 0.0
 		stood = 0.0
 	_world.request_free_drive_stop(false)
-	var line := {"mode": "roads_chase_%s_%d" % [variant, repeat], "parts": {}, "moments": {}, "slow": [], "builds": _view.geometry_builds - builds, "view_sync_ms": snappedf(sync / times.size(), 0.001)}
+	var line := {"mode": "roads_chase_%s_%d" % [variant, repeat], "builds": _view.geometry_builds - builds, "view_sync_ms": snappedf(sync / times.size(), 0.001)}
+	var details := {"parts": {}, "moments": {}, "slow": slow, "frames": times, "frame_parts": parts, "lift_us": lift_us}
 	for i in LIFT_PARTS.size():
 		var own: Array = range(times.size()).filter(func(at): return parts[at] == i).map(func(at): return times[at])
 		var spread := _spread(_sorted(own))
 		var longest := 0
 		for at in times.size(): if parts[at] == i: longest = maxi(longest, lift_us[at])
 		# Frames, P95, the longest, frames of 50 ms and more, the longest step of the lift.
-		line.parts[LIFT_PARTS[i]] = [own.size(), snappedf(spread[1], 0.1), snappedf(spread[2], 0.1), own.filter(func(ms): return ms >= HITCH_MS).size(), snappedf(longest / 1000.0, 0.01)]
+		details.parts[LIFT_PARTS[i]] = [own.size(), snappedf(spread[1], 0.1), snappedf(spread[2], 0.1), own.filter(func(ms): return ms >= HITCH_MS).size(), snappedf(longest / 1000.0, 0.01)]
 	for name in moments:
 		var from: int = moments[name]
 		var around: Array = _sorted(times.slice(maxi(0, from - MOMENT_AROUND), from) + times.slice(from + MOMENT_FRAMES, from + MOMENT_FRAMES + MOMENT_AROUND))
 		var first := times.slice(from, from + MOMENT_FRAMES)
 		if first.is_empty() or around.is_empty(): continue
 		# The longest of its first frames, the median and the longest of those around, its step.
-		line.moments[name] = [snappedf(first.max(), 0.1), snappedf(around[around.size() / 2], 0.1), snappedf(around[-1], 0.1), snappedf(lift_us.slice(from, from + MOMENT_FRAMES).max() / 1000.0, 0.01)]
-	for i in times.size():
-		if times[i] >= HITCH_MS and line.slow.size() < 24: line.slow.append([LIFT_PARTS[parts[i]], i, snappedf(times[i], 0.1), snappedf(lift_us[i] / 1000.0, 0.01)])
+		details.moments[name] = [snappedf(first.max(), 0.1), snappedf(around[around.size() / 2], 0.1), snappedf(around[-1], 0.1), snappedf(lift_us.slice(from, from + MOMENT_FRAMES).max() / 1000.0, 0.01)]
+	details.mode = line.mode
+	_save_file("%s_%d" % [variant, repeat], details)
 	return _report("roads", "chase", variant, repeat, times, line, {"driven": snappedf(driven, 0.1), "car_distance_world": snappedf(traffic, 0.1), "train_distance_world": snappedf(trains, 0.1), "draw_calls_mean": snappedf(draws / times.size(), 0.1), "primitives_mean": roundi(primitives / times.size())})
+
+
+## What ran in a long frame: before the update of the nodes (input, the system), in the update
+## by its parts, and in drawing, which includes the driver and the wait for the screen.
+func _slow_frame(previous: int, update_from: int, now: int, made: Dictionary) -> Dictionary:
+	var viewport: RID = _experiment.viewport_3d.get_viewport_rid()
+	var nodes: Array = Phases.added.filter(func(node): return is_instance_valid(node)).slice(0, 20).map(func(node): return "%s %s" % [node.get_class(), node.get_script().resource_path.get_file() if node.get_script() != null else ""])
+	return {"ms": (now - previous) / 1000.0, "before_ms": (update_from - previous) / 1000.0, "update_ms": (_pre_draw_usec - update_from) / 1000.0, "draw_ms": (now - _pre_draw_usec) / 1000.0,
+		"wall_ms": Time.get_unix_time_from_system() * 1000.0, "split": _phases(update_from), "parts_us": Parts.spent.duplicate(), "pictures_us": Phases.pictures, "made": made, "nodes": nodes,
+		"sync_ms": _experiment.controller.last_sync_ms, "sound_task": _world._free_drive_audio._task, "process_ms": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, "physics_ms": Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+		"setup_ms": RenderingServer.get_frame_setup_time_cpu(), "viewport_cpu_ms": RenderingServer.viewport_get_measured_render_time_cpu(viewport), "viewport_gpu_ms": RenderingServer.viewport_get_measured_render_time_gpu(viewport),
+		"focused": DisplayServer.window_is_focused(), "car": [roundi(_car.position.x), roundi(_car.position.y)]}
 
 
 static func _sorted(values: Array) -> Array:
@@ -545,9 +579,15 @@ func _phases(from: int) -> Dictionary:
 
 ## Writes all frames of a case; for the long ones also where the car was and what was going on.
 func _save_hitches(recorder: HitchRecorder, name: String, marks: Array, goals: Array, first_uses: Array, splits: Array) -> void:
-	_recorded += 1
 	var report := recorder.result()
-	report.merge({"case": name, "order": _recorded, "settle_seconds": SETTLE_SECONDS, "marks": marks, "goals": goals, "first_uses": first_uses, "splits": splits})
+	report.merge({"settle_seconds": SETTLE_SECONDS, "marks": marks, "goals": goals, "first_uses": first_uses, "splits": splits})
+	_save_file(name, report)
+
+
+## One file for each case; the launcher pulls them (`Pull-HitchFiles`).
+func _save_file(name: String, report: Dictionary) -> void:
+	_recorded += 1
+	report.merge({"case": name, "order": _recorded})
 	var folder := HITCH_FILES if OS.get_name() == "Android" else OS.get_environment("TEMP") + "/vlacky-hitch-"
 	var file := FileAccess.open("%shitch-%02d_%s.json" % [folder, _recorded, name], FileAccess.WRITE)
 	if file == null: push_error("The hitch file could not be written")

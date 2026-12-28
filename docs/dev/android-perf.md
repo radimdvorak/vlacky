@@ -41,17 +41,20 @@ Single-factor switches: `-FrameGuard off` (fixed size), `-HitchViewportScale 0.2
 
 ### A lift in Free Drive: `drive_lift` (regular)
 
-The same drive of about 35 s over two junctions among the live traffic, eight times: with the lift and without it in the order A/B/B/A/A/B/B/A, with the same stops. Together with the installation and the preparation about 6 to 8 minutes.
+The same drive of about 35 s over two junctions among the live traffic, nine times. The first ride (`cold`) has the lift with everything used for the first time; it is a case of its own and does not belong to the averages. Then come four rides with the lift and four without it, with the same stops, in the order A/B/B/A/A/B/B/A. Together with the installation and the preparation about 7 to 9 minutes.
+
+This is a comparison under live traffic, not the exact cost of the lift alone: the other vehicles and the figures are not in the same places in every ride. For the lift itself read its own step (`lift_us`, `parts_us.lift`).
 
 ```powershell
 tools/experiment-3d-android.ps1 -Fixture regular -Profile drive_lift -Device <id> -KeepInstalled -NoScreenshots
 ```
 
-`BENCH_3D` has the P95 of the whole frame and the distances driven, `BENCH_FIELD` (in the results as `field`) the parts and the single moments:
+`BENCH_3D` has the P95 of the whole frame and the distances driven, `BENCH_FIELD` (in the results as `field`) only a few short numbers, because one entry of the Android log ends at 1,024 bytes. The details of every ride are in its file `drive_lift-hitch-NN_<case>.json` in the result folder (`hitch_files` in the results); the wrapper fails when one is missing:
 
 - `parts` (`cruise`, `invited`, `pickup`, `ride`, `goal`, `after`): frames, P95, the longest frame, frames of 50 ms and more, the longest step of `lift_wishes.gd` in ms.
 - `moments` (`search`, `invitation`, `boarding`, `seated`, `junction_1`, `junction_2`, `out`, `home`): the longest of the 10 frames after it, the median and the longest of the 20 frames before and 20 after those, the longest step of the lift. Without the lift they are the same places and times.
-- `slow`: the frames of 50 ms and more with their part (at most 24).
+- `slow`: the frames of 50 ms and more (at most 200) with their part, the last moment before them (`after`) and what ran in them: `before_ms` (from the end of the last drawing to the first node: system, input), `update_ms` (the nodes; `split` and `parts_us` divide it), `draw_ms` (drawing, including the wait for the driver and the screen), new pictures, nodes and builds.
+- `frames`, `frame_parts`, `lift_us`: every frame of the ride.
 
 ## Family Link and the package
 
