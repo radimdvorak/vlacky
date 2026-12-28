@@ -4081,7 +4081,20 @@ func _fuel_station() -> void:
 	_check(park._free_stall(station) == 1, "The next car goes to the near bay")
 	_world._parking._start_in(second, station, 1)
 	_check(park._free_stall(station) == -1, "With both bays taken nobody drives in")
-	for i in 60 * 20: park._move(1.0 / 60.0)
+	first.mud = 0.6
+	var touched := func() -> int:
+		var posts: Array = station.POSTS.map(func(post): return station.to_global(post))
+		var count := 0
+		for car in [first, second]:
+			for post in posts: count += int(Main.RoadCar.Art.BODY_BOUNDS.grow(2.0).has_point(car.to_local(post)))
+		return count
+	var touches := 0
+	for i in 60 * 20:
+		park._move(1.0 / 60.0)
+		_world._car_wash.step(1.0 / 60.0, null)
+		touches += touched.call()
+	_check(touches == 0, "On the way in no car goes through a post of the roof")
+	_check(first.mud == 0.0 and first.foam == 0.0 and second.mud == 0.0 and second.foam == 0.0, "A dirty car is washed while it stands at its pump")
 	_check(first.global_position.distance_to(station.stall_pose(0).position) < 1.0 and second.global_position.distance_to(station.stall_pose(1).position) < 1.0, "Both cars stand in their bays")
 	_check(park._stays.has(first) and park._stays.has(second) and park._stays[first] >= park.FUEL_STAY_MIN - 0.01 and park._stays[first] <= park.FUEL_STAY_MAX + 0.01, "A stop at a pump is short")
 	var exposed_pump: Vector2 = station.to_global(station.pump_base(0) + station._up(2.0))
@@ -4100,7 +4113,11 @@ func _fuel_station() -> void:
 	park._stays[first] = 0.0
 	park._leave(0.5)
 	_check(park._drives.size() == 1 and park._drives[0].get("leave", false), "The far car pulls out")
-	for i in 60 * 12: park._move(1.0 / 60.0)
+	touches = 0
+	for i in 60 * 12:
+		park._move(1.0 / 60.0)
+		touches += touched.call()
+	_check(touches == 0, "Nor on the way out")
 	_check(first.parked_lot == null and first.road >= 0 and first.direction == entry.direction and (first.offset - entry.offset) * entry.direction > 20.0, "It drives on ahead of the station the same way")
 	# Saved and loaded: the station and the car in it.
 	var data := Main.WorldStore.capture(_world)

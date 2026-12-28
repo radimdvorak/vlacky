@@ -1398,6 +1398,24 @@ func _free_drive_bridge_camera_checks() -> void:
 			hidden = hidden and at.distance_to(eye.global_position) > piles.UNSEEN * scale and piles.share(pile) == 0.0
 		if piles.count == piles.MOST: piles.clear()
 	_check(hidden and ahead > 5, "In 3D a pile appears outside the picture, or far away and growing (%d ahead)" % ahead)
+	# Foam runs down the windscreen only as seen from the cab, below every control.
+	var screen = view._windscreen
+	car.foam = 1.0
+	await process_frame
+	_check(not screen.visible, "From behind there is no foam on the screen")
+	_world.set_chase_camera(false)
+	await process_frame
+	_check(screen.visible and screen.size.is_equal_approx(root.get_visible_rect().size) and screen.mouse_filter == Control.MOUSE_FILTER_IGNORE, "In the cab foam covers the windscreen and no touch")
+	_check(screen.get_parent() == view._layer and view._layer.layer < view._controls.layer, "Below the driving controls")
+	view.set_mode(ViewMode.MAP)
+	await process_frame
+	_check(not screen.visible, "The map has no windscreen")
+	view.set_mode(ViewMode.CAB, car.get_instance_id())
+	await _settle()
+	car.foam = 0.0
+	await process_frame
+	_check(not screen.visible, "And it goes with the foam")
+	_world.set_chase_camera(true)
 	_check(not _world.out_of_sight(car.position + Vector2.from_angle(car.rotation) * 400.0, 20.0, piles.UNSEEN) and _world.out_of_sight(car.position - Vector2.from_angle(car.rotation) * 400.0, 20.0, piles.UNSEEN), "Close ahead is in sight, behind the vehicle is not")
 	piles.clear()
 	car.position = Vector2(150, 413)

@@ -15,7 +15,18 @@ const BLOCK := Rect2(-96, -24, 232, 70)
 const STALL_COUNT := 2
 const STALL_X := [22.0, -38.0]
 const EXIT_DISTANCE := 100.0
-const CANOPY := Rect2(-70, -6, 116, 32)
+## The roof as it really stands, in 3D and for what drives below it: up to the edge of the
+## road, high enough for a bus and for the eye in its cab. It rests on two posts behind the
+## pumps, because every place in front of them lies in the way of some car.
+const CANOPY := Rect2(-70, -21, 116, 47)
+const POSTS := [Vector2(-66, 22), Vector2(42, 22)]
+## Its underside and the side of a post, in 3D units.
+const ROOF_3D := 1.28
+const POST_3D := 0.07
+## A vehicle is under the roof with its middle here; a long one reaches out of it anyway.
+const UNDER_ROOF := Rect2(-78, -21, 132, 47)
+## The map draws a smaller slab, so that the bays stay readable.
+const MAP_CANOPY := Rect2(-70, -6, 116, 32)
 const BOOTH := Rect2(82, 18, 46, 28)
 const CANOPY_HEIGHT := 18.0
 const CANOPY_THICKNESS := 4.0
@@ -76,6 +87,11 @@ func occupied() -> bool:
 	for car in world._cars:
 		if car.parked_lot == self and not car.auto_parked: return true
 	return false
+
+
+## Whether something standing at `point` has the roof above it; `margin` widens the place.
+func covers(point: Vector2, margin := 0.0) -> bool:
+	return UNDER_ROOF.grow(margin).has_point(to_local(point))
 
 
 ## The lane in front: where cars turn in and where they join the road again.
@@ -341,16 +357,15 @@ func map_canopy() -> Rect2:
 	# that edge and leave a little room for the shoulder to bend beside it.
 	var shoulder := RoadArt.SHOULDER * 0.5 - RoadNetwork.LANE_OFFSET - SIDE
 	var lift := _up(CANOPY_HEIGHT + CANOPY_THICKNESS).y
-	var edge := maxf(CANOPY.position.y, shoulder + CANOPY_ROAD_MARGIN - lift)
-	return Rect2(CANOPY.position.x, edge, CANOPY.size.x, CANOPY.end.y - edge)
+	var edge := maxf(MAP_CANOPY.position.y, shoulder + CANOPY_ROAD_MARGIN - lift)
+	return Rect2(MAP_CANOPY.position.x, edge, MAP_CANOPY.size.x, MAP_CANOPY.end.y - edge)
 
 
 func _canopy(canvas, winter: bool, evening: bool) -> void:
 	var base := _corners(map_canopy())
-	# Posts at the four corners, the roof slab and its edge on top.
+	# The two posts behind the pumps, the roof slab and its edge on top.
 	canvas.draw_colored_polygon(PackedVector2Array([base[0] + Vector2(8, 8), base[1] + Vector2(8, 8), base[2] + Vector2(8, 8), base[3] + Vector2(8, 8)]), Color(0, 0, 0, 0.12))
-	for corner in [base[0] + Vector2(4, 4), base[1] + Vector2(-4, 4), base[2] + Vector2(-4, -4), base[3] + Vector2(4, -4)]:
-		canvas.draw_line(corner, corner + _up(CANOPY_HEIGHT), POST, 3, true)
+	for post in POSTS: canvas.draw_line(post, post + _up(CANOPY_HEIGHT), POST, 3, true)
 	var top := _lifted(base, CANOPY_HEIGHT + CANOPY_THICKNESS)
 	var low := _lifted(base, CANOPY_HEIGHT)
 	for i in 4:
@@ -363,7 +378,7 @@ func _canopy(canvas, winter: bool, evening: bool) -> void:
 	var slab := Color("f0f3eb") if winter else TOP
 	slab.a = ROOF_ALPHA
 	canvas.draw_colored_polygon(top, slab)
-	if evening: canvas.draw_circle((CANOPY.position + CANOPY.size * 0.5) + _up(CANOPY_HEIGHT * 0.2), 46, Color(1, 0.82, 0.42, 0.12))
+	if evening: canvas.draw_circle((MAP_CANOPY.position + MAP_CANOPY.size * 0.5) + _up(CANOPY_HEIGHT * 0.2), 46, Color(1, 0.82, 0.42, 0.12))
 
 
 ## Small menu icon: a canopy over two pumps and a booth.

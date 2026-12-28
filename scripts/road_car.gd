@@ -5,6 +5,7 @@ const AudioSettings := preload("res://scripts/audio_settings.gd")
 const Art := preload("res://scripts/road_car_art.gd")
 const BusArt := preload("res://scripts/bus_art.gd")
 const Atlas := preload("res://scripts/vehicle_atlas.gd")
+const WashArt := preload("res://scripts/wash_art.gd")
 const DriveAudio := preload("res://scripts/free_drive_audio.gd")
 const CAR_HORN := preload("res://sounds/effects/car-horn.wav")
 const HALF_LENGTH := 16.0
@@ -121,6 +122,16 @@ var susp_pitch := 0.0
 var susp_roll := 0.0
 var susp_bounce := 0.0
 var surface_kind: StringName = &"asphalt"
+## Mud from driving off the road (car_wash.gd): 0 clean, 1 properly muddy. Only a look,
+## saved with the vehicle and kept in Undo. The views show it in whole steps, so that they
+## repaint and change materials rarely.
+const MUD_STEPS := 10
+var mud := 0.0
+## A wash at the filling station (never saved): how much foam covers the vehicle, how much
+## of the glint after it is left, and the clock that moves both.
+var foam := 0.0
+var shine := 0.0
+var wash_clock := 0.0
 ## Road pose saved when Free Drive started (or left the car in the meadow);
 ## empty for a car that never free-drove. Never saved itself.
 var last_road_state: Dictionary = {}
@@ -220,7 +231,7 @@ func honk() -> void:
 func capture_motion() -> Dictionary:
 	return {"kind": kind, "road": road, "offset": offset, "direction": direction, "stopped": stopped, "choice": choice,
 		"position": position, "rotation": rotation, "color": color, "turn": turn.duplicate(true), "speed_scale": speed_scale,
-		"support_road": support_road, "support_offset": support_offset, "support_at": support_at}
+		"support_road": support_road, "support_offset": support_offset, "support_at": support_at, "mud": mud}
 
 
 func restore_motion(state: Dictionary) -> void:
@@ -271,6 +282,9 @@ func restore_motion(state: Dictionary) -> void:
 	support_road = state.get("support_road", -1)
 	support_offset = state.get("support_offset", 0.0)
 	support_at = state.get("support_at", Vector2.INF)
+	mud = clampf(float(state.get("mud", 0.0)), 0.0, 1.0)
+	foam = 0.0
+	shine = 0.0
 	_visual = []
 	refresh_visual()
 
@@ -384,11 +398,16 @@ func steer_step() -> int:
 	return roundi(steer_visual / STEER_STEP) if free_drive else 0
 
 
+## The mud as the views draw it: 0 clean to MUD_STEPS.
+func mud_step() -> int:
+	return roundi(mud * MUD_STEPS)
+
+
 func refresh_visual() -> void:
 	# Rotation belongs to the signature only for a car standing by itself:
 	# a free-driving car is always `stopped`, and including its turning
 	# heading would queue a 2D redraw every frame of the drive.
-	var state := [kind, color, stopped, waiting, dwell_remaining, world._evening, rotation if stopped and not free_drive else 0.0, parked_lot != null, junction_held, blinker_lit(), free_braking if free_drive else false, steer_step()]
+	var state := [kind, color, stopped, waiting, dwell_remaining, world._evening, rotation if stopped and not free_drive else 0.0, parked_lot != null, junction_held, blinker_lit(), free_braking if free_drive else false, steer_step(), mud_step(), mud_step() > 0 and world._season == "winter"]
 	if state != _visual:
 		_visual = state
 		queue_redraw()
@@ -407,6 +426,7 @@ func _draw() -> void:
 		if kind == RoadKind.TRUCK: Art.draw_truck(self, color, winter, brake, lights, steer)
 		elif kind == "bus": BusArt.draw_bus(self, color, brake, lights, steer)
 		else: Art.draw_car(self, color, brake, lights, false, steer)
+	if mud_step() > 0: WashArt.draw_mud(self, kind, mud_step(), world._season == "winter")
 	var blinker := blinker_lit()
 	if blinker != 0: Art.draw_blinker(self, blinker, kind in RoadKind.LONG, cached)
 	if lights:

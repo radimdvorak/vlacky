@@ -118,6 +118,8 @@ enum ObstacleEdit { NONE, CLEARANCE, GEOMETRY }
 const StationHelpers := preload("res://scripts/station_helpers.gd")
 const ServiceBayArt := preload("res://scripts/service_bay_art.gd")
 const LiftWishes := preload("res://scripts/lift_wishes.gd")
+const CarWash := preload("res://scripts/car_wash.gd")
+const CarWash2D := preload("res://scripts/car_wash_2d.gd")
 const LiftArt := preload("res://scripts/lift_art.gd")
 const DriveTracks := preload("res://scripts/drive_tracks.gd")
 const DriveTracks2D := preload("res://scripts/drive_tracks_2d.gd")
@@ -140,6 +142,12 @@ var _drive_tracks := DriveTracks.new()
 var _drive_tracks_2d: DriveTracks2D
 var _drive_piles := DrivePiles.new()
 var _drive_piles_2d: DrivePiles2D
+var _car_wash := CarWash.new()
+var _car_wash_2d: CarWash2D
+## The driven vehicle is under the roof of a filling station; and it was the wash, not the
+## child, that moved the camera into its cab.
+var _under_wash := false
+var _wash_cab := false
 var _free_chase_before := false
 var _helpers: Node
 var _invitations: Node
@@ -624,6 +632,11 @@ func _ready() -> void:
 	_drive_piles_2d.piles = _drive_piles
 	_drive_piles_2d.z_index = -4
 	add_child(_drive_piles_2d)
+	_car_wash.world = self
+	_car_wash_2d = CarWash2D.new()
+	_car_wash_2d.world = self
+	_car_wash_2d.z_index = 2
+	add_child(_car_wash_2d)
 	_streams = Streams.new()
 	_streams.world = self
 	_streams.model = world_state
@@ -1188,10 +1201,14 @@ func _process(delta: float) -> void:
 			_free_drive.step(minf(delta, 0.05))
 			_lifts.step(minf(delta, 0.1))
 		else: _free_drive.refresh_service() # Building goes on while paused.
+	if not simulation_paused:
+		_car_wash.step(minf(delta, 0.1), free_drive_car())
+		_sync_wash_camera()
 	if _free_drive_audio != null: _free_drive_audio.update(_free_drive, minf(delta, 0.1), not simulation_paused and not _in_background, bool(_audio.values.drive_sounds_enabled), bool(_audio.values.ambient_sounds_enabled))
 	if not in_3d():
 		_drive_tracks_2d.sync(_season)
 		_drive_piles_2d.sync()
+		_car_wash_2d.sync()
 	if _bay_glow_revision != world_state.service_bay_revision + world_state.lift_circle_revision:
 		_bay_glow_revision = world_state.service_bay_revision + world_state.lift_circle_revision
 		_bay_glow.queue_redraw()
@@ -5713,12 +5730,26 @@ func _refresh_performance_text() -> void:
 func set_chase_camera(value: bool) -> void:
 	if value == chase_camera: return
 	chase_camera = value
+	_wash_cab = false  # The child's own choice holds until the wash is left.
 	# The Free Drive chase default is transient: entering (or toggling
 	# during) a drive never overwrites the player's saved preference on
 	# disk, and leaving restores that preference in memory.
 	if persistence_enabled and not (_free_drive != null and _free_drive.active):
 		GraphicsSettings.save_chase(graphics_settings_path, value)
 	if view_mode != null: view_mode.apply_chase()
+
+
+## Under the roof of a filling station the view from behind moves into the cab, and back
+## once the vehicle has left. A view the child chose, before or under the roof, stays.
+func _sync_wash_camera() -> void:
+	var driven := free_drive_car()
+	var under := driven != null and _car_wash.station_over(driven, 6.0 if _under_wash else 0.0) != null
+	if under == _under_wash: return
+	_under_wash = under
+	if under and chase_camera:
+		set_chase_camera(false)
+		_wash_cab = true
+	elif not under and _wash_cab: set_chase_camera(true)
 
 
 ## Live-switches the Free Drive steering mode (wheel/arrows/tilt),
@@ -6723,6 +6754,7 @@ func _apply_history_state(frame: Dictionary, target: Dictionary, restore_sky_clo
 	var after: Dictionary = frame.get("after", {})
 	var merged: Dictionary = target.duplicate()
 	var full := bool(frame.get("full_environment", false))
+	_car_wash.clear()
 	if full: # Another world.
 		_drive_tracks.clear()
 		_drive_piles.clear()
@@ -8493,6 +8525,8 @@ func request_free_drive_stop(return_to_road := false) -> bool:
 	_lifts.stop()
 	var ok := _free_drive.stop(return_to_road)
 	if _free_drive_audio != null: _free_drive_audio.silence()
+	_under_wash = false
+	_wash_cab = false
 	set_chase_camera(_free_chase_before)
 	if view_mode != null and is_instance_valid(view_mode): view_mode.notify_free_drive_changed()
 	if is_instance_valid(driven): _request_save()

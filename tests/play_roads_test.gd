@@ -18,7 +18,7 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _bridge_post_rail, _bridge_post_water_edits, _bridge_post_clearance, _bridge_post_room, _bridge_post_deck_signals, _bridge_post_pedestrian_frames, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
+		_connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out, _wash_dirt, _wash_foam, _wash_edits, _wash_camera, _wash_room, _wash_sound, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
 	if "--service-bays-only" in OS.get_cmdline_user_args(): scenarios = [_drive_bus_doors, _manual_bus_rides, _drive_truck, _manual_truck_cargo, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _manual_truck_guards]
 	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
@@ -32,6 +32,7 @@ func _run() -> void:
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
 	if "--left-turns-only" in OS.get_cmdline_user_args(): scenarios = [_junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final]
 	if "--piles-only" in OS.get_cmdline_user_args(): scenarios = [_piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _field_sounds]
+	if "--wash-only" in OS.get_cmdline_user_args(): scenarios = [_wash_dirt, _wash_foam, _wash_edits, _wash_camera, _wash_room, _wash_sound]
 	if "--lift-only" in OS.get_cmdline_user_args(): scenarios = [_lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out]
 	if "--tangent-only" in OS.get_cmdline_user_args(): scenarios = [_tangent_loop_junction_traffic]
 	await _run_scenarios(scenarios)
@@ -5833,7 +5834,7 @@ func _protected_drive_geometry() -> void:
 	state.road_bridges = [{"road": 0, "interval": Vector2(170, 230)}]
 	grid.build(state, _world._streams.pond_banks(), 1, 2)
 	_check(grid.pose_clear(Vector2(0, 0), 0) and not grid.pose_clear(Vector2(106, 30), 0), "The fuel forecourt is drivable and its booth is solid")
-	_check(not grid.pose_clear(Vector2(22, 15), 0) and not grid.pose_clear(Vector2(-66, -2), 0), "Fuel pumps and canopy pillars have individual footprints")
+	_check(not grid.pose_clear(Vector2(22, 15), 0) and not grid.pose_clear(Vector2(-66, 22), 0) and grid.pose_clear(Vector2(-66, -2), 0), "Fuel pumps and canopy pillars have individual footprints, none on the side of the road")
 	_check(grid.pose_clear(Vector2(626, 81), 0) and not grid.pose_clear(Vector2(626, 0), 0) and not grid.pose_clear(Vector2(746, 28), PI * 0.5),
 		"The terminal loop remains clear around the island and shelter")
 	_check(grid.pose_clear(Vector2(1000, 115), PI * 0.5) and grid.pose_clear(Vector2(1070, 115), PI * 0.5)
@@ -11177,3 +11178,344 @@ func _lift_saving() -> void:
 	_place_driven(_world._free_drive, Vector2(500, 413), 0.0)
 	_lift_steps(3.0)
 	_check(_world._lifts.passenger != null and _world._lifts.goal != null and _world.world_state.lift_way != null, "It has a goal again")
+
+
+## A driven vehicle, a road and a filling station beside it, stepped by hand.
+func _wash_world(kind := "car") -> Dictionary:
+	var car := await _assist_world([PackedVector2Array([Vector2(100, 400), Vector2(1900, 400)])], kind)
+	_world.request_free_drive_assist(false)
+	for node in [_world, _world._parking]: node.set_process(false)
+	var station := Main.FuelStation.new()
+	station.world = _world
+	_world.add_child(station)
+	_check(station.place_near(Vector2(1000, 440)), "Wash fixture: a station beside the road")
+	_world._features.append(station)
+	_world.invalidate_free_drive_obstacles()
+	return {"car": car, "station": station, "wash": _world._car_wash}
+
+
+func _wash_steps(seconds: float, driven: Node2D = null) -> void:
+	for i in roundi(seconds * 20.0): _world._car_wash.step(0.05, driven)
+
+
+func _wash_park(scene: Dictionary, at := Vector2(22, 0)) -> void:
+	_place_driven(_world._free_drive, scene.station.to_global(at), scene.station.rotation)
+
+
+## Mud comes with the distance driven off the road, only on the driven vehicle, and rain
+## takes most of it off again.
+func _wash_dirt() -> void:
+	var scene := await _wash_world()
+	var car = scene.car
+	var wash = scene.wash
+	var other := _junction_car(0, 900.0, 1)
+	var go := func(ground: StringName, distance: float, mover: Node2D):
+		mover.surface_kind = ground
+		for i in roundi(distance / 4.0):
+			mover.position.y += 4.0 if i % 2 == 0 else -4.0
+			wash.step(0.05, car)
+	for ground in [&"asphalt", &"bridge", &"crossing"]: go.call(ground, 2000.0, car)
+	_check(car.mud == 0.0 and car.mud_step() == 0, "The road, a bridge and a crossing keep a vehicle clean")
+	for ground in [&"meadow", &"field", &"forest", &"snow"]:
+		car.mud = 0.0
+		wash.step(0.05, car)
+		go.call(ground, wash.FULL_DISTANCE * 0.5, car)
+		_check(absf(car.mud - 0.5) < 0.02, "Half the way makes half the mud on %s (%.2f)" % [ground, car.mud])
+	var held: float = car.mud
+	_wash_steps(30.0, car)
+	_check(car.mud == held, "Standing on soft ground adds nothing")
+	car.position += Vector2(300, 0)
+	wash.step(0.05, car)
+	_check(car.mud == held, "Nor does a jump")
+	go.call(&"meadow", wash.FULL_DISTANCE, car)
+	_check(car.mud == 1.0 and car.mud_step() == car.MUD_STEPS, "It never gets past full")
+	go.call(&"meadow", 2000.0, other)
+	_check(other.mud == 0.0, "A vehicle nobody drives stays clean")
+	# Really driven: about a minute of gas on a meadow.
+	car.mud = 0.0
+	_place_driven(_world._free_drive, Vector2(300, 900), 0.0)
+	_world._free_drive.gas_held = true
+	var seconds := 0.0
+	while car.mud < 1.0 and seconds < 150.0:
+		# Round and round, away from everything.
+		_world._free_drive.steer_input = 0.4
+		_world._free_drive.step(1.0 / 30.0)
+		wash.step(1.0 / 30.0, car)
+		seconds += 1.0 / 30.0
+	_check(seconds > 35.0 and seconds < 100.0, "A meadow makes it properly muddy in about a minute (%.0f s)" % seconds)
+	_world._free_drive.gas_held = false
+	# Rain, on every vehicle.
+	car.mud = 1.0
+	other.mud = 0.1
+	_wash_steps(30.0)
+	_check(car.mud == 1.0, "Dry weather leaves the mud")
+	_world._weather = "rain"
+	_wash_steps(30.0)
+	_check(car.mud < 0.95 and car.mud > 0.7, "Rain washes it off slowly (%.2f)" % car.mud)
+	_wash_steps(300.0)
+	_check(is_equal_approx(car.mud, wash.RAIN_LEAVES) and is_equal_approx(other.mud, 0.1), "But never quite, and it adds none")
+	_world._weather = "clear"
+
+
+## The wash itself: under the roof, standing, dirty; left halfway; paused.
+func _wash_foam() -> void:
+	for kind in ["car", "bus", "truck"]:
+		var scene := await _wash_world(kind)
+		var car = scene.car
+		_wash_park(scene)
+		_wash_steps(3.0, car)
+		_check(car.foam == 0.0 and scene.wash.washes.is_empty(), "A clean %s is not washed" % kind)
+		car.mud = 1.0
+		var steps := 0
+		while car.mud > 0.0 and steps < 400:
+			scene.wash.step(0.05, car)
+			steps += 1
+		_check(steps * 0.05 > 5.0 and steps * 0.05 < 8.5, "Full mud goes in some six seconds (%s, %.1f s)" % [kind, steps * 0.05])
+		_check(car.foam == 1.0 and car.shine == 0.0, "Under thick foam, still without the glint")
+		_wash_steps(scene.wash.FOAM_DOWN_SECONDS + 0.1, car)
+		_check(car.foam == 0.0 and car.shine > 0.8, "The foam goes and a glint follows")
+		_wash_steps(scene.wash.SHINE_SECONDS + 0.1, car)
+		_check(car.shine == 0.0 and scene.wash.washes.is_empty(), "And nothing is left")
+	var scene := await _wash_world()
+	var car = scene.car
+	var wash = scene.wash
+	for at in [Vector2(-70, -18), Vector2(48, 5), Vector2(-10, 10)]:
+		car.mud = 0.5
+		_wash_park(scene, at)
+		_wash_steps(2.0, car)
+		_check(car.foam > 0.9 and car.mud < 0.5, "Anywhere under the roof will do (%s)" % at)
+		wash.clear()
+	for at in [Vector2(22, -35), Vector2(100, 0), Vector2(22, 60)]:
+		car.mud = 0.5
+		_wash_park(scene, at)
+		_wash_steps(2.0, car)
+		_check(car.foam == 0.0 and car.mud == 0.5, "The lane and the surroundings do not wash (%s)" % at)
+	for i in 60:
+		_wash_park(scene, Vector2(-30 + i * 0.8, -5))
+		wash.step(0.05, car)
+	_check(car.foam == 0.0 and wash.washes.is_empty(), "Nor does driving through")
+	# A pause: Main does not step it, and a step of no time does nothing.
+	car.mud = 1.0
+	_wash_park(scene)
+	_wash_steps(3.0, car)
+	var half := [car.mud, car.foam, car.wash_clock]
+	_check(half[0] > 0.1 and half[0] < 0.9 and half[1] == 1.0, "Wash fixture: in the middle of it")
+	_world.simulation_paused = true
+	_world._weather = "rain"
+	for i in 30: _world._process(0.1)
+	_check([car.mud, car.foam, car.wash_clock] == half, "A pause holds mud, foam and bubbles")
+	_world.simulation_paused = false
+	_world._weather = "clear"
+	# Away before the end.
+	_wash_park(scene, Vector2(140, -35))
+	wash.step(0.05, car)
+	var left: float = car.mud
+	_check(car.foam > 0.9 and car.foam < 1.0, "Leaving does not blow the foam away at once")
+	_wash_steps(3.0, car)
+	_check(car.foam == 0.0 and car.mud == left and car.shine == 0.0 and wash.washes.is_empty(), "It stays as clean as it got, the foam ends calmly")
+	_wash_park(scene)
+	_wash_steps(8.0, car)
+	_check(car.mud == 0.0, "And it can come back for the rest")
+	# A vehicle nobody drives, put there by hand.
+	_world.request_free_drive_stop(false)
+	car.mud = 0.4
+	car.position = scene.station.stall_pose(0).position
+	_world._dragged_car = car
+	_wash_steps(2.0)
+	_check(car.foam == 0.0, "Not while the finger holds it")
+	_world._dragged_car = null
+	_wash_steps(8.0)
+	_check(car.mud == 0.0, "Then it is washed as well")
+
+
+## Whatever happens in the middle of a wash ends it cleanly; mud is saved and undone.
+func _wash_edits() -> void:
+	var store := preload("res://scripts/world_store.gd")
+	var scene := await _wash_world()
+	var car = scene.car
+	var wash = scene.wash
+	var begin := func(label: String):
+		# A season picked by hand and every undo step end the drive, as before.
+		if not _world.is_free_drive_active(): _world.request_free_drive_start(car.get_instance_id())
+		car.mud = 1.0
+		_wash_park(scene)
+		_wash_steps(3.0, car)
+		_check(car.foam == 1.0 and wash.washes.size() == 1, "%s: washing" % label)
+	var ended := func(label: String):
+		_wash_steps(3.0, car)
+		_check(car.foam == 0.0 and wash.washes.is_empty() and car.mud > 0.0, "%s ends the wash and keeps the rest of the mud" % label)
+	begin.call("Station moved")
+	scene.station.position += Vector2(400, 0)
+	ended.call("A moved station")
+	scene.station.position -= Vector2(400, 0)
+	begin.call("Station erased")
+	_world._features.erase(scene.station)
+	ended.call("An erased station")
+	_world._features.append(scene.station)
+	begin.call("Season")
+	_world._set_season("winter")
+	ended.call("A new season")
+	_world._set_season("summer")
+	begin.call("Dragged")
+	_world._dragged_car = car
+	ended.call("A finger")
+	_world._dragged_car = null
+	# Undo and redo carry the mud, and washing or getting dirty is no step.
+	_world.record_object_history = true
+	_world.request_free_drive_start(car.get_instance_id())
+	car.mud = 0.3
+	_wash_park(scene, Vector2(0, 300))
+	_world._action_before = _world._capture_history_state()
+	var lamp := Main.Lamp.new()
+	_lift_place(lamp, Vector2(300, 700))
+	_world._commit_object_action()
+	_world._action_before = {}
+	var steps: int = _world._history.size()
+	begin.call("Undo")
+	_check(_world._history.size() == steps, "Neither mud nor a wash makes an undo step")
+	_world._undo_last_track()
+	_check(car.foam == 0.0 and wash.washes.is_empty() and is_equal_approx(car.mud, 0.3) and not _world.is_free_drive_active(), "Undo ends the wash and returns the mud (%.2f)" % car.mud)
+	_world._redo_last_action()
+	_check(is_equal_approx(car.mud, 0.3) and car.foam == 0.0, "And redo keeps it")
+	_world.record_object_history = false
+	# Taken away in the middle and brought back: no foam stays on it.
+	begin.call("Removed")
+	_world._cars.erase(car)
+	_wash_steps(0.1)
+	_world._cars.append(car)
+	_check(car.foam == 0.0 and wash.washes.is_empty(), "A vehicle taken away leaves its foam behind")
+	begin.call("Saved")
+	var left: float = car.mud
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(store.capture(_world)))
+	_check(store.validate(saved) and not str(saved).contains("foam") and not str(saved).contains("shine"), "Foam is not saved")
+	_world.request_free_drive_stop(false)
+	await _lift_load(saved)
+	_check(_world._cars.size() == 1 and absf(_world._cars[0].mud - left) < 0.0001 and _world._cars[0].foam == 0.0 and _world._car_wash.washes.is_empty(), "Loading brings the mud and no foam")
+	_world._reset_world()
+	_wash_steps(1.0)
+	_check(_world._car_wash.washes.is_empty(), "A new world has no wash")
+
+
+## The camera moves into the cab under the roof and back, unless the child chose otherwise.
+func _wash_camera() -> void:
+	var scene := await _wash_world()
+	var car = scene.car
+	var under := func():
+		_wash_park(scene)
+		_world._sync_wash_camera()
+	var away := func():
+		_wash_park(scene, Vector2(200, -35))
+		_world._sync_wash_camera()
+	var path := "%s/vlacky-wash-chase-%d-%d.cfg" % [OS.get_environment("TEMP"), OS.get_process_id(), Time.get_ticks_msec()]
+	_check(Main.GraphicsSettings.save_chase(path, false) == OK, "Camera fixture writes the saved preference")
+	var usual: String = _world.graphics_settings_path
+	_world.graphics_settings_path = path
+	_world.persistence_enabled = true
+	_check(_world.chase_camera, "Camera fixture: a drive begins from behind")
+	under.call()
+	_check(not _world.chase_camera, "Under the roof the view moves into the cab, also of a clean car")
+	away.call()
+	_check(_world.chase_camera, "And back behind it after leaving")
+	_world.set_chase_camera(false)
+	under.call()
+	_check(not _world.chase_camera, "A child in the cab stays there")
+	away.call()
+	_check(not _world.chase_camera, "Also after leaving")
+	_world.set_chase_camera(true)
+	under.call()
+	_world.set_chase_camera(true)
+	for i in 5: _world._sync_wash_camera()
+	_check(_world.chase_camera, "A view from behind chosen under the roof stays")
+	away.call()
+	_check(_world.chase_camera, "And after leaving")
+	under.call()
+	_world.set_chase_camera(true)
+	_world.set_chase_camera(false)
+	away.call()
+	_check(not _world.chase_camera, "The cab chosen under the roof stays after leaving")
+	_world.set_chase_camera(true)
+	under.call()
+	_wash_park(scene, Vector2(58, -2))
+	_world._sync_wash_camera()
+	_check(not _world.chase_camera, "The edge of the roof does not flicker")
+	_check(Main.GraphicsSettings.load_chase(path) == false, "The preference on disk is untouched")
+	_world.request_free_drive_stop(false)
+	_check(not _world.chase_camera and not _world._wash_cab and not _world._under_wash, "The end of the drive gives back the view from before it")
+	_check(_world.request_free_drive_start(car.get_instance_id()) and _world.chase_camera, "The next drive begins from behind")
+	_world._sync_wash_camera()
+	_world.request_free_drive_stop(false)
+	_world.persistence_enabled = false
+	_world.graphics_settings_path = usual
+	DirAccess.remove_absolute(path)
+
+
+## All three vehicles drive in along the lane, stand and drive out without a touch.
+func _wash_room() -> void:
+	for kind in ["car", "bus", "truck"]:
+		var scene := await _wash_world(kind)
+		var drive = _world._free_drive
+		drive.ensure_obstacles()
+		var long: bool = kind != "car"
+		var worst := ""
+		for slot in 2:
+			# The way of the vehicles that drive by themselves; a long one keeps two units
+			# to the road, where a child stops without looking for the exact place.
+			var stall: Vector2 = scene.station.stall_center(slot) + (Vector2(0, -3) if long else Vector2.ZERO)
+			for side in [-1.0, 1.0]:
+				var lane := Vector2(stall.x + side * 130.0, -35)
+				var curve := Curve2D.new()
+				curve.add_point(lane, Vector2.ZERO, Vector2(-side * 58.0, 0))
+				curve.add_point(stall, Vector2(side * 58.0, 0))
+				for i in 60:
+					var at := curve.sample_baked_with_rotation(curve.get_baked_length() * i / 59.0)
+					var angle: float = scene.station.rotation + at.get_rotation() + (0.0 if side < 0.0 else PI)
+					if not drive.obstacles.pose_clear(scene.station.to_global(at.origin), angle, null, [], long): worst = "%s, bay %d, %v" % [kind, slot, at.origin]
+		_check(worst.is_empty(), "A %s clears the pumps, the posts and the booth (%s)" % [kind, worst])
+		# And really driven: in from the lane, a stop under the roof, out again.
+		_place_driven(drive, scene.station.to_global(Vector2(-150, -35)), scene.station.rotation)
+		scene.car.mud = 0.5
+		var hits := 0
+		var stood := 0.0
+		for i in 1500:
+			var here: Vector2 = scene.station.to_local(scene.car.position)
+			var goal := Vector2(minf(here.x + 45.0, 22.0), -6.0) if stood < 8.0 else Vector2(here.x + 45.0, -36.0)
+			var turn := angle_difference(scene.car.rotation - scene.station.rotation, (goal - here).angle()) if here.x < 12.0 or stood >= 8.0 else 0.0
+			var stop: bool = stood < 8.0 and here.x > 0.0
+			drive.steer_input = clampf(turn * 2.0, -1.0, 1.0)
+			drive.gas_held = not stop and drive.drive_speed < 30.0
+			drive.brake_held = stop and drive.drive_speed > 0.5
+			drive.step(1.0 / 60.0)
+			scene.wash.step(1.0 / 60.0, scene.car)
+			if stop and drive.drive_speed < 0.5: stood += 1.0 / 60.0
+			if not drive.obstacles.pose_clear(scene.car.position, scene.car.rotation, null, [], long): hits += 1
+			if here.x > 170.0: break
+		_check(hits == 0 and stood >= 8.0 and scene.station.to_local(scene.car.position).x > 150.0, "A driven %s gets in, stands and gets out (%d touches, stood %.1f s, ended at %v)" % [kind, hits, stood, scene.station.to_local(scene.car.position)])
+		_check(scene.car.mud < 0.02, "And leaves clean (%.2f)" % scene.car.mud)
+
+
+## Quiet bubbles while the driven vehicle has foam on it, under Zvuky okolí.
+func _wash_sound() -> void:
+	var scene := await _wash_world()
+	var sound = _world._free_drive_audio
+	var drive = _world._free_drive
+	var tick := func(count: int, vehicle := true, ambient := true, audible := true):
+		for i in count: sound.update(drive, 1.0 / 60.0, audible, vehicle, ambient)
+	tick.call(2)
+	sound._collect(true)
+	var stream: AudioStreamWAV = sound.make(&"bubbles")
+	_check(sound._streams.has(&"bubbles") and stream.loop_mode == AudioStreamWAV.LOOP_FORWARD, "The bubbles are made with the engine and loop")
+	tick.call(60)
+	_check(not sound.bubbles.playing, "Without foam they are silent")
+	scene.car.foam = 1.0
+	tick.call(90)
+	_check(sound.bubbles.playing and sound.bubbles.bus == &"Ambient" and sound.bubbles.volume_db < -24.0, "Foam bubbles quietly (%.1f dB)" % sound.bubbles.volume_db)
+	tick.call(5, true, false)
+	_check(not sound.bubbles.playing, "Zvuky okolí off silences them")
+	tick.call(90, false, true)
+	_check(sound.bubbles.playing and not sound.engine.playing, "Zvuky jízdy off leaves them alone")
+	tick.call(1, true, true, false)
+	_check(not sound.bubbles.playing, "A pause ends them")
+	tick.call(60)
+	scene.car.foam = 0.0
+	tick.call(5)
+	_check(not sound.bubbles.playing, "And so does the end of the foam")

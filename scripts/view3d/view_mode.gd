@@ -4,6 +4,7 @@ const RoadKind := preload("res://scripts/road_kind.gd")
 ## of the landscape and the cab of a chosen vehicle. Built on first use; the
 ## 2D world keeps running and owns every edit, the top toolbar stays usable.
 const View := preload("res://scripts/view3d/world_view.gd")
+const WashWindscreen := preload("res://scripts/view3d/wash_windscreen.gd")
 const Icons := preload("res://scripts/ui/icons.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
 const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
@@ -102,6 +103,7 @@ var _pending := MAP
 var _notice: PanelContainer
 var _notice_progress: ProgressBar
 var _layer := CanvasLayer.new()
+var _windscreen := WashWindscreen.new()
 var _controls := CanvasLayer.new()
 var _look_reset: Button
 var _chase_button: Button
@@ -296,6 +298,7 @@ func _ready() -> void:
 	container.stretch = false
 	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_layer.add_child(container)
+	_layer.add_child(_windscreen)
 	viewport = SubViewport.new()
 	viewport.own_world_3d = true
 	viewport.msaa_3d = current_msaa()
@@ -1792,7 +1795,9 @@ func _process(delta: float) -> void:
 	if is_instance_valid(_sky_date_bar): _sky_date_bar.refresh_entry()
 	_sync_way_blocked()
 	_sync_way_arrows(delta)
-	if mode == MAP or preparing: return
+	if mode == MAP or preparing:
+		_windscreen.sync(null)
+		return
 	# Season changes can also need new masks. Keep the old picture under the
 	# preparation notice while that work is spread over frames.
 	if not synchronous_preparation and (view.painted_shadows or view.hybrid_shadows or view.model_lod_enabled) and view._geometry_dirty and view.needs_build(world.world_state):
@@ -1805,6 +1810,7 @@ func _process(delta: float) -> void:
 	Probe.begin("controller.camera")
 	var subject = view.pose_for(subject_id) if mode == CAB else null
 	_update_camera(delta, subject)
+	_windscreen.sync(subject if view._cab_subject != 0 and subject is View.State.VehiclePose else null, world._day_phase)
 	Probe.end()
 	if _sync_drive_button(): _refresh_cab_picker()
 	if frame_guard_enabled:

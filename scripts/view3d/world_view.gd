@@ -137,6 +137,8 @@ const DriveTrackRibbon := preload("res://scripts/view3d/drive_track_ribbon.gd")
 const DriveCrops := preload("res://scripts/view3d/drive_crops.gd")
 const DrivePileBatch := preload("res://scripts/view3d/drive_pile_batch.gd")
 const LiftGuide := preload("res://scripts/view3d/lift_guide.gd")
+const VehicleMud := preload("res://scripts/view3d/vehicle_mud.gd")
+const WashFoam := preload("res://scripts/view3d/wash_foam.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 const Streams := preload("res://scripts/streams.gd")
 const Weather := preload("res://scripts/weather.gd")
@@ -509,6 +511,9 @@ var _drive_crops := DriveCrops.new()
 ## The piles it runs through; kept over rebuilds as well.
 var drive_piles := DrivePileBatch.new()
 var lift_guide := LiftGuide.new()
+var vehicle_mud := VehicleMud.new()
+var wash_foam := WashFoam.new()
+var _washed: Array[State.VehiclePose] = []
 
 
 static func point(p: Vector2, height := 0.0) -> Vector3:
@@ -524,6 +529,7 @@ func _ready() -> void:
 	add_child(drive_ribbon)
 	add_child(drive_piles)
 	add_child(lift_guide)
+	add_child(wash_foam)
 	_horizon_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_horizon_ring)
 	astronomical_sky = AstronomicalSky.new()
@@ -974,6 +980,7 @@ func rebuild(state: State, cold := false) -> void:
 	if source.drive_tracks != null: drive_ribbon.warm_up(season)
 	if source.drive_piles != null: drive_piles.warm_up(season, vertex_material())
 	lift_guide.warm_up()
+	wash_foam.warm_up(self, vehicle_mud.material(1, false, season == "winter", 0.4))
 	_warm_wish_cloud()
 	await _phase("sync")
 	# Waiting for frames is not build time; a build in slices reports its own work.
@@ -2209,6 +2216,7 @@ func sync(delta := 0.0) -> void:
 	live.clear()
 	_live_poses.clear()
 	var driven: State.VehiclePose = null
+	_washed.clear()
 	for pose in source.read_vehicles():
 		live[pose.id] = true
 		_live_poses[pose.id] = pose
@@ -2228,6 +2236,9 @@ func sync(delta := 0.0) -> void:
 			driven = pose
 			model_lod.set_steering(models[pose.id], pose.color, pose.steer_visual)
 		elif pose.id == _driven_id: model_lod.release_steering(models[pose.id])
+		if pose.kind in RoadKind.ALL:
+			vehicle_mud.sync(models[pose.id], pose, season == "winter")
+			if pose.foam > 0.0 or pose.shine > 0.0: _washed.append(pose)
 		var key: PoseKey = _pose_keys.get(pose.id)
 		if key != null and key.transform == pose.transform and key.track_id == pose.track_id and key.track_offset == pose.track_offset and key.road == pose.road and key.road_offset == pose.road_offset \
 				and key.support_road == pose.support_road and key.support_offset == pose.support_offset \
@@ -2255,6 +2266,7 @@ func sync(delta := 0.0) -> void:
 	_sync_drive_tracks(driven)
 	if source.drive_piles != null: drive_piles.sync(source.drive_piles, season)
 	lift_guide.sync(self, driven, delta)
+	wash_foam.sync(self, _washed)
 	_step_wish_warm()
 	for id in models.keys():
 		if not live.has(id):
