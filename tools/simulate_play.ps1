@@ -4,7 +4,10 @@ param(
     [ValidateRange(2, 500)][int]$Steps = 30,
     # Town: rail, lake and people. RoadsStress: a road-only network with sharp merges, a hairpin and dense traffic.
     # Village: construction aids, a stream with footbridges, a station and a bus, changed while it lives.
-    [ValidateSet('Town', 'RoadsStress', 'Generated', 'Village')][string]$Profile = 'Town',
+    # Presets: the three finished worlds (village, town, waterside), every seed through all three kinds.
+    [ValidateSet('Town', 'RoadsStress', 'Generated', 'Village', 'Presets')][string]$Profile = 'Town',
+    # Presets only: pure watch of game-time seconds with no player actions (0 = the usual operations).
+    [ValidateRange(0, 3600)][int]$WatchSeconds = 0,
     [string]$Replay,
     [switch]$SelfTest,
     [string]$Godot = $env:GODOT_CONSOLE,
@@ -26,7 +29,7 @@ $Godot = (Get-Command $Godot -CommandType Application -ErrorAction Stop).Source
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-play-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $directory | Out-Null
 $arguments = @('--headless', '--path', ('"{0}"' -f $projectRoot), '--log-file', ('"{0}"' -f (Join-Path $directory 'engine.log')), '--audio-driver', 'Dummy', '--script', 'res://tests/play_simulation_test.gd')
-$profileValue = switch ($Profile) { 'RoadsStress' { 'roads_stress' } 'Generated' { 'generated' } 'Village' { 'village' } default { 'town' } }
+$profileValue = switch ($Profile) { 'RoadsStress' { 'roads_stress' } 'Generated' { 'generated' } 'Village' { 'village' } 'Presets' { 'presets' } default { 'town' } }
 if ($Replay) {
     $replayPath = (Resolve-Path -LiteralPath $Replay -ErrorAction Stop).Path
     # A replay names its own profile, so it plays back without -Profile; an explicit -Profile must match it.
@@ -40,6 +43,7 @@ if ($Replay) {
     $arguments += ('"--replay={0}"' -f $replayPath)
 }
 if ($SelfTest) { $arguments += '--self-test' }
+if ($WatchSeconds -gt 0) { $arguments += ('--watch-seconds=' + $WatchSeconds) }
 if (Get-Command git -ErrorAction SilentlyContinue) {
     $revision = (& git -C $projectRoot rev-parse HEAD).Trim()
     $arguments += ('--revision=' + $revision)
@@ -50,7 +54,7 @@ $stderr = Join-Path $directory 'stderr.log'
 Write-Output "Simulation output: $directory"
 $tracked = Start-TrackedProcess @{ FilePath = $Godot; ArgumentList = $arguments; WorkingDirectory = $projectRoot; WindowStyle = 'Hidden'; RedirectStandardOutput = $stdout; RedirectStandardError = $stderr }
 $process = $tracked.Process
-$runInfo = [ordered]@{ ProcessId = $process.Id; Profile = $profileValue; Seeds = $Seeds; Steps = $Steps; Replay = $Replay; SelfTest = [bool]$SelfTest }
+$runInfo = [ordered]@{ ProcessId = $process.Id; Profile = $profileValue; Seeds = $Seeds; Steps = $Steps; WatchSeconds = $WatchSeconds; Replay = $Replay; SelfTest = [bool]$SelfTest }
 [IO.File]::WriteAllText((Join-Path $directory 'run.json'), ($runInfo | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $timedOut = $false

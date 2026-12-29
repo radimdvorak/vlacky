@@ -20,6 +20,7 @@ on:
           - RoadsStress
           - Generated
           - Village
+          - Presets
       seeds:
         description: Vlastní seedy oddělené čárkou (prázdné = stálé + denní seedy z data)
         required: false
@@ -282,8 +283,8 @@ jobs:
   play:
     name: Živé hraní (průzkumná simulace, Windows)
     # Runs in parallel with the building and story jobs; supports targeted manual dispatch
-    # for a single play profile (Town, RoadsStress, Generated, Village) and custom seeds.
-    if: github.event_name != 'workflow_dispatch' || ((inputs.profile == 'all' || inputs.profile == '') && inputs.seeds == '') || inputs.profile == 'Town' || inputs.profile == 'RoadsStress' || inputs.profile == 'Generated' || inputs.profile == 'Village'
+    # for a single play profile (Town, RoadsStress, Generated, Village, Presets) and custom seeds.
+    if: github.event_name != 'workflow_dispatch' || ((inputs.profile == 'all' || inputs.profile == '') && inputs.seeds == '') || inputs.profile == 'Town' || inputs.profile == 'RoadsStress' || inputs.profile == 'Generated' || inputs.profile == 'Village' || inputs.profile == 'Presets'
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -393,7 +394,7 @@ jobs:
           }
 
           $selectedProfile = if ($env:INPUT_PROFILE) { $env:INPUT_PROFILE.Trim() } else { 'all' }
-          $profiles = if ($selectedProfile -in @('Town', 'RoadsStress', 'Generated', 'Village')) { @($selectedProfile) } else { @('Town', 'RoadsStress', 'Generated', 'Village') }
+          $profiles = if ($selectedProfile -in @('Town', 'RoadsStress', 'Generated', 'Village', 'Presets')) { @($selectedProfile) } else { @('Town', 'RoadsStress', 'Generated', 'Village', 'Presets') }
 
           $dayBase = [long]((Get-Date).ToUniversalTime().ToString('yyyyMMdd')) * 10
           $runs = [Collections.ArrayList]::new()
@@ -415,7 +416,7 @@ jobs:
           $summary.Add('|---|---|---|---:|---|')
 
           foreach ($run in $runs) {
-              $defaultSteps = switch ($run.Profile) { 'RoadsStress' { 30 } 'Village' { 40 } default { 50 } }
+              $defaultSteps = switch ($run.Profile) { 'RoadsStress' { 30 } 'Village' { 40 } 'Presets' { 30 } default { 50 } }
               $runSteps = if ($customSteps -gt 0) { $customSteps } else { $defaultSteps }
               $seedList = $run.Seeds -join ','
               Write-Output "=== $($run.Label): profile=$($run.Profile) seeds=$seedList steps=$runSteps ==="

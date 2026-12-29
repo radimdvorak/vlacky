@@ -7,6 +7,10 @@ const DEADLOCK_LIMIT := 35.0
 const STALL_LIMIT := 40.0
 const STALL_RADIUS := 20.0
 const WALK_LIMIT := 35.0
+## A walking figure that has moved at least this far from its last progress anchor is making progress,
+## so its no-progress time starts again. An honest walk through a large world may take far longer than
+## WALK_LIMIT in total; only a figure that stops making progress is stuck.
+const WALK_PROGRESS_PX := 20.0
 ## A road car within this reach of a car that a child has stopped is queued behind it, also across a junction,
 ## so its waiting is not a stall. Farther away, a silent stall is still reported.
 const STOPPED_CAR_REACH := 220.0
@@ -162,22 +166,34 @@ func tick(world, delta: float) -> Array:
 		_checks += 1
 		var id: int = item.get_instance_id()
 		_count_walk(item, id)
-		if item.is_moving():
-			if not _walking.has(id): _walking[id] = {"time": 0.0, "from": item.position, "last": item.position}
-			var still: bool = item.position.distance_to(_walking[id].last) < STILL_PX
-			_walking[id].last = item.position
-			# Standing before a board crossing that a parked train occupies is waiting for the train, not a stuck walk.
-			if not (still and _held_by_parked_train(world, item.position)): _walking[id].time += delta
-			if _walking[id].time > WALK_LIMIT and not _reported.get(id, []).has("figure_walk_stuck"):
-				_mark(id, "figure_walk_stuck")
-				var parent: Node = item.get_parent()
-				var where := "parent %s" % (parent.name if parent != null else "none")
-				var moved: float = item.position.distance_to(_walking[id].from)
-				var tween_time: float = item._settle.get_total_elapsed_time() if item._settle != null and item._settle.is_valid() else -1.0
-				issues.append(_bad("figure_walk_stuck", "A figure has kept walking for more than %.0f s: %.1f px from the start of this walk, tween %.1f s, at %s, %s, wish '%s'" % [WALK_LIMIT, moved, tween_time, item.position, where, item.wish], false))
-		else:
-			_walking.erase(id)
+		issues.append_array(_figure_walk(world, item, id, delta))
 	return issues
+
+
+## A moving figure is stuck only when it makes no progress: `time` counts the seconds since it last
+## moved WALK_PROGRESS_PX from its anchor, so a long honest walk (more than WALK_LIMIT seconds in all,
+## in a large world) is not reported, while a figure walking against an obstacle or pacing in place is.
+## Standing before a board crossing that a parked train occupies is waiting for the train, not stuck.
+func _figure_walk(world, item, id: int, delta: float) -> Array:
+	if not item.is_moving():
+		_walking.erase(id)
+		return []
+	if not _walking.has(id): _walking[id] = {"time": 0.0, "from": item.position, "anchor": item.position, "last": item.position}
+	var walk: Dictionary = _walking[id]
+	var still: bool = item.position.distance_to(walk.last) < STILL_PX
+	walk.last = item.position
+	if item.position.distance_to(walk.anchor) >= WALK_PROGRESS_PX:
+		walk.anchor = item.position
+		walk.time = 0.0
+	elif not (still and _held_by_parked_train(world, item.position)):
+		walk.time += delta
+	if walk.time <= WALK_LIMIT or _reported.get(id, []).has("figure_walk_stuck"): return []
+	_mark(id, "figure_walk_stuck")
+	var parent: Node = item.get_parent()
+	var where := "parent %s" % (parent.name if parent != null else "none")
+	var moved: float = item.position.distance_to(walk.from)
+	var tween_time: float = item._settle.get_total_elapsed_time() if item._settle != null and item._settle.is_valid() else -1.0
+	return [_bad("figure_walk_stuck", "A figure has made no progress for more than %.0f s of walking: %.1f px from the start of this walk, tween %.1f s, at %s, %s, wish '%s'" % [WALK_LIMIT, moved, tween_time, item.position, where, item.wish], false)]
 
 
 ## True when a stopped train has its cars on the board crossing near `point`.
