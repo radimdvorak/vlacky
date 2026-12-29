@@ -12,6 +12,8 @@ const DetailModels := preload("res://scripts/view3d/detail_models.gd")
 const CharacterModels := preload("res://scripts/view3d/character_models.gd")
 const SignModels := preload("res://scripts/view3d/sign_models.gd")
 const TrafficLightModels := preload("res://scripts/view3d/traffic_light_models.gd")
+const RailSignalModels := preload("res://scripts/view3d/rail_signal_models.gd")
+const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const SnowmanModels := preload("res://scripts/view3d/snowman_models.gd")
 
@@ -211,6 +213,9 @@ func _run() -> void:
 	_group_end()
 	_group_begin("_traffic_light_lod_checks")
 	await _traffic_light_lod_checks()
+	_group_end()
+	_group_begin("_rail_signal_view_checks")
+	await _rail_signal_view_checks()
 	_group_end()
 	_group_begin("_bridge_post_view_checks")
 	await _bridge_post_view_checks()
@@ -791,6 +796,85 @@ func _traffic_light_view_checks() -> void:
 	_world._traffic.adopt_network()
 	_world._set_season(saved_season)
 	_world._traffic.set_process(true)
+	await process_frame
+
+
+## Railway signals in 3D: LOD mast batches, snow in winter, the live
+## arm and lamp following the aspect (never the rebuild signature),
+## and the play tap on the arm reaching Main's signal facade.
+func _rail_signal_view_checks() -> void:
+	var state = _world.world_state
+	var saved_season: String = state.season
+	var saved_signals: Array = _world._train_signals.duplicate(true)
+	var track = _world._tracks[0]
+	# Stand the signal on the fixture track where its post is clear.
+	for fraction in [0.3, 0.1, 0.5, 0.7, 0.9]:
+		var at: float = track.length() * fraction
+		_world._train_signals = [{"at": track.curve.sample_baked(at), "heading": track.curve.sample_baked_with_rotation(at).x.normalized()}]
+		_world._rail_signals.resolve()
+		if not state.rail_signal_marks.is_empty(): break
+	var uid: int = int(state.rail_signal_marks[0].uid)
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	_world.add_child(view)
+	await view.rebuild(state)
+	view.sync()
+	var rig: Dictionary = view._rail_signal_rig
+	var lods: Array = []
+	for instance in view.static_root.find_children("*", "MultiMeshInstance3D", true, false):
+		if instance.has_meta("rail_signal_lod"): lods.append(int(instance.get_meta("rail_signal_lod")))
+	var entries: Array = rig.get("entries", [])
+	_check(entries.size() == 1 and 0 in lods and 1 in lods, "Railway signal builds LOD 0 and LOD 1 mast batches with one live arm")
+	_check(view.find_children("*", "OmniLight3D", true, false).is_empty() and view.find_children("*", "SpotLight3D", true, false).is_empty(), "The signal lamp adds no dynamic light nodes")
+	var winter_vertices := -1
+	var summer_vertices := -1
+	for season in ["spring", "summer", "autumn", "winter"]:
+		_world._set_season(season)
+		await view.rebuild(state)
+		view.sync()
+		var key := "rail_signal/mast/0/%s" % (season == "winter")
+		if view._rail_signal_meshes.has(key):
+			var vertices := _tl_mesh_vertices(view._rail_signal_meshes[key])
+			if season == "winter": winter_vertices = vertices
+			else: summer_vertices = vertices
+	_check(summer_vertices > 0 and winter_vertices > summer_vertices, "All four seasons build; the winter signal carries the extra snow geometry")
+	await view.rebuild(state)
+	view.sync()
+	rig = view._rail_signal_rig
+	entries = rig.get("entries", [])
+	var entry: Dictionary = entries[0]
+	var pivot: Node3D = entry.pivot
+	var lamp: MeshInstance3D = entry.lamp
+	var mats: Array = rig.get("lamp_mats", [])
+	var signature_before: Array = WorldView.signature(state.read_geometry(), state.read_crossings(), view.options)
+	var builds_before: int = view.geometry_builds
+	state.rail_signal_clock = 10.0
+	state.rail_signal_aspects[uid] = {"green": true, "from_green": false, "changed_at": 9.0}
+	view.sync()
+	_check(absf(pivot.rotation.z + PI * 0.25) < 0.02 and lamp.material_override == mats[1], "Green aspect raises the 3D arm 45 degrees with a green lamp")
+	state.rail_signal_aspects[uid] = {"green": true, "from_green": false, "changed_at": 9.8}
+	view.sync()
+	_check(absf(pivot.rotation.z + PI * 0.125) < 0.06, "The arm eases smoothly over 0.4 s (half-way at 0.2 s)")
+	state.rail_signal_aspects[uid] = {"green": false, "from_green": true, "changed_at": 9.0}
+	view.sync()
+	_check(absf(pivot.rotation.z) < 0.02 and lamp.material_override == mats[0], "Red aspect lowers the arm horizontal with a red lamp")
+	_check(WorldView.signature(state.read_geometry(), state.read_crossings(), view.options) == signature_before and view.geometry_builds == builds_before and not view.needs_build(state), "Live aspects never enter the rebuild signature and never rebuild the world")
+	# The play tap: the arm under the tap, through the real camera.
+	view.camera.global_position = pivot.global_position + Vector3(0.4, 0.5, 1.6)
+	view.camera.look_at(pivot.global_position, Vector3.UP)
+	view.camera.current = true
+	await process_frame
+	await process_frame
+	var tip: Vector3 = pivot.to_global(Vector3(-RailSignalModels.ARM_LEN * 0.6, 0, 0))
+	var screen_point: Vector2 = view.camera.unproject_position(tip)
+	var play: Dictionary = VehiclePick.pick_play(view, screen_point)
+	_check(play.get("kind") == "signal" and int(play.get("id", -1)) == 0, "A tap on the 3D arm picks the signal")
+	_check(_world.request_rail_signal_toggle(0) and _world._rail_signals.mode_of(uid) in [1, 2], "The 3D tap facade flips the shown aspect by hand")
+	view.camera.current = false
+	view.queue_free()
+	_world._train_signals = saved_signals
+	_world._rail_signals.resolve()
+	_world._set_season(saved_season)
 	await process_frame
 
 

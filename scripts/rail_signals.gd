@@ -273,7 +273,7 @@ func proposal(point: Vector2) -> Dictionary:
 ## or "" when the place is free. A signal never stands on a road, a
 ## crossing, a building, in water, in a tunnel or at a switch's
 ## points, and never on another signal.
-func _refusal(track, offset: float, centre: Vector2, post: Vector2, existing_posts: Array = []) -> String:
+func _refusal(track, offset: float, centre: Vector2, post: Vector2, existing_posts = null) -> String:
 	for junction in world._switches:
 		if not junction.active: continue
 		for port in junction.ports:
@@ -297,7 +297,9 @@ func _refusal(track, offset: float, centre: Vector2, post: Vector2, existing_pos
 		var rect: Rect2 = (station.SMALL_PLATFORM if station.small else station.PLATFORM).grow(8.0)
 		if rect.has_point(station.to_local(post)): return "building"
 	if _in_water(post): return "water"
-	var posts: Array = existing_posts if not existing_posts.is_empty() else _resolved.map(func(sig): return sig.post)
+	# Callers that re-resolve kept records pass their posts explicitly
+	# (possibly empty) so a signal never refuses its own previous post.
+	var posts: Array = existing_posts if existing_posts != null else _resolved.map(func(sig): return sig.post)
 	for other in posts:
 		if other.distance_to(post) < 40.0: return "signal"
 	return ""
@@ -645,7 +647,7 @@ func _decide(trains: Array, routes: Dictionary, occupancy: Dictionary, approach:
 			var d_front: float = RailNetwork.distance_on_route(route, front.track, float(front.offset), LONG_BUDGET)
 			if d_front >= 0.0 and d_front < d_tail: continue
 			var stop_d := d_tail - QUEUE_CENTRE
-			if stop_d < needed and not train.signal_held: continue
+			if stop_d < needed - maxf(24.0, train._speed * 0.25) and not train.signal_held: continue
 			if stop_d < best_stop:
 				best_stop = stop_d
 				best = {"uid": int(other._held_signal_uid), "signal_uid": int(other._held_signal_uid), "queue": true, "track": tail.track, "offset": float(tail.offset), "backoff": QUEUE_CENTRE}

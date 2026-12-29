@@ -7727,7 +7727,7 @@ func _finish_erasing() -> void:
 			stations.append({"node": station, "offset": station.dock_offset, "transform": station.global_transform,
 				"mapped": _erased_offset(pieces, station.dock_offset)})
 	_push_history({"kind": "erase", "source": source, "order": _tracks.duplicate(), "pieces": pieces,
-		"stations": stations})
+		"stations": stations, "train_signals": _train_signals.duplicate(true)})
 	var index := _tracks.find(source)
 	_tracks.remove_at(index)
 	for i in pieces.size():
@@ -7787,6 +7787,9 @@ func _undo_erasing(frame: Dictionary) -> void:
 			station_plans[saved.node] = saved.offset
 	source.visible = true
 	_tracks.assign(frame.order)
+	# Signals erased with their track span come back with it (Redo
+	# replays the state captured at Undo, where they are gone again).
+	_train_signals = (frame.get("train_signals", _train_signals) as Array).duplicate(true)
 	for plan in plans:
 		plan.train.rebind_track(source, plan.offset, false)
 	for station in station_plans:

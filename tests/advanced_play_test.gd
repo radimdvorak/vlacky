@@ -60,11 +60,12 @@ func _run() -> void:
 		_characters_and_menu, _world_upload, _upload_probe, _upload_probe_profile, _hand_mode, _selection_timeout, _hand_carry_camera, _sound_and_music, _sky_voice,
 		_music_catalog, _seasonal_music, _music_playlists, _music_transitions, _music_loader, _music_widget, _audio_settings_panel, _audio_panel_narrow,
 		_menu_touch_scroll, _train_in_hand, _train_transfer_safety, _train_capacity, _switch_motion_refresh, _short_network_approach, _pause_play,
-		_switch_join_undo, _switch_end_reversal, _branch_network, _living_world, _traffic_regressions, _world_reset, _train_switch_choices, _train_switch_round2, _train_switch_round3, _train_switch_routes, _train_switch_stations, _day_controls, _sky_panel_checks
+		_switch_join_undo, _switch_end_reversal, _branch_network, _living_world, _traffic_regressions, _world_reset, _train_switch_choices, _train_switch_round2, _train_switch_round3, _train_switch_routes, _train_switch_stations, _train_signals, _day_controls, _sky_panel_checks
 	]
 	if "--smoke" in OS.get_cmdline_user_args():
 		scenarios = [_multiple_stations, _consists_and_people, _branch_network, _world_reset]
 	if "--switches-only" in OS.get_cmdline_user_args(): scenarios = [_train_switch_choices, _train_switch_round2, _train_switch_round3, _train_switch_routes, _train_switch_stations]
+	if "--signals-only" in OS.get_cmdline_user_args(): scenarios = [_train_signals]
 	if "--upload-only" in OS.get_cmdline_user_args(): scenarios = [_world_upload, _upload_probe, _upload_probe_profile]
 	await _run_scenarios(scenarios)
 	for arg in OS.get_cmdline_user_args():
@@ -297,6 +298,345 @@ func _run() -> void:
 ## Automaticky) by real touch taps, manual highlight vs. soft automatic
 ## glow, Zpět/Znovu around the auto switch, no history from the automatic
 ## flow itself, and the tight narrow fit.
+## --- Railway signals ('Návěstidlo', rail_signals.gd) --------------------
+## Every drive steps the trains by hand and the signal evaluator with
+## them (the 10x/s tick runs inside step, like Main's process does).
+
+
+func _sig_drive(trains: Array, seconds: float, extra: Array = []) -> void:
+	for i in int(seconds * 60.0):
+		for train in trains: train._process(1.0 / 60.0)
+		for node in extra: node._process(1.0 / 60.0)
+		_world._rail_signals.step(1.0 / 60.0)
+
+
+func _sig_train(track: Node2D, head: float, color: Color, wagons := 1) -> Main.Train:
+	var train := Main.Train.new()
+	train.network = _world._network
+	train.setup(track, color, wagons)
+	_world._train_layer.add_child(train)
+	_world._trains.append(train)
+	train.set_process(false)
+	train.park_at(head)
+	train._speed = 0.0
+	return train
+
+
+func _sig_straight(y := 350.0) -> Node2D:
+	_stroke([Vector2(150, y), Vector2(1150, y)])
+	return _world._tracks[0]
+
+
+func _sig_tap(point: Vector2) -> void:
+	_tool(Action.TRAIN_SIGNAL)
+	_stroke([point])
+
+
+func _sig_uid(index := 0) -> int:
+	var marks: Array = _world.world_state.rail_signal_marks
+	return int(marks[index].uid) if marks.size() > index else -1
+
+
+func _train_signals() -> void:
+	# Placement: the tapped side decides the valid direction (the
+	# post stands on the right hand of a train it is valid for).
+	await _fresh()
+	var track := _sig_straight()
+	_sig_tap(Vector2(700, 392))
+	_sig_tap(Vector2(900, 308))
+	var marks: Array = _world.world_state.rail_signal_marks
+	_check(_world._train_signals.size() == 2 and marks.size() == 2, "Signals place beside the track on both sides")
+	_check(marks[0].heading.is_equal_approx(Vector2.RIGHT) and marks[0].position.distance_to(Vector2(700, 384)) < 2.0, "South tap is valid eastbound, post on the right")
+	_check(marks[1].heading.is_equal_approx(Vector2.LEFT) and marks[1].position.distance_to(Vector2(900, 316)) < 2.0, "North tap is valid westbound, post on the right")
+	_sig_tap(Vector2(700, 392))
+	_check(_world._train_signals.size() == 2, "A second signal on the same post is refused")
+	_check(not _world._rail_signals.proposal(Vector2(700, 600)).valid, "A tap far from any track places nothing")
+	# A train travelling the other way ignores the signal entirely.
+	var west := _sig_train(track, 950.0, Color("2e86ab"), 1)
+	west._dir = -1.0
+	west.set_stopped(false)
+	var west_held := false
+	for i in 12:
+		_sig_drive([west], 0.5)
+		west_held = west_held or west.signal_held
+	_check(not west_held and west._head < 300.0, "Westbound train passes an eastbound signal freely")
+	# Refusals: on a road/crossing, at a tunnel, on a building, in water.
+	_tool(Action.ROAD)
+	_stroke([Vector2(980, 220), Vector2(980, 480)])
+	var road_plan: Dictionary = _world._rail_signals.proposal(Vector2(980, 392))
+	_check(not road_plan.valid and str(road_plan.reason) in ["road", "crossing"], "No signal on a road or at its crossing")
+	_tool(Action.TUNNEL)
+	_stroke([Vector2(500, 350)])
+	_check(_world._features.any(func(f): return f.kind == "tunnel"), "Tunnel fixture stands on the track")
+	var tunnel_plan: Dictionary = _world._rail_signals.proposal(Vector2(500, 392))
+	_check(not tunnel_plan.valid and str(tunnel_plan.reason) == "tunnel", "No signal in a tunnel")
+	_world._streams.lakes.append([Vector2(560, 360), Vector2(840, 360), Vector2(840, 420), Vector2(560, 420)])
+	var water_plan: Dictionary = _world._rail_signals.proposal(Vector2(700, 392))
+	_check(not water_plan.valid and str(water_plan.reason) == "water", "No signal in water")
+	_world._streams.lakes.pop_back()
+	_tool(Action.COTTAGE)
+	_stroke([Vector2(700, 440)])
+	var building_plan: Dictionary = _world._rail_signals.proposal(Vector2(700, 392))
+	_check(not building_plan.valid and str(building_plan.reason) == "building", "No signal on a building: %s" % str(building_plan.reason))
+	_check(_world._train_signals.size() == 2, "Refused places place nothing")
+	# Automatic aspect: red while another train is in the section, a
+	# smooth stop 14 units before it, and a release by itself.
+	await _fresh()
+	track = _sig_straight()
+	_sig_tap(Vector2(700, 392))
+	var blocker := _sig_train(track, 800.0, Color("2e86ab"), 2)
+	var runner := _sig_train(track, 300.0, Color("c73e2e"), 2)
+	runner.set_stopped(false)
+	_sig_drive([runner], 8.0)
+	_check(runner.signal_held and not runner.stopped and absf(runner._head - 536.0) < 2.0, "Train holds 14 units before the red signal, not as a child stop")
+	_check(not _world._rail_signals.shown_green(_sig_uid()), "Signal shows red while the section is occupied")
+	blocker.park_at(200.0)
+	_sig_drive([runner], 2.0)
+	_check(not runner.signal_held and runner._head > 545.0, "Held train starts by itself once the section clears")
+	# The child's tap beats the automatic aspect and is no Undo step.
+	await _fresh()
+	track = _sig_straight()
+	_sig_tap(Vector2(700, 392))
+	blocker = _sig_train(track, 800.0, Color("2e86ab"), 2)
+	runner = _sig_train(track, 300.0, Color("c73e2e"), 2)
+	runner.set_stopped(false)
+	_sig_drive([runner], 8.0)
+	var history_before: int = _world._history.size()
+	_check(_world.request_rail_signal_toggle(0) and _world._rail_signals.mode_of(_sig_uid()) == 2, "Tap on a red signal: green by hand")
+	_check(_world.request_rail_signal_toggle(0) and _world._rail_signals.mode_of(_sig_uid()) == 1, "Tap on the green signal: red by hand")
+	_sig_drive([runner], 3.0)
+	_check(runner.signal_held and absf(runner._head - 536.0) < 2.0, "Red by hand holds the train")
+	_check(_world._history.size() == history_before, "Signal taps are no Undo steps")
+	_check(_world.request_rail_signal_toggle(0), "Tap again: green by hand")
+	_sig_drive([runner], 4.0)
+	_check(runner._head > 560.0 and _world._rail_signals.mode_of(_sig_uid()) == 0, "Green by hand lets one train pass, then automatic again")
+	# Nothing jams for good: 20 s in front of an automatic red lets
+	# the train through once; a hand red has no such limit (above).
+	await _fresh()
+	track = _sig_straight()
+	_sig_tap(Vector2(700, 392))
+	blocker = _sig_train(track, 800.0, Color("2e86ab"), 2)
+	runner = _sig_train(track, 300.0, Color("c73e2e"), 2)
+	runner.set_stopped(false)
+	_sig_drive([runner], 8.0)
+	_sig_drive([runner], 10.0)
+	_check(runner.signal_held and absf(runner._head - 536.0) < 2.0, "Automatic red still holds before 20 s")
+	_sig_drive([runner], 16.0)
+	_check(not runner.signal_held and runner._head > 560.0 and is_equal_approx(blocker._head, 800.0), "After 20 s the held train is let through once")
+	# The fastest speed step still stops smoothly (look-ahead at 2x),
+	# and pause freezes the evaluation entirely.
+	await _fresh()
+	track = _sig_straight()
+	_sig_tap(Vector2(700, 392))
+	blocker = _sig_train(track, 800.0, Color("2e86ab"), 2)
+	runner = _sig_train(track, 150.0, Color("c73e2e"), 2)
+	runner.speed_scale = 2.0
+	runner.set_stopped(false)
+	_sig_drive([runner], 10.0)
+	_check(runner.signal_held and absf(runner._head - 536.0) < 3.0, "A 2x train stops smoothly at the red signal")
+	runner.set_process(true)
+	_world.set_simulation_paused(true)
+	var frozen_at: float = _world._rail_signals.sim_time
+	var frozen_head: float = runner._head
+	for i in 6: await process_frame
+	_check(is_equal_approx(_world._rail_signals.sim_time, frozen_at) and is_equal_approx(runner._head, frozen_head) and runner.signal_held, "Pause freezes signal evaluation and the held train")
+	_world.set_simulation_paused(false)
+	runner.set_process(false)
+	# Queue: a train behind a held train stops right behind it.
+	await _fresh()
+	track = _sig_straight()
+	_sig_tap(Vector2(700, 392))
+	blocker = _sig_train(track, 900.0, Color("2e86ab"), 2)
+	runner = _sig_train(track, 200.0, Color("c73e2e"), 2)
+	runner.set_stopped(false)
+	_sig_drive([runner], 8.0)
+	var follower := _sig_train(track, 250.0, Color("2e8b57"), 1)
+	follower.set_stopped(false)
+	_sig_drive([runner, follower], 6.0)
+	_check(runner.signal_held and follower.signal_held, "Both trains wait at the red signal")
+	_check(absf(follower._head - 344.0) < 3.0, "The follower stops one coupling gap behind the held train")
+	blocker.park_at(150.0)
+	_sig_drive([runner, follower], 10.0)
+	_check(not runner.signal_held and runner._head > 560.0, "The held leader goes first once the section clears")
+	_check(follower.signal_held and absf(follower._head - 536.0) < 3.0, "The follower then holds at the signal itself")
+	_sig_drive([runner, follower], 24.0)
+	_check(not follower.signal_held and follower._head > 560.0, "The queued train is let through after its own wait")
+	# Wagons first: the leading vehicle is what stops 14 units ahead.
+	await _fresh()
+	track = _sig_straight()
+	_sig_tap(Vector2(500, 308))
+	_sig_train(track, 250.0, Color("2e86ab"), 2)
+	var wagons_first := _sig_train(track, 700.0, Color("c73e2e"), 2)
+	wagons_first._dir = -1.0
+	wagons_first.set_stopped(false)
+	_sig_drive([wagons_first], 8.0)
+	_check(wagons_first.signal_held and absf(wagons_first._head - 492.0) < 3.0, "A wagons-first train stops by its leading wagon")
+	# A closed loop with one signal and one train never stops itself.
+	await _fresh()
+	var loop_points: Array = []
+	for i in 33:
+		loop_points.append(Vector2(650, 400) + Vector2(cos(TAU * float(i) / 32.0) * 450.0, sin(TAU * float(i) / 32.0) * 200.0))
+	_stroke(loop_points)
+	track = _world._tracks[0]
+	_check(track.closed, "Loop fixture is a closed track")
+	_sig_tap(Vector2(700, 242))
+	var looper := _sig_train(track, 300.0, Color("c73e2e"), 2)
+	looper.set_stopped(false)
+	var loop_held := false
+	for i in 120:
+		_sig_drive([looper], 0.5)
+		loop_held = loop_held or looper.signal_held
+	_check(not loop_held, "One train on a closed loop never stops at its own signal")
+	# Two signals facing each other, and the section cut at the next
+	# signal for the same direction.
+	await _fresh()
+	track = _sig_straight()
+	_sig_tap(Vector2(400, 392))
+	_sig_tap(Vector2(600, 392))
+	_sig_tap(Vector2(700, 308))
+	_check(_world._train_signals.size() == 3, "Three signals stand on the straight")
+	_sig_train(track, 680.0, Color("2e86ab"), 1)
+	var east := _sig_train(track, 150.0, Color("c73e2e"), 1)
+	east.set_stopped(false)
+	_sig_drive([east], 3.0)
+	_check(not east.signal_held and east._head > 260.0, "The first signal stays green: its section ends at the next signal")
+	_sig_drive([east], 5.0)
+	_check(east.signal_held and absf(east._head - 436.0) < 3.0, "The second signal holds for the train in its section")
+	# A switch inside the section: the section follows its live route.
+	await _fresh()
+	track = _sig_straight(430.0)
+	_stroke([Vector2(800, 430), Vector2(950, 560), Vector2(1150, 660)])
+	_check(_world._switches.size() == 1, "Switch fixture stands on the stem")
+	_sig_tap(Vector2(500, 472))
+	_check(not _world._rail_signals.proposal(Vector2(790, 472)).valid and str(_world._rail_signals.proposal(Vector2(790, 472)).reason) == "switch", "No signal right at the points of a switch")
+	_sig_train(track, 900.0, Color("2e86ab"), 1)
+	runner = _sig_train(track, 180.0, Color("c73e2e"), 1)
+	runner.set_stopped(false)
+	_sig_drive([runner], 6.0)
+	_check(runner.signal_held and absf(runner._head - 336.0) < 3.0, "Red while a train stands in the section past the switch")
+	_world._switches[0].selected = 2
+	_sig_drive([runner], 3.0)
+	_check(not runner.signal_held and (runner._head > 350.0 or runner.track != track), "Flipping the switch empties the section and the train goes")
+	# A signal before a station: hold first, station stop after.
+	await _fresh()
+	track = _sig_straight()
+	_tool(Action.STATION)
+	_stroke([Vector2(950, 240)])
+	_sig_tap(Vector2(700, 392))
+	blocker = _sig_train(track, 850.0, Color("2e86ab"), 2)
+	runner = _sig_train(track, 300.0, Color("c73e2e"), 2)
+	runner.set_stopped(false)
+	_sig_drive([runner], 8.0)
+	_check(runner.signal_held and not runner.stopped and runner._waiting_station == null, "The train waits at the signal before the station")
+	blocker.park_at(200.0)
+	_sig_drive([runner], 12.0)
+	_check(runner.stopped and not runner.signal_held, "After the signal the train takes its station stop")
+	# A signal before a road crossing: the held train does not keep
+	# the gates closed, and a car on the crossing still stops it.
+	await _fresh()
+	track = _sig_straight()
+	_tool(Action.ROAD)
+	_stroke([Vector2(800, 180), Vector2(800, 520)])
+	_check(not _world._roads.rail_crossings.is_empty(), "Road fixture crosses the track")
+	var crossing_feature = _world._roads.rail_crossings[0].feature
+	crossing_feature.set_process(false)
+	_sig_tap(Vector2(620, 392))
+	blocker = _sig_train(track, 850.0, Color("2e86ab"), 2)
+	runner = _sig_train(track, 250.0, Color("c73e2e"), 2)
+	runner.set_stopped(false)
+	_sig_drive([runner], 8.0, [crossing_feature])
+	_check(runner.signal_held and absf(runner._head - 456.0) < 3.0, "The train holds at the signal before the crossing")
+	_sig_drive([runner], 2.0, [crossing_feature])
+	_check(crossing_feature.barrier < 0.3 and not runner.approaches_road_crossing(crossing_feature, track, 650.0), "The gates open for the wait at the signal")
+	_tool(Action.CAR)
+	_stroke([Vector2(800, 470)])
+	_check(not _world._cars.is_empty(), "Car fixture stands on the road")
+	var road_car = _world._cars[-1]
+	road_car.set_process(false)
+	road_car.stopped = true
+	road_car.position = Vector2(800, 350)
+	blocker.park_at(200.0)
+	_sig_drive([runner], 6.0, [crossing_feature])
+	_check(runner._head < 620.0 and runner._speed < 5.0, "The departing train waits for the car on the crossing")
+	road_car.position = Vector2(800, 520)
+	var gates_closed := false
+	for i in 12:
+		_sig_drive([runner], 0.5, [crossing_feature])
+		await process_frame
+		gates_closed = gates_closed or crossing_feature.barrier > 0.7
+	_check(gates_closed and runner._head > 700.0, "The gates close again in time when the held train departs")
+	# Erasing: with the Guma, with its track, and back with Undo/Redo.
+	await _fresh()
+	track = _sig_straight()
+	_sig_tap(Vector2(700, 392))
+	_check(_world._train_signals.size() == 1, "Signal for the erase checks")
+	_tool(Action.ERASE)
+	_stroke([Vector2(700, 384)])
+	_check(_world._train_signals.is_empty() and _world.world_state.rail_signal_marks.is_empty(), "The Guma erases the signal")
+	_world._undo_last_track()
+	_check(_world._train_signals.size() == 1, "Undo brings the erased signal back")
+	_world._redo_last_action()
+	_check(_world._train_signals.is_empty(), "Redo erases it again")
+	_world._undo_last_track()
+	_tool(Action.ERASE)
+	_stroke([Vector2(700, 335), Vector2(700, 365)])
+	_world._rail_signals.resolve_if_needed()
+	_check(_world._train_signals.is_empty(), "Erasing the track erases its signal")
+	_world._undo_last_track()
+	_world._rail_signals.resolve_if_needed()
+	_check(_world._train_signals.size() == 1 and _world.world_state.rail_signal_marks.size() == 1, "Undo of the track erase brings the signal back")
+	_world._redo_last_action()
+	_world._rail_signals.resolve_if_needed()
+	_check(_world.world_state.rail_signal_marks.is_empty(), "Redo of the track erase takes the signal again")
+	_world._undo_last_track()
+	_tool(Action.ERASE)
+	_stroke([Vector2(300, 335), Vector2(300, 365)])
+	_world._rail_signals.resolve_if_needed()
+	_check(_world.world_state.rail_signal_marks.size() == 1, "Erasing a span elsewhere keeps the signal on the remaining rail")
+	_world._undo_last_track()
+	# Loose wagons and trains inside a shed do not hold a section.
+	await _fresh()
+	track = _sig_straight()
+	_sig_tap(Vector2(700, 392))
+	var loose := Main.Train.Car.new()
+	loose.color = Color("2e86ab")
+	_world._cargo_layer.add_child(loose)
+	loose.loose_track = track
+	loose.loose_offset = 700.0
+	loose.position = track.curve.sample_baked(700.0)
+	_world._loose_wagons.append(loose)
+	runner = _sig_train(track, 300.0, Color("c73e2e"), 2)
+	runner.set_stopped(false)
+	_sig_drive([runner], 8.0)
+	_check(not runner.signal_held and runner._head > 560.0, "A loose wagon in the section does not make the signal red")
+	await _fresh()
+	track = _sig_straight()
+	_sig_tap(Vector2(700, 392))
+	_tool(Action.DEPOT)
+	_stroke([Vector2(900, 350)])
+	var shed = _world._features.filter(func(f): return f.kind == "depot")
+	if shed.is_empty():
+		# The tool tap needs room the fixture track lacks; stand the
+		# shed directly, as a restored save would (insider.garage is
+		# what the evaluator reads either way).
+		var depot := Main.Depot.new()
+		depot.kind = "depot"
+		depot.world = _world
+		depot.attached_track = track
+		depot.dock_offset = 700.0
+		depot.position = track.curve.sample_baked(700.0)
+		_world.add_child(depot)
+		_world._features.append(depot)
+		shed = [depot]
+	_check(not shed.is_empty(), "Shed fixture stands on the track")
+	var insider := _sig_train(track, 850.0, Color("2e86ab"), 2)
+	insider.garage = shed[0]
+	runner = _sig_train(track, 300.0, Color("c73e2e"), 2)
+	runner.set_stopped(false)
+	_sig_drive([runner], 8.0)
+	_check(not runner.signal_held and runner._head > 560.0, "A train inside the shed does not make the signal red")
+
+
 func _day_controls() -> void:
 	await _fresh()
 	var toolbar = _world._toolbar

@@ -38,6 +38,7 @@ func _run() -> void:
 		return
 	var path := _directory.path_join("world.json")
 	_check(Store.load_world(path).status == "missing", "Missing save starts fresh")
+	await _rail_signal_saves()
 	await _fresh_world(path)
 	_line(Vector2(200, 430), Vector2(750, 430))
 	_line(Vector2(900, 430), Vector2(1150, 430))
@@ -2758,6 +2759,44 @@ func _fresh_world(path: String, fast_autosave := true, audio := "", import_sourc
 	for train in _world._trains:
 		train.set_process(false)
 	_manifest.record_suite_fixture(_world)
+
+
+## Railway signals ride along as an optional positions-only key
+## (like the traffic lights): hand state is never saved, an older
+## save without the key loads unchanged, a broken one is rejected.
+func _rail_signal_saves() -> void:
+	var path := _directory.path_join("signals.json")
+	await _fresh_world(path)
+	_line(Vector2(200, 430), Vector2(1150, 430))
+	await _click_tool(Action.TRAIN_SIGNAL)
+	_stroke([Vector2(600, 472)])
+	if not _check(_world._train_signals.size() == 1 and _world.world_state.rail_signal_marks.size() == 1, "Signal placement saves one record and resolves one mark"):
+		return
+	var saved: Dictionary = Store.capture(_world)
+	_check(saved.get("train_signals", []).size() == 1 and Store.validate(saved), "Captured world carries the signal record and validates")
+	var older: Dictionary = saved.duplicate(true)
+	older.erase("train_signals")
+	_check(Store.validate(older), "An older save without signals still validates (VERSION unchanged)")
+	var broken: Dictionary = saved.duplicate(true)
+	broken["train_signals"] = [{"at": [600, 430], "heading": [0, 0]}]
+	_check(not Store.validate(broken), "A signal record without a heading is rejected")
+	var many: Dictionary = saved.duplicate(true)
+	many["train_signals"] = []
+	for i in 21: many["train_signals"].append({"at": [float(i), 430], "heading": [1, 0]})
+	_check(not Store.validate(many), "More signals than the world limit is rejected")
+	# Red by hand before the save: a load must come back automatic.
+	_world._rail_signals.tap_index(0)
+	_check(_world._rail_signals.mode_of(int(_world.world_state.rail_signal_marks[0].uid)) == 1, "Tap puts the signal red by hand before saving")
+	_check(_world._save_world() == OK, "World with a hand-red signal saves")
+	await _fresh_world(path)
+	_check(_world._train_signals.size() == 1 and _world.world_state.rail_signal_marks.size() == 1, "The signal survives the save round trip")
+	_check(_world._rail_signals.mode_of(int(_world.world_state.rail_signal_marks[0].uid)) == 0, "After loading the signal is automatic again")
+	var old_path := _directory.path_join("signals-old.json")
+	var file := FileAccess.open(old_path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(older))
+	file.close()
+	await _fresh_world(old_path)
+	_check(_world._train_signals.is_empty(), "An older save loads with no signals")
 
 
 func _finish() -> void:
