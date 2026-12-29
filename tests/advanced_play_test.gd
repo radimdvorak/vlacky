@@ -863,9 +863,9 @@ func _train_signals() -> void:
 	_world._rail_signals.tap_index(0)
 	var wrong_way := _sig_train(track, 700.0, Color("2e86ab"), 1)
 	wrong_way._dir = -1.0
-	var live_decision := {"track": track, "offset": 536.0, "backoff": 14.0, "signal_uid": _sig_uid(), "queue": false}
+	var live_decision := {"track": track, "offset": 536.0, "backoff": 14.0, "signal_uid": _sig_uid(), "queue": false, "dir": 1.0}
 	_check(_world._rail_signals.live_distance(wrong_way, live_decision) < 0.0, "live_distance ignores the wrong-direction visit")
-	var queue_decision := {"track": track, "offset": 536.0, "backoff": 14.0, "signal_uid": _sig_uid(), "queue": true}
+	var queue_decision := {"track": track, "offset": 536.0, "backoff": 14.0, "signal_uid": _sig_uid(), "queue": true, "dir": 1.0}
 	_check(_world._rail_signals.live_distance(wrong_way, queue_decision) < 0.0, "live_distance ignores the wrong-direction visit for a queue stop too")
 	var right_way := _sig_train(track, 300.0, Color("c73e2e"), 1)
 	_check(is_equal_approx(_world._rail_signals.live_distance(right_way, live_decision), 222.0), "live_distance still measures the valid approach")
@@ -885,6 +885,37 @@ func _train_signals() -> void:
 	loop_train.set_stopped(false)
 	_sig_drive([loop_train], 8.0)
 	_check(loop_train.signal_held and loop_train._head > 430.0 and loop_train._head < 537.0, "After turning, the train stops at the red from the valid side")
+	# Queue behind a held train whose tail stands on the previous
+	# track, whose offsets run against the signal's track: the queue
+	# stop is measured in the travel direction at the tail.
+	await _fresh()
+	var first_track := Main.Track.new()
+	_world._track_layer.add_child(first_track)
+	first_track.points = PackedVector2Array([Vector2(150, 350), Vector2(650, 350)])
+	first_track.finalize(false)
+	_world._tracks.append(first_track)
+	var second_track := Main.Track.new()
+	_world._track_layer.add_child(second_track)
+	second_track.points = PackedVector2Array([Vector2(1150, 350), Vector2(650, 350)])
+	second_track.finalize(false)
+	_world._tracks.append(second_track)
+	_world._create_junction({"track": first_track, "offset": 500.0, "position": Vector2(650, 350)}, second_track, second_track.length(), -1.0)
+	_world._refresh_station_stops()
+	_sig_tap(Vector2(710, 392))
+	_check(_world._train_signals.size() == 1, "Signal past the join stands")
+	_world._rail_signals.step(0.3)
+	_world._rail_signals.tap_index(0)
+	var train_a := _sig_train(first_track, 300.0, Color("c73e2e"), 2)
+	train_a.set_stopped(false)
+	_sig_drive([train_a], 10.0)
+	_check(train_a.signal_held, "Train A holds at the red past the join")
+	var a_tail: Dictionary = train_a.car_locations()[train_a.cars.size() - 1]
+	_check(a_tail.track == first_track, "Train A's tail stands on the first track")
+	var train_b := _sig_train(first_track, 120.0, Color("2e86ab"), 2)
+	train_b.set_stopped(false)
+	_sig_drive([train_b], 12.0)
+	var b_front: Dictionary = train_b.car_locations()[0]
+	_check(train_b.signal_held and b_front.track == first_track and float(b_front.offset) < float(a_tail.offset) and float(b_front.offset) > float(a_tail.offset) - 90.0, "Train B queues behind A's tail on the first track")
 
 
 func _day_controls() -> void:
