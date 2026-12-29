@@ -35,7 +35,7 @@ Nothing can go wrong: **Zpět** (Undo) takes back any edit, and there are no poi
 
 - **The internet** is used only to check for updates, and for the two optional services above if you turn them on. Details are in [PRIVACY.md](../PRIVACY.md#english).
 - **Vzhled a výkon** (Look and performance) in the ☰ menu is open to everyone. **Šetřit baterii** (Save battery) keeps the game at 30 frames per second, **3D stíny** (3D shadows) turns shadows on or off, and **FPS** shows the frame rate.
-- **Nový svět** (New world) in the ☰ menu offers **Prázdná louka** (Empty meadow) and **Náhodná krajina** (Random landscape). The game asks for confirmation, and Undo brings the old world back.
+- **Nový svět** (New world) in the ☰ menu offers **Prázdná louka** (Empty meadow), **Náhodná krajina** (Random landscape) and three finished worlds. **Vesnička** (Village) has a ring street, a farm, a station and a forest track. **Městečko** (Town) is a grid of streets with traffic lights, a warehouse, two stations and a bus terminal. **U vody** (Waterside) has a stream running into a lake, bridges, a promenade, piers and a sailing boat. Each is built from a random seed, so it looks a little different every time, and everything in it can be rebuilt like in any world. The game asks for confirmation, and Undo brings the old world back.
 - **Pause** stops traffic and music. The first tap anywhere only resumes the game. On a tablet the game also pauses when it goes to the background.
 
 ## Controls
