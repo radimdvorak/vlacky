@@ -11,7 +11,7 @@ param(
     [string]$Replay,
     [switch]$SelfTest,
     [string]$Godot = $env:GODOT_CONSOLE,
-    [ValidateRange(1, 600)][int]$TimeoutSeconds = 180
+    [ValidateRange(1, 1800)][int]$TimeoutSeconds = 180
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'tests\godot-import.ps1')
