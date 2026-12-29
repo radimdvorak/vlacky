@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Nový svět umí začít rovnou hotový: v nabídce ☰ jsou vedle prázdné louky a náhodné krajiny nově **Vesnička**, **Městečko** a **U vody**. Domy, silnice, hřiště, vlaky i auta už stojí na místě a jezdí, pokaždé trochu jinak – a všechno jde dál přestavovat.
+
 ## [0.56.0] – 2026-12-28
 
 Auta se v terénu zablátí a umyjí v pěně u stanice. Vlaky si na výhybkách střídají směr a ve 3D ho ukážou zlaté kolejnice.

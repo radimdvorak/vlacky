@@ -249,6 +249,7 @@ var _streams_before: Array = []
 var _lakes_before: Array = []
 var _pools_before: Array = []
 var _generate_pending := false
+var _preset_pending := ""
 var _stream_last := Vector2.ZERO
 var _stream_overflow := false
 const Appearance := preload("res://scripts/appearance.gd")
@@ -833,7 +834,8 @@ func _ready() -> void:
 	_appearance.changed.connect(_apply_appearance)
 	_toolbar.reset_requested.connect(_request_world_reset)
 	_toolbar.generate_requested.connect(func(): _request_world_reset(true))
-	_toolbar.reset_confirmed.connect(func(): _reset_world(_generate_pending))
+	_toolbar.preset_requested.connect(func(kind): _request_world_reset(true, kind))
+	_toolbar.reset_confirmed.connect(func(): _reset_world(_generate_pending, _preset_pending))
 	_toolbar.zoom_requested.connect(_zoom_from_control)
 	_toolbar.zoom_reset_requested.connect(func(): _zoom_from_control(1.0))
 	_toolbar.cinema_requested.connect(_start_cinema)
@@ -7361,12 +7363,13 @@ func _notification(what: int) -> void:
 		if view_mode != null and is_instance_valid(view_mode): view_mode._sync_free_drive_hud()
 
 
-func _request_world_reset(generated := false) -> void:
+func _request_world_reset(generated := false, preset := "") -> void:
 	set_view_mode(ViewMode.MAP)
 	_cancel_interaction()
 	_hover_endpoint = {}
 	_generate_pending = generated
-	_toolbar.show_reset_confirmation(generated)
+	_preset_pending = preset
+	_toolbar.show_reset_confirmation(generated, preset)
 	queue_redraw()
 
 

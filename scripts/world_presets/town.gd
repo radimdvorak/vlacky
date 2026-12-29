@@ -27,14 +27,15 @@ static func plan(seed_value: int, variant := 0) -> Plan:
 	var halt := rng.randf_range(-60, 0)
 	p.stations = [{"at": p.at(halt, -640), "small": false}, {"at": p.at(-420, -1110), "small": true}]
 	p.place(p.roadside, "depot", [Vector2(-600, -880)], true)
-	p.place(p.roadside, "warehouse", [Vector2(halt + 235, -530), Vector2(halt + 220, -530), Vector2(halt + 250, -530)], true)
+	p.place(p.roadside, "warehouse", [235, 220, 250, 205, 265].map(func(gap): return Vector2(halt - gap * p.platform_side, -530)), true)
 	p.place(p.roadside, "fuel", [Vector2(mx + 285, H + 15), Vector2(mx + 300, H + 15), Vector2(mx + 270, H + 15)], true)
 	p.place(p.roadside, "parking", [Vector2(-W - 30, my + 235), Vector2(-W - 30, my + 220), Vector2(-W - 30, my + 250)], true)
 	p.place(p.stops, "bus_terminal", [Vector2(W + 170, terminal)], true)
 	p.place(p.stops, "bus_stop", [Vector2(-280, -H + 30), Vector2(-260, -H + 30), Vector2(-300, -H + 30)], true)
 	p.place(p.stops, "bus_stop", [Vector2(-280, H - 30), Vector2(-260, H - 30), Vector2(-300, H - 30)], true)
 	# From the street to the platform.
-	p.walkways = [p.road([Vector2(halt - 175, -H - 40), Vector2(halt - 175, -690)]),
+	var way := halt + 175 * p.platform_side
+	p.walkways = [p.road([Vector2(way, -H - 40), Vector2(way, -690)]),
 		p.road([Vector2(W + 40, terminal + 150), Vector2(W + 420, terminal + 150), Vector2(W + 420, terminal + 40)], 60)]
 	# A park, a garden and rows of houses in the four blocks.
 	p.place(p.plots, "playground", range(225, 330, 15).map(func(gap): return Vector2(mx - gap, my + 110)), true)
@@ -49,7 +50,7 @@ static func plan(seed_value: int, variant := 0) -> Plan:
 	p.houses(Vector2(-430, H - 84), Vector2(0, 0), 1)
 	p.houses(Vector2(-440, H + 84), Vector2(130, 0), 3)
 	p.points(p.crossings, [Vector2(mx - 105, my), Vector2(mx + 105, my), Vector2(mx, my - 105), Vector2(mx, my + 105), Vector2(mx - 110, -H), Vector2(mx + 110, -H),
-		Vector2(mx - 110, H), Vector2(mx + 110, H), Vector2(-W, my - 110), Vector2(-W, my + 110), Vector2(W, my - 110), Vector2(W, my + 100), Vector2(-430, my), Vector2(430, my)])
+		Vector2(mx - 110, H), Vector2(mx + 110, H), Vector2(-W, my - 110), Vector2(-W, my + 110), Vector2(W, my - 110), Vector2(W, my + 100), Vector2(-430, my), Vector2(430, my), Vector2(W, terminal + 85)])
 	for x in [mx - 175, mx - 305, 480]: p.points(p.lamps, [Vector2(x, my - 60)])
 	for x in [mx + 172, mx + 297, -480]: p.points(p.lamps, [Vector2(x, my + 60)])
 	for x in [mx + 172, mx + 297, -380, -180]: p.points(p.lamps, [Vector2(x, -H + 60), Vector2(x, H - 60)])

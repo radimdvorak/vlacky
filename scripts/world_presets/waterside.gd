@@ -14,7 +14,7 @@ static func plan(seed_value: int, variant := 0) -> Plan:
 	var rail := rng.randf_range(-770, -745)
 	var ford := rng.randf_range(-1330, -1270)  # where the forest track crosses the stream
 	var out := rng.randf_range(1110, 1190)
-	var gate := rng.randf_range(650, 720)  # where the forest track comes back over the railway
+	var gate := rng.randf_range(685, 715)  # where the forest track comes back over the railway
 	p.streets = [p.road([Vector2(-420, top), Vector2(-INNER, top), Vector2(-INNER, 0), Vector2(-OUTER, 0), Vector2(-OUTER, top)], 110, true),
 		p.road([Vector2(420, top), Vector2(OUTER, top), Vector2(OUTER, 0), Vector2(INNER, 0), Vector2(INNER, top)], 110, true),
 		p.road([Vector2(-INNER, bridge), Vector2(INNER, bridge)])]
@@ -24,7 +24,7 @@ static func plan(seed_value: int, variant := 0) -> Plan:
 	p.closed = [0]
 	p.spurs = [{"rail": 0, "curve": p.siding(Vector2(-250, rail - 270), Vector2(-730, rail - 130), 240)}]
 	var halt := rng.randf_range(-500, -450)
-	var stop := rng.randf_range(350, 400)
+	var stop := rng.randf_range(478, 498)
 	p.stations = [{"at": p.at(halt, rail + 100), "small": false}, {"at": p.at(stop, rail + 100), "small": true}]
 	p.place(p.roadside, "depot", [Vector2(-730, rail - 130)], true)
 	p.place(p.roadside, "fuel", [Vector2(600, 15), Vector2(610, 15), Vector2(590, 15)], true)
@@ -42,8 +42,9 @@ static func plan(seed_value: int, variant := 0) -> Plan:
 	for y in range(-3000, 3001, 100): stream.append(Vector2(bend.call(y), y) * p.flip)
 	# Paths to both platforms and the promenade over a footbridge to the piers.
 	var walk := middle.y - radii.y - 95
-	p.walkways = [p.road([Vector2(halt - 175, top - 40), Vector2(halt - 175, rail + 50)]), p.road([Vector2(stop + 130, top - 40), Vector2(stop + 130, rail + 50)]),
-		p.road([Vector2(-390, 40), Vector2(-390, walk), Vector2(390, walk), Vector2(390, 40)], 60)]
+	for way in [halt + 175 * p.platform_side, stop + 130 * p.platform_side]: p.walkways.append(p.road([Vector2(way, top - 40), Vector2(way, rail + 50)]))
+	p.walkways.append_array([
+		p.road([Vector2(-390, 40), Vector2(-390, walk), Vector2(390, walk), Vector2(390, 40)], 60)])
 	for x in [-250, 250]:
 		var bank := middle.y - radii.y * sqrt(1 - pow((x - middle.x) / radii.x, 2))
 		p.walkways.append(p.road([Vector2(x, walk), Vector2(x, bank - 24)]))
@@ -56,7 +57,7 @@ static func plan(seed_value: int, variant := 0) -> Plan:
 	p.houses(Vector2(-OUTER - 84, bridge + 125), Vector2(0, -250), 2)
 	p.houses(Vector2(OUTER + 84, bridge + 130), Vector2(0, -130), 3)
 	p.houses(Vector2(-490, 84), Vector2.ZERO, 1)
-	p.points(p.crossings, [Vector2(-INNER, bridge + 110), Vector2(INNER, bridge - 105), Vector2(-440, 0), Vector2(440, 0), Vector2(-700, top), Vector2(-450, top), Vector2(500, top), Vector2(OUTER, bridge)])
+	p.points(p.crossings, [Vector2(-OUTER, bridge + 95), Vector2(-INNER, bridge + 110), Vector2(INNER, bridge - 105), Vector2(-440, 0), Vector2(440, 0), Vector2(-700, top), Vector2(-450, top), Vector2(500, top), Vector2(OUTER, bridge)])
 	p.points(p.lamps, [Vector2(-INNER + 60, bridge + 65), Vector2(INNER - 60, bridge - 65), Vector2(-330, walk - 22), Vector2(-140, walk - 22), Vector2(140, walk - 22), Vector2(330, walk - 22),
 		Vector2(-645, top + 60), Vector2(-515, top + 60), Vector2(432, top + 60), Vector2(557, top + 60), Vector2(682, top + 60), Vector2(-770, 60), Vector2(330, 60), Vector2(OUTER + 60, -60)])
 	p.points(p.signs, [Vector2(-INNER, bridge), Vector2(INNER, bridge), Vector2(gate, top)])
@@ -64,7 +65,7 @@ static func plan(seed_value: int, variant := 0) -> Plan:
 	p.vehicle("car", -600, top + 13)
 	p.vehicle("car", -500, -13)
 	p.vehicle("car", 700, 13)
-	p.vehicle("car", 620, top - 13)
+	p.vehicle("car", 530, top - 13)
 	p.vehicle("car", -out, -700)
 	p.vehicle("truck", OUTER - 13, -300)
 	p.boats = [p.at(middle.x, middle.y + 60)]

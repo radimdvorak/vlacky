@@ -11,6 +11,9 @@ const ARC := 0.5523
 var rng := RandomNumberGenerator.new()
 var variant := 0
 var flip := Vector2.ONE
+## Where passengers wait on a platform south of its street (unmirrored): -1 left, 1 right. A mirrored drawing turns
+## the station round, it does not mirror it.
+var platform_side := 1.0
 var ground := {}
 ## Asphalt streets get footpaths on both sides; tracks are forest roads.
 var streets: Array = []
@@ -42,6 +45,7 @@ func _init(seed_value: int, attempt := 0) -> void:
 	variant = attempt
 	rng.seed = seed_value + variant * 7919
 	flip = Vector2(-1 if rng.randf() < 0.5 else 1, -1 if rng.randf() < 0.5 else 1)
+	platform_side = -flip.x * flip.y
 
 
 func at(x: float, y: float) -> Vector2:
