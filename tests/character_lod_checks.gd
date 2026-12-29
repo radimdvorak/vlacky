@@ -17,6 +17,7 @@ const PersonWalk := preload("res://scripts/view3d/person_walk.gd")
 const AnimalRig := preload("res://scripts/view3d/animal_rig.gd")
 const AnimalWalk := preload("res://scripts/view3d/animal_walk.gd")
 const WorldState := preload("res://scripts/world_state.gd")
+const WishArt := preload("res://scripts/wish_art.gd")
 
 
 ## A tiny canvas double for the 2D portrait: counts calls and keeps a colour/method
@@ -6861,6 +6862,7 @@ static func _2d_checks(check: Callable) -> void:
 	check.call(stored <= CharacterArt.BOX_STYLE_LIMIT and CharacterArt._box_style_count == stored,
 		"The 2D box-style cache stays within its limit (%d)" % stored)
 	_2d_cache_checks(check)
+	_2d_picture_cache_checks(check)
 
 
 ## A world figure replays the recorded triangles of its catalogue look: under a moved and
@@ -6922,6 +6924,77 @@ static func _2d_cache_checks(check: Callable) -> void:
 		for colour in [tint, other]:
 			if _look_arrays(colour, look, true, xf) == _look_arrays(colour, look, false, xf): refilled += 1
 	check.call(refilled == (Looks.count() - 1) * 2, "Past the limit the cached looks still match their drawing (%d/%d)" % [refilled, (Looks.count() - 1) * 2])
+
+
+## Every figure kind and every wish bubble replays its recorded triangles exactly:
+## under a moved and turned transform, the cached drawing (drawn twice, so the second
+## draw is a replay) adds the same vertices, colours and indices as drawing the
+## picture directly. Recording into a null-target canvas also proves the pictures use
+## only recorded calls, which the cache relies on.
+static func _2d_picture_cache_checks(check: Callable) -> void:
+	var xf := Transform2D(0.31, Vector2(37.5, -12.25))
+	var enabled_before := Outfits.enabled
+	Outfits.enabled = true
+	var dresses: Array = [-1, 0, 1, 2, 3, 4, 5, 6]
+	for kind in ["person", "cat", "dog", "turtle", "deer", "rabbit", "snowman"]:
+		var looks: Array = [0, 1, 7, 17] if kind == "person" else [0]
+		var tints: Array = [Color("cf825b"), Color("648fc0")] if kind == "person" else [Color("648fc0")]
+		var same := 0
+		var cases := 0
+		for look in looks:
+			for dress in dresses:
+				for christmas in [false, true]:
+					for tint in tints:
+						var direct := _picture_arrays(kind, tint, christmas, look, dress, xf, false)
+						var first := _picture_arrays(kind, tint, christmas, look, dress, xf, true)
+						var again := _picture_arrays(kind, tint, christmas, look, dress, xf, true)
+						cases += 1
+						if first == direct and again == direct: same += 1
+		check.call(same == cases, "The cached 2D %s adds the same triangles as drawing it (%d/%d)" % [kind, same, cases])
+	var specs: Array = ["garden", "house", "playground", "boat", "car", "crate", "crate_gift", "bus1", "trip2", "boat0", "bus1>garden", "car>bus1", "garden|c", "bus1>garden|c", "house|l", "house|r", "trip2>playground|l"]
+	var same_bubbles := 0
+	var bubble_cases := 0
+	for spec in specs:
+		for fade in [1.0, 0.65]:
+			for with_dots in [true, false]:
+				var direct_b := _bubble_arrays(spec, fade, with_dots, xf, false)
+				var cached_b := _bubble_arrays(spec, fade, with_dots, xf, true)
+				var again_b := _bubble_arrays(spec, fade, with_dots, xf, true)
+				bubble_cases += 1
+				if cached_b == direct_b and again_b == direct_b: same_bubbles += 1
+	check.call(same_bubbles == bubble_cases, "The cached wish bubbles add the same triangles as drawing them (%d/%d)" % [same_bubbles, bubble_cases])
+	# The bubble cache is bounded: the entry past the limit clears it and only the new
+	# drawing remains.
+	var counter := 0
+	while WishArt._bubble_triangles.size() < WishArt.BUBBLE_CACHE_LIMIT:
+		WishArt.bubble_triangles("x%d" % counter, 1.0, true)
+		counter += 1
+	var at_limit := WishArt._bubble_triangles.size()
+	WishArt.bubble_triangles("x%d" % counter, 1.0, true)
+	check.call(at_limit == WishArt.BUBBLE_CACHE_LIMIT and WishArt._bubble_triangles.size() == 1,
+		"The wish bubble cache is invalidated as a whole at its limit and keeps only the new entry (%d -> %d)" % [at_limit, WishArt._bubble_triangles.size()])
+	Outfits.enabled = enabled_before
+
+
+## The triangles one portrait adds, from the cache or drawn directly (cached_looks off).
+static func _picture_arrays(kind: String, tint: Color, christmas: bool, look: int, dress: int, xf: Transform2D, cached: bool) -> Array:
+	CharacterArt.cached_looks = cached
+	var canvas := BatchCanvas.new(null)
+	canvas.draw_set_transform(xf.origin, xf.get_rotation())
+	CharacterArt.draw_character(canvas, kind, tint, christmas, look, dress)
+	CharacterArt.cached_looks = true
+	return canvas.recorded()
+
+
+## The triangles one wish bubble adds, from the cache or drawn directly.
+static func _bubble_arrays(spec: String, fade: float, with_dots: bool, xf: Transform2D, cached: bool) -> Array:
+	var canvas := BatchCanvas.new(null)
+	canvas.draw_set_transform_matrix(xf)
+	if cached:
+		WishArt.draw_bubble(canvas, spec, fade, with_dots)
+	else:
+		WishArt._paint_bubble(canvas, spec, fade, with_dots)
+	return canvas.recorded()
 
 
 ## The triangles a world figure adds for one look, from the cache or drawn directly.
