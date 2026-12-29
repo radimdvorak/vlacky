@@ -3,6 +3,10 @@ extends RefCounted
 const REGION := 8.0
 const PIXELS := 128
 const SIDE := PIXELS + 2  # Matching one-texel gutters keep region edges continuous.
+## Maximum atlas edge in pixels; keeps every Android GPU safely under 2048x2048.
+const ATLAS_MAX_DIM := 2048
+const ATLAS_GRID := ATLAS_MAX_DIM / SIDE
+const ATLAS_MAX_TILES := ATLAS_GRID * ATLAS_GRID
 const SHADER := preload("res://scripts/view3d/ground_shadows.gdshader")
 const Weather := preload("res://scripts/weather.gd")
 const KINDS := ["crown", "cone", "trunk", "shrub", "ball"]
@@ -234,45 +238,117 @@ func build(view, sliced := false) -> void:
 			rasterizations += cells.size()
 			if _stopped(generation, serial): return
 			for i in keys.size(): images[keys[i]] = results[i]
-	for tile in tiles:
-		if _stopped(generation, serial): return
-		var key: Array = tile.key
-		var texture: ImageTexture
-		if cache.has(key):
-			texture = cache[key]
-			hits += 1
-		else:
-			var image: Image = images.get(key)
-			if image == null:
-				var polygons: Array = []
-				for contributor in tile.contributors:
-					polygons.append_array(contributor[2])
-				image = rasterize(tile.cell, polygons)
-				rasterizations += 1
+	for dusk in [false, true]:
+		var set_tiles: Array = []
+		for tile in tiles:
+			if bool(tile.dusk) == dusk: set_tiles.append(tile)
+		if set_tiles.is_empty(): continue
+		# Ensure every per-tile mask Image is ready (hits reuse cached Image identity).
+		var tile_images: Array[Image] = []
+		for tile in set_tiles:
+			if _stopped(generation, serial): return
+			var key: Array = tile.key
+			var image: Image
+			if cache.has(key):
+				image = cache[key]
+				hits += 1
+			else:
+				image = images.get(key)
+				if image == null:
+					var polygons: Array = []
+					for contributor in tile.contributors:
+						polygons.append_array(contributor[2])
+					image = rasterize(tile.cell, polygons)
+					rasterizations += 1
+				cache[key] = image
+				misses += 1
+			tile_images.append(image)
+			if not await _yield(view, generation, serial): return
+		# Pack the set into atlas page(s) so all shadow quads draw in 1 draw call per set.
+		var total_in_set := set_tiles.size()
+		var offset := 0
+		while offset < total_in_set:
+			if _stopped(generation, serial): return
+			var count := mini(ATLAS_MAX_TILES, total_in_set - offset)
+			var cols := ceili(sqrt(float(count)))
+			var rows := ceili(float(count) / float(cols))
+			var atlas_w := cols * SIDE
+			var atlas_h := rows * SIDE
+			var atlas_img := Image.create_empty(atlas_w, atlas_h, false, Image.FORMAT_L8)
+			var verts := PackedVector3Array()
+			var normals := PackedVector3Array()
+			var uvs := PackedVector2Array()
+			var indices := PackedInt32Array()
+			verts.resize(count * 4)
+			normals.resize(count * 4)
+			normals.fill(Vector3.UP)
+			uvs.resize(count * 4)
+			indices.resize(count * 6)
+			var packed_tiles: Array = []
+			for i in count:
+				var col := i % cols
+				var row := i / cols
+				var img: Image = tile_images[offset + i]
+				atlas_img.blit_rect(img, Rect2i(0, 0, SIDE, SIDE), Vector2i(col * SIDE, row * SIDE))
+				var cell: Vector2i = set_tiles[offset + i].cell
+				packed_tiles.append([cell, col, row])
+				var x0 := cell.x * REGION
+				var z0 := cell.y * REGION
+				var x1 := x0 + REGION
+				var z1 := z0 + REGION
+				var u0 := (col * SIDE + 1.0) / float(atlas_w)
+				var v0 := (row * SIDE + 1.0) / float(atlas_h)
+				var u1 := (col * SIDE + 1.0 + PIXELS) / float(atlas_w)
+				var v1 := (row * SIDE + 1.0 + PIXELS) / float(atlas_h)
+				var vb := i * 4
+				verts[vb] = Vector3(x0, 0.024, z0)
+				verts[vb + 1] = Vector3(x1, 0.024, z0)
+				verts[vb + 2] = Vector3(x1, 0.024, z1)
+				verts[vb + 3] = Vector3(x0, 0.024, z1)
+				uvs[vb] = Vector2(u0, v0)
+				uvs[vb + 1] = Vector2(u1, v0)
+				uvs[vb + 2] = Vector2(u1, v1)
+				uvs[vb + 3] = Vector2(u0, v1)
+				var ib := i * 6
+				indices[ib] = vb
+				indices[ib + 1] = vb + 1
+				indices[ib + 2] = vb + 2
+				indices[ib + 3] = vb
+				indices[ib + 4] = vb + 2
+				indices[ib + 5] = vb + 3
+			atlas_img.generate_mipmaps()
 			var upload_started := Time.get_ticks_usec()
-			texture = ImageTexture.create_from_image(image)
+			var texture := ImageTexture.create_from_image(atlas_img)
 			texture_uploads += 1
 			_upload_usec += Time.get_ticks_usec() - upload_started
-			cache[key] = texture
-			misses += 1
-		var material := ShaderMaterial.new()
-		material.shader = SHADER
-		material.set_shader_parameter("mask", texture)
-		material.set_shader_parameter("pixels", float(PIXELS))
-		material_writes += 2
-		var node := MeshInstance3D.new()
-		node.mesh = _plane_mesh
-		node.material_override = material
-		node.position = Vector3((tile.cell.x + 0.5) * REGION, 0.024, (tile.cell.y + 0.5) * REGION)
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.set_meta("unmerged", true)
-		node.set_meta("ignore_pick", true)
-		node.set_meta("shadow_dusk", tile.dusk)
-		_style(view, node)
-		view.static_root.add_child(node)
-		nodes.append(node)
-		tiles_created += 1
-		if not await _yield(view, generation, serial): return
+			var arrays := []
+			arrays.resize(Mesh.ARRAY_MAX)
+			arrays[Mesh.ARRAY_VERTEX] = verts
+			arrays[Mesh.ARRAY_NORMAL] = normals
+			arrays[Mesh.ARRAY_TEX_UV] = uvs
+			arrays[Mesh.ARRAY_INDEX] = indices
+			var mesh := ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			var material := ShaderMaterial.new()
+			material.shader = SHADER
+			material.set_shader_parameter("mask", texture)
+			material.set_shader_parameter("pixels", float(PIXELS))
+			material.set_shader_parameter("raw_uv", true)
+			material_writes += 3
+			var node := MeshInstance3D.new()
+			node.mesh = mesh
+			node.material_override = material
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.set_meta("unmerged", true)
+			node.set_meta("ignore_pick", true)
+			node.set_meta("shadow_dusk", dusk)
+			node.set_meta("shadow_tiles", packed_tiles)
+			_style(view, node)
+			view.static_root.add_child(node)
+			nodes.append(node)
+			tiles_created += 1
+			offset += count
+			if not await _yield(view, generation, serial): return
 	for key in _batch_cache.keys():
 		if not used_batches.has(key): _batch_cache.erase(key)
 	for id in _vertex_cache.keys():

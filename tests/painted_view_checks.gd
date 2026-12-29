@@ -748,7 +748,7 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	view.hybrid_shadows = false
 	await view.rebuild(world.world_state)
 	check.call(not view.ground_shadows._house_cache.is_empty() and _same_masks(painted_masks, _shadow_masks(view)), "Turning painted shadows back on restores the same house masks")
-	check.call(view.ground_shadows.nodes.size() > 1 and view.ground_shadows.nodes.all(func(node): return node.mesh == view.ground_shadows._plane_mesh), "All ground mask tiles share one plane mesh")
+	check.call(view.ground_shadows.nodes.size() >= 2 and view.ground_shadows.nodes.size() <= 4 and view.ground_shadows.nodes.all(func(node): return node.mesh is ArrayMesh and node.has_meta("shadow_tiles")), "Ground mask tiles batch into compact atlas page nodes (%d nodes)" % view.ground_shadows.nodes.size())
 	# A cache clear during an awaited build must not let that build fill the cache again.
 	var clearing := ClearingView.new()
 	clearing.scenery = view.scenery
@@ -1107,10 +1107,16 @@ static func _cache_key(view, dusk: bool, cell: Vector2i) -> Array:
 ## Mask bytes of the current build keyed by (dusk, cell), for warm/cold comparisons.
 static func _shadow_masks(view) -> Dictionary:
 	var result := {}
+	var side: int = View.GroundShadows.SIDE
 	for node in view.ground_shadows.nodes:
-		var cell := Vector2i(roundi(node.position.x / View.GroundShadows.REGION - 0.5), roundi(node.position.z / View.GroundShadows.REGION - 0.5))
+		var dusk := bool(node.get_meta("shadow_dusk"))
 		var image: Image = node.material_override.get_shader_parameter("mask").get_image()
-		result[[bool(node.get_meta("shadow_dusk")), cell]] = image.get_data()
+		if image.is_compressed(): image.decompress()
+		for entry in node.get_meta("shadow_tiles", []):
+			var cell: Vector2i = entry[0]
+			var col: int = entry[1]
+			var row: int = entry[2]
+			result[[dusk, cell]] = image.get_region(Rect2i(col * side, row * side, side, side)).get_data()
 	return result
 
 

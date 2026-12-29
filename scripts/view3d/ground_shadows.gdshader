@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, blend_mul, depth_draw_never, cull_disabled, fog_disabled;
 uniform sampler2D mask : filter_linear_mipmap, repeat_disable;
 uniform float pixels = 128.0;
+uniform bool raw_uv = false;
 uniform float strength = 0.3;
 uniform float fog_density = 0.0;
 uniform vec2 depth_fade = vec2(0.0);
@@ -17,7 +18,8 @@ void fragment() {
 	// Distance fog is exponential: interpolating it per vertex biases large tiles under
 	// a low camera towards the tile corners. One exp per fragment is cheap and exact.
 	float fog_transmission = exp(-fog_density * length(view_position));
-	float coverage = texture(mask, (UV * pixels + 1.0) / (pixels + 2.0)).r * fog_transmission;
+	vec2 sample_uv = raw_uv ? UV : (UV * pixels + 1.0) / (pixels + 2.0);
+	float coverage = texture(mask, sample_uv).r * fog_transmission;
 	if (depth_fade.y > 0.0) {
 		coverage *= smoothstep(depth_fade.x, depth_fade.y, view_depth);
 	}
