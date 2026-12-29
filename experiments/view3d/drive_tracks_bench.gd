@@ -71,6 +71,11 @@ const LIFT_STAND_SECONDS := 4.0
 const LIFT_AFTER_SECONDS := 4.0
 const LIFT_LIMIT_SECONDS := 80.0
 const LIFT_SLOW_FRAMES := 200
+## The preset drive (`drive_preset`): about this many pixels along the settlement's roads, through
+## at least this many junctions, from behind the car; the measured seconds are capped below.
+const PRESET_ROUTE_LENGTH := 10000.0
+const PRESET_ROUTE_JUNCTIONS := 3
+const PRESET_DRIVE_SECONDS := 75.0
 ## The parts of the drive, one after the other.
 const LIFT_PARTS := ["cruise", "invited", "pickup", "ride", "goal", "after"]
 ## The drive of `drive_wash`: where the station may stand, its corners from there, and the
@@ -252,6 +257,8 @@ var _circling := false
 var _side := 1.0
 var _circled := 0.0
 var _heading := 0.0
+## Junctions on the preset drive route, for its report.
+var _preset_junctions := 0
 
 
 func _run_inner() -> Dictionary:
@@ -274,6 +281,7 @@ func _run_inner() -> Dictionary:
 			_car = car
 			break
 	var results: Array = []
+	if profile_label == "drive_preset": return await _run_preset_drive(results)
 	if profile_label == "drive_lift": return await _run_lift(results)
 	if profile_label == "drive_wash": return await _run_wash(results)
 	if profile_label == "drive_piles": return await _run_piles(results)
@@ -310,6 +318,132 @@ func _run_piles(results: Array) -> Dictionary:
 		var order := ["piles", "nopiles", "nopiles", "piles"]
 		for i in order.size(): results.append(await _case(scene, "chase", order[i], START_SECONDS, measure_seconds, 1 + i / 2))
 	return await _finish(results)
+
+
+## The preset drive: a car driven by hand from behind through the finished world, along its roads
+## and over several junctions, under live traffic. The route is walked on the road network from the
+## longest edge (see `_preset_route`), so it fits every kind and seed; the same drive on the tablet.
+func _run_preset_drive(results: Array) -> Dictionary:
+	_measure_frames()
+	_line = _preset_route()
+	if _line.size() < 100:
+		push_error("The preset world has no drivable route of %d px" % int(PRESET_ROUTE_LENGTH))
+		return {}
+	await _scene("summer")
+	results.append(await _preset_case(1))
+	return await _finish(results)
+
+
+## One hand drive along the route, from behind the car (chase camera), about a minute measured.
+func _preset_case(repeat: int) -> Dictionary:
+	_experiment.controller.set_mode(2, _car.get_instance_id())
+	if not _world.request_free_drive_start(_car.get_instance_id()):
+		push_error("Free Drive did not start")
+		return {}
+	_drive.assist_enabled = false
+	_world.set_chase_camera(true)
+	_place()
+	_car.support_road = -1
+	_drive.support = null
+	await _wipe()
+	var times: Array[float] = []
+	var builds: int = _view.geometry_builds
+	var measured := 0.0
+	var sync := 0.0
+	var draws := 0.0
+	var primitives := 0.0
+	var driven := 0.0
+	var traffic := 0.0
+	var trains := 0.0
+	var slow: Array = []
+	var sizes := {}
+	_first_uses(sizes)
+	Phases.reset()
+	var started := Time.get_ticks_usec()
+	var previous := started
+	while true:
+		await get_tree().process_frame
+		var update_from := Time.get_ticks_usec()
+		_steer()
+		# Brake calmly for the end of the route, as in the lift drive.
+		var left: float = float(_line.size() - 8 - _goal) * 6.0
+		if _drive.drive_speed * _drive.drive_speed >= 2.0 * FreeDrive.BRAKE_DECEL * 0.45 * maxf(left, 0.0):
+			_drive.gas_held = false
+			_drive.brake_held = _drive.drive_speed > 6.0
+		else: _drive.brake_held = false
+		if _world._wash_cab: _world.set_chase_camera(true)
+		for name in Parts.spent: Parts.spent[name] = 0
+		var at := _car.position
+		var cars: Array = _world._cars.map(func(car): return car.position)
+		var heads: Array = _world._trains.map(func(train): return train.cars[0].global_position)
+		await RenderingServer.frame_post_draw
+		var now := Time.get_ticks_usec()
+		var ms := (now - previous) / 1000.0
+		var settling := (now - started) / 1000000.0 < SETTLE_SECONDS
+		var made := _first_uses(sizes)
+		if ms >= slow_ms and slow.size() < LIFT_SLOW_FRAMES:
+			var facts := _slow_frame(previous, update_from, now, made)
+			facts.merge({"part": "settle" if settling else "drive", "index": -1 if settling else times.size(), "second": (now - started) / 1000000.0, "after": ""})
+			slow.append(facts)
+		Phases.reset()
+		previous = now
+		if (now - started) / 1000000.0 > LIFT_LIMIT_SECONDS + PRESET_DRIVE_SECONDS:
+			push_error("The preset drive did not finish at %s" % str(_car.position))
+			return {}
+		if settling: continue
+		times.append(ms)
+		measured += ms / 1000.0
+		sync += _experiment.controller.last_sync_ms
+		draws += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+		primitives += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+		driven += at.distance_to(_car.position)
+		for i in cars.size():
+			if _world._cars[i] != _car: traffic += cars[i].distance_to(_world._cars[i].position)
+		for i in heads.size(): trains += heads[i].distance_to(_world._trains[i].cars[0].global_position)
+		if _goal >= _line.size() - 8 or measured >= PRESET_DRIVE_SECONDS: break
+	_world.request_free_drive_stop(false)
+	var line := {"mode": "preset_chase_%d" % repeat, "builds": _view.geometry_builds - builds, "view_sync_ms": snappedf(sync / times.size(), 0.001), "route_points": _line.size(), "route_junctions": _preset_junctions}
+	var details := {"mode": line.mode, "parts": {"drive": [times.size(), snappedf(_spread(_sorted(times))[1], 0.1), snappedf(_spread(_sorted(times))[2], 0.1)]}, "slow": slow, "frames": times}
+	_save_file("preset_%d" % repeat, details)
+	return _report("preset", "chase", "preset", repeat, times, line, {"driven": snappedf(driven, 0.1), "car_distance_world": snappedf(traffic, 0.1), "train_distance_world": snappedf(trains, 0.1), "route_points": _line.size(), "route_junctions": _preset_junctions, "draw_calls_mean": snappedf(draws / times.size(), 0.1), "primitives_mean": roundi(primitives / times.size())})
+
+
+## A fixed route along the settlement's road lanes: from the longest edge, at every junction on to
+## the next port in turn (deterministically rotated by the junctions already passed), over a dead
+## end back along the same edge. Points every 12 px from `lane_frame`, as `_steer` expects.
+func _preset_route() -> PackedVector2Array:
+	var network = _world._roads.network
+	var line := PackedVector2Array()
+	_preset_junctions = 0
+	if network.edges.is_empty(): return line
+	var edge_id := 0
+	for i in network.edges.size():
+		if float(network.edges[i].length) > float(network.edges[edge_id].length): edge_id = i
+	var direction := 1
+	var length := 0.0
+	var guard := 0
+	while (length < PRESET_ROUTE_LENGTH or _preset_junctions < PRESET_ROUTE_JUNCTIONS) and guard < 80:
+		guard += 1
+		var edge: Dictionary = network.edges[edge_id]
+		var step := 12.0
+		var at := 0.0
+		while at <= float(edge.length):
+			var point: Vector2 = network.lane_frame(edge_id, direction, at).origin
+			if line.is_empty() or point.distance_squared_to(line[-1]) > 1.0: line.append(point)
+			at += step
+		var tail: Vector2 = network.lane_frame(edge_id, direction, float(edge.length)).origin
+		if tail.distance_squared_to(line[-1]) > 1.0: line.append(tail)
+		length += float(edge.length)
+		var node: int = edge.to if direction > 0 else edge.from
+		if network.nodes[node].ports.size() >= 3: _preset_junctions += 1
+		var options: Array = network.nodes[node].ports.filter(func(port): return port.edge != edge_id)
+		if options.is_empty():
+			direction = -direction
+			continue
+		var port: Dictionary = options[_preset_junctions % options.size()]
+		edge_id = int(port.edge)
+		direction = int(port.direction)
+	return line
 
 
 func _run_lift(results: Array) -> Dictionary:
@@ -820,7 +954,8 @@ func _bursts(times: Array[float], at: Array[int]) -> Array:
 
 
 func _finish(results: Array) -> Dictionary:
-	var stats := {"world_size": [2496, 1728], "field_cells": FIELD.get_area(), "trains": _world._trains.size(), "cars": _world._cars.size()}
+	var size := _world._scene_bounds(false).size
+	var stats := {"world_size": [roundi(size.x), roundi(size.y)] if fixture in PRESET_FIXTURES else [2496, 1728], "field_cells": FIELD.get_area(), "trains": _world._trains.size(), "cars": _world._cars.size()}
 	await dispose(_experiment)
 	if results.any(func(result): return result.is_empty()): return {}
 	return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "profile": profile_label, "clock": clock, "measure_seconds": measure_seconds, "fixture": fixture, "fixture_stats": stats, "cases": results.size(), "frame_guard": "off", "method_revision": "drive-tracks-v1", "method": "One live world; FreeDrive steps along a fixed line, some of them in advance, then real frames; variants in A/B/B/A order", "results": results}
