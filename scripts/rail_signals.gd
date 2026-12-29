@@ -24,6 +24,8 @@ extends RefCounted
 ## recompute their live distance to its stop point, like a station.
 const RailNetwork := preload("res://scripts/rail_network.gd")
 const TrainScript := preload("res://scripts/train.gd")
+const RailSignalArt := preload("res://scripts/rail_signal_art.gd")
+const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const MAX_SIGNALS := 20
 ## How far the protected section reaches from the signal.
 const SECTION_LENGTH := 500.0
@@ -43,8 +45,10 @@ const QUEUE_CENTRE := 64.0
 ## Look-ahead for a stopping decision: braking from the fastest speed
 ## step (2x: (300-8)^2 / (2*90) is about 474) plus tick travel margin.
 const LOOKAHEAD := 600.0
-## Route budget for "is this train heading for the signal at all".
-const LONG_BUDGET := 20000.0
+## Route budget for "is this train heading for the signal at all":
+## a sensible look-ahead, not the whole world (a train further away
+## simply does not decide the shown aspect yet).
+const LONG_BUDGET := 1200.0
 const MODE_AUTO := 0
 const MODE_HAND_RED := 1
 const MODE_HAND_GREEN := 2
@@ -152,8 +156,35 @@ func resolve(commit := true) -> void:
 		if not live_uids.has(uid):
 			_modes.erase(uid)
 			_live.erase(uid)
+	_forget_gone_signals()
 	_publish_live()
 	if state != null: state.rail_signal_revision += 1
+
+
+## Drops every trace of signals that are gone (erased, undone, their
+## track erased, a loaded or new world): cached decisions, grants,
+## dismissals, hold timers, and the held state of trains waiting at
+## them — those trains then drive on by themselves instead of
+## standing at a signal that no longer exists.
+func _forget_gone_signals() -> void:
+	var live_uids: Dictionary = {}
+	for sig in _resolved: live_uids[int(sig.uid)] = true
+	for train in _decisions.keys():
+		var uid: int = int(_decisions[train].get("signal_uid", -1))
+		if uid > 0 and not live_uids.has(uid): _decisions.erase(train)
+	for key in _grants.keys():
+		if not live_uids.has(int(key[1])): _grants.erase(key)
+	for key in _dismissed.keys():
+		if not is_instance_valid(key[0]) or not live_uids.has(int(key[1])): _dismissed.erase(key)
+	if world != null:
+		for train in world._trains:
+			if is_instance_valid(train) and train.signal_held and not live_uids.has(int(train._held_signal_uid)):
+				train.signal_held = false
+				train._held_signal_uid = -1
+				_held_seconds.erase(train)
+	for train in _held_seconds.keys():
+		if not is_instance_valid(train) or not train.signal_held:
+			_held_seconds.erase(train)
 
 
 ## Keeps a signal's live identity (mode, aspect) across a re-match by
@@ -199,12 +230,14 @@ func _compute_signature() -> Array:
 	for record in _records():
 		if record is Dictionary: out.append([record.get("at", Vector2.ZERO), record.get("heading", Vector2.RIGHT)])
 	# Roads, water and buildings over a post retire the signal on the
-	# next resolve, so they take part in the signature (only read
-	# while signals exist; without them `step` never reaches here).
-	if world._roads != null: out.append(world._roads.paths)
+	# next resolve, so they take part in the signature as cheap
+	# numeric fingerprints (count + coordinate sums), not deep-copied
+	# path arrays compared ten times a second. Only read while
+	# signals exist; without them `step` never reaches here.
+	if world._roads != null: out.append(_fingerprint(world._roads.paths))
 	if world._streams != null:
-		out.append(world._streams.paths)
-		out.append(world._streams.lakes)
+		out.append(_fingerprint(world._streams.paths))
+		out.append(_fingerprint(world._streams.lakes))
 	var features: Array = []
 	for feature in world._features:
 		if is_instance_valid(feature): features.append([feature.kind, feature.position, feature.rotation])
@@ -212,12 +245,23 @@ func _compute_signature() -> Array:
 	return out
 
 
+static func _fingerprint(arrays: Array) -> Array:
+	var total := 0
+	var sx := 0.0
+	var sy := 0.0
+	for entry in arrays:
+		for point in entry:
+			total += 1
+			sx += (point as Vector2).x
+			sy += (point as Vector2).y
+	return [total, roundi(sx * 10.0), roundi(sy * 10.0)]
+
+
 ## Resolves only when the tracks or the saved records changed since
 ## the last resolve (edits, load, Undo/Redo all funnel through here).
 func resolve_if_needed() -> bool:
 	if world == null: return false
-	if _compute_signature() == _signature and not _resolved.is_empty(): return false
-	if _compute_signature() == _signature and _records().is_empty(): return false
+	if _compute_signature() == _signature: return false
 	var before: Array = _resolved.duplicate(true)
 	resolve()
 	return before != _resolved
@@ -262,7 +306,7 @@ func proposal(point: Vector2) -> Dictionary:
 	var dir := 1.0 if side_dot >= 0.0 else -1.0
 	var travel := tangent * dir
 	var post := centre + Vector2(-travel.y, travel.x) * SIDE
-	result.merge({"track": track, "offset": offset, "centre": centre, "dir": dir, "heading": travel, "post": post, "position": post})
+	result.merge({"track": track, "offset": offset, "centre": centre, "dir": dir, "heading": travel, "post": post, "position": post, "drawn": RailSignalArt.drawn_foot(centre, post)})
 	var reason := _refusal(track, offset, centre, post)
 	result.reason = reason
 	result.valid = reason.is_empty()
@@ -283,26 +327,43 @@ func _refusal(track, offset: float, centre: Vector2, post: Vector2, existing_pos
 		if not is_instance_valid(feature): continue
 		if feature.kind == "tunnel" and (feature.covers(post) or feature.covers(centre)): return "tunnel"
 	for crossing in world._roads.rail_crossings:
-		if crossing.track == track and _along_gap(track, offset, float(crossing.track_offset)) < 80.0: return "crossing"
+		if crossing.track == track and _along_gap(track, offset, float(crossing.track_offset)) < _crossing_gap_limit(crossing.feature): return "crossing"
 	for feature in world._features:
 		if is_instance_valid(feature) and feature.kind == "crossing" and feature.attached_track == track and not feature.crossing_suppressed:
-			if _along_gap(track, offset, feature._rail_contact()) < 80.0: return "crossing"
-	if world._roads.network != null and world._roads.network.near(post, 32.0): return "road"
+			if _along_gap(track, offset, feature._rail_contact()) < _crossing_gap_limit(feature): return "crossing"
+	# The drawn foot (2D) is what must stand clear of road, building
+	# and water; the logical post keeps the 3D and rule checks above.
+	var drawn := RailSignalArt.drawn_foot(centre, post)
+	if world._roads.network != null and world._roads.network.near(drawn, 32.0): return "road"
 	for feature in world._features:
 		if not is_instance_valid(feature) or feature.preview: continue
 		if feature.kind == "crossing": continue
 		var bounds: Rect2 = feature.art_bounds().grow(6.0)
-		if bounds.has_point(feature.to_local(post)): return "building"
+		if bounds.has_point(feature.to_local(drawn)): return "building"
 	for station in world._all_stations():
 		var rect: Rect2 = (station.SMALL_PLATFORM if station.small else station.PLATFORM).grow(8.0)
-		if rect.has_point(station.to_local(post)): return "building"
-	if _in_water(post): return "water"
+		if rect.has_point(station.to_local(drawn)): return "building"
+	if _in_water(drawn): return "water"
 	# Callers that re-resolve kept records pass their posts explicitly
 	# (possibly empty) so a signal never refuses its own previous post.
 	var posts: Array = existing_posts if existing_posts != null else _resolved.map(func(sig): return sig.post)
 	for other in posts:
 		if other.distance_to(post) < 40.0: return "signal"
 	return ""
+
+
+## How close a signal may stand to a crossing along the track: the
+## crossing's own angle-aware clearance (a held train's body still
+## reaches that far into an oblique road) plus the 14-unit stop
+## distance, so a train held at the signal stands clear of the road
+## and the gates can open during the wait.
+func _crossing_gap_limit(feature) -> float:
+	var clearance := 72.5
+	if feature != null and is_instance_valid(feature):
+		var directions: Array = feature.road_directions if not feature.road_directions.is_empty() else [feature.road_direction]
+		for direction in directions:
+			clearance = maxf(clearance, CrossingGeometry.train_clearance(direction))
+	return clearance + STOP_BEFORE
 
 
 ## Distance along a track between two offsets (wrapping on a loop).
@@ -340,9 +401,9 @@ func place(point: Vector2) -> Dictionary:
 	return {"changed": true, "reason": "", "proposal": plan}
 
 
-## Erases the signal whose post is nearest to `point` within `radius`.
-func erase_at(point: Vector2, radius: float) -> bool:
-	var sig := hit_at(point, radius)
+## Erases the signal whose drawn picture is nearest to `point`.
+func erase_at(point: Vector2, margin: float) -> bool:
+	var sig := hit_at(point, margin)
 	if sig.is_empty(): return false
 	return erase_index(int(sig.index))
 
@@ -357,13 +418,23 @@ func erase_index(index: int) -> bool:
 	return true
 
 
-## The resolved signal whose post lies within `radius` of `point`.
-func hit_at(point: Vector2, radius: float) -> Dictionary:
+## The resolved signal whose drawn front view (foot to lamp, plus
+## the arm) lies within `margin` of `point`; the nearest wins. The
+## margin is a finger's width on top of the picture, so a tap in the
+## middle of a train on the track (at least the post distance away
+## from every segment) still reaches the train.
+func hit_at(point: Vector2, margin: float) -> Dictionary:
 	var best := {}
-	var best_d := radius
+	var best_d := INF
 	for sig in _resolved:
-		var d: float = sig.post.distance_to(point)
-		if d <= best_d:
+		var live: Dictionary = _live.get(int(sig.uid), {"green": false, "from_green": false, "changed_at": -10.0})
+		var segs := RailSignalArt.segments(sig, RailSignalArt.arm_t(live, sim_time))
+		var foot: Vector2 = segs[0]
+		var pivot: Vector2 = segs[1]
+		var tip: Vector2 = segs[2]
+		var d: float = minf(Geometry2D.get_closest_point_to_segment(point, foot, pivot).distance_to(point), Geometry2D.get_closest_point_to_segment(point, pivot, tip).distance_to(point))
+		d = minf(d, maxf(pivot.distance_to(point) - RailSignalArt.LAMP_R * 0.5, 0.0))
+		if d <= margin and d < best_d:
 			best_d = d
 			best = sig
 	return best
@@ -417,7 +488,12 @@ func step(delta: float) -> void:
 	sim_time += delta
 	var state = _state()
 	if state != null: state.rail_signal_clock = sim_time
-	if _records().is_empty() and _resolved.is_empty(): return
+	if _records().is_empty() and _resolved.is_empty():
+		# No signals left (all erased or undone): held trains must not
+		# keep following a stale cached decision forever.
+		if not _decisions.is_empty() or not _grants.is_empty() or not _dismissed.is_empty() or not _held_seconds.is_empty():
+			_forget_gone_signals()
+		return
 	_tick_clock += delta
 	if _tick_clock >= TICK_SECONDS:
 		var dt := _tick_clock
@@ -469,8 +545,8 @@ static func _dir_at(route: Array, d: float, track) -> float:
 	return 0.0
 
 
-## The trains that count: in the world, not inside a shed. Loose
-## wagons are not trains and never count.
+## The trains that count as obstacles: in the world, not inside a
+## shed. Loose wagons are not trains and never count.
 func _counting_trains() -> Array:
 	var result: Array = []
 	for train in world._trains:
@@ -479,17 +555,28 @@ func _counting_trains() -> Array:
 	return result
 
 
+## The trains signals can hold: the counting trains plus a train
+## leaving a shed whose leading vehicle is already outside the door
+## (a red just outside the door must hold it like any other train;
+## its inside vehicles still occupy nothing).
+func _subject_trains(counting: Array) -> Array:
+	var result: Array = counting.duplicate()
+	for train in world._trains:
+		if is_instance_valid(train) and not train.cars.is_empty() and train.garage != null and not result.has(train) and train.leaving_shed():
+			result.append(train)
+	return result
+
+
 func _tick(dt: float) -> void:
 	if world == null: return
 	resolve_if_needed()
 	_decisions.clear()
-	if _resolved.is_empty():
-		_publish_live()
-		return
+	if _resolved.is_empty(): return
 	var network = world._network
 	var trains := _counting_trains()
+	var subjects := _subject_trains(trains)
 	var routes: Dictionary = {}
-	for train in trains:
+	for train in subjects:
 		var front := _front_loc(train)
 		routes[train] = network.route_ahead(front.track, float(front.offset), float(front.direction), LONG_BUDGET) if not front.is_empty() else []
 	# Sections: the live route from each signal, cut at the next signal
@@ -519,7 +606,7 @@ func _tick(dt: float) -> void:
 		var best = null
 		var best_d := INF
 		var here: Dictionary = {}
-		for train in trains:
+		for train in subjects:
 			var d: float = RailNetwork.distance_on_route(routes[train], sig.track, sig.offset, LONG_BUDGET)
 			if d < 0.0: continue
 			if _dir_at(routes[train], d, sig.track) != sig.dir: continue
@@ -529,7 +616,7 @@ func _tick(dt: float) -> void:
 				best = train
 		approach[sig.uid] = here
 		sig["_nearest"] = best
-	_consume_passages(dt, trains)
+	_consume_passages(dt, subjects)
 	# Shown aspects.
 	var changed := false
 	for sig in _resolved:
@@ -544,10 +631,12 @@ func _tick(dt: float) -> void:
 		_publish_live()
 		var state = _state()
 		if state != null: state.rail_signal_revision += 1
-	_decide(trains, routes, occupancy, approach)
+	_decide(subjects, routes, occupancy, approach)
 	_prev_approach = approach
-	_update_hold_timers(dt, trains, routes)
-	_publish_live()
+	_update_hold_timers(dt, subjects, routes)
+	# Publishing is for aspect changes only (resolve() publishes new
+	# signals): the clock still advances every frame in step(), which
+	# is all the arm animation needs between changes.
 
 
 ## Whether any vehicle of `train` stands in the signal's section
@@ -572,14 +661,20 @@ func _aspect_green(sig: Dictionary, train, occupancy: Dictionary) -> bool:
 	return true
 
 
-## Whether `train`'s leading vehicle crossed the signal since the
-## last tick (was approaching, now just past the point).
-func _crossed(sig: Dictionary, train, dt: float) -> bool:
+## Whether `train`'s leading vehicle really crossed the signal since
+## the last tick: it was before the signal at the previous tick
+## (`prev_d` ahead of it), it moved since, and it is now just past
+## the point. A train merely standing just past the signal (its
+## next lap within look-ahead on a short loop) is not a passage and
+## must not spend a green by hand or a 20 s grant.
+func _crossed(sig: Dictionary, train, dt: float, prev_d: float) -> bool:
+	if prev_d <= 0.001 or train._speed <= 0.01: return false
 	var front := _front_loc(train)
 	if front.is_empty(): return false
 	var d: float = RailNetwork.distance_on_route(sig.section_route, front.track, float(front.offset), float(sig.section_len))
 	if d < 0.0: return false
-	return d <= maxf(2.0, train._speed * dt + 2.0)
+	var travelled := maxf(2.0, train._speed * dt + 2.0)
+	return d <= travelled and prev_d <= travelled
 
 
 ## Green by hand lets exactly one train pass (then automatic again);
@@ -593,7 +688,7 @@ func _consume_passages(dt: float, trains: Array) -> void:
 		if was.is_empty(): continue
 		for train in trains:
 			if not was.has(train) or float(was[train]) > LOOKAHEAD: continue
-			if not _crossed(sig, train, dt): continue
+			if not _crossed(sig, train, dt, float(was[train])): continue
 			if int(_modes.get(uid, MODE_AUTO)) == MODE_HAND_GREEN:
 				_modes[uid] = MODE_AUTO
 			_grants.erase([train, uid])
@@ -655,24 +750,34 @@ func _decide(trains: Array, routes: Dictionary, occupancy: Dictionary, approach:
 			_decisions[train] = best
 	# A dismissal lasts for one approach: forget it once the signal is
 	# no longer ahead, and whenever the train is held or stopped.
+	# Validity first: the train may have been freed since the tick
+	# that dismissed it, and a freed instance answers nothing.
 	for key in _dismissed.keys():
 		var train = key[0]
-		if train.signal_held or not is_instance_valid(train) or train.stopped or not present.has(key):
+		if not is_instance_valid(train) or train.signal_held or train.stopped or not present.has(key):
 			_dismissed.erase(key)
 
 
 ## The 20 s rule: a train held in front of an automatic red is let
 ## through once (grant spent by its passage, see _consume_passages).
+## Only the train standing at the signal itself counts: a queued
+## train behind a held leader collects none of its leader's time (it
+## would otherwise run through the moment it reaches the signal).
 ## A red by hand has no limit. Stale grants (train left) are dropped.
 func _update_hold_timers(dt: float, trains: Array, routes: Dictionary) -> void:
 	for train in trains:
-		if dt > 0.0 and train.signal_held and int(train._held_signal_uid) > 0:
+		var decision: Dictionary = _decisions.get(train, {})
+		var at_signal: bool = train.signal_held and not decision.is_empty() and not bool(decision.get("queue", false))
+		if dt > 0.0 and at_signal and int(train._held_signal_uid) > 0:
 			_held_seconds[train] = float(_held_seconds.get(train, 0.0)) + dt
 			var uid: int = int(train._held_signal_uid)
 			if float(_held_seconds[train]) >= HOLD_LIMIT_SECONDS and int(_modes.get(uid, MODE_AUTO)) == MODE_AUTO:
 				_grants[[train, uid]] = true
-		elif not train.signal_held:
+		elif not at_signal:
 			_held_seconds.erase(train)
+	for key in _held_seconds.keys():
+		if not is_instance_valid(key) or not trains.has(key):
+			_held_seconds.erase(key)
 	for key in _grants.keys():
 		var train = key[0]
 		var uid: int = int(key[1])

@@ -1687,7 +1687,7 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		# the post itself is the target, even while a held train waits
 		# beside it. No Undo step for the flip (live state only).
 		_rail_signals.resolve_if_needed()
-		var signal_hit: Dictionary = _rail_signals.hit_at(world_pos, maxf(30.0, _screen_radius(36.0)))
+		var signal_hit: Dictionary = _rail_signals.hit_at(world_pos, maxf(16.0, _screen_radius(26.0)))
 		if not signal_hit.is_empty():
 			_pending_signal = signal_hit
 			_pending_signal_erase = _tool == Toolbar.Action.ERASE
@@ -2078,7 +2078,7 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 		_pending_signal_erase = false
 		if screen_pos.distance_to(_press_origin) <= TAP_SLOP:
 			if erase_signal:
-				if _rail_signals.erase_at(_screen_to_world(_press_origin), maxf(30.0, _screen_radius(36.0))):
+				if _rail_signals.erase_at(_screen_to_world(_press_origin), maxf(16.0, _screen_radius(26.0))):
 					_clack.play()
 					_commit_object_action()
 			else:

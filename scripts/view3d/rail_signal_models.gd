@@ -160,9 +160,10 @@ static func mast_mesh(lod: int, winter: bool) -> ArrayMesh:
 		_disc(surface, Vector3(0, PIVOT_Y, 0.046), LAMP_R * 0.8, Color("3a332c"))
 		_box(surface, Vector3(0.075, PIVOT_Y, 0), Vector3(0.04, 0.10, 0.05), STEEL)
 	if winter:
-		_box(surface, Vector3(0, PIVOT_Y + 0.085, 0), Vector3(0.14, 0.04, 0.12), SNOW)
+		_box(surface, Vector3(0, PIVOT_Y + 0.09, 0), Vector3(0.18, 0.06, 0.16), SNOW)
+		_box(surface, Vector3(0, PIVOT_Y - 0.16, POST_Z), Vector3(0.07, 0.05, 0.07), SNOW)
 		if lod == 0:
-			_box(surface, Vector3(0, 0.092, POST_Z), Vector3(0.07, 0.02, 0.07), SNOW)
+			_box(surface, Vector3(0, 0.095, POST_Z), Vector3(0.085, 0.03, 0.085), SNOW)
 	surface.generate_normals()
 	return surface.commit()
 
@@ -178,7 +179,7 @@ static func arm_mesh(winter: bool) -> ArrayMesh:
 	_box(surface, Vector3(-ARM_LEN * 0.72, 0, 0), Vector3(ARM_LEN * 0.24, 0.112, 0.038), WHITE)
 	_box(surface, Vector3(0.085, 0, 0), Vector3(0.09, 0.085, 0.04), INK)
 	if winter:
-		_box(surface, Vector3(-ARM_LEN * 0.5, 0.068, 0), Vector3(ARM_LEN * 0.96, 0.028, 0.042), SNOW)
+		_box(surface, Vector3(-ARM_LEN * 0.5, 0.078, 0), Vector3(ARM_LEN * 0.98, 0.05, 0.052), SNOW)
 	surface.generate_normals()
 	return surface.commit()
 

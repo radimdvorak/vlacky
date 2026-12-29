@@ -435,7 +435,7 @@ func _run_process(delta: float) -> void:
 	# smoothly to the stop point like before a station. The decision
 	# is cached at ~10x/s by the evaluator; the distance to the stop
 	# point is recomputed live so the arrival never overshoots.
-	if network != null and garage == null:
+	if network != null and (garage == null or leaving_shed()):
 		var signals = network.world.get("_rail_signals")
 		if signals != null:
 			var decision: Dictionary = signals.limit_for(self)
@@ -518,6 +518,18 @@ func front_offset() -> float:
 
 func rear_offset() -> float:
 	return _head - car_span() * facing if is_equal_approx(_dir, facing) else _head
+
+
+## A leaving train whose leading vehicle is already outside the
+## shed door: from here a signal ahead governs it like any other
+## train (the evaluator reads the same state for its subjects).
+func leaving_shed() -> bool:
+	if garage == null or not is_instance_valid(garage): return false
+	if is_equal_approx(_dir, garage.inward()): return false
+	var locations: Array = car_locations()
+	if locations.is_empty(): return false
+	var front: Dictionary = locations[0 if _dir == facing else locations.size() - 1]
+	return garage.depth_of(float(front.offset)) < 0.0
 
 
 func _check_garage_entry() -> void:
