@@ -6,7 +6,8 @@ const CLEARING := 550.0
 
 
 ## The finished settlements (world_presets) reuse this country: `options.side` puts the lakes on one side (-1 up,
-## 1 down) and `options.water` ({"lakes", "stream"}) replaces the water. Without options the result stays the same for a seed.
+## 1 down), `options.water` ({"lakes", "stream"}) replaces the water and `options.forest` is the noise level where a
+## forest begins (higher = smaller forests). Without options the result stays the same for a seed.
 static func generate(seed_value: int, options := {}) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
@@ -14,6 +15,7 @@ static func generate(seed_value: int, options := {}) -> Dictionary:
 	noise.seed = rng.randi_range(0, 2147483646)
 	noise.frequency = 0.002
 	noise.fractal_octaves = 2
+	var forest_from: float = options.get("forest", 0.08)
 	var cells: Dictionary = {}
 	var side := -1.0 if rng.randf() < 0.5 else 1.0
 	if options.has("side"): side = options.side
@@ -57,7 +59,7 @@ static func generate(seed_value: int, options := {}) -> Dictionary:
 			var cell := Vector2i(x, y)
 			var point := (Vector2(cell) + Vector2.ONE * 0.5) * Landscape.CELL
 			# The water is the slow question, so it comes last and only for land near it.
-			if point.length() < CLEARING or noise.get_noise_2dv(point) <= 0.08: continue
+			if point.length() < CLEARING or noise.get_noise_2dv(point) <= forest_from: continue
 			if not (shores.has_point(point) and _wet(point, lakes, stream, 70)): cells[cell] = "forest"
 	# Fields are coherent rectangular parcels in open country, with grass lanes.
 	var fields := 0

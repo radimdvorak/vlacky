@@ -6,6 +6,8 @@ const Generator := preload("res://scripts/world_generator.gd")
 const Landscape := preload("res://scripts/landscape.gd")
 const HOUSES := ["cottage", "cottage", "townhouse"]
 const TOWN := ["townhouse", "townhouse", "cottage"]
+## Smaller forests than the plain generated country (0.08): a settlement and its forest together must stay smooth on a tablet.
+const FOREST_FROM := 0.2
 ## Handle length of a quarter circle drawn as one Bezier curve.
 const ARC := 0.5523
 var rng := RandomNumberGenerator.new()
@@ -166,7 +168,7 @@ func vehicle(kind: String, x: float, y: float) -> void:
 ## meadow. Trees keep their own distance from roads; fields stay wholly off them. Lakes lie on the side away from
 ## the settlement (`lake_side`, unmirrored).
 func country(seed_value: int, open: Array, lake_side: float, water := {}) -> void:
-	ground = Generator.generate(seed_value, {"side": lake_side * flip.y, "water": water})
+	ground = Generator.generate(seed_value, {"side": lake_side * flip.y, "water": water, "forest": FOREST_FROM})
 	var cells: Dictionary = ground.landscape
 	var areas: Array = open.map(func(area): return Rect2(area.position * flip, area.size * flip).abs())
 	for cell in cells.keys():
