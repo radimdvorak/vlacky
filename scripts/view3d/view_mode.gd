@@ -2490,6 +2490,14 @@ func _pick_cab(position: Vector2) -> void:
 	var picked := VehiclePick.pick(view, at, _tap_snapshot)
 	if picked == 0:
 		var sel_before: int = figure_move.selected if figure_move != null else 0
+		# A railway signal arm under the tap flips the signal (like a
+		# playful tap), ahead of sending a picked figure to its foot.
+		var signal_play := VehiclePick.pick_play(view, at)
+		if signal_play.get("kind") == "signal":
+			world.request_play_tap("signal", int(signal_play.id))
+			figure_move.clear()
+			_refresh_picker_if_selection_changed(sel_before)
+			return
 		# No vehicle: a picked figure goes to the place tapped; otherwise a figure
 		# is picked and hops, a swing swings.
 		if figure_move.send_to(at):

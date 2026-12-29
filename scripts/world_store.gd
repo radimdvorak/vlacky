@@ -18,6 +18,7 @@ const Roads := preload("res://scripts/roads.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 const RoadSigns := preload("res://scripts/road_signs.gd")
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
+const RailSignals := preload("res://scripts/rail_signals.gd")
 const RoadCar := preload("res://scripts/road_car.gd")
 const BusStop := preload("res://scripts/bus_stop.gd")
 const BusTerminal := preload("res://scripts/bus_terminal.gd")
@@ -177,6 +178,14 @@ static func capture(world, include_landscape := true) -> Dictionary:
 	var traffic_lights: Array = []
 	for record in world._roads.traffic_lights:
 		traffic_lights.append({"at": _v(record.at)})
+	# Railway signals: an optional key with positions only (track centre
+	# and valid heading), like traffic_lights above; an older game
+	# ignores it and loads the world without signals (VERSION stays 45,
+	# so its backup rotation is unaffected), a newer one drops a signal
+	# whose track is gone on resolve.
+	var train_signals: Array = []
+	for record in world._train_signals:
+		train_signals.append({"at": _v(record.at), "heading": _v(record.heading)})
 	var walkways: Array = []
 	for path in world._walkways.paths:
 		var points: Array = []
@@ -203,7 +212,7 @@ static func capture(world, include_landscape := true) -> Dictionary:
 	for boat in world._boats:
 		boats.append(boat.capture_state())
 	var snapshot := {"version": VERSION, "tracks": tracks, "trains": trains, "stations": stations, "cargo": cargo, "switches": switches, "landscape": landscape,
-		"streams": streams, "lakes": lakes, "pools": pools, "generated_ground": world._landscape.generated, "roads": roads, "forest_roads": forest, "road_signs": signs, "traffic_lights": traffic_lights, "walkways": walkways, "cars": cars, "boats": boats, "features": features, "appearance": world._appearance.mode, "battery_saver": world.battery_saver, "loose_wagons": loose, "camera": {"position": _v(world._camera.position), "zoom": world._camera.zoom.x}, "color_index": world._color_i, "look_counter": world.look_counter}
+		"streams": streams, "lakes": lakes, "pools": pools, "generated_ground": world._landscape.generated, "roads": roads, "forest_roads": forest, "road_signs": signs, "traffic_lights": traffic_lights, "train_signals": train_signals, "walkways": walkways, "cars": cars, "boats": boats, "features": features, "appearance": world._appearance.mode, "battery_saver": world.battery_saver, "loose_wagons": loose, "camera": {"position": _v(world._camera.position), "zoom": world._camera.zoom.x}, "color_index": world._color_i, "look_counter": world.look_counter}
 	snapshot.merge(EntityState.capture_environment(world))
 	# The cycle countdown is saved with the world (never in undo snapshots) and
 	# clamped to the chosen interval, so a preview override cannot write a
@@ -265,6 +274,13 @@ static func restore(world, data: Dictionary) -> void:
 	for record in data.get("traffic_lights", []):
 		traffic_lights.append({"at": _point(record.at)})
 	world._roads.traffic_lights = traffic_lights
+	# Older worlds have no railway signals: their tracks run unsignalized.
+	var train_signals: Array = []
+	for record in data.get("train_signals", []):
+		var heading := _point(record.heading)
+		if heading.length() < 0.001: continue
+		train_signals.append({"at": _point(record.at), "heading": heading.normalized()})
+	world._train_signals = train_signals
 	var walkways: Array = []
 	for record in data.get("walkways", []):
 		var points := PackedVector2Array()
@@ -444,6 +460,9 @@ static func restore(world, data: Dictionary) -> void:
 		if not _index(deck.get("road"), 0, world._roads.paths.size() - 1) or not _number(deck.get("offset")): continue
 		world._free_drive.restore_deck(car, int(deck.road), float(deck.offset))
 	world.recover_free_drive_parking()
+	# Signals match the restored tracks and start automatic (live hand
+	# state is never saved, so a load always returns them to automatic).
+	if world.get("_rail_signals") != null: world._rail_signals.reset_live()
 	world.queue_redraw()
 
 
@@ -778,6 +797,7 @@ static func validate(data: Dictionary) -> bool:
 	if data.has("walkways") and not (data.walkways is Array and _valid_walkways(data.walkways)): return false
 	if data.has("road_signs") and not (data.road_signs is Array and _valid_road_signs(data.road_signs)): return false
 	if data.has("traffic_lights") and not (data.traffic_lights is Array and _valid_traffic_lights(data.traffic_lights)): return false
+	if data.has("train_signals") and not (data.train_signals is Array and _valid_train_signals(data.train_signals)): return false
 	if not _valid_cars(data): return false
 	if not _valid_boats(data.boats): return false
 	if data.streams.size() > Streams.MAX_PATHS: return false
@@ -1202,6 +1222,14 @@ static func _valid_traffic_lights(lights: Array) -> bool:
 	if lights.size() > TrafficLights.MAX_TRAFFIC_LIGHTS: return false
 	for record in lights:
 		if not record is Dictionary or not _vector(record.get("at")): return false
+	return true
+
+
+static func _valid_train_signals(signals: Array) -> bool:
+	if signals.size() > RailSignals.MAX_SIGNALS: return false
+	for record in signals:
+		if not record is Dictionary or not _vector(record.get("at")) or not _vector(record.get("heading")): return false
+		if _point(record.heading).length() < 0.001: return false
 	return true
 
 

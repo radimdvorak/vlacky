@@ -178,6 +178,7 @@ const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.
 const SurfaceDetails := preload("res://scripts/view3d/surface_details.gd")
 const SignModels := preload("res://scripts/view3d/sign_models.gd")
 const TrafficLightModels := preload("res://scripts/view3d/traffic_light_models.gd")
+const RailSignalModels := preload("res://scripts/view3d/rail_signal_models.gd")
 const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
 var distance_details := SurfaceDetails.supported(OS.get_name(), RenderingServer.get_video_adapter_name())
 var textured_details := distance_details
@@ -504,6 +505,11 @@ var _sign_meshes: Dictionary = {}
 var _traffic_light_meshes: Dictionary = {}
 var _traffic_light_rig: Dictionary = {}
 var _synced_traffic_light_revision := -1
+## Shared railway signal meshes (rail_signal_models.gd) and the live
+## arm/lamp rig of the current build. Live aspects stay out of the
+## rebuild signature; sync() eases the arms every frame.
+var _rail_signal_meshes: Dictionary = {}
+var _rail_signal_rig: Dictionary = {}
 var service_bay_pad: MeshInstance3D
 ## The vehicle the child drove in the last sync (0: none), and the pooled puffs
 ## behind it, made for the first soft ground (see _sync_puffs).
@@ -794,6 +800,7 @@ func rebuild(state: State, cold := false) -> void:
 	_switch_routes.clear()
 	_traffic_light_rig = {}
 	_synced_traffic_light_revision = -1
+	_rail_signal_rig = {}
 	if is_instance_valid(service_bay_pad): service_bay_pad.queue_free()
 	service_bay_pad = null
 	_synced_service_bay_revision = -1
@@ -937,6 +944,9 @@ func rebuild(state: State, cold := false) -> void:
 	if not geometry.traffic_light_marks.is_empty():
 		_traffic_light_rig = TrafficLightModels.build(static_root, geometry.traffic_light_marks, geometry.season == "winter", vertex_material(), _traffic_light_meshes, model_lod_enabled, infrastructure)
 		_sync_traffic_lights(true)
+	if not geometry.rail_signal_marks.is_empty():
+		_rail_signal_rig = RailSignalModels.build(static_root, geometry.rail_signal_marks, geometry.season == "winter", vertex_material(), _rail_signal_meshes, model_lod_enabled, infrastructure)
+		_sync_rail_signals(true)
 	_sync_crate_wishes(true)
 	await _phase("markings")
 	for junction in geometry.switches:
@@ -2172,7 +2182,7 @@ func needs_build(state: State) -> bool:
 ## Everything a rebuild reads, without live values (barriers, switch blades,
 ## vehicles) that sync() animates separately.
 static func signature(geometry: State.Geometry, crossings: Array, render_options = null) -> Array:
-	var out: Array = [geometry.roads, geometry.road_forest, geometry.streams, geometry.walkways, geometry.lakes, geometry.pools, geometry.landscape, geometry.generated_ground, geometry.season, geometry.christmas, geometry.road_bridges, geometry.road_sign_marks, geometry.traffic_light_marks]
+	var out: Array = [geometry.roads, geometry.road_forest, geometry.streams, geometry.walkways, geometry.lakes, geometry.pools, geometry.landscape, geometry.generated_ground, geometry.season, geometry.christmas, geometry.road_bridges, geometry.road_sign_marks, geometry.traffic_light_marks, geometry.rail_signal_marks]
 	for track in geometry.tracks: out.append([track.id, track.transform, track.closed, track.curve.get_baked_points()])
 	for feature in geometry.stations + geometry.features + crossings:
 		out.append([feature.id, feature.kind, feature.transform, feature.track_id, feature.offset, feature.half_length, feature.small, feature.creates_water, feature.automatic, feature.road_direction, feature.road_origin])
@@ -2305,6 +2315,10 @@ func sync(delta := 0.0) -> void:
 	if not _traffic_light_rig.is_empty():
 		Probe.begin("view.traffic_lights")
 		_sync_traffic_lights()
+		Probe.end()
+	if not _rail_signal_rig.is_empty():
+		Probe.begin("view.rail_signals")
+		_sync_rail_signals()
 		Probe.end()
 	_sync_crate_wishes()
 	_sync_service_bay()
@@ -2446,6 +2460,13 @@ func _sync_traffic_lights(force := false) -> void:
 	if not force and source.traffic_light_revision == _synced_traffic_light_revision: return
 	TrafficLightModels.sync_lights(_traffic_light_rig, source.traffic_light_aspects)
 	_synced_traffic_light_revision = source.traffic_light_revision
+
+
+## Eases the railway signal arms to their live aspects (at most
+## MAX_SIGNALS arms; without signals this is one emptiness check).
+func _sync_rail_signals(_force := false) -> void:
+	if _rail_signal_rig.is_empty() or source == null: return
+	RailSignalModels.sync_signals(_rail_signal_rig, source.rail_signal_aspects, source.rail_signal_clock)
 
 
 ## The gold rails of one switch: stem and both exits as their own

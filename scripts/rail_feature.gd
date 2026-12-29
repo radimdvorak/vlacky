@@ -127,7 +127,11 @@ func _process(delta: float) -> void:
 		var occupied_window := 90.0
 		if kind == "crossing":
 			occupied_window = 72.0
-			if not train.is_stopped():
+			# A train held at a signal stands like a stopped one: the
+			# plain window, so a wait in front of the crossing does not
+			# keep the gates closed (Train.approaches_road_crossing
+			# likewise reports no approach while held).
+			if not train.is_stopped() and not train.signal_held:
 				for direction in road_directions:
 					occupied_window = maxf(occupied_window, minf(CrossingGeometry.train_clearance(direction) - 0.5, 150.0))
 		var occupied := train_occupies(train, occupied_window)

@@ -50,6 +50,16 @@ var traffic_light_marks: Array = []
 var traffic_light_aspects: Dictionary = {}
 ## Bumped only when the live traffic light aspects actually change.
 var traffic_light_revision := 0
+## Railway signals ('Návěstidlo', see rail_signals.gd): saved records
+## (track centre + valid heading, like the traffic lights above),
+## where each signal stands (derived marks in Geometry), and the live
+## aspects per signal uid with the simulation clock that animates
+## their arms (derived, never saved and never in the 3D signature).
+var train_signals: Array = []
+var rail_signal_marks: Array = []
+var rail_signal_aspects: Dictionary = {}
+var rail_signal_revision := 0
+var rail_signal_clock := 0.0
 ## Live crate wishes at houses, garden, and playground (derived ephemeral
 ## state, never saved and never in the 3D rebuild signature).
 var crate_wishes: Array[Dictionary] = []
@@ -384,6 +394,7 @@ class Geometry extends RefCounted:
 	var road_forest: Array = []
 	var road_sign_marks: Array = []
 	var traffic_light_marks: Array = []
+	var rail_signal_marks: Array = []
 	## Growth of the gardens, read for the build but kept out of the signature:
 	## a growing bed must not rebuild the whole 3D world.
 	var gardens: Dictionary = {}
@@ -433,6 +444,7 @@ func read_geometry() -> Geometry:
 	result.road_forest = road_forest_active.duplicate(true)
 	result.road_sign_marks = road_sign_marks.duplicate(true)
 	result.traffic_light_marks = traffic_light_marks.duplicate(true)
+	result.rail_signal_marks = rail_signal_marks.duplicate(true)
 	for station in stations:
 		var record := FeatureData.new()
 		record.id = station.get_instance_id()

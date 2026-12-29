@@ -71,10 +71,11 @@ static func pick(view, screen: Vector2, snapshot: Dictionary = {}) -> int:
 	return selected
 
 
-## Nearest standing figure (not one riding a vehicle), playground swing or ripe
-## carrot under the tap: {"kind": "cargo"|"swing"|"carrot", "id": int}, empty
-## when there is none. A figure behind a building is not picked; the swing is
-## part of the scenery.
+## Nearest standing figure (not one riding a vehicle), playground swing, ripe
+## carrot or railway signal arm under the tap: {"kind":
+## "cargo"|"swing"|"carrot"|"signal", "id": int}, empty when there is
+## none. A figure behind a building is not picked; the swing is part
+## of the scenery.
 static func pick_play(view, screen: Vector2) -> Dictionary:
 	var origin: Vector3 = view.camera.project_ray_origin(screen)
 	var direction: Vector3 = view.camera.project_ray_normal(screen)
@@ -97,6 +98,13 @@ static func pick_play(view, screen: Vector2) -> Dictionary:
 		if distance < nearest:
 			nearest = distance
 			result = {"kind": "swing", "id": id}
+	for entry in view._rail_signal_rig.get("entries", []):
+		var pivot: Node3D = entry.get("pivot")
+		if pivot == null or not is_instance_valid(pivot): continue
+		var distance := _hit(pivot, origin, direction, nearest)
+		if distance < nearest:
+			nearest = distance
+			result = {"kind": "signal", "id": int(entry.index)}
 	for id in view.scenery._garden_carrots:
 		var beds = view.scenery._garden_carrots[id]
 		for bed in beds.keys():

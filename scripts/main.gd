@@ -27,6 +27,9 @@ const Junction := preload("res://scripts/rail_junction.gd")
 const BRANCH_BLEND := 110.0  # length over which a branch eases off the rail
 const RailCrossings := preload("res://scripts/rail_crossings.gd")
 const RailFeature := preload("res://scripts/rail_feature.gd")
+const RailSignals := preload("res://scripts/rail_signals.gd")
+const RailSignalArt := preload("res://scripts/rail_signal_art.gd")
+const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const Pier := preload("res://scripts/pier.gd")
 const BusStop := preload("res://scripts/bus_stop.gd")
@@ -502,6 +505,18 @@ const TRAIN_COLORS := [
 var _tracks: Array[Track]:
 	get: return world_state.tracks
 	set(value): world_state.tracks = value
+var _train_signals: Array:
+	get: return world_state.train_signals
+	set(value): world_state.train_signals = value
+## Railway signal records/sections/aspects (rail_signals.gd), stepped
+## from _process at ~10x/s; trains read its cached decisions.
+var _rail_signals
+var _rail_signal_overlay: Node2D
+var _rail_signal_revision_seen := -1
+var _placing_signal := false
+var _signal_preview: Dictionary = {}
+var _pending_signal: Dictionary = {}
+var _pending_signal_erase := false
 var _trains: Array[Train]:
 	get: return world_state.trains
 	set(value): world_state.trains = value
@@ -619,6 +634,7 @@ func _ready() -> void:
 	add_child(vehicle_atlas)
 	_network = RailNetwork.new()
 	_network.world = self
+	_rail_signals = RailSignals.new(self)
 	_camera = Camera2D.new()
 	_camera.anchor_mode = Camera2D.ANCHOR_MODE_FIXED_TOP_LEFT
 	_camera.limit_enabled = false
@@ -662,6 +678,14 @@ func _ready() -> void:
 	_roads.model = world_state
 	_roads.z_index = -1
 	add_child(_roads)
+	# Railway signals draw above the tracks and below the trains on
+	# their own overlay: an aspect change redraws only this, never the
+	# world (the arm animation redraws it for 0.4 s while it moves).
+	_rail_signal_overlay = Node2D.new()
+	_rail_signal_overlay.z_as_relative = false
+	_rail_signal_overlay.z_index = 4
+	_rail_signal_overlay.draw.connect(_draw_rail_signals)
+	add_child(_rail_signal_overlay)
 	# The Free Drive bay glows on the road, under every building and vehicle.
 	_bay_glow = Node2D.new()
 	_bay_glow.draw.connect(_draw_bay_glow)
@@ -1216,6 +1240,9 @@ func _process(delta: float) -> void:
 	if not simulation_paused:
 		_car_wash.step(minf(delta, 0.1), free_drive_car())
 		_sync_wash_camera()
+		# Railway signals evaluate at ~10x/s in simulation time (the
+		# step throttles itself; standing still while paused).
+		_rail_signals.step(minf(delta, 0.1))
 	if _free_drive_audio != null: _free_drive_audio.update(_free_drive, minf(delta, 0.1), not simulation_paused and not _in_background, bool(_audio.values.drive_sounds_enabled), bool(_audio.values.ambient_sounds_enabled))
 	if not in_3d():
 		_drive_tracks_2d.sync(_season)
@@ -1224,6 +1251,9 @@ func _process(delta: float) -> void:
 	if _bay_glow_revision != world_state.service_bay_revision + world_state.lift_circle_revision:
 		_bay_glow_revision = world_state.service_bay_revision + world_state.lift_circle_revision
 		_bay_glow.queue_redraw()
+	if world_state.rail_signal_revision != _rail_signal_revision_seen or _rail_signals.animating():
+		_rail_signal_revision_seen = world_state.rail_signal_revision
+		if _rail_signal_overlay != null: _rail_signal_overlay.queue_redraw()
 	# Remember motion through its final stopped pose. Once dirty, avoid
 	# scanning vehicles again until a snapshot has actually been started.
 	if persistence_enabled and _persistence_ready and not _motion_dirty and not simulation_paused:
@@ -1652,6 +1682,16 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		if tunnel != null:
 			_begin_feature(world_pos, tunnel)
 			return
+	if _tool in [Toolbar.Action.HAND, Toolbar.Action.ERASE]:
+		# A tap on a signal flips it (or erases it with the rail eraser);
+		# the post itself is the target, even while a held train waits
+		# beside it. No Undo step for the flip (live state only).
+		_rail_signals.resolve_if_needed()
+		var signal_hit: Dictionary = _rail_signals.hit_at(world_pos, maxf(30.0, _screen_radius(36.0)))
+		if not signal_hit.is_empty():
+			_pending_signal = signal_hit
+			_pending_signal_erase = _tool == Toolbar.Action.ERASE
+			return
 	for junction in _switches:
 		# Tapping the fork flips the route (the eraser removes it); a train standing there keeps its own tap.
 		if junction.area_hit(world_pos, _screen_radius(26.0), _tool in [Toolbar.Action.HAND, Toolbar.Action.ERASE]) and _train_at(world_pos) == null:
@@ -1749,6 +1789,10 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		_hand_panning = true
 		_hand_last = screen_pos
 		return
+	if _tool == Toolbar.Action.TRAIN_SIGNAL:
+		_placing_signal = true
+		_update_signal_preview(world_pos)
+		return
 	if _tool in [Toolbar.Action.STATION, Toolbar.Action.SMALL_STATION]:
 		_begin_station_placement(world_pos)
 	elif _tool == Toolbar.Action.TRAIN:
@@ -1794,6 +1838,9 @@ func _move_interaction(index: int, screen_pos: Vector2) -> void:
 		_start_drawing(index, _screen_to_world(_press_origin))
 		_move_interaction(index, screen_pos)
 		return
+	if _placing_signal:
+		_update_signal_preview(_screen_to_world(screen_pos))
+		return
 	if _placing_train or _placing_car or _placing_person or _placing_boat or _placing_pond:
 		_update_placement_preview(_screen_to_world(screen_pos))
 		return
@@ -1826,6 +1873,15 @@ func _move_interaction(index: int, screen_pos: Vector2) -> void:
 		if _tool == Toolbar.Action.TRAFFIC_LIGHT: _update_traffic_light_preview(_screen_to_world(screen_pos))
 		# A drag is no tap, even when it comes back to the junction.
 		if screen_pos.distance_to(_press_origin) > TAP_SLOP: _pending_sign = false
+	elif not _pending_signal.is_empty():
+		if screen_pos.distance_to(_press_origin) > TAP_SLOP:
+			var erase_signal := _pending_signal_erase
+			_pending_signal = {}
+			_pending_signal_erase = false
+			# Dragging the eraser across a signal erases the rail as before.
+			if erase_signal:
+				_begin_erasing(_screen_to_world(_press_origin))
+				_update_erase_preview(_screen_to_world(screen_pos))
 	elif _pending_switch != null:
 		if screen_pos.distance_to(_press_origin) > TAP_SLOP:
 			_pending_switch = null
@@ -2015,6 +2071,19 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 		_finish_train_drag()
 	elif _pending_sign:
 		_apply_sign(_screen_to_world(_press_origin))
+	elif not _pending_signal.is_empty():
+		var erase_signal := _pending_signal_erase
+		var pending_uid: int = int(_pending_signal.get("uid", 0))
+		_pending_signal = {}
+		_pending_signal_erase = false
+		if screen_pos.distance_to(_press_origin) <= TAP_SLOP:
+			if erase_signal:
+				if _rail_signals.erase_at(_screen_to_world(_press_origin), maxf(30.0, _screen_radius(36.0))):
+					_clack.play()
+					_commit_object_action()
+			else:
+				# The flip itself is live state: no Undo step, no save.
+				if _rail_signals.tap_uid(pending_uid): _clack.play()
 	elif _pending_switch != null:
 		if _network.locked(_pending_switch) or not _pending_switch.active:
 			_pending_switch.blocked = 1.2
@@ -2141,6 +2210,8 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 	elif _station_preview != null:
 		_update_station_preview(_screen_to_world(screen_pos))
 		_finish_station_placement()
+	elif _placing_signal:
+		_apply_signal_placement(_screen_to_world(screen_pos))
 	elif _placing_train:
 		_place_train(_screen_to_world(screen_pos))
 	elif _dragged_car != null:
@@ -2213,6 +2284,11 @@ func _clear_press() -> void:
 	_music_interacting = false
 	_toolbar.music_controls().cancel_interaction()
 	_hand_panning = false
+	_placing_signal = false
+	_signal_preview = {}
+	_pending_signal = {}
+	_pending_signal_erase = false
+	if _snap_hints != null: _snap_hints.set_meta("shown", false)
 	_placing_train = false
 	_placing_person = false
 	_placing_car = false
@@ -2806,6 +2882,56 @@ func _apply_traffic_light(point: Vector2) -> void:
 		"limit": "V krajině už je nejvyšší počet semaforů.",
 	}
 	_toolbar.show_play_notice(str(notices.get(res.get("reason", "not_junction"), notices["not_junction"])))
+
+
+## Tracks the tap for the signal placement preview: the signal at the
+## proposed post with an arrow of the direction it would be valid
+## for, red where the place is refused (rail_signals.gd proposal).
+func _update_signal_preview(point: Vector2) -> void:
+	_signal_preview = _rail_signals.proposal(point)
+	_placement_point = point
+	_snap_hints.set_meta("shown", true)
+	_snap_hints.queue_redraw()
+
+
+## A tap of the signal tool beside a track: places the signal there
+## as one Undo step (it stays on the tool for the next one).
+func _apply_signal_placement(point: Vector2) -> void:
+	var res: Dictionary = _rail_signals.place(point)
+	_placing_signal = false
+	_signal_preview = {}
+	_snap_hints.set_meta("shown", false)
+	if res.changed:
+		_clack.play()
+		_commit_object_action()
+		world_state.notify_edited()
+		return
+	var notices := {
+		"track": "Návěstidlo dej těsně vedle koleje – na tu stranu, odkud vlak přijíždí.",
+		"limit": "V krajině už je nejvyšší počet návěstidel.",
+		"switch": "Návěstidlo nepatří těsně k výhybce.",
+		"tunnel": "V tunelu návěstidlo nepatří.",
+		"crossing": "Návěstidlo nepatří těsně k přejezdu.",
+		"road": "Návěstidlo nestojí na silnici.",
+		"building": "Tady stojí stavba – návěstidlo patří vedle koleje.",
+		"water": "Návěstidlo nestojí ve vodě.",
+		"signal": "Tady už návěstidlo je.",
+	}
+	_toolbar.show_play_notice(str(notices.get(str(res.get("reason", "track")), notices["track"])))
+
+
+## The placed signals with their live aspect and arm animation
+## (BatchCanvas, like the road signal overlay): the lamp follows the
+## aspect, the arm eases over 0.4 s of simulation time.
+func _draw_rail_signals() -> void:
+	if _rail_signal_overlay == null: return
+	if get_viewport().canvas_cull_mask & _rail_signal_overlay.visibility_layer == 0: return
+	var canvas := BatchCanvas.new(_rail_signal_overlay)
+	var winter: bool = _season == "winter"
+	for mark in world_state.rail_signal_marks:
+		var live: Dictionary = world_state.rail_signal_aspects.get(int(mark.uid), {"green": false, "from_green": false, "changed_at": -10.0})
+		RailSignalArt.draw_signal(canvas, mark, RailSignalArt.arm_t(live, world_state.rail_signal_clock), winter, world_state.lights_on)
+	canvas.finish()
 
 
 func _road_car_at(point: Vector2) -> Node2D:
@@ -4484,6 +4610,9 @@ func _refresh_station_stops() -> void:
 	for feature in _features: feature.rebind(_tracks)
 	_depots = _features.filter(func(feature): return feature.kind == "depot")
 	_streams.refresh()
+	# Signals follow the tracks through every edit (split, joined,
+	# extended, erased): re-match their records to the rebuilt rails.
+	if _rail_signals != null: _rail_signals.resolve()
 
 
 ## Changing a train's graph edge changes its stops, not the world's geometry.
@@ -8510,6 +8639,8 @@ func _draw_grid_aid() -> void:
 
 
 func _draw_snap_hints() -> void:
+	if _placing_signal and not _signal_preview.is_empty() and not _cinema:
+		RailSignalArt.draw_preview(_snap_hints, _signal_preview, _season == "winter", world_state.lights_on)
 	_transship_hint_active = false
 	if not _aid_magnet_snap.is_empty() and _feature_preview != null and not _cinema:
 		BuildingAids.draw_magnet_hint(_snap_hints, _aid_magnet_snap, _screen_radius(1.0))
@@ -8792,6 +8923,8 @@ func request_boat_drive(boat: Node2D, action: String) -> bool:
 ## hops, a swing (or the child sitting on it) is pushed off.
 func request_play_tap(kind: String, id: int, extra := 0) -> bool:
 	if _active_index != -1 or simulation_paused: return false
+	if kind == "signal":
+		return request_rail_signal_toggle(id)
 	if kind == "swing":
 		for feature in _features:
 			if feature.kind == "playground" and feature.get_instance_id() == id: return _push_swing(feature)
@@ -9053,6 +9186,17 @@ func request_train_action(id: int, action: String) -> bool:
 		else: train.honk(-train._dir if action == "reverse" else 0.0)
 		world_state.notify_edited()
 		_request_save()
+		return true
+	return false
+
+
+## A tap on a railway signal (the 3D view's play tap, by record
+## index): flips what it shows with the switch click. Live state
+## only — no Undo step, no save; automatic again after loading.
+func request_rail_signal_toggle(index: int) -> bool:
+	if _active_index != -1: return false
+	if _rail_signals.tap_index(index):
+		_clack.play()
 		return true
 	return false
 

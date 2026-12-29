@@ -72,6 +72,12 @@ var _locations_key: Array = []
 var _route: Array = []
 var _route_key: Array = []
 var _held_before_road_crossings: Array = []
+## Held by a railway signal (red aspect or the queue behind a held
+## train): standing, but not the child's stop (`stopped` stays false,
+## so the train starts again by itself when the limit clears). The
+## signal uid is the evaluator's (rail_signals.gd); -1 when not held.
+var signal_held := false
+var _held_signal_uid := -1
 
 
 func setup(t, c: Color, wagons_override := -1) -> void:
@@ -153,6 +159,8 @@ func set_stopped(value: bool) -> void:
 	# park_at, restore_motion and rebind_track all funnel through here, so no
 	# traffic step can read a stale gate state before the next train step.
 	_held_before_road_crossings.clear()
+	signal_held = false
+	_held_signal_uid = -1
 	_clear_station_wait()
 	stopped = value
 	if stopped:
@@ -339,6 +347,8 @@ func restore_parked(offset: float, orientation: float, direction: float, spacing
 ## Reverses the direction of travel; a standing train keeps waiting for its start.
 func turn_around() -> void:
 	_clear_station_wait()
+	signal_held = false
+	_held_signal_uid = -1
 	_held_before_road_crossings.clear()
 	_speed = 0.0
 	_dir = -_dir
@@ -402,6 +412,18 @@ func _run_process(delta: float) -> void:
 			if _departure_remaining <= 0.0:
 				set_stopped(false)
 		return
+	if signal_held:
+		# Held at a signal: stand until the evaluator's limit clears
+		# (or its stop point moves ahead of us, e.g. the queued leader
+		# drove off), then drive on by itself in this same frame.
+		var held_signals = network.world.get("_rail_signals") if network != null else null
+		var held_decision: Dictionary = held_signals.limit_for(self) if held_signals != null else {}
+		if held_decision.is_empty() or held_signals.live_distance(self, held_decision) > 2.0:
+			signal_held = false
+			_held_signal_uid = -1
+		else:
+			_speed = 0.0
+			return
 	_speed = move_toward(_speed, MAX_SPEED * speed_scale, ACCEL * delta)
 	# Before the crossing limit, so this frame's movement and limit
 	# already follow the route the flip chose.
@@ -409,6 +431,21 @@ func _run_process(delta: float) -> void:
 	if network != null and network.world._traffic != null:
 		var limit: float = network.world._traffic.train_crossing_limit(self, _held_before_road_crossings)
 		if limit >= 0: _speed = minf(_speed, limit / maxf(delta, 0.0001))
+	# A railway signal limit of the same kind (rail_signals.gd): brake
+	# smoothly to the stop point like before a station. The decision
+	# is cached at ~10x/s by the evaluator; the distance to the stop
+	# point is recomputed live so the arrival never overshoots.
+	if network != null and garage == null:
+		var signals = network.world.get("_rail_signals")
+		if signals != null:
+			var decision: Dictionary = signals.limit_for(self)
+			if not decision.is_empty():
+				var stop_distance: float = signals.live_distance(self, decision)
+				if stop_distance >= 0.0:
+					_speed = minf(_speed, sqrt(2.0 * ACCEL * stop_distance) + 8.0)
+					if _speed * delta >= stop_distance:
+						_arrive_at_signal_stop(decision, stop_distance)
+						return
 	if garage != null and (not is_instance_valid(garage) or garage not in network.world._depots):
 		garage = null
 		_place_cars()
@@ -579,6 +616,23 @@ func set_auto_drive(value: bool) -> void:
 	_wait_indicator.queue_redraw()
 
 
+## The last bit to a signal stop point `distance` ahead of the leading
+## vehicle: snap there (through switches like a station stop) and
+## wait as held — not `stopped`, so the train starts by itself.
+func _arrive_at_signal_stop(decision: Dictionary, distance: float) -> void:
+	if network != null and not network.world._switches.is_empty():
+		network.move_head(self, _dir * distance)
+		if stopped: return  # The tail ran out of route on the way.
+	elif track.closed:
+		_head = fposmod(_head + _dir * distance, _length)
+	else:
+		_head = clampf(_head + _dir * distance, _min_head, _max_head)
+	signal_held = true
+	_held_signal_uid = int(decision.get("signal_uid", -1))
+	_speed = 0.0
+	_place_cars()
+
+
 func _distance_to_station() -> float:
 	if not station_offsets.is_empty():
 		return _distance_to_next_station()
@@ -642,6 +696,10 @@ func distance_ahead_to(rail_network, target, target_offset: float, budget: float
 
 func approaches_road_crossing(feature: Node2D, target: Node2D, offset: float) -> bool:
 	if feature in _held_before_road_crossings: return false
+	# A train held at a signal stands before the crossing like a train
+	# at a stop: the gates open for the wait and close again, in time,
+	# when it departs (the usual approach look-ahead takes over).
+	if signal_held: return false
 	# The gate window is capped at 150 px at flat crossing angles (see the
 	# occupancy window in rail_feature.gd); the approach look-ahead follows
 	# it there, otherwise the 200 px demand would eat the whole open arc of
