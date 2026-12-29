@@ -742,6 +742,8 @@ func start(action: String) -> void:
 		if action in ["landscape_cost", "grove_diag", "forest_hlod", "forest_hlod_play", "forest_hlod_play_b", "forest_hlod_zoom", "forest_hlod_prepare", "painted_prepare", "railside_cost", "railside_zoom", "large_world", "large_world_hlod", "large_world_plain", "close_tune", "hitch_world", "hitch_world_b", "hitch_world_short"] and comparison.supplied_world.is_empty():
 			push_error("This benchmark needs a supplied world")
 			return
+	if action == "gameplay" or action == "hitch_gameplay" or action == "drive_preset":
+		comparison.hlod_groves = true
 	if action == "hitch_gameplay":
 		# E5: the ordinary live gameplay measurement of the generated stress world,
 		# with the recorder; no supplied world and no player input.
