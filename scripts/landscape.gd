@@ -265,6 +265,21 @@ func rail_near_rect(rect: Rect2, clearance: float) -> bool:
 	return false
 
 
+## Whether a rail comes within `clearance` of the segment `a`-`b` (with a little to
+## spare): false means `near_rail` answers false at every point of it.
+func rail_near_segment(a: Vector2, b: Vector2, clearance: float) -> bool:
+	if clearance > INDEX_MARGIN: return true
+	if _index_dirty: _build_clearance_index()
+	var low := Vector2i((a.min(b) / BUCKET).floor())
+	var high := Vector2i((a.max(b) / BUCKET).floor())
+	for y in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			for id in _rail_buckets.get(Vector2i(x, y), PackedInt32Array()):
+				var ends := Geometry2D.get_closest_points_between_segments(a, b, _segments[id], _segments[id + 1])
+				if ends[0].distance_to(ends[1]) <= clearance + 0.5: return true
+	return false
+
+
 func near_rail(point: Vector2, clearance: float) -> bool:
 	if _index_dirty: _build_clearance_index()
 	var segments: PackedInt32Array = _rail_buckets.get(Vector2i((point / BUCKET).floor()), PackedInt32Array())

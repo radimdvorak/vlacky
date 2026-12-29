@@ -2905,7 +2905,7 @@ func _yard_entrance_walks() -> void:
 	_world._walkways.refresh()
 	var looper = _walker_at(Vector2(600, 700))
 	var tree_pt: Vector2 = looped.to_global(looped.Art.project(looped.Art.slot_pose("tree_b")))
-	var found: PackedVector2Array = _world._walkways.route(looper.global_position, tree_pt, 240.0, 150.0, Callable(), Callable(_world._walks, "_segment_fence_clear"), Callable(_world._walks, "_goal_link_clear").bind(tree_pt, looper, {}, looped))
+	var found: PackedVector2Array = _world._walkways.route(looper.global_position, tree_pt, 240.0, 150.0, Callable(), Callable(_world._walks, "_goal_link_clear").bind(tree_pt, looper, {}, looped), _world._walks._fences())
 	_check(not found.is_empty(), "The search falls back to a farther reachable goal node in the same component")
 	var found_samples: Array = Array(found)
 	found_samples.append(tree_pt)
