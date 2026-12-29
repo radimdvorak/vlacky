@@ -2,6 +2,8 @@ extends "res://tests/play_suite_base.gd"
 ## Svět: krajina, vodní toky a mosty, stavby, zahrady, hřiště, domy, chodníky a pěší. Silnice a křižovatky jsou v play_roads_test.gd.
 const BoatSupport := preload("res://tests/boat_test_support.gd")
 const Walkways := preload("res://scripts/walkways.gd")
+const WorldPresets := preload("res://scripts/world_presets/world_presets.gd")
+const BuildingAids := preload("res://scripts/building_aids.gd")
 const CrossingRules := preload("res://scripts/walkway_crossings.gd")
 
 func _run() -> void:
@@ -9,22 +11,24 @@ func _run() -> void:
 	_suite_label = "Play world"
 	await _fresh()
 	var scenarios := [
-		_landscape_painting, _landscape_clearance_index, _streams_and_bridges, _manual_road_bridges, _generated_world, _lake_building,
+		_landscape_painting, _landscape_clearance_index, _streams_and_bridges, _manual_road_bridges, _generated_world, _finished_worlds, _lake_building,
 		_roads_and_junctions, _road_crossings, _road_protection, _gardens, _playgrounds, _house_doors, _walkways, _walkway_anchors, _walkway_geometry,
 		_walkway_graph_regressions, _walkway_goal_preference, _walkway_limits, _walkway_cell_walks, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings,
 		_walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips,
-		_transit_journeys, _transit_interchange, _full_transfer_preserves_journey, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _bus_fingerprint_stability, _fingerprint_availability, _session_isolation, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _pause_holds_figures, _pause_keeps_child_actions, _produce_takers,
+		_transit_journeys, _transit_interchange, _full_transfer_preserves_journey, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _bus_fingerprint_stability, _fingerprint_availability, _session_isolation, _fences_follow_edits, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _pause_holds_figures, _pause_keeps_child_actions, _produce_takers,
 		_platform_to_garden, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions,
 		_crossing_cache_regressions, _building_under_vehicles, _environment_and_appearance, _season_auto_ui, _season_auto_boat, _structures_and_houses, _rotating_houses, _rock_clusters,
 		_tunnel_resize_input, _crate_wishes_checks
 	]
 	if "--streams-only" in OS.get_cmdline_user_args(): scenarios = [_streams_and_bridges]
+	if "--finished-worlds-only" in OS.get_cmdline_user_args(): scenarios = [_finished_worlds]
 	if "--garden-only" in OS.get_cmdline_user_args(): scenarios = [_gardens]
 	if "--playground-only" in OS.get_cmdline_user_args(): scenarios = [_playgrounds]
 	if "--house-doors-only" in OS.get_cmdline_user_args(): scenarios = [_house_doors]
 	if "--transit-only" in OS.get_cmdline_user_args(): scenarios = [_transit_journeys]
 	if "--walkway-crossings-only" in OS.get_cmdline_user_args(): scenarios = [_walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority]
 	if "--pause-only" in OS.get_cmdline_user_args(): scenarios = [_pause_holds_figures, _pause_keeps_child_actions]
+	if "--fences-only" in OS.get_cmdline_user_args(): scenarios = [_session_isolation, _fences_follow_edits, _yard_entrance_walks]
 	if "--limits-only" in OS.get_cmdline_user_args(): scenarios = [_walkway_limits, _walkway_crossing_budgets]
 	await _run_scenarios(scenarios)
 	await _finish()
@@ -1436,6 +1440,7 @@ func _generated_world() -> void:
 	var repeat := Main.WorldGenerator.generate(1729)
 	_check(sample == repeat and sample != Main.WorldGenerator.generate(1730), "Seeded generator is repeatable and different seeds produce different terrain")
 	_check(sample.landscape.values().count("forest") > 500 and sample.landscape.values().count("field") > 100 and sample.lakes.size() in [1, 2], "Large generated area contains coherent forest, fields, lakes and open meadow")
+	_check(sample.landscape.values().count("forest") == 3884 and sample.landscape.values().count("field") == 891 and sample.lakes[0][0].round() == Vector2(-906, 1186) and sample.streams[0][5].round() == Vector2(-2768, 1033), "The random country of a seed stays as it was before the finished worlds shared it")
 	var clear := true
 	for cell in sample.landscape:
 		if ((Vector2(cell) + Vector2.ONE * 0.5) * Main.Landscape.CELL).length() < 550: clear = false
@@ -1476,6 +1481,238 @@ func _generated_world() -> void:
 	_control_tap(Action.GENERATE, true)
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_check(not _world._toolbar.reset_pending and _world._tracks.size() == 1, "Focus loss cancels pending generated world without losing railway")
+
+
+## What a finished world must have; everything else depends on the seed.
+const FINISHED_SEEDS := 5
+
+
+## Seeds of every finished world: complete, valid for saving, nothing overlaps and everybody has a way.
+func _finished_worlds() -> void:
+	await _fresh()
+	_world._reset_world()
+	var empty := Main.HistoryState.capture(_world)
+	for kind in WorldPresets.LAYOUTS:
+		var encoded := {}
+		var drawings := {}
+		var ring_drawings := {}
+		for seed_value in range(1, FINISHED_SEEDS + 1):
+			var built = WorldPresets.build(_world, kind, seed_value, empty)
+			var faults: Array = built.failed + _finished_world_faults(kind)
+			if _world._cars.any(func(car): return car.stopped) or _world._trains.any(func(train): return train.stopped): faults.append("something stands still")
+			var data := Main.WorldStore.capture(_world)
+			if not Main.WorldStore.validate(data): faults.append("the save format refuses it")
+			encoded[Main.WorldStore.encode(data).md5_text()] = true
+			drawings[built.plan.drawing] = true
+			if kind == "town" and WorldPresets.Checklist.counts(_world).get("forest ring", 0) == 1: ring_drawings[built.plan.drawing] = true
+			_check(faults.is_empty(), "%s of seed %d is a complete, sound world %s" % [kind, seed_value, faults])
+			if seed_value > 1: continue
+			var saved := Main.WorldStore.encode(data)
+			await _fresh()
+			Main.WorldStore.restore(_world, JSON.parse_string(saved))
+			var loaded := Main.WorldStore.capture(_world)
+			for car in loaded.cars: car.stopped = false  # Every loaded world waits for the first tap.
+			_check(_finished_world_faults(kind).is_empty() and JSON.stringify(JSON.parse_string(Main.WorldStore.encode(loaded)), "", true) == JSON.stringify(JSON.parse_string(saved), "", true), "%s is the same world after saving and loading" % kind)
+			WorldPresets.build(_world, kind, seed_value, empty)
+			_check(Main.WorldStore.encode(Main.WorldStore.capture(_world)) == saved, "%s of one seed is built the same twice" % kind)
+		_check(encoded.size() == FINISHED_SEEDS, "Every seed of %s gives another world" % kind)
+		_check(drawings.size() == 2, "The seeds of %s use both of its street plans" % kind)
+		if kind == "town": _check(ring_drawings.size() == 2, "The forest track goes around the town in both street plans")
+		# Without any attempt left, the fixed world of the kind stands there, whole.
+		var fallback = WorldPresets.build(_world, kind, 99, empty, 0)
+		var standing := Main.WorldStore.encode(Main.WorldStore.capture(_world))
+		_check(encoded.has(standing.md5_text()) and fallback.failed.is_empty() and _finished_world_faults(kind).is_empty(), "The fallback of %s is a complete world %s" % [kind, fallback.failed])
+		if kind == "town":
+			await _bus_line()
+			_world._roads.set("traffic_lights", [])
+			_check(WorldPresets.Checklist.missing(_world, kind) == ["0 of 1 traffic lights"], "A town without its traffic lights is not complete")
+			await _town_variants(empty)
+	await _finished_world_menu()
+
+
+## Twenty-four town seeds: how many variants they need, and that the fallback is (almost) never used.
+func _town_variants(empty: Dictionary) -> void:
+	var fallbacks := 0
+	var variants := {}
+	for seed_value in range(1, 25):
+		var built = WorldPresets.build(_world, "town", seed_value, empty)
+		var fallback: bool = built.plan.variant == 0 and not built.discarded.is_empty()
+		if fallback: fallbacks += 1
+		else: variants[built.plan.variant] = int(variants.get(built.plan.variant, 0)) + 1
+		_check(built.failed.is_empty() and WorldPresets.Checklist.counts(_world).get("forest ring", 0) == 1, "Town of seed %d stands complete with its forest ring" % seed_value)
+	_check(fallbacks <= 1, "At most about one of twenty-four town seeds needs the fallback (variants %s, fallbacks %d)" % [str(variants), fallbacks])
+
+
+## The bus of the town just built comes to its stop, and from the street of the terminal to the terminal.
+func _bus_line() -> void:
+	var bus = _world._cars.filter(func(car): return car.kind == "bus")[0]
+	var seconds := _drive_until(func(): return bus.dwell_remaining > 0.0 and bus.last_stop.kind == "bus_stop")
+	_check(seconds < 60.0, "The bus of the new town serves a stop after %d s" % seconds)
+	var terminal = _world._features.filter(func(feature): return feature.kind == "bus_terminal")[0]
+	var found := {}
+	for point in _world._roads.paths[terminal.road]:
+		for side in range(0, 360, 15):
+			var spot: Dictionary = _world._traffic.place(point + Vector2.from_angle(deg_to_rad(side)) * 13.0, 60.0, bus)
+			if not spot.is_empty() and spot.road == terminal.road and _world._traffic.terminal_for(spot.road, spot.direction) == terminal: found = spot
+	_check(not found.is_empty(), "The street of the terminal has room for a bus on its way there")
+	if found.is_empty(): return
+	bus.road = found.road
+	bus.offset = found.offset
+	bus.direction = found.direction
+	bus.dwell_remaining = 0.0
+	_world._traffic.adopt_network()
+	seconds = _drive_until(func(): return bus.dwell_remaining > 0.0 and bus.turn.get("terminal", false) and bus.turn.served)
+	_check(seconds < 60.0, "The bus of the new town serves the terminal after %d s" % seconds)
+
+
+func _drive_until(done: Callable) -> float:
+	var seconds := 0.0
+	while seconds < 60.0 and not done.call():
+		_world._traffic.step(1.0 / 30.0)
+		seconds += 1.0 / 30.0
+	return seconds
+
+
+func _finished_world_faults(kind: String) -> Array[String]:
+	var faults := WorldPresets.Checklist.missing(_world, kind)
+	# One road network and one railway, without a dead end but the bus terminal's.
+	var network = _world._roads.network
+	var links := {}
+	for id in network.nodes.size():
+		for port in network.nodes[id].ports: links.get_or_add(port.edge, []).append(id)
+	var known := {0: true}
+	var queue := [0]
+	while not queue.is_empty():
+		for port in network.nodes[queue.pop_back()].ports:
+			for other in links[port.edge]:
+				if not known.has(other):
+					known[other] = true
+					queue.append(other)
+	if known.size() != network.nodes.size(): faults.append("roads in pieces")
+	var ends: int = network.nodes.filter(func(node): return node.ports.size() == 1).size()
+	if ends != (1 if kind == "town" else 0): faults.append("%d road ends" % ends)
+	if _world._switches.size() != _world._tracks.size() - 1: faults.append("railway in pieces")
+	# Buildings stay clear of each other, the water and the roads by the rules of the game.
+	var boxes: Array = []
+	for feature in _world._features:
+		if feature.is_house() or feature.kind in ["garden", "playground"]:
+			_world._feature_original = feature
+			if not BuildingAids.house_placement_valid(_world, feature, false, feature.kind in ["garden", "playground"]): faults.append("%s does not fit" % feature.kind)
+			_world._feature_original = null
+			boxes.append([feature, feature.placement_footprint()])
+		elif feature.kind in ["fuel", "parking", "warehouse", "bus_terminal", "depot"]: boxes.append([feature, feature.BOUNDS])
+	for station in _world._stations: boxes.append([station, station.bounds_rect()])
+	for i in boxes.size():
+		if _world._streams.footprint_wet(boxes[i][0], boxes[i][1]): faults.append("a building in the water")
+		for j in i:
+			if BuildingAids._obbs_overlap(BuildingAids._rect_obb(boxes[i][0].global_transform, boxes[i][1]), BuildingAids._rect_obb(boxes[j][0].global_transform, boxes[j][1])): faults.append("two buildings overlap")
+	# Everybody on the ground, every house, every stop and the pier join the footpaths of the playground.
+	var walks = _world._walkways
+	var playground = _world._features.filter(func(feature): return feature.kind == "playground")[0]
+	var middle: Array[int] = walks.components_near(BuildingAids._gate(playground), 30.0)
+	var joined := func(at: Vector2, reach: float) -> bool: return walks.components_near(at, reach).any(func(part): return part in middle)
+	for item in _world._cargo:
+		if item.get_parent() == _world._cargo_layer and not item.character_kind.is_empty() and not joined.call(item.global_position, 48.0): faults.append("%s without a way at %s" % [item.character_kind, item.global_position.round()])
+	for feature in _world._features:
+		if feature.is_house() and not joined.call(feature.to_global(Vector2(0, 45)), 48.0): faults.append("%s without a way at %s" % [feature.kind, feature.position.round()])
+		if feature.kind == "garden" and not joined.call(BuildingAids._gate(feature), 30.0): faults.append("garden without a way")
+	# The second halt of the town lies in the country beyond the railway, one gets there by train.
+	var hubs: Array = _world._stations.slice(0, 1 if kind == "town" else 2) + _world._features.filter(func(feature): return feature.kind in ["bus_stop", "bus_terminal", "pier"])
+	for hub in hubs:
+		if not joined.call(_world._walks._hub_point(hub), _world._walks._hub_reach(hub)): faults.append("a stop, station or pier without a way at %s" % hub.position.round())
+	return faults
+
+
+## The three choices beside the empty meadow and the random country: question, one step of Undo and Redo, view.
+func _finished_world_menu() -> void:
+	for action in Main.Toolbar.PRESET_ACTIONS:
+		var kind: String = Main.Toolbar.PRESET_ACTIONS[action]
+		await _fresh()
+		_stroke([Vector2(200, 350), Vector2(1100, 350)])
+		var original := Main.HistoryState.capture(_world)
+		_control_tap(Action.WORLD, true)
+		await process_frame
+		_control_tap(action, true)
+		await process_frame
+		_check(not quit_on_go_back, "Android Back belongs to the open question")
+		_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+		_check(not quit_on_go_back and not _world._toolbar.reset_pending and _world._tracks.size() == 1, "Android Back closes the question and keeps the world")
+		await process_frame
+		_check(quit_on_go_back, "The next Back leaves the game as before")
+		_control_tap(Action.WORLD, true)
+		await process_frame
+		_control_tap(action, true)
+		_check(_world._toolbar.reset_pending and _world._tracks.size() == 1 and _world._toolbar._reset_message.text.begins_with(Main.Toolbar.PRESET_QUESTIONS[kind]), "%s asks before replacing the world" % kind)
+		_control_tap(Action.CONFIRM_RESET)
+		_check(_world._toolbar._building_picture.is_visible_in_tree() and not _world._toolbar._buttons[Action.CONFIRM_RESET].is_visible_in_tree() and _world._tracks.size() == 1, "The picture of %s is painted before it is built" % kind)
+		for i in 2: await process_frame
+		_check(not _world._toolbar.reset_pending and _finished_world_faults(kind).is_empty() and _world._tool == Action.HAND, "%s stands finished after one confirmation" % kind)
+		_check(_world._crash_reports.generation_preset == kind and _world._crash_reports.generation_seed >= 0, "Crash reports know the seed and the kind of a finished world")
+		var middle: Vector2 = _world.get_canvas_transform() * WorldPresets.LAYOUTS[kind].plan(_world._crash_reports.generation_seed).view.get_center()
+		_check(_world._toolbar.safe_view_rect().has_point(middle) and _world._camera.zoom.x >= Main.PRESET_MIN_ZOOM, "%s opens on its middle between the controls" % kind)
+		var finished := Main.HistoryState.capture(_world)
+		_world._undo_last_track()
+		_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(original), "One undo brings the world before %s back" % kind)
+		_world._redo_last_action()
+		_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(finished) and _finished_world_faults(kind).is_empty(), "Redo builds the same %s again" % kind)
+	for size in [Vector2i(320, 640), Vector2i(640, 320), Vector2i(1280, 800), Vector2i(800, 1280)]:
+		root.size = size
+		await process_frame
+		await process_frame
+		_control_tap(Action.WORLD, true)
+		await process_frame
+		var panel: Rect2 = _world._toolbar._group_panels[Action.WORLD].get_global_rect()
+		_check(Main.Toolbar.WORLD_SECTIONS[0][1].all(func(action): return panel.encloses(_world._toolbar._buttons[action].get_global_rect())) and Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel), "All five new worlds are in reach on a %s screen" % size)
+		for action in Main.Toolbar.PRESET_ACTIONS:
+			if not _world._toolbar.group_menu_open(Action.WORLD): _control_tap(Action.WORLD, true)
+			await process_frame
+			_control_tap(action, true)
+			_check(_world._toolbar.reset_pending and _world._preset_pending == Main.Toolbar.PRESET_ACTIONS[action], "A tap reaches %s on a %s screen" % [Main.Toolbar.PRESET_ACTIONS[action], size])
+			_world._toolbar.cancel_reset()
+		_world._toolbar.close_menus()
+	await _preset_restore_checks()
+	root.size = Vector2i(1280, 720)
+
+
+## From a populated world: a preset that even the fallback cannot build leaves the old world exactly
+## as it was (no history record, no generation change, no leftover nodes) with a calm notice; the
+## normal path lands a whole town and one Undo brings the populated world back; a replace that is
+## cancelled or replaced during its waiting frames does nothing.
+func _preset_restore_checks() -> void:
+	await _fresh()
+	_stroke([Vector2(200, 350), Vector2(1100, 350)])
+	_world._set_season("winter")
+	_world._set_day_phase("evening")
+	_world._camera.position = Vector2(123, 456)
+	_world._camera.zoom = Vector2.ONE * 0.8
+	var original := Main.HistoryState.capture(_world)
+	var generation: int = _world.world_state.generation
+	var depth: int = _world._history.size()
+	var node_count: int = WorldPresets._nodes(_world).size()
+	var lamps: int = WorldPresets.Checklist.REQUIRED["town"]["lamps"]
+	WorldPresets.Checklist.REQUIRED["town"]["lamps"] = 9999
+	_world._reset_world(true, "town")
+	WorldPresets.Checklist.REQUIRED["town"]["lamps"] = lamps
+	for i in 3: await process_frame
+	_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(original), "A preset that cannot be built leaves the old world as it was")
+	_check(_world.world_state.generation == generation and _world._history.size() == depth, "The refused preset leaves no history record and no generation change")
+	_check(WorldPresets._nodes(_world).size() == node_count, "The refused preset leaves no nodes behind")
+	_check(_world._toolbar._play_notice.text == "Nový svět se nepovedlo postavit. Tvůj svět zůstal, jak byl.", "The refused preset shows the calm notice")
+	_world._reset_world(true, "town")
+	var town_faults := _finished_world_faults("town")
+	_check(WorldPresets.Checklist.missing(_world, "town").is_empty() and town_faults.is_empty(), "A complete town stands after a reset from the populated world: missing %s, faults %s" % [str(WorldPresets.Checklist.missing(_world, "town")), str(town_faults)])
+	_world._undo_last_track()
+	_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(original), "One Undo brings the populated world back exactly")
+	_world._request_world_reset(false, "town")
+	_world._replace_world()
+	_world._toolbar.cancel_reset()
+	for i in 3: await process_frame
+	_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(original), "A replace cancelled during its waiting frames keeps the world")
+	_world._request_world_reset(false, "town")
+	_world._replace_world()
+	_world._preset_pending = "village"
+	for i in 3: await process_frame
+	_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(original), "A replace replaced during its waiting frames does nothing")
 
 
 func _lake_building() -> void:
@@ -2128,6 +2365,54 @@ func _fingerprint_availability() -> void:
 	_check(walks._walkers.has(tripper) and int(walks._fail_count.get(tid, 0)) == 0, "Freeing a spot on a full station platform wakes the backed-off trip figure at once")
 
 
+## What yard fences do to the footpaths is kept between searches: every edit that
+## changes it must show in the next one.
+func _fences_follow_edits() -> void:
+	await _fresh()
+	_world._walks.set_process(false)
+	_tool(Action.GARDEN)
+	_stroke([Vector2(600, 350)])
+	var yard = _world._features[0]
+	var across := PackedVector2Array([Vector2(200, 350), Vector2(1000, 350)])
+	_world._walkways.paths.append(across)
+	_world._walkways.paths.append(PackedVector2Array([Vector2(600, 700), Vector2(600, 400)]))
+	_world._walkways.refresh()
+	var joined := func(a: Vector2, b: Vector2) -> bool:
+		var kept: Dictionary = _world._walks._fences()
+		var fresh := Main.FigureWalks.new()
+		fresh.world = _world
+		var rebuilt: Dictionary = fresh._fences()
+		_check(kept.blocked == rebuilt.blocked and kept.areas == rebuilt.areas, "The kept fence areas match the world as it stands")
+		fresh.free()
+		return kept.areas[_world._walkways.nearest_node(a, 20.0)] == kept.areas[_world._walkways.nearest_node(b, 20.0)]
+	var west := Vector2(200, 350)
+	var east := Vector2(1000, 350)
+	var south := Vector2(600, 700)
+	var inside := Vector2(600, 400)
+	_check(not joined.call(west, east) and joined.call(south, inside), "A garden fence cuts the footpath across it, not the one through its gate")
+	yard.rotation = PI / 2
+	_check(not joined.call(south, inside), "Turning the garden puts its fence across the footpath to the old gate")
+	yard.rotation = 0.0
+	yard.position.y += 900.0
+	_check(joined.call(west, east), "Moving the garden away frees the footpath")
+	yard.position.y -= 900.0
+	_check(not joined.call(west, east), "Moving it back cuts the footpath again")
+	_world._walkways.paths.append(PackedVector2Array([Vector2(210, 350), Vector2(210, 750), Vector2(990, 750), Vector2(990, 350)]))
+	_world._walkways.refresh()
+	_check(joined.call(west, east), "A new footpath around the garden joins both sides")
+	_world._walkways.paths.pop_back()
+	_world._walkways.refresh()
+	_check(not joined.call(west, east), "Without it the sides are apart again")
+	_world._undo_last_track()
+	_check(yard not in _world._features, "Undo takes the garden away")
+	if _world._walkways.paths.is_empty(): _world._walkways.replace([across])
+	_check(joined.call(west, east), "Without the garden the footpath is whole")
+	_world._redo_last_action()
+	_check(_world._features.size() == 1, "Redo puts the garden back")
+	if _world._walkways.paths.is_empty(): _world._walkways.replace([across])
+	_check(not joined.call(west, east), "The garden put back cuts the footpath again")
+
+
 ## Non-vacuous I2 regression: a nested planning call for figure B (different
 ## parent, reach and obstacle exclusion) inside figure A's active session
 ## keeps figure A's approach cache isolated and yields exact results for both.
@@ -2669,7 +2954,7 @@ func _yard_entrance_walks() -> void:
 	_world._walkways.refresh()
 	var looper = _walker_at(Vector2(600, 700))
 	var tree_pt: Vector2 = looped.to_global(looped.Art.project(looped.Art.slot_pose("tree_b")))
-	var found: PackedVector2Array = _world._walkways.route(looper.global_position, tree_pt, 240.0, 150.0, Callable(), Callable(_world._walks, "_segment_fence_clear"), Callable(_world._walks, "_goal_link_clear").bind(tree_pt, looper, {}, looped))
+	var found: PackedVector2Array = _world._walkways.route(looper.global_position, tree_pt, 240.0, 150.0, Callable(), Callable(_world._walks, "_goal_link_clear").bind(tree_pt, looper, {}, looped), _world._walks._fences())
 	_check(not found.is_empty(), "The search falls back to a farther reachable goal node in the same component")
 	var found_samples: Array = Array(found)
 	found_samples.append(tree_pt)

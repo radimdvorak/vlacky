@@ -19,6 +19,9 @@ const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const AnimalPrewarm := preload("res://experiments/view3d/animal_prewarm.gd")
 const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
+const WorldPresets := preload("res://scripts/world_presets/world_presets.gd")
+## The finished worlds as benchmark fixtures (seed 1, see fixtures.gd).
+const PRESET_FIXTURES := ["village", "town", "waterside"]
 
 @onready var root: Window = get_tree().root
 var profile := "original"
@@ -426,6 +429,7 @@ func _run_inner() -> Dictionary:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		Engine.max_fps = 0
 	if prepare_cases: return await _run_prepare()
+	if profile_label == "preset_build": return await _run_preset_build()
 	if forest_hlod_prepare_cases: return await _run_forest_hlod_prepare()
 	var initial_snapshot := supplied_world
 	if stream_boat_cases and initial_snapshot.is_empty():
@@ -440,7 +444,9 @@ func _run_inner() -> Dictionary:
 	var saved_bounds: Rect2 = pilot.view.bounds
 	var railway_bounds: Rect2 = pilot.world._scene_bounds(false)
 	var gameplay_stats := {}
-	if gameplay_cases and not stream_boat_cases:
+	# A preset fixture is a finished world as it stands: the gameplay extras (parking lots, a depot
+	# shed spur) belong to the generated fixtures and would pollute the settlement.
+	if gameplay_cases and not stream_boat_cases and fixture not in PRESET_FIXTURES:
 		gameplay_stats = preload("res://experiments/view3d/gameplay_fixture.gd").populate(pilot.world)
 		if rocks_cases: gameplay_stats.merge(preload("res://experiments/view3d/rock_fixture.gd").populate(pilot.world))
 		if christmas_cases: gameplay_stats.merge(preload("res://experiments/view3d/christmas_fixture.gd").populate(pilot.world))
@@ -461,8 +467,8 @@ func _run_inner() -> Dictionary:
 			if snapshot.lakes.is_empty(): snapshot.lakes.append(lake_data)
 			else: snapshot.lakes[0] = lake_data
 	var fixture_stats := {"world_size": [2496, 1728] if fixture != "demo" else [1280, 820], "landscape_cells": snapshot.landscape.size(), "roads": snapshot.roads.size(), "houses": pilot.view.scenery.house_count, "trees": pilot.view.scenery.tree_count, "snapshot_sha256": JSON.stringify(snapshot).sha256_text()}
-	if not supplied_world.is_empty():
-		fixture_stats["supplied_world"] = true
+	if not supplied_world.is_empty() or fixture in PRESET_FIXTURES:
+		if not supplied_world.is_empty(): fixture_stats["supplied_world"] = true
 		fixture_stats.world_size = [roundi(saved_bounds.size.x), roundi(saved_bounds.size.y)]
 	fixture_stats["shadow_compatibility"] = pilot.view.shadow_compatibility
 	fixture_stats["static_nodes"] = pilot.view.static_root.get_child_count()
@@ -771,6 +777,24 @@ func _run_inner() -> Dictionary:
 			["stern_bridge_2d", 0, "train", "", {"guard": true, "focus": StreamBoatFixture.BRIDGE_FOCUS, "zoom": 1.35, "seconds": 5.5, "follow_boat": StreamBoatFixture.STERN_BOAT_INDEX}],
 			["stern_bridge", 2, "boat", "", {"guard": true, "seconds": 5.5, "follow_boat": StreamBoatFixture.STERN_BOAT_INDEX}],
 		]
+	elif gameplay_cases and fixture in PRESET_FIXTURES:
+		# The finished world as a child sees it: the 2D map, the whole settlement from above, a near
+		# view of its middle, the train cab and the car cab. Every case runs the live traffic and
+		# fails when the cars or the train did not move (the distance check below).
+		var center: Vector2 = saved_bounds.get_center()
+		var overview_distance: float = maxf(saved_bounds.size.x, saved_bounds.size.y) * Experiment.View.SCALE * 0.48
+		cases = [
+			["map", 0, "train", "", {"guard": true}],
+			["overview", 1, "train", "", {"guard": true, "focus": center, "distance": overview_distance}],
+			["near", 1, "train", "", {"guard": true, "focus": center, "distance": 14.0}],
+			["cab", 2, "train", "", {"guard": true}],
+			["driver", 2, "car", "", {"guard": true}],
+		]
+		if hitch_gameplay_cases:
+			cases = cases.filter(func(entry): return entry[0] in hitch_gameplay_views)
+			for entry in cases: entry[4]["seconds"] = hitch_seconds
+			if hitch_traffic_paused:
+				for entry in cases: entry[4]["paused"] = true
 	elif gameplay_cases:
 		cases = [
 			["map", 0, "train", "", {"guard": true}],
@@ -3891,6 +3915,42 @@ func _build_entry(label: String, view, wall_ms: float, extra := {}) -> Dictionar
 	return entry
 
 
+## Creation time of the finished worlds on the device: for the fixture kind and seeds 1 to 3, the
+## milliseconds of `WorldPresets.build` on an empty world (exactly the menu's reset path) and the
+## longest frame around it. One short BENCH_3D line per seed; the fixture selects the kind, so the
+## lead runs this profile once per fixture.
+func _run_preset_build() -> Dictionary:
+	if fixture not in PRESET_FIXTURES:
+		push_error("preset_build needs a preset fixture (village, town or waterside), not " + fixture)
+		return {}
+	var experiment = await spawn({}, true)
+	if experiment == null: return {}
+	var world = experiment.world
+	var tracker := FrameMax.new()
+	add_child(tracker)
+	world.set_simulation_paused(true)
+	var results: Array = []
+	for seed_value in [1, 2, 3]:
+		world._reset_world()
+		var empty: Dictionary = world._capture_history_state()
+		for i in 3: await get_tree().process_frame
+		tracker.reset()
+		var started := Time.get_ticks_usec()
+		var built = WorldPresets.build(world, fixture, seed_value, empty)
+		var build_ms := (Time.get_ticks_usec() - started) / 1000.0
+		for i in 3: await get_tree().process_frame
+		var figures := 0
+		for item in world._cargo:
+			if is_instance_valid(item) and "character_kind" in item and not item.character_kind.is_empty(): figures += 1
+		var entry := {"mode": "%s_%d" % [fixture, seed_value], "profile": "preset_build", "fixture": fixture, "preset_kind": fixture, "seed": seed_value, "build_ms": snappedf(build_ms, 0.1), "frame_max_ms": snappedf(tracker.max_ms, 0.1), "variant": built.plan.variant, "failed": built.failed.size(), "trains": world._trains.size(), "cars": world._cars.size(), "figures": figures}
+		print("BENCH_PRESET_BUILD ", JSON.stringify(entry))
+		print("BENCH_3D ", JSON.stringify(entry))
+		results.append(entry)
+	tracker.queue_free()
+	await dispose(experiment)
+	return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "profile": "preset_build", "clock": clock, "fixture": fixture, "fixture_stats": {"preset_kind": fixture, "seeds": [1, 2, 3]}, "cases": results.size(), "method_revision": "preset-build-v1", "method": "WorldPresets.build on an empty world for seeds 1 to 3 of the fixture kind; build milliseconds and the longest frame around the build", "results": results}
+
+
 func _run_prepare() -> Dictionary:
 	var results: Array = []
 	var started := Time.get_ticks_usec()
@@ -4239,6 +4299,18 @@ class WakeHider extends Node:
 		for model in view._boats.values():
 			var wake = model.get_meta("wake", null)
 			if wake != null: wake.visible = false
+
+
+## The longest frame delta since `reset`, for the preset_build profile: a synchronous build inside
+## one frame shows up in the next frame's delta.
+class FrameMax extends Node:
+	var active := false
+	var max_ms := 0.0
+	func reset() -> void:
+		active = true
+		max_ms = 0.0
+	func _process(delta: float) -> void:
+		if active: max_ms = maxf(max_ms, delta * 1000.0)
 
 
 ## Follows the real boat with the presentation chase camera after the normal

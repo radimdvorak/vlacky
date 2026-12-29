@@ -5,6 +5,14 @@ extends RefCounted
 ## ("bus1", "trip2", "boat0"), paired journeys ("bus1>garden", "car>bus1") and compact
 ## crowd variants ("...|c") that stack paired icons vertically.
 const StationFlags := preload("res://scripts/station_flags.gd")
+const BatchCanvas := preload("res://scripts/batch_canvas.gd")
+
+## Triangles of one bubble per [wish_spec, fade, with_dots], recorded once without a
+## transform. The picture reads only the spec (a kind string, never localized text),
+## the fade and the static pennant colours: no time, season or language reaches it.
+## Bounded like the figure cache; past the limit it starts again.
+static var _bubble_triangles := {}
+const BUBBLE_CACHE_LIMIT := 256
 
 const CLOUD := Color("fff8e9")
 const EDGE := Color("a38165")
@@ -16,6 +24,31 @@ const SHADE := Color(0.32, 0.22, 0.12, 0.15)
 ## ends with "|c") centred horizontally over `canvas` origin (0, 0), with two
 ## small thought dots rising directly above the head crown.
 static func draw_bubble(canvas, wish_spec: String, fade := 1.0, with_dots := true) -> void:
+	if wish_spec.is_empty(): return
+	if canvas is BatchCanvas:
+		# The bubble is pure polygons, circles and lines (no text, no textures), so
+		# it records completely; replay it under the caller's transform instead of
+		# tessellating the cloud outline and every icon on every redraw.
+		canvas.append_recorded(bubble_triangles(wish_spec, fade, with_dots))
+		return
+	_paint_bubble(canvas, wish_spec, fade, with_dots)
+
+
+## The recorded triangles of one bubble, without a transform; BatchCanvas callers
+## replay them under their own transform.
+static func bubble_triangles(wish_spec: String, fade := 1.0, with_dots := true) -> Array:
+	var key := [wish_spec, fade, with_dots]
+	var triangles = _bubble_triangles.get(key)
+	if triangles == null:
+		if _bubble_triangles.size() >= BUBBLE_CACHE_LIMIT: _bubble_triangles.clear()
+		var recorder := BatchCanvas.new(null)
+		_paint_bubble(recorder, wish_spec, fade, with_dots)
+		triangles = recorder.recorded()
+		_bubble_triangles[key] = triangles
+	return triangles
+
+
+static func _paint_bubble(canvas, wish_spec: String, fade := 1.0, with_dots := true) -> void:
 	if wish_spec.is_empty(): return
 	var compact := wish_spec.ends_with("|c")
 	var side := -1.0 if wish_spec.ends_with("|l") else (1.0 if wish_spec.ends_with("|r") else 0.0)

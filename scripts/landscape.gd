@@ -249,19 +249,18 @@ func _build_clearance_index() -> void:
 		if feature.is_house(): _areas.append({"inverse": feature.global_transform.affine_inverse(), "bounds": feature.HouseArt.bounds(feature.kind)})
 
 
-## Conservative broad phase for `near_rail` over a rectangle: false means no
-## sample point inside `rect` can be near a rail at `clearance` (segments are
-## registered in every bucket their grown bounds touch, and a point's own
-## bucket is among the rectangle's cells), so per-point queries there would
-## all answer false. True is only a maybe; `near_rail` still decides.
-func rail_near_rect(rect: Rect2, clearance: float) -> bool:
+## Whether a rail comes within `clearance` of the segment `a`-`b` (with a little to
+## spare): false means `near_rail` answers false at every point of it.
+func rail_near_segment(a: Vector2, b: Vector2, clearance: float) -> bool:
 	if clearance > INDEX_MARGIN: return true
 	if _index_dirty: _build_clearance_index()
-	var low := Vector2i((rect.position / BUCKET).floor())
-	var high := Vector2i((rect.end / BUCKET).floor())
+	var low := Vector2i((a.min(b) / BUCKET).floor())
+	var high := Vector2i((a.max(b) / BUCKET).floor())
 	for y in range(low.y, high.y + 1):
 		for x in range(low.x, high.x + 1):
-			if _rail_buckets.has(Vector2i(x, y)): return true
+			for id in _rail_buckets.get(Vector2i(x, y), PackedInt32Array()):
+				var ends := Geometry2D.get_closest_points_between_segments(a, b, _segments[id], _segments[id + 1])
+				if ends[0].distance_to(ends[1]) <= clearance + 0.5: return true
 	return false
 
 

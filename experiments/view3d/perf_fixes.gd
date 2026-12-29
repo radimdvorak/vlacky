@@ -2,7 +2,7 @@ extends RefCounted
 ## Benchmark-only switches of the rendering performance fixes, so one APK
 ## measures before and after. Production always runs with every fix on.
 ##   O1  2D figures skip their drawing while the 3D view culls the 2D world
-##   O2  catalogue looks draw from a cached recipe (CharacterArt)
+##   O2  figure portraits draw from the shared recorded-triangle cache (CharacterArt)
 ##   B1A playground 2D drawing is skipped while culled
 ##   B1B boat 2D drawing is skipped while culled
 ##   B1C rail crossing 2D drawing is skipped while culled

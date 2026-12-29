@@ -66,6 +66,47 @@ tools/experiment-3d-android.ps1 -Fixture regular -Profile drive_wash -Device <id
 
 `BENCH_3D` and `BENCH_FIELD` are as in `drive_lift`; `wash_ms`, `foam_ms` and `mud_ms` are the mean, the P95 and the longest step of `car_wash.gd`, `wash_foam.gd` and `vehicle_mud.gd`. For the `cold` case, `BENCH_FIELD` also reports `first_mud_ms` and `first_foam_ms` (the longest frame of each moment). The files `drive_wash-hitch-NN_<case>.json` have the `parts` (`cruise`, `stand`, `after`), the `moments` (`mud` in `cold`, `roof`, `foam`, `glint`, `away`) and the `slow` frames. The cost of the foam itself is the difference between `wash` and `clean` in the part `stand`.
 
+### The finished worlds: `village`, `town`, `waterside` fixtures
+
+The three menu worlds are benchmark fixtures of their own names, built by the game's own
+`WorldPresets.build` with seed 1 (`experiments/view3d/fixtures.gd`); trains are started and cars sent
+off as in the larger fixture, so every view runs live traffic. Three profiles measure them, all in
+one APK:
+
+- `gameplay` (the present profile, on a preset fixture): the 2D map, the whole settlement from
+  above (`overview`), a near view of its middle, the train cab and the car cab, 18 s each. The
+  gameplay extras of the generated fixtures (parking lots, depot) are skipped on preset fixtures;
+  the case set above replaces them. The P95 limit is 40 ms on the Tab A7. Every case reports
+  `car_distance_world` and `train_distance_world` in `BENCH_3D` and the run fails when either is
+  under 1, so a world whose traffic stood still cannot pass silently.
+- `drive_preset`: a car driven by hand from behind the car through the settlement for about 60 s
+  along a fixed route of about 10,000 px over the road lanes through several junctions
+  (`experiments/view3d/drive_tracks_bench.gd`, `_preset_route`), under live traffic; one case per
+  kind. `BENCH_3D` carries the driven distance and the traffic and train distances, `BENCH_FIELD`
+  the route points and junctions, and the case's hitch file the frames and slow frames.
+- `preset_build`: the creation time on the device. For seeds 1 to 3 of the fixture's kind it logs
+  `BENCH_PRESET_BUILD` and `BENCH_3D` lines with `build_ms` (the milliseconds of
+  `WorldPresets.build` on an empty world, the menu's reset path), `frame_max_ms` (the longest frame
+  around the build), the variant and the refused-part count.
+
+Build once (the first run builds the benchmark APK), then repeat with `-Apk` and `-ReuseInstalled`:
+
+```powershell
+# 1) build the APK and measure the first world (~5 min including the build)
+tools/experiment-3d-android.ps1 -Fixture village -Profile gameplay -Device <id> -KeepInstalled -NoScreenshots
+# 2) the rest on the same APK, per kind (village, town, waterside): about 3 min gameplay,
+#    3 min drive_preset and 1 min preset_build each
+tools/experiment-3d-android.ps1 -Fixture <kind> -Profile gameplay -Device <id> -KeepInstalled -NoScreenshots -Apk <view3d.apk from step 1> -ReuseInstalled
+tools/experiment-3d-android.ps1 -Fixture <kind> -Profile drive_preset -Device <id> -KeepInstalled -NoScreenshots -Apk <view3d.apk from step 1> -ReuseInstalled
+tools/experiment-3d-android.ps1 -Fixture <kind> -Profile preset_build -Device <id> -KeepInstalled -NoScreenshots -Apk <view3d.apk from step 1> -ReuseInstalled
+```
+
+All three worlds together take at most about 15 minutes on the device (about 21 minutes with the
+one-time build). On the PC the same profiles run in a real window:
+`tools/experiment-3d.ps1 -Fixture town -Gameplay -Benchmark` for the gameplay views, and
+`godot --path . --script res://experiments/view3d/benchmark.gd -- --fixture=town --preset-build` or
+`-- --fixture=town --drive-preset` for the other two (no `--headless`).
+
 ## Family Link and the package
 
 - Keep the benchmark `cz.vlacky.hra.benchmark` installed and update it over the existing installation. Repeated fresh installs may trigger Family Link notifications.

@@ -13,6 +13,7 @@ var dsn := ""
 var panel: CanvasLayer
 var actions: Array[Dictionary] = []
 var generation_seed := -1
+var generation_preset := ""
 var _timer: Timer
 var _last_camera_sample := -1000
 
@@ -131,7 +132,7 @@ func sample() -> void:
 		"tracks": state.tracks.size(), "trains": state.trains.size(), "cars": state.road_cars.size(),
 		"features": state.features.size(), "terrain_cells": world._landscape.cells.size(),
 		"season": state.season, "weather": state.weather, "evening": state.evening,
-		"paused": state.paused, "generation_seed_this_session": generation_seed,
+		"paused": state.paused, "generation_seed_this_session": generation_seed, "generation_preset": generation_preset,
 		"memory_static_bytes": Performance.get_monitor(Performance.MEMORY_STATIC),
 		"video_memory_bytes": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED),
 		"nodes": Performance.get_monitor(Performance.OBJECT_NODE_COUNT),

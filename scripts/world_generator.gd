@@ -5,15 +5,20 @@ const SIZE := Vector2i(128, 96)
 const CLEARING := 550.0
 
 
-static func generate(seed_value: int) -> Dictionary:
+## The finished settlements (world_presets) reuse this country: `options.side` puts the lakes on one side (-1 up,
+## 1 down), `options.water` ({"lakes", "stream"}) replaces the water and `options.forest` is the noise level where a
+## forest begins (higher = smaller forests). Without options the result stays the same for a seed.
+static func generate(seed_value: int, options := {}) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var noise := FastNoiseLite.new()
 	noise.seed = rng.randi_range(0, 2147483646)
 	noise.frequency = 0.002
 	noise.fractal_octaves = 2
+	var forest_from: float = options.get("forest", 0.08)
 	var cells: Dictionary = {}
 	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	if options.has("side"): side = options.side
 	var lake_count := rng.randi_range(1, 2)
 	var lakes: Array = []
 	var centers: Array[Vector2] = []
@@ -41,13 +46,21 @@ static func generate(seed_value: int) -> Dictionary:
 			var t := float(i) / steps
 			stream.append(a.lerp(b, t) + Vector2(0, sin(t * PI) * sin(t * TAU * 1.5 + phase) * 150))
 	stream.append(anchors[-1])
+	if not options.get("water", {}).is_empty():
+		lakes = options.water.lakes
+		stream = options.water.stream
 	var streams: Array = [stream]
+	var shores := Rect2(stream[0], Vector2.ZERO)
+	for line in lakes + streams:
+		for point in line: shores = shores.expand(point)
+	shores = shores.grow(100)
 	for y in range(-SIZE.y / 2, SIZE.y / 2):
 		for x in range(-SIZE.x / 2, SIZE.x / 2):
 			var cell := Vector2i(x, y)
 			var point := (Vector2(cell) + Vector2.ONE * 0.5) * Landscape.CELL
-			if point.length() < CLEARING or _wet(point, lakes, stream, 70): continue
-			if noise.get_noise_2dv(point) > 0.08: cells[cell] = "forest"
+			# The water is the slow question, so it comes last and only for land near it.
+			if point.length() < CLEARING or noise.get_noise_2dv(point) <= forest_from: continue
+			if not (shores.has_point(point) and _wet(point, lakes, stream, 70)): cells[cell] = "forest"
 	# Fields are coherent rectangular parcels in open country, with grass lanes.
 	var fields := 0
 	for attempt in 350:
@@ -61,7 +74,7 @@ static func generate(seed_value: int) -> Dictionary:
 			for x in range(origin.x - 1, origin.x + extent.x + 1):
 				var cell := Vector2i(x, y)
 				var point := (Vector2(cell) + Vector2.ONE * 0.5) * Landscape.CELL
-				if cells.get(cell) == "field" or point.length() < CLEARING or _wet(point, lakes, stream, 90): clear = false
+				if cells.get(cell) == "field" or point.length() < CLEARING or shores.has_point(point) and _wet(point, lakes, stream, 90): clear = false
 				if x >= origin.x and x < origin.x + extent.x and y >= origin.y and y < origin.y + extent.y: parcel.append(cell)
 		if not clear: continue
 		for y in range(origin.y - 1, origin.y + extent.y + 1):

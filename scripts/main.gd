@@ -59,6 +59,7 @@ const AudioSettings := preload("res://scripts/audio_settings.gd")
 const AudioSettingsPanel := preload("res://scripts/audio_settings_panel.gd")
 const SkySettingsPanel := preload("res://scripts/sky_settings_panel.gd")
 const WorldGenerator := preload("res://scripts/world_generator.gd")
+const WorldPresets := preload("res://scripts/world_presets/world_presets.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 const SkyState := preload("res://scripts/astronomy/sky_state.gd")
@@ -248,6 +249,10 @@ var _streams_before: Array = []
 var _lakes_before: Array = []
 var _pools_before: Array = []
 var _generate_pending := false
+var _preset_pending := ""
+## Android Back belongs to the question about a new world, and what it did before.
+var _back_held := false
+var _back_quits := true
 var _stream_last := Vector2.ZERO
 var _stream_overflow := false
 const Appearance := preload("res://scripts/appearance.gd")
@@ -467,6 +472,7 @@ const TAP_RADIUS := 60.0         # jak blĂ­zko vozu musĂ­ ĹĄuknutĂ­ bĂ�
 const MOUSE_POINTER := -2
 const WHEEL_STEP := 80.0
 const MIN_ZOOM := 0.4
+const PRESET_MIN_ZOOM := 0.55
 const MAX_ZOOM := 2.5
 const WHEEL_ZOOM_FACTOR := 1.12
 const MIN_PINCH_SPAN := 20.0
@@ -831,7 +837,9 @@ func _ready() -> void:
 	_appearance.changed.connect(_apply_appearance)
 	_toolbar.reset_requested.connect(_request_world_reset)
 	_toolbar.generate_requested.connect(func(): _request_world_reset(true))
-	_toolbar.reset_confirmed.connect(func(): _reset_world(_generate_pending))
+	_toolbar.preset_requested.connect(func(kind): _request_world_reset(true, kind))
+	_toolbar.reset_confirmed.connect(_replace_world)
+	_toolbar.reset_pending_changed.connect(_sync_back_button, CONNECT_DEFERRED)
 	_toolbar.zoom_requested.connect(_zoom_from_control)
 	_toolbar.zoom_reset_requested.connect(func(): _zoom_from_control(1.0))
 	_toolbar.cinema_requested.connect(_start_cinema)
@@ -7257,6 +7265,16 @@ func _return_to_railway() -> void:
 	_request_save(false)
 
 
+## Shows `area` in the part of the screen no control covers, but never so small that houses lose their detail: a
+## narrow phone then sees the middle of the area only.
+func _frame_view(area: Rect2) -> void:
+	var view := _toolbar.safe_view_rect()
+	var fit := minf(view.size.x / area.size.x, view.size.y / area.size.y)
+	_camera.zoom = Vector2.ONE * clampf(fit, PRESET_MIN_ZOOM, 1.0)
+	_camera.position = area.get_center() - view.get_center() / _camera.zoom.x
+	_camera.force_update_scroll()
+
+
 ## World-space box around everything the child has built, with room for its width.
 ## Home and idle Cinema frame the layout. A detached car can be arbitrarily
 ## far away, but remains a useful target when there is nothing else to show.
@@ -7326,6 +7344,9 @@ func _scene_bounds(include_nature := true, frame_layout := false) -> Rect2:
 # --- Běh na pozadí a nový svět ------------------------------------------------
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _toolbar != null and _toolbar.reset_pending:
+		_cancel_interaction()
+		_toolbar.cancel_reset()
 	if what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 		_in_background = false
 		_window_focused = true
@@ -7349,13 +7370,38 @@ func _notification(what: int) -> void:
 		if view_mode != null and is_instance_valid(view_mode): view_mode._sync_free_drive_hud()
 
 
-func _request_world_reset(generated := false) -> void:
+func _request_world_reset(generated := false, preset := "") -> void:
 	set_view_mode(ViewMode.MAP)
 	_cancel_interaction()
 	_hover_endpoint = {}
 	_generate_pending = generated
-	_toolbar.show_reset_confirmation(generated)
+	_preset_pending = preset
+	_toolbar.show_reset_confirmation(generated, preset)
 	queue_redraw()
+
+
+## The answer to the question. A finished world takes a moment to build, so its picture is painted first.
+func _replace_world() -> void:
+	# The waiting frames belong to this request alone: read the pendings now, and if the question was
+	# cancelled or replaced while they ran, the old world stays and the newer request owns the answer.
+	var generated := _generate_pending
+	var preset := _preset_pending
+	if not preset.is_empty():
+		_toolbar.show_building(preset)
+		for i in 2: await get_tree().process_frame
+		if not _toolbar.reset_pending or _preset_pending != preset or _generate_pending != generated: return
+		_toolbar.cancel_reset()
+	_reset_world(generated, preset)
+
+
+## While the question is open, Android Back closes it instead of the game. Always called deferred: the engine
+## asks whether to quit only after everybody has heard about the press, and the view of the landscape gives
+## the button back the same way when the question closes it.
+func _sync_back_button() -> void:
+	if _toolbar.reset_pending == _back_held: return
+	_back_held = _toolbar.reset_pending
+	if _back_held: _back_quits = get_tree().quit_on_go_back
+	get_tree().quit_on_go_back = not _back_held and _back_quits
 
 
 func _set_upload(value: bool) -> void:
@@ -7371,7 +7417,8 @@ func _upload_current_world(reason: String) -> void:
 	if _uploader != null and _uploader.enabled: _uploader.submit(WorldStore.capture(self, true), reason)
 
 
-func _reset_world(generated := false) -> void:
+## `preset` names a finished settlement of world_presets/ ("" for none); it implies the generated country around it.
+func _reset_world(generated := false, preset := "") -> void:
 	_end_free_drive_session()
 	_cancel_interaction()
 	_upload_current_world("generated" if generated else "reset")
@@ -7379,19 +7426,36 @@ func _reset_world(generated := false) -> void:
 	before["view"] = {"position": _camera.position, "zoom": _camera.zoom}
 	var empty := {"tracks": [], "trains": [], "stations": [], "cargo": [], "loose": [], "switches": [], "features": [], "evening": false, "day_phase": "day", "day_auto": false, "day_auto_minutes": WorldState.DAY_AUTO_DEFAULT_MINUTES, "season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES, "color": 0, "landscape": {},
 		"view": {"position": Vector2.ZERO, "zoom": Vector2.ONE}}
+	var target := empty
 	if generated:
 		var seed_value := randi()
 		_crash_reports.generation_seed = seed_value
-		_crash_reports.record("generate", {"seed": seed_value})
-		empty.merge(WorldGenerator.generate(seed_value), true)
-		empty.view = {"position": -_toolbar.safe_view_rect().get_center(), "zoom": Vector2.ONE}
-	HistoryState.apply(self, empty)
+		_crash_reports.generation_preset = preset
+		_crash_reports.record("generate", {"seed": seed_value} if preset.is_empty() else {"seed": seed_value, "preset": preset})
+		if preset.is_empty(): target.merge(WorldGenerator.generate(seed_value), true)
+		target.view = {"position": -_toolbar.safe_view_rect().get_center(), "zoom": Vector2.ONE}
+		if not preset.is_empty():
+			var built := WorldPresets.build(self, preset, seed_value, empty)
+			if not built.failed.is_empty():
+				# Not even the fallback stood complete: the old world stays exactly as it was,
+				# without a history record or a generation change, and the player is told calmly.
+				HistoryState.apply(self, before)
+				_toolbar.show_play_notice("Nový svět se nepovedlo postavit. Tvůj svět zůstal, jak byl.")
+				return
+			_frame_view(built.plan.view)
+			target = _capture_history_state()
+			target["view"] = {"position": _camera.position, "zoom": _camera.zoom}
+			# Numbers only: which seed and variant really stand when they differ from the asked ones.
+			var accepted_seed: int = WorldPresets.FALLBACK_SEEDS[preset] if built.plan.variant == 0 and not built.discarded.is_empty() else seed_value
+			if accepted_seed != seed_value or built.plan.variant != 0:
+				_crash_reports.record("generate", {"seed": accepted_seed, "preset": preset, "variant": built.plan.variant})
+	if preset.is_empty(): HistoryState.apply(self, target)
 	_season_auto_remaining = season_auto_interval_seconds()
 	# A fresh world is a season-date source change even when the
 	# previous world happened to sit on the same fields (fix3 point 2).
 	sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	world_state.generation += 1
-	_push_history({"kind": "state", "before": before, "after": empty, "full_environment": true, "restore_sky_clock": true})
+	_push_history({"kind": "state", "before": before, "after": target, "full_environment": true, "restore_sky_clock": true})
 	for player in find_children("*", "AudioStreamPlayer", true, false):
 		if player.get_parent() != _soundscape: player.stop()
 	_smoke.clear()

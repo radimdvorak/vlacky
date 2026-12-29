@@ -1,5 +1,6 @@
 extends SceneTree
 const Comparison := preload("res://experiments/view3d/comparison.gd")
+const DriveBench := preload("res://experiments/view3d/drive_tracks_bench.gd")
 const Store := preload("res://scripts/world_store.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
@@ -7,10 +8,13 @@ const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
 func _initialize() -> void: run.call_deferred()
 
 func run() -> void:
-	var comparison := Comparison.new()
+	var comparison = Comparison.new()
 	var requested_profiles: Array[String] = []
 	var fixed_step := false
 	var arguments := OS.get_cmdline_user_args()
+	if arguments.has("--drive-preset"):
+		comparison.free()
+		comparison = DriveBench.new()
 	# Character Art III A/B display mode (display only; C reference, D production).
 	if not PersonLookAssign.apply_cli(arguments):
 		push_error("Unknown --character-variant; use C or D")
@@ -99,6 +103,16 @@ func run() -> void:
 			requested_profiles.append("gameplay")
 			comparison.profile = ""
 			comparison.profile_label = "gameplay"
+			comparison.game_ui = true
+		if arg == "--preset-build":
+			requested_profiles.append("preset_build")
+			comparison.profile = ""
+			comparison.profile_label = "preset_build"
+			comparison.game_ui = true
+		if arg == "--drive-preset":
+			requested_profiles.append("drive_preset")
+			comparison.profile = ""
+			comparison.profile_label = "drive_preset"
 			comparison.game_ui = true
 		if arg.begins_with("--scenario="):
 			var scenario_name: String = arg.trim_prefix("--scenario=").to_upper()

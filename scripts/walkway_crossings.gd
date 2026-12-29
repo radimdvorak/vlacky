@@ -1000,7 +1000,8 @@ const AUTO_MIN_LENGTH := 24.0
 
 
 ## `{}` when there is no good place, else `{"path": [a, b], "crossing": zebra}`.
-static func plan_auto_crossing(world, at: Vector2, tap_reach := AUTO_TAP_REACH) -> Dictionary:
+## A caller that plans several crossings against one state of the world passes one `road_heights(world)`.
+static func plan_auto_crossing(world, at: Vector2, tap_reach := AUTO_TAP_REACH, heights := {}) -> Dictionary:
 	if world == null or world._roads == null or world._walkways == null or world._streams == null: return {}
 	var walks = world._walkways
 	var tapped := _tapped_road(world._roads, at, tap_reach)
@@ -1041,8 +1042,8 @@ static func plan_auto_crossing(world, at: Vector2, tap_reach := AUTO_TAP_REACH) 
 	for other in walks.pedestrian_crossings.roads:
 		if other.point.distance_to(hit) < AUTO_GAP: return {}
 	if walks.near_walkway(hit, 6.0): return {}
-	var road_ramps := _road_bridge_profiles(world, walks.paths)
-	if not _zebra_ok(world, road, offset, hit, walks.pedestrian_crossings.roads, road_ramps): return {}
+	if heights.is_empty(): heights = road_heights(world)
+	if not _zebra_ok(world, road, offset, hit, walks.pedestrian_crossings.roads, heights.ramps, heights.supports, heights.levels): return {}
 	if _other_road_near(network, world._roads.paths.size(), road, offset, length, closed, from, to): return {}
 	var anchored_ends: Array = []
 	# Only a door, gate, platform or pier may touch its own building; a free end of a footpath may not.
@@ -1059,6 +1060,13 @@ static func plan_auto_crossing(world, at: Vector2, tap_reach := AUTO_TAP_REACH) 
 		"axis": hit_info.axis, "direction": walk_dir, "half": half, "shift": shift,
 		"stop_half": half + absf(shift) * (ZEBRA_SPAN * 0.5), "angle": sine}
 	return {"path": path, "crossing": best}
+
+
+## The bridge ramps, raised level crossings and junctions between them, as `_zebra_ok` needs them.
+static func road_heights(world) -> Dictionary:
+	var levels := _road_levels(world)
+	var ramps := _road_bridge_profiles(world, world._walkways.paths, levels)
+	return {"ramps": ramps, "levels": levels, "supports": _road_supports(world, ramps, levels)}
 
 
 static func _tapped_road(roads, at: Vector2, reach: float) -> Dictionary:
