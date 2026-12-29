@@ -7,8 +7,16 @@ const RailNetwork := preload("res://scripts/rail_network.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const ROUTE_REACH := 110.0     # how far the chosen route is redrawn along each port
 const BLADE_GAP := 34.0        # interrupted rails of the route that is not selected
-const ROUTE_GOLD := Color("e0ad2f")   # rails of the route the next train will take
 const ROUTE_BLOCKED := Color("d9673f")
+## The chosen route on the 2D map: a solid gold band (fill plus a darker edge
+## on both sides) under the dark rails, widened when zoomed out so it stays
+## about 11 screen px wide (edge about 1.5 px), never over 1.5x the ballast.
+const BAND_FILL := Color("ffcf33")
+const BAND_EDGE := Color("94620d")
+const BAND_WIDTH := 26.0
+const BAND_EDGE_WIDTH := 3.0
+const BAND_MIN_SCREEN := 11.0
+const BAND_EDGE_MIN_SCREEN := 1.5
 
 var ports: Array = []
 var selected := 1:
@@ -29,6 +37,9 @@ var by_hand := false
 var shown := -1.0
 var _route_canvas  # BatchCanvas while the route overlay draws.
 var _overlay: Node2D
+## Last drawn band size (fill width, edge width) in world units; Main syncs
+## it from the camera zoom, and the overlay redraws only when it changes.
+var _band_size := Vector2(BAND_WIDTH, BAND_EDGE_WIDTH)
 var _click := AudioSettings.sfx_player()
 
 
@@ -97,6 +108,27 @@ func _process(delta: float) -> void:
 	if was_blocked or not is_equal_approx(previous, shown): queue_redraw()
 
 
+## Band size for a camera zoom: the base 26+3, widened when zoomed out so
+## the fill stays about 11 screen px and the edge about 1.5 px, capped at
+## 1.5x the ballast width. Quantized to whole units, so a zoom gesture
+## redraws only when the drawn size really changes.
+func _band_size_for(zoom: float) -> Vector2:
+	var z := maxf(zoom, 0.05)
+	var edge := clampf(maxf(BAND_EDGE_WIDTH, BAND_EDGE_MIN_SCREEN / z), BAND_EDGE_WIDTH, 15.0)
+	var fill := clampf(maxf(BAND_WIDTH, BAND_MIN_SCREEN / z), BAND_WIDTH, Track.BED_HALF * 3.0 - edge * 2.0)
+	return Vector2(roundf(fill), roundf(edge))
+
+
+## Syncs the band size from the current zoom (called by Main, never in 3D);
+## queues one redraw only when the size actually changed.
+func set_band_zoom(zoom: float) -> bool:
+	var size := _band_size_for(zoom)
+	if size.is_equal_approx(_band_size): return false
+	_band_size = size
+	if _overlay != null: _overlay.queue_redraw()
+	return true
+
+
 ## The fork itself flips the switch; callers skip it when a train stands there.
 func area_hit(point: Vector2, radius: float, along_route := false) -> bool:
 	if not is_switch() or not active: return false
@@ -154,13 +186,19 @@ func _draw_route_into() -> void:
 	for path in routes: sleepers.append_array(_sleepers(path, fork_end + Track.SLEEPER_STEP * 0.5, clear_end))
 	if not sleepers.is_empty(): _route_canvas.draw_multiline(sleepers, Track.SLEEPER_COLOR, 6.0)
 	var weights := [1.0 - shown, shown]
-	# Route not chosen first: its rails start after a gap, closing as it becomes active.
+	# The gold band under the rails: the stem always, each exit crossfading
+	# with `shown` like the 3D gold rails. The route not chosen is drawn
+	# first, so the chosen band paints over it at the fork.
 	var order := [0, 1] if shown >= 0.5 else [1, 0]
+	_draw_band(stem, 1.0)
+	for index in order: _draw_band(routes[index], weights[index])
+	# Dark rails on top of the band; the route not chosen keeps its gap at
+	# the points, closing as it becomes active.
 	for index in order:
 		var path: PackedVector2Array = routes[index]
 		var gap: float = BLADE_GAP * (1.0 - weights[index])
-		_draw_rails(_tail(path, gap), ROUTE_REACH, weights[index], gap)
-	_draw_rails(stem, ROUTE_REACH * 0.5, 1.0, 0.0)
+		_draw_rails(_tail(path, gap))
+	_draw_rails(stem)
 	_draw_frog(routes[0], routes[1])
 
 
@@ -237,23 +275,40 @@ func _sleepers(path: PackedVector2Array, from: float, until: float) -> PackedVec
 	return lines
 
 
-## Rails of a route; the chosen one glows gold near the fork and fades into plain rail.
-func _draw_rails(path: PackedVector2Array, reach: float, chosen: float, start: float) -> void:
+## One gold band along a route: dark edge underneath, bright fill on top,
+## extended through the fork so stem and exit meet without a wedge. A blocked
+## switch tints the fill towards the blocked colour, flashing as before.
+func _draw_band(path: PackedVector2Array, alpha: float) -> void:
+	if path.size() < 2 or alpha <= 0.01: return
+	var tint := (0.5 + 0.5 * sin(blocked * 18.0)) if blocked > 0 else 0.0
+	var fill := BAND_FILL.lerp(ROUTE_BLOCKED, tint)
+	fill.a = alpha
+	var edge := BAND_EDGE
+	edge.a = alpha
+	var width := _band_size.x
+	var total := width + _band_size.y * 2.0
+	# Extend the strip a little past the fork along its first tangent, so
+	# stem and exit overlap through the points with no wedge between them.
+	var direction := path[1] - path[0]
+	if direction.length_squared() > 0.0001:
+		var extended := PackedVector2Array([path[0] - direction.normalized() * total * 0.5])
+		extended.append_array(path)
+		path = extended
+	_route_canvas.draw_polyline(path, edge, total, true)
+	_route_canvas.draw_polyline(path, fill, width, true)
+
+
+## The dark rails of a route, drawn over the gold band.
+func _draw_rails(path: PackedVector2Array) -> void:
 	if path.size() < 2: return
-	var gold := ROUTE_GOLD.lerp(ROUTE_BLOCKED, 0.5 + 0.5 * sin(blocked * 18.0)) if blocked > 0 else ROUTE_GOLD
 	var left := PackedVector2Array()
 	var right := PackedVector2Array()
-	var colors := PackedColorArray()
-	var walked := start
 	for i in path.size():
-		if i > 0: walked += path[i].distance_to(path[i - 1])
 		var direction := (path[mini(i + 1, path.size() - 1)] - path[maxi(i - 1, 0)]).normalized()
 		left.append(path[i] + direction.orthogonal() * Track.RAIL_GAP)
 		right.append(path[i] - direction.orthogonal() * Track.RAIL_GAP)
-		var glow := chosen * (1.0 - smoothstep(reach - 24.0, reach, walked))
-		colors.append(Track.RAIL_COLOR.lerp(gold, glow))
 	for rail in [left, right]:
-		_route_canvas.draw_polyline_colors(rail, colors, 3.5, true)
+		_route_canvas.draw_polyline(rail, Track.RAIL_COLOR, 3.5, true)
 
 
 ## Part of a path up to `distance` from its start.

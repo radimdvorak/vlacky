@@ -3925,6 +3925,10 @@ func _refresh_wishes() -> void:
 	_refresh_wish_crowding()
 	if _crate_wishes != null:
 		_crate_wishes.set_view(_wish_zoom, christmas_active())
+	# The switches' gold band follows the zoom (never redrawn while the
+	# 2D map is hidden in 3D); each redraws only when its size changes.
+	if not in_3d():
+		for junction in _switches: junction.set_band_zoom(_wish_zoom)
 
 
 ## Retain proximity per pair, so entering and leaving a group is symmetric.

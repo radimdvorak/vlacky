@@ -88,7 +88,7 @@ Před založením nového světa se hra ještě zeptá. Když potvrdíš, **Zpě
 ### Koleje
 
 - **Koleje:** kresli tahem. Volné konce mají zarážky; tah od konce trať prodlouží, mezi dvěma konci je spojí, návrat k začátku uzavře okruh. Pouhé překřížení kolejí není spoj. Kolem tratí leží kamínky, trsy trávy a drobné květy, v mapě i ve 3D; ve 3D mají štěrk pod pražci zřetelnou texturu a kolejnice v zatáčkách plynule navazují.
-- **Odbočka a výhybka:** tah začatý nebo ukončený uprostřed koleje (zlatý kroužek) vytvoří odbočku. Zlaté kolejnice ukazují nastavený směr, na mapě i ve 3D; ťuknutím na rozvětvení nebo kdekoli na jejích kolejnicích výhybku přepneš (ne pod projíždějící soupravou); gumou ji ťuknutím smažeš a kolejnice zůstanou. Střídání stran u vlaku, který jede sám, viz níže.
+- **Odbočka a výhybka:** tah začatý nebo ukončený uprostřed koleje (zlatý kroužek) vytvoří odbočku. Zlatý pás na mapě a zlaté kolejnice ve 3D ukazují nastavený směr; ťuknutím na rozvětvení nebo kdekoli na jejích kolejnicích výhybku přepneš (ne pod projíždějící soupravou); gumou ji ťuknutím smažeš a kolejnice zůstanou. Střídání stran u vlaku, který jede sám, viz níže.
 - **Guma:** táhni po koleji; uvolněním se smaže zvýrazněný úsek. Koleje pod vlakem jsou chráněné.
 - **Oprava:** nakresli nový oblouk mezi dvěma body téže koleje; nahradí úsek mezi nimi.
 

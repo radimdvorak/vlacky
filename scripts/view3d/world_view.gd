@@ -489,7 +489,7 @@ const MERGE_REGION := 12.0
 ## Built on a rebuild; a changed route only reweights these meshes in
 ## sync(), never the rebuild signature.
 var _switch_routes: Dictionary = {}
-## Gold of the selected route in 3D light (the 2D ROUTE_GOLD of
+## Gold of the selected route in 3D light (the 2D gold band of
 ## rail_junction.gd, a touch warmer for the lit material), how far it
 ## reaches along each port (the 2D reach, the stem half of it), and
 ## how far the small live meshes stay visible.
