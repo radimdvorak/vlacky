@@ -287,8 +287,8 @@ func move_head(train, distance: float) -> void:
 		world._refresh_train_stations(train)
 
 
-func distance_ahead(track, offset: float, direction: float, target, target_offset: float, budget: float) -> float:
-	return distance_on_route(route_ahead(track, offset, direction, budget), target, target_offset, budget)
+func distance_ahead(track, offset: float, direction: float, target, target_offset: float, budget: float, dir := 0.0) -> float:
+	return distance_on_route(route_ahead(track, offset, direction, budget), target, target_offset, budget, dir)
 
 
 ## Selected future route as [track, offset, direction, traveled, available]
@@ -521,9 +521,12 @@ func choose_train_way(train, node: int, from_key: int, exit_key: int) -> int:
 	return -1
 
 
-static func distance_on_route(route: Array, target, target_offset: float, budget: float) -> float:
+static func distance_on_route(route: Array, target, target_offset: float, budget: float, dir := 0.0) -> float:
 	for segment in route:
 		var traveled: float = segment[3]
+		if dir != 0.0 and float(segment[2]) != dir:
+			if traveled + segment[4] > budget: return -1.0
+			continue
 		if segment[0] == target:
 			var ahead: float = (target_offset - segment[1]) * segment[2]
 			if ahead >= -0.001 and ahead <= segment[4] + 0.001 and traveled + ahead <= budget:

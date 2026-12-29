@@ -668,6 +668,24 @@ func _train_signals() -> void:
 	_check(not _world._rail_signals.hit_at(segs[2], 26.0).is_empty(), "A tap on the drawn arm reaches the signal")
 	_check(not _world._rail_signals.hit_at(segs[1], 26.0).is_empty(), "A tap on the lamp reaches the signal")
 	_check(_world._rail_signals.hit_at(marks[0].centre, 26.0).is_empty(), "A tap on the track by the signal still reaches a train")
+	# At minimum zoom the padded signal hit must not steal a tap meant
+	# for the locomotive held at the signal; the post itself still wins.
+	await _fresh()
+	var held_parts2: Array = _sig_held_setup()
+	track = held_parts2[0]
+	runner = held_parts2[2]
+	_world._camera.zoom = Vector2.ONE * 0.4
+	var loco_point: Vector2 = track.curve.sample_baked(runner._head - 30.0)
+	_tool(Action.HAND)
+	_stroke([loco_point])
+	_check(_world._rail_signals.mode_of(_sig_uid()) == 0, "At min zoom a tap on the held locomotive reaches the train, not the padded signal")
+	var pivot_now: Vector2 = RailSignalArt.segments(_world._rail_signals.at_index(0), 0.0)[1]
+	_stroke([pivot_now])
+	_check(_world._rail_signals.mode_of(_sig_uid()) != 0, "A tap on the post itself flips the signal")
+	_tool(Action.ERASE)
+	_stroke([loco_point])
+	_check(_world._train_signals.size() == 1, "At min zoom the eraser on the held locomotive does not take the padded signal")
+	_world._camera.zoom = Vector2.ONE
 	# Trains deleted while held or dismissed leave no trace that
 	# later ticks trip over.
 	await _fresh()
@@ -809,6 +827,64 @@ func _train_signals() -> void:
 	_sig_drive([leaver], 8.0, [depot])
 	var leaver_front: Dictionary = leaver.car_locations()[-1]
 	_check(leaver.signal_held and depot.depth_of(float(leaver_front.offset)) < 0.0 and float(leaver_front.offset) > 562.0 and float(leaver_front.offset) < 800.0, "The leaving train holds at the red with its front outside the shed")
+	# Regression (speed-up): the route of a leaving train must be
+	# built from its front vehicle even while it is a subject only,
+	# with a long train whose tail is still inside when the front
+	# reaches the red 100 units from the door.
+	await _fresh()
+	track = _sig_straight()
+	var depot2 := Main.Depot.new()
+	depot2.kind = "depot"
+	depot2.world = _world
+	depot2.attached_track = track
+	depot2.dock_offset = 800.0
+	depot2.door_offset = 800.0
+	depot2.position = track.curve.sample_baked(800.0)
+	_world.add_child(depot2)
+	_world._features.append(depot2)
+	depot2.rebind(_world._tracks)
+	_world._refresh_station_stops()
+	_sig_tap(Vector2(850, 308))
+	_check(_world._train_signals.size() == 1, "Signal 100 from the shed door stands")
+	var long_leaver := _sig_train(track, 300.0, Color("c73e2e"), 3)
+	long_leaver.enter_garage(depot2)
+	_world._rail_signals.step(0.3)
+	_world._rail_signals.tap_index(0)
+	depot2.tap()
+	_sig_drive([long_leaver], 10.0, [depot2])
+	var long_front: Dictionary = long_leaver.car_locations()[-1]
+	_check(long_leaver.signal_held and float(long_front.offset) > 710.0 and float(long_front.offset) < 790.0, "A long leaving train holds at the red before its tail exits")
+	# live_distance must not stop a train for a wrong-direction visit
+	# of the stop point (the loop pass-through case).
+	await _fresh()
+	track = _sig_straight()
+	_sig_tap(Vector2(700, 392))
+	_world._rail_signals.step(0.3)
+	_world._rail_signals.tap_index(0)
+	var wrong_way := _sig_train(track, 700.0, Color("2e86ab"), 1)
+	wrong_way._dir = -1.0
+	var live_decision := {"track": track, "offset": 536.0, "backoff": 14.0, "signal_uid": _sig_uid(), "queue": false}
+	_check(_world._rail_signals.live_distance(wrong_way, live_decision) < 0.0, "live_distance ignores the wrong-direction visit")
+	var queue_decision := {"track": track, "offset": 536.0, "backoff": 14.0, "signal_uid": _sig_uid(), "queue": true}
+	_check(_world._rail_signals.live_distance(wrong_way, queue_decision) < 0.0, "live_distance ignores the wrong-direction visit for a queue stop too")
+	var right_way := _sig_train(track, 300.0, Color("c73e2e"), 1)
+	_check(is_equal_approx(_world._rail_signals.live_distance(right_way, live_decision), 222.0), "live_distance still measures the valid approach")
+	# The train passes the red from behind, turns, and then stops
+	# when it arrives from the valid side.
+	await _fresh()
+	track = _sig_straight()
+	_sig_tap(Vector2(700, 392))
+	_world._rail_signals.step(0.3)
+	_world._rail_signals.tap_index(0)
+	var loop_train := _sig_train(track, 700.0, Color("c73e2e"), 2)
+	loop_train._dir = -1.0
+	loop_train.set_stopped(false)
+	_sig_drive([loop_train], 4.0)
+	_check(not loop_train.signal_held and loop_train._head < 530.0, "The train passes the red from behind without stopping")
+	loop_train.turn_around()
+	loop_train.set_stopped(false)
+	_sig_drive([loop_train], 8.0)
+	_check(loop_train.signal_held and loop_train._head > 430.0 and loop_train._head < 537.0, "After turning, the train stops at the red from the valid side")
 
 
 func _day_controls() -> void:

@@ -466,7 +466,8 @@ func hit_at(point: Vector2, margin: float) -> Dictionary:
 		d = minf(d, maxf(pivot.distance_to(point) - RailSignalArt.LAMP_R * 0.5, 0.0))
 		if d <= margin and d < best_d:
 			best_d = d
-			best = sig
+			best = sig.duplicate()
+			best["distance"] = d
 	return best
 
 
@@ -552,7 +553,12 @@ func limit_for(train) -> Dictionary:
 ## stop point along its selected route, or -1 when not on the route.
 func live_distance(train, decision: Dictionary) -> float:
 	if decision.is_empty() or world == null: return -1.0
-	var d: float = train.distance_ahead_to(world._network, decision.track, float(decision.offset), LOOKAHEAD + 120.0)
+	# Only a visit of the stop point in the signal's own direction
+	# counts: on a loop the same point is also visited the wrong way,
+	# and stopping for that visit would halt the train behind the red.
+	var sig: Dictionary = _sig_by_uid.get(int(decision.get("signal_uid", -1)), {})
+	var dir := float(sig.get("dir", 0.0))
+	var d: float = train.distance_ahead_to(world._network, decision.track, float(decision.offset), LOOKAHEAD + 120.0, dir)
 	return d - float(decision.backoff) if d >= 0.0 else -1.0
 
 
@@ -627,10 +633,21 @@ func _tick(dt: float) -> void:
 				vehicles_by_track[loc.track] = entry
 			entry.trains.append(train)
 			entry.offsets.append(float(loc.offset))
+	# A leaving train is no counting train, but its vehicles that are
+	# already outside the door occupy their sections like any other's.
+	for train in subjects:
+		if trains.has(train): continue
+		for loc in _locations(train):
+			if train.garage != null and train.garage.depth_of(float(loc.offset)) >= 0.0: continue
+			var entry = vehicles_by_track.get(loc.track)
+			if entry == null:
+				entry = {"trains": [], "offsets": PackedFloat64Array()}
+				vehicles_by_track[loc.track] = entry
+			entry.trains.append(train)
+			entry.offsets.append(float(loc.offset))
 	var routes: Dictionary = {}
 	for train in subjects:
-		var locs: Array = _locs.get(train, [])
-		var front: Dictionary = locs[_front_index(train)] if not locs.is_empty() else {}
+		var front := _front_loc(train)
 		routes[train] = network.route_ahead(front.track, float(front.offset), float(front.direction), LONG_BUDGET) if not front.is_empty() else []
 	_ensure_sections(network)
 	# Approach: walk each train's route once and collect the signals
