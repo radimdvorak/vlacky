@@ -15,7 +15,7 @@ func _run() -> void:
 		_roads_and_junctions, _road_crossings, _road_protection, _gardens, _playgrounds, _house_doors, _walkways, _walkway_anchors, _walkway_geometry,
 		_walkway_graph_regressions, _walkway_goal_preference, _walkway_limits, _walkway_cell_walks, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings,
 		_walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips,
-		_transit_journeys, _transit_interchange, _full_transfer_preserves_journey, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _bus_fingerprint_stability, _fingerprint_availability, _session_isolation, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _pause_holds_figures, _pause_keeps_child_actions, _produce_takers,
+		_transit_journeys, _transit_interchange, _full_transfer_preserves_journey, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _bus_fingerprint_stability, _fingerprint_availability, _session_isolation, _fences_follow_edits, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _pause_holds_figures, _pause_keeps_child_actions, _produce_takers,
 		_platform_to_garden, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions,
 		_crossing_cache_regressions, _building_under_vehicles, _environment_and_appearance, _season_auto_ui, _season_auto_boat, _structures_and_houses, _rotating_houses, _rock_clusters,
 		_tunnel_resize_input, _crate_wishes_checks
@@ -28,6 +28,7 @@ func _run() -> void:
 	if "--transit-only" in OS.get_cmdline_user_args(): scenarios = [_transit_journeys]
 	if "--walkway-crossings-only" in OS.get_cmdline_user_args(): scenarios = [_walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority]
 	if "--pause-only" in OS.get_cmdline_user_args(): scenarios = [_pause_holds_figures, _pause_keeps_child_actions]
+	if "--fences-only" in OS.get_cmdline_user_args(): scenarios = [_session_isolation, _fences_follow_edits, _yard_entrance_walks]
 	if "--limits-only" in OS.get_cmdline_user_args(): scenarios = [_walkway_limits, _walkway_crossing_budgets]
 	await _run_scenarios(scenarios)
 	await _finish()
@@ -2364,6 +2365,54 @@ func _fingerprint_availability() -> void:
 	_check(walks._walkers.has(tripper) and int(walks._fail_count.get(tid, 0)) == 0, "Freeing a spot on a full station platform wakes the backed-off trip figure at once")
 
 
+## What yard fences do to the footpaths is kept between searches: every edit that
+## changes it must show in the next one.
+func _fences_follow_edits() -> void:
+	await _fresh()
+	_world._walks.set_process(false)
+	_tool(Action.GARDEN)
+	_stroke([Vector2(600, 350)])
+	var yard = _world._features[0]
+	var across := PackedVector2Array([Vector2(200, 350), Vector2(1000, 350)])
+	_world._walkways.paths.append(across)
+	_world._walkways.paths.append(PackedVector2Array([Vector2(600, 700), Vector2(600, 400)]))
+	_world._walkways.refresh()
+	var joined := func(a: Vector2, b: Vector2) -> bool:
+		var kept: Dictionary = _world._walks._fences()
+		var fresh := Main.FigureWalks.new()
+		fresh.world = _world
+		var rebuilt: Dictionary = fresh._fences()
+		_check(kept.blocked == rebuilt.blocked and kept.areas == rebuilt.areas, "The kept fence areas match the world as it stands")
+		fresh.free()
+		return kept.areas[_world._walkways.nearest_node(a, 20.0)] == kept.areas[_world._walkways.nearest_node(b, 20.0)]
+	var west := Vector2(200, 350)
+	var east := Vector2(1000, 350)
+	var south := Vector2(600, 700)
+	var inside := Vector2(600, 400)
+	_check(not joined.call(west, east) and joined.call(south, inside), "A garden fence cuts the footpath across it, not the one through its gate")
+	yard.rotation = PI / 2
+	_check(not joined.call(south, inside), "Turning the garden puts its fence across the footpath to the old gate")
+	yard.rotation = 0.0
+	yard.position.y += 900.0
+	_check(joined.call(west, east), "Moving the garden away frees the footpath")
+	yard.position.y -= 900.0
+	_check(not joined.call(west, east), "Moving it back cuts the footpath again")
+	_world._walkways.paths.append(PackedVector2Array([Vector2(210, 350), Vector2(210, 750), Vector2(990, 750), Vector2(990, 350)]))
+	_world._walkways.refresh()
+	_check(joined.call(west, east), "A new footpath around the garden joins both sides")
+	_world._walkways.paths.pop_back()
+	_world._walkways.refresh()
+	_check(not joined.call(west, east), "Without it the sides are apart again")
+	_world._undo_last_track()
+	_check(yard not in _world._features, "Undo takes the garden away")
+	if _world._walkways.paths.is_empty(): _world._walkways.replace([across])
+	_check(joined.call(west, east), "Without the garden the footpath is whole")
+	_world._redo_last_action()
+	_check(_world._features.size() == 1, "Redo puts the garden back")
+	if _world._walkways.paths.is_empty(): _world._walkways.replace([across])
+	_check(not joined.call(west, east), "The garden put back cuts the footpath again")
+
+
 ## Non-vacuous I2 regression: a nested planning call for figure B (different
 ## parent, reach and obstacle exclusion) inside figure A's active session
 ## keeps figure A's approach cache isolated and yields exact results for both.
@@ -2905,7 +2954,7 @@ func _yard_entrance_walks() -> void:
 	_world._walkways.refresh()
 	var looper = _walker_at(Vector2(600, 700))
 	var tree_pt: Vector2 = looped.to_global(looped.Art.project(looped.Art.slot_pose("tree_b")))
-	var found: PackedVector2Array = _world._walkways.route(looper.global_position, tree_pt, 240.0, 150.0, Callable(), Callable(_world._walks, "_segment_fence_clear"), Callable(_world._walks, "_goal_link_clear").bind(tree_pt, looper, {}, looped))
+	var found: PackedVector2Array = _world._walkways.route(looper.global_position, tree_pt, 240.0, 150.0, Callable(), Callable(_world._walks, "_goal_link_clear").bind(tree_pt, looper, {}, looped), _world._walks._fences())
 	_check(not found.is_empty(), "The search falls back to a farther reachable goal node in the same component")
 	var found_samples: Array = Array(found)
 	found_samples.append(tree_pt)

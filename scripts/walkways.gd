@@ -79,6 +79,8 @@ var _nodes := PackedVector2Array()
 var _node_grid: Dictionary = {}
 var _route_node_buckets: Dictionary = {}
 var _links: Array = []
+## Length of the longest graph edge: how far from a place an edge touching it can end.
+var _longest_link := 0.0
 var _components := PackedInt32Array()
 ## Segment geometry and its spatial hash, shared by the graph, the T snap and the
 ## clearance queries of the landscape.
@@ -706,6 +708,7 @@ func _build_graph() -> void:
 	_node_grid.clear()
 	_route_node_buckets.clear()
 	_links = []
+	_longest_link = 0.0
 	var segment_count := _segment_paths.size()
 	var cuts: Array = []
 	cuts.resize(segment_count)
@@ -991,6 +994,7 @@ static func _parameter(at: Vector2, a: Vector2, b: Vector2) -> float:
 
 
 func _connect(a: int, b: int) -> void:
+	_longest_link = maxf(_longest_link, _nodes[a].distance_to(_nodes[b]))
 	if b not in _links[a]: _links[a].append(b)
 	if a not in _links[b]: _links[b].append(a)
 
@@ -1026,139 +1030,104 @@ func nearest_node(point: Vector2, reach: float) -> int:
 	return best
 
 
+## Key of the graph edge between two nodes, the same in both directions.
+static func edge_key(a: int, b: int) -> int:
+	return (mini(a, b) << 20) | maxi(a, b)
+
+
 ## The way along the footpaths from near `from` to near `to` (the points to walk
 ## through, in order), or an empty array when they do not meet. The optional
-## predicates filter the start link (`approach`), the graph edges (`edge_ok`,
-## called with both node points) and the goal nodes (`goal_ok`, called with the
-## node point): the search runs towards every admissible goal node of a start's
-## component and, when none is reachable there, on to the next start. A caller
-## planning several routes with the same `edge_ok` may pass a shared
-## `edge_memo_in` dictionary to reuse its edge verdicts across the calls.
-## With `any_goal` the search stops at the first admissible goal reached
-## (existence only; the usual nearest-first pick is unchanged otherwise).
-func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, approach := Callable(), edge_ok := Callable(), goal_ok := Callable(), edge_memo_in = null, any_goal := false) -> PackedVector2Array:
+## predicates filter the start link (`approach`) and the goal nodes (`goal_ok`,
+## called with the node point). `fences` (see `FigureWalks._fences`) names the graph
+## edges that are not walked and the areas they leave joined; without it the
+## whole graph is open. The nearest start that has an admissible goal in its area
+## wins, and with it the goal nearest to `to`.
+func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, approach := Callable(), goal_ok := Callable(), fences := {}) -> PackedVector2Array:
 	if reach_to < 0.0: return PackedVector2Array()
+	var blocked: Dictionary = fences.get("blocked", {})
+	var areas: PackedInt32Array = fences.get("areas", _components)
 	var goals := {}
 	var reach_to_sq := reach_to * reach_to
 	for i in _nodes_near_buckets(to, reach_to):
 		var gap_sq := to.distance_squared_to(_nodes[i])
-		var component: int = _components[i]
 		if gap_sq > reach_to_sq: continue
-		if not goals.has(component): goals[component] = []
-		goals[component].append({"node": i, "distance": gap_sq})
+		var area: int = areas[i]
+		if not goals.has(area): goals[area] = []
+		goals[area].append({"node": i, "distance": gap_sq})
 	if goals.is_empty(): return PackedVector2Array()
-	for component in goals:
-		goals[component].sort_custom(func(a, b): return a.distance < b.distance)
 	var candidates: Array = []
 	var reach_from_sq := reach_from * reach_from
 	for i in _nodes_near_buckets(from, reach_from):
-		var component: int = _components[i]
-		if not goals.has(component): continue
+		if not goals.has(areas[i]): continue
 		var gap := from.distance_squared_to(_nodes[i])
 		if gap > reach_from_sq: continue
 		candidates.append({"node": i, "distance": gap})
 	candidates.sort_custom(func(a, b): return a.distance < b.distance)
-	# Each start is searched towards the whole set of goal nodes of its
-	# component (nearest first): filtering edges can strand the nearest
-	# goal, and another start may still reach a farther one. Goal verdicts
-	# are evaluated only once a goal is actually reached (plus nearer
-	# un-done neighbours when an admissible goal is found, to allow early
-	# exit without changing the nearest-first pick). Unreachable goals are
-	# never evaluated when no reached goal is admissible. Edge verdicts use
-	# packed integer node-pair keys scoped to the current graph_version.
-	var goal_memo: Dictionary = {}
-	var edge_memo: Dictionary = edge_memo_in if edge_memo_in is Dictionary else {}
-	if int(edge_memo.get(-1, -1)) != graph_version:
-		edge_memo.clear()
-		edge_memo[-1] = graph_version
-	var exhausted_set: Dictionary = {}
-	var heur: Dictionary = {}
-	var comp_ranks: Dictionary = {}
+	# Every goal of an area can be reached from every start in it, so the goal is
+	# known before the search: nothing is searched towards a goal that is refused.
+	var goal_of: Dictionary = {}
 	for candidate in candidates:
 		var start: int = candidate.node
-		if exhausted_set.has(start): continue
+		var area: int = areas[start]
+		if not goal_of.has(area):
+			goal_of[area] = -1
+			goals[area].sort_custom(func(a, b): return a.distance < b.distance)
+			for entry in goals[area]:
+				if goal_ok.is_valid() and not goal_ok.call(_nodes[entry.node]): continue
+				goal_of[area] = entry.node
+				break
+		var goal: int = goal_of[area]
+		if goal < 0: continue
 		if approach.is_valid() and not approach.call(from, _nodes[start]): continue
-		var comp_key: int = _components[start]
-		var comp_goals: Array = goals[comp_key]
-		if comp_goals.is_empty(): continue
-		if not comp_ranks.has(comp_key):
-			var ranks: Dictionary = {}
-			for k in comp_goals.size(): ranks[int(comp_goals[k].node)] = k
-			comp_ranks[comp_key] = ranks
-		var goal_rank: Dictionary = comp_ranks[comp_key]
-		var best_goal := -1
-		var best_rank := comp_goals.size()
-		var cost: Dictionary = {start: 0.0}
-		var came: Dictionary = {}
-		var open: Array = [start]
-		var in_open: Dictionary = {start: true}
-		var done: Dictionary = {}
-		var goal := -1
-		while not open.is_empty():
-			var best := 0
-			for i in open.size():
-				var node_at: int = open[i]
-				if not heur.has(node_at): heur[node_at] = _nodes[node_at].distance_to(to)
-				var best_node: int = open[best]
-				if not heur.has(best_node): heur[best_node] = _nodes[best_node].distance_to(to)
-				if cost[node_at] + heur[node_at] < cost[best_node] + heur[best_node]: best = i
-			var current: int = open.pop_at(best)
-			in_open.erase(current)
-			done[current] = true
-			var rank: int = goal_rank.get(current, -1)
-			if rank >= 0 and any_goal:
-				if not goal_memo.has(current):
-					goal_memo[current] = goal_ok.call(_nodes[current]) if goal_ok.is_valid() else true
-				if goal_memo[current]: goal = current; break
-			elif rank >= 0 and rank < best_rank:
-				if not goal_memo.has(current):
-					goal_memo[current] = goal_ok.call(_nodes[current]) if goal_ok.is_valid() else true
-				if goal_memo[current]:
-					best_goal = current
-					best_rank = rank
-					# Once every strictly nearer goal is either already done
-					# (hence inadmissible) or known inadmissible, this reached
-					# goal is guaranteed to be the nearest admissible pick.
-					var closer_possible := false
-					for k in best_rank:
-						var lower_node: int = int(comp_goals[k].node)
-						if done.has(lower_node): continue
-						if not goal_memo.has(lower_node):
-							goal_memo[lower_node] = goal_ok.call(_nodes[lower_node]) if goal_ok.is_valid() else true
-						if goal_memo[lower_node]:
-							closer_possible = true
-							break
-					if not closer_possible:
-						goal = best_goal
-						break
-			for next in _links[current]:
-				if done.has(next): continue
-				if edge_ok.is_valid():
-					var edge_key: int = (mini(current, next) << 20) | maxi(current, next)
-					if not edge_memo.has(edge_key):
-						edge_memo[edge_key] = edge_ok.call(_nodes[current], _nodes[next])
-					if not edge_memo[edge_key]: continue
-				var through: float = cost[current] + _nodes[current].distance_to(_nodes[next])
-				if not cost.has(next) or through < cost[next]:
-					cost[next] = through
-					came[next] = current
-					if not in_open.has(next):
-						in_open[next] = true
-						open.append(next)
-		if goal < 0 and best_goal >= 0:
-			goal = best_goal
-		if goal < 0:
-			for done_node in done: exhausted_set[done_node] = true
-			continue
-		var result := PackedVector2Array()
-		var step := goal
-		while true:
-			result.append(_nodes[step])
-			if step == start: break
-			step = came[step]
-		result.reverse()
-		return result
+		return _search(start, goal, to, blocked)
 	return PackedVector2Array()
+
+
+## The way from node `start` to node `goal` of the same area, led by the distance to `to`.
+func _search(start: int, goal: int, to: Vector2, blocked: Dictionary) -> PackedVector2Array:
+	var done := PackedByteArray()
+	done.resize(_nodes.size())
+	var cost := PackedFloat64Array()
+	cost.resize(_nodes.size())
+	cost.fill(INF)
+	var came := PackedInt32Array()
+	came.resize(_nodes.size())
+	var check_edges := not blocked.is_empty()
+	cost[start] = 0.0
+	# The open nodes in the order they were found, and their estimates beside
+	# them: the first of the lowest estimates goes next.
+	var open: Array = [start]
+	var estimates: Array = [_nodes[start].distance_to(to)]
+	while not open.is_empty():
+		var best := estimates.find(estimates.min())
+		var current: int = open.pop_at(best)
+		estimates.remove_at(best)
+		if current == goal: break
+		done[current] = 1
+		var at := _nodes[current]
+		var so_far := cost[current]
+		for next: int in _links[current]:
+			if done[next]: continue
+			if check_edges and blocked.has(edge_key(current, next)): continue
+			var next_at := _nodes[next]
+			var through := so_far + at.distance_to(next_at)
+			var known := cost[next]
+			if through < known:
+				cost[next] = through
+				came[next] = current
+				if known == INF:
+					open.append(next)
+					estimates.append(through + next_at.distance_to(to))
+				else:
+					estimates[open.find(next)] = through + next_at.distance_to(to)
+	var result := PackedVector2Array()
+	var step := goal
+	while true:
+		result.append(_nodes[step])
+		if step == start: break
+		step = came[step]
+	result.reverse()
+	return result
 
 
 ## Whether there is a walkway point within `reach` of `point`.
