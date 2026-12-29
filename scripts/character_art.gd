@@ -5,13 +5,15 @@ const Looks := preload("res://scripts/person_looks.gd")
 const Outfits := preload("res://scripts/person_outfits.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const KINDS := ["", "person", "cat", "dog", "turtle", "deer", "rabbit", "snowman"]
-## Benchmark A/B only (`perf_fixes` without O2): draw catalogue looks without the cache.
+## Benchmark A/B only (`perf_fixes` without O2): draw every figure without the cache.
 static var cached_looks := true
-## Triangles of a catalogue portrait (shadow included) per [look, dress, tint], recorded
-## once without a transform. Saved worlds may carry any clothes colour, so the cache is
-## bounded; past the limit it starts again (a re-recorded look has the same triangles).
+## Triangles of a figure portrait (shadow included) per [kind, look, dress, tint],
+## recorded once without a transform. The picture depends on nothing else: no time,
+## season or language reaches it except through `dress`/`christmas` (see draw_character).
+## Saved worlds may carry any clothes colour, so the cache is bounded; past the limit
+## it starts again (a re-recorded picture has the same triangles).
 static var _look_triangles := {}
-const LOOK_CACHE_LIMIT := 128
+const LOOK_CACHE_LIMIT := 384
 
 
 ## `christmas` puts a red cap with a white pom-pom on a person (animals stay as they are).
@@ -25,23 +27,40 @@ static func draw_character(canvas, kind: String, tint: Color, christmas := false
 		dress = 1 if christmas else 0
 	# Looks without a seasonal outfit share the legacy cache entries (like 3D).
 	dress = Outfits.normalize_dress(look, dress)
-	var christmas_on := Outfits.is_christmas_dress(dress)
-	if kind == "person" and look > 0 and cached_looks and canvas is BatchCanvas:
-		# A catalogue look costs 3-4x look 0 to tessellate; a walking figure redraws it
-		# on every bob step, so replay its recorded triangles under the figure's transform.
-		# Saved JSON colours are floats: the 8-bit key (like ModelLOD) keeps rounding noise
-		# from filling the cache; the entry draws the colour it was first recorded with.
-		var key := [look, dress, Color8(clampi(tint.r8, 0, 255), clampi(tint.g8, 0, 255), clampi(tint.b8, 0, 255), clampi(tint.a8, 0, 255))]
-		var triangles = _look_triangles.get(key)
-		if triangles == null:
-			if _look_triangles.size() >= LOOK_CACHE_LIMIT: _look_triangles.clear()
-			var recorder := BatchCanvas.new(canvas.target)
-			recorder.draw_circle(Vector2(2, 8), 14, Color(0, 0, 0, 0.14))
-			_person_look(recorder, tint, christmas, look, dress)
-			triangles = recorder.recorded()
-			_look_triangles[key] = triangles
-		canvas.append_recorded(triangles)
+	if cached_looks and canvas is BatchCanvas:
+		# Drawing a portrait costs hundreds of tessellation steps, and a walking
+		# figure redraws on every bob step although only its transform moves, so
+		# replay the recorded triangles under the caller's transform. The picture
+		# uses only recorded calls (circles, arcs, lines, polygons, flat style
+		# boxes); the tests record it into a null-target canvas to prove that.
+		canvas.append_recorded(character_triangles(kind, tint, christmas, look, dress))
 		return
+	_paint_character(canvas, kind, tint, christmas, look, dress)
+
+
+## The recorded triangles of one portrait, without a transform. Same parameters as
+## draw_character; BatchCanvas callers replay them under their own transform.
+static func character_triangles(kind: String, tint: Color, christmas := false, look := 0, dress := -1) -> Array:
+	look = Looks.normalize(look)
+	if dress < 0:
+		dress = 1 if christmas else 0
+	dress = Outfits.normalize_dress(look, dress)
+	# Saved JSON colours are floats: the 8-bit key (like ModelLOD) keeps rounding noise
+	# from filling the cache; the entry draws the colour it was first recorded with.
+	var key := [kind, look, dress, Color8(clampi(tint.r8, 0, 255), clampi(tint.g8, 0, 255), clampi(tint.b8, 0, 255), clampi(tint.a8, 0, 255))]
+	var triangles = _look_triangles.get(key)
+	if triangles == null:
+		if _look_triangles.size() >= LOOK_CACHE_LIMIT: _look_triangles.clear()
+		var recorder := BatchCanvas.new(null)
+		_paint_character(recorder, kind, tint, christmas, look, dress)
+		triangles = recorder.recorded()
+		_look_triangles[key] = triangles
+	return triangles
+
+
+## The portrait drawn call by call (shadow included); `look` and `dress` are normalized.
+static func _paint_character(canvas, kind: String, tint: Color, christmas: bool, look: int, dress: int) -> void:
+	var christmas_on := Outfits.is_christmas_dress(dress)
 	canvas.draw_circle(Vector2(2, 8), 14, Color(0, 0, 0, 0.14))
 	if kind == "person" and look > 0:
 		_person_look(canvas, tint, christmas, look, dress)
