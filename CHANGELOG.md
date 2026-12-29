@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Svět se uloží i tehdy, když vlak stojí koncem přesně na konci koleje za výhybkou.
+
 ## [0.57.0] – 2026-12-29
 
 Nový svět může začít hotový: Vesnička, Městečko nebo U vody. A mapa plná chodících postaviček běží plynuleji.
