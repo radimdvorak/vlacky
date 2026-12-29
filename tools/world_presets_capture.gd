@@ -101,4 +101,4 @@ func _simulate(seconds: float) -> void:
 	Gesture.release_simulation(held)
 	for issue in watch.inspect(_world): issues["%s %s" % [issue.code, issue.detail]] = "end"
 	print("  live %.0f s: longest wait %.1f, issues %s, walks %s" % [seconds, watch.longest_wait, issues, watch.take_stories()])
-	print("  travel ", movers.map(func(mover): return "%s %d/still %d" % [str(mover.get("kind")) if mover in _world._cars else ("train" if mover in _world._trains else "boat"), travel[mover], still[mover].y]))
+	print("  travel ", movers.map(func(mover): return "%s %d/still %d" % [mover.get("kind") if mover.get("kind") is String else mover.get_script().resource_path.get_file().get_basename(), travel[mover], still[mover].y]))

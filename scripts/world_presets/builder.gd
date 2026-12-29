@@ -210,14 +210,14 @@ func _pool(point: Vector2) -> void:
 		_refuse("pool", point, false)
 		return
 	world._streams.pools = world._streams.pools + [found.position]
-	world._streams.refresh()
 
 
 ## Crossings are planned against the same footpaths and laid together, each at its own spot.
 func _crossings(entrances: Array) -> void:
 	var laid: Array[Vector2] = []
+	var heights := WalkwayCrossings.road_heights(world)
 	for point in plan.crossings:
-		var found := WalkwayCrossings.plan_auto_crossing(world, point)
+		var found := WalkwayCrossings.plan_auto_crossing(world, point, WalkwayCrossings.AUTO_TAP_REACH, heights)
 		if found.is_empty() or laid.any(func(other): return other.distance_to(found.crossing.point) < WalkwayCrossings.AUTO_GAP):
 			_refuse("crossing", point, false)
 			continue
