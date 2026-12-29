@@ -7382,12 +7382,16 @@ func _request_world_reset(generated := false, preset := "") -> void:
 
 ## The answer to the question. A finished world takes a moment to build, so its picture is painted first.
 func _replace_world() -> void:
-	if not _preset_pending.is_empty():
-		_toolbar.show_building(_preset_pending)
+	# The waiting frames belong to this request alone: read the pendings now, and if the question was
+	# cancelled or replaced while they ran, the old world stays and the newer request owns the answer.
+	var generated := _generate_pending
+	var preset := _preset_pending
+	if not preset.is_empty():
+		_toolbar.show_building(preset)
 		for i in 2: await get_tree().process_frame
-		if not _toolbar.reset_pending: return  # Back or leaving the game still keeps the old world.
+		if not _toolbar.reset_pending or _preset_pending != preset or _generate_pending != generated: return
 		_toolbar.cancel_reset()
-	_reset_world(_generate_pending, _preset_pending)
+	_reset_world(generated, preset)
 
 
 ## While the question is open, Android Back closes it instead of the game. Always called deferred: the engine
@@ -7432,9 +7436,19 @@ func _reset_world(generated := false, preset := "") -> void:
 		target.view = {"position": -_toolbar.safe_view_rect().get_center(), "zoom": Vector2.ONE}
 		if not preset.is_empty():
 			var built := WorldPresets.build(self, preset, seed_value, empty)
+			if not built.failed.is_empty():
+				# Not even the fallback stood complete: the old world stays exactly as it was,
+				# without a history record or a generation change, and the player is told calmly.
+				HistoryState.apply(self, before)
+				_toolbar.show_play_notice("Nový svět se nepovedlo postavit. Tvůj svět zůstal, jak byl.")
+				return
 			_frame_view(built.plan.view)
 			target = _capture_history_state()
 			target["view"] = {"position": _camera.position, "zoom": _camera.zoom}
+			# Numbers only: which seed and variant really stand when they differ from the asked ones.
+			var accepted_seed: int = WorldPresets.FALLBACK_SEEDS[preset] if built.plan.variant == 0 and not built.discarded.is_empty() else seed_value
+			if accepted_seed != seed_value or built.plan.variant != 0:
+				_crash_reports.record("generate", {"seed": accepted_seed, "preset": preset, "variant": built.plan.variant})
 	if preset.is_empty(): HistoryState.apply(self, target)
 	_season_auto_remaining = season_auto_interval_seconds()
 	# A fresh world is a season-date source change even when the
