@@ -5,6 +5,7 @@ const Builder := preload("res://scripts/world_presets/builder.gd")
 const HistoryState := preload("res://scripts/history_state.gd")
 const LAYOUTS := {
 	"village": preload("res://scripts/world_presets/village.gd"),
+	"town": preload("res://scripts/world_presets/town.gd"),
 }
 ## Variants of one seed that may be tried before the last one is accepted as it is.
 const ATTEMPTS := 6

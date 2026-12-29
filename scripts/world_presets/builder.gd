@@ -60,6 +60,8 @@ func build() -> void:
 	world._refresh_station_stops()
 	world._traffic.adopt_network()
 	world._settle_boats()
+	for cell in plan.groves:
+		if world._landscape._decorations(cell, "forest").is_empty(): world._landscape.cells.erase(cell)
 	world._assign_flags()
 	world._refresh_wishes()
 	_set_off()

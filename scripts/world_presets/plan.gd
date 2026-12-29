@@ -5,6 +5,7 @@ extends RefCounted
 const Generator := preload("res://scripts/world_generator.gd")
 const Landscape := preload("res://scripts/landscape.gd")
 const HOUSES := ["cottage", "cottage", "townhouse"]
+const TOWN := ["townhouse", "townhouse", "cottage"]
 ## Handle length of a quarter circle drawn as one Bezier curve.
 const ARC := 0.5523
 var rng := RandomNumberGenerator.new()
@@ -33,6 +34,7 @@ var trains: Array = []
 var vehicles: Array = []  # {"kind", "at"}
 var boats: Array = []
 var people: Array = []  # {"kind", "at"}
+var groves: Array[Vector2i] = []  # planted cells; those without room for a tree become meadow again
 var view := Rect2()
 
 
@@ -158,7 +160,9 @@ func country(seed_value: int, open: Array, lake_side: float, water := {}) -> voi
 func grove(x: float, y: float, width := 1, height := 1) -> void:
 	var home := Vector2i((at(x, y) / Landscape.CELL).floor())
 	for dy in height:
-		for dx in width: ground.landscape[home + Vector2i(dx * int(flip.x), dy * int(flip.y))] = "forest"
+		for dx in width:
+			groves.append(home + Vector2i(dx * int(flip.x), dy * int(flip.y)))
+			ground.landscape[groves[-1]] = "forest"
 
 
 func field(x: float, y: float, width: int, height: int) -> void:
