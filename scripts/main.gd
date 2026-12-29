@@ -1689,9 +1689,14 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		_rail_signals.resolve_if_needed()
 		var signal_hit: Dictionary = _rail_signals.hit_at(world_pos, maxf(16.0, _screen_radius(26.0)))
 		if not signal_hit.is_empty():
-			_pending_signal = signal_hit
-			_pending_signal_erase = _tool == Toolbar.Action.ERASE
-			return
+			# At minimum zoom the padded hit area can cover a held
+			# train beside the post; a direct hit on the train wins
+			# unless the tap really lands on the drawn signal itself.
+			var padded_only: bool = float(signal_hit.get("distance", 0.0)) > 16.0 and _train_at(world_pos) != null
+			if not padded_only:
+				_pending_signal = signal_hit
+				_pending_signal_erase = _tool == Toolbar.Action.ERASE
+				return
 	for junction in _switches:
 		# Tapping the fork flips the route (the eraser removes it); a train standing there keeps its own tap.
 		if junction.area_hit(world_pos, _screen_radius(26.0), _tool in [Toolbar.Action.HAND, Toolbar.Action.ERASE]) and _train_at(world_pos) == null:

@@ -466,7 +466,8 @@ func hit_at(point: Vector2, margin: float) -> Dictionary:
 		d = minf(d, maxf(pivot.distance_to(point) - RailSignalArt.LAMP_R * 0.5, 0.0))
 		if d <= margin and d < best_d:
 			best_d = d
-			best = sig
+			best = sig.duplicate()
+			best["distance"] = d
 	return best
 
 
@@ -541,9 +542,11 @@ func evaluate_now() -> void:
 
 
 ## The cached stopping decision for a train: {} when it may drive, else
-## {"uid", "signal_uid", "queue", "track", "offset", "backoff"} — the
-## stop point is `backoff` before the (track, offset) target along the
-## train's live route. Read-only; the train recomputes the distance.
+## {"uid", "signal_uid", "queue", "track", "offset", "backoff", "dir"} —
+## the stop point is `backoff` before the (track, offset) target along
+## the train's live route, measured in the target's travel direction
+## `dir` (the signal's, or the route segment's at a queue tail).
+## Read-only; the train recomputes the distance.
 func limit_for(train) -> Dictionary:
 	return _decisions.get(train, {})
 
@@ -552,7 +555,14 @@ func limit_for(train) -> Dictionary:
 ## stop point along its selected route, or -1 when not on the route.
 func live_distance(train, decision: Dictionary) -> float:
 	if decision.is_empty() or world == null: return -1.0
-	var d: float = train.distance_ahead_to(world._network, decision.track, float(decision.offset), LOOKAHEAD + 120.0)
+	# Only a visit of the stop point in the decision's own direction
+	# counts: on a loop the same point is also visited the wrong way,
+	# and stopping for that visit would halt the train behind the red.
+	# The direction travels with the decision (the signal's for a
+	# signal stop, the route segment's at the tail for a queue stop,
+	# whose target track may run against the signal's).
+	var dir := float(decision.get("dir", 0.0))
+	var d: float = train.distance_ahead_to(world._network, decision.track, float(decision.offset), LOOKAHEAD + 120.0, dir)
 	return d - float(decision.backoff) if d >= 0.0 else -1.0
 
 
@@ -627,10 +637,21 @@ func _tick(dt: float) -> void:
 				vehicles_by_track[loc.track] = entry
 			entry.trains.append(train)
 			entry.offsets.append(float(loc.offset))
+	# A leaving train is no counting train, but its vehicles that are
+	# already outside the door occupy their sections like any other's.
+	for train in subjects:
+		if trains.has(train): continue
+		for loc in _locations(train):
+			if train.garage != null and train.garage.depth_of(float(loc.offset)) >= 0.0: continue
+			var entry = vehicles_by_track.get(loc.track)
+			if entry == null:
+				entry = {"trains": [], "offsets": PackedFloat64Array()}
+				vehicles_by_track[loc.track] = entry
+			entry.trains.append(train)
+			entry.offsets.append(float(loc.offset))
 	var routes: Dictionary = {}
 	for train in subjects:
-		var locs: Array = _locs.get(train, [])
-		var front: Dictionary = locs[_front_index(train)] if not locs.is_empty() else {}
+		var front := _front_loc(train)
 		routes[train] = network.route_ahead(front.track, float(front.offset), float(front.direction), LONG_BUDGET) if not front.is_empty() else []
 	_ensure_sections(network)
 	# Approach: walk each train's route once and collect the signals
@@ -858,7 +879,7 @@ func _decide(trains: Array, routes: Dictionary, occupancy: Dictionary, approach_
 				continue
 			if stop_d < best_stop:
 				best_stop = stop_d
-				best = {"uid": uid, "signal_uid": uid, "queue": false, "track": sig.track, "offset": sig.offset, "backoff": STOP_BEFORE}
+				best = {"uid": uid, "signal_uid": uid, "queue": false, "track": sig.track, "offset": sig.offset, "backoff": STOP_BEFORE, "dir": sig.dir}
 		for other in trains:
 			if other == train or not other.signal_held: continue
 			var tail := _tail_loc(other)
@@ -872,7 +893,7 @@ func _decide(trains: Array, routes: Dictionary, occupancy: Dictionary, approach_
 			if stop_d < needed - maxf(24.0, train._speed * 0.25) and not train.signal_held: continue
 			if stop_d < best_stop:
 				best_stop = stop_d
-				best = {"uid": int(other._held_signal_uid), "signal_uid": int(other._held_signal_uid), "queue": true, "track": tail.track, "offset": float(tail.offset), "backoff": QUEUE_CENTRE}
+				best = {"uid": int(other._held_signal_uid), "signal_uid": int(other._held_signal_uid), "queue": true, "track": tail.track, "offset": float(tail.offset), "backoff": QUEUE_CENTRE, "dir": _dir_at(route, d_tail, tail.track)}
 		if not best.is_empty():
 			_decisions[train] = best
 	# A dismissal lasts for one approach: forget it once the signal is

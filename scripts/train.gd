@@ -695,15 +695,15 @@ func car_locations() -> Array:
 
 
 ## Distance from the leading vehicle along the selected route, or -1.
-func distance_ahead_to(rail_network, target, target_offset: float, budget: float) -> float:
+func distance_ahead_to(rail_network, target, target_offset: float, budget: float, dir := 0.0) -> float:
 	var locations := car_locations()
 	var front: Dictionary = locations[0 if _dir == facing else cars.size() - 1]
 	if budget > ROUTE_REACH:
-		return rail_network.distance_ahead(front.track, front.offset, front.direction, target, target_offset, budget)
+		return rail_network.distance_ahead(front.track, front.offset, front.direction, target, target_offset, budget, dir)
 	if _route_key != _locations_key:
 		_route_key = _locations_key
 		_route = rail_network.route_ahead(front.track, front.offset, front.direction, ROUTE_REACH)
-	return rail_network.distance_on_route(_route, target, target_offset, budget)
+	return rail_network.distance_on_route(_route, target, target_offset, budget, dir)
 
 
 func approaches_road_crossing(feature: Node2D, target: Node2D, offset: float) -> bool:
