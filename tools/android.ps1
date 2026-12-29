@@ -208,7 +208,7 @@ if ($PictureFactor -gt 0) {
     $projectText += "`n[experiment]`n`npicture_factor=$PictureFactor`n"
     Write-Output "Fixed picture factor: $PictureFactor"
 }
-Write-Utf8 $stageProject ($projectText -replace 'config/version="[^"]*"', "config/version=`"$Version`"")
+Write-Utf8 $stageProject (($projectText -replace 'config/version="[^"]*"', "config/version=`"$Version`"") + $singleThreadImport)
 $metadata.version = $Version
 $metadata.version_code = $versionCode
 Write-Utf8 (Join-Path $stage 'updates\release.json') ($metadata | ConvertTo-Json)

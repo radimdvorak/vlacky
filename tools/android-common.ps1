@@ -76,6 +76,10 @@ function Write-BuildTiming([string]$Event, [string]$Step, [string]$Detail = '') 
     Write-Host ('[{0}] {1} {2}{3}' -f (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss.fffK'), $Event, $Step, $(if ($Detail) { ' | ' + $Detail } else { '' }))
 }
 
+# Godot 4.7.2 crashes at random while importing on several threads on a CI runner (92 of 302
+# clean imports, with and without Sentry; 0 of 64 on one thread). Staged builds use one thread.
+$singleThreadImport = "`n[editor]`n`nimport/use_multiple_threads=false`n"
+
 function Invoke-TimedStep([string]$Step, [scriptblock]$Action) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $state = 'FAILED'
@@ -92,7 +96,7 @@ function Invoke-TimedStep([string]$Step, [scriptblock]$Action) {
 function Test-GodotLogErrors([string[]]$Arguments) {
     $index = [Array]::IndexOf($Arguments, '--log-file')
     if ($index -lt 0 -or -not (Test-Path -LiteralPath $Arguments[$index + 1])) { return $false }
-    $lines = @(Get-Content -LiteralPath $Arguments[$index + 1] -Encoding UTF8) -replace '\x1b\[[0-9;]*m', ''
+    $lines = @(Get-Content -LiteralPath $Arguments[$index + 1] -Encoding UTF8 -ErrorAction Stop) -replace '\x1b\[[0-9;]*m', ''
     return @($lines -match '^\s*(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))').Count -gt 0
 }
 
@@ -100,8 +104,8 @@ function Invoke-Checked([string]$File, [string[]]$Arguments, [string]$Step = '')
     # The engine occasionally fails to exit after finishing an import or export.
     # Such a call is stopped after a generous limit and repeated once; every call
     # is idempotent. A native crash (0xC0000005, 0xC0000374: seen on the CI runner
-    # after a finished import with the Sentry library) is repeated once as well, unless
-    # the crashed attempt logged an error: a warm repeat could skip it.
+    # during a multi-threaded import) is repeated once as well, unless the crashed
+    # attempt logged an error (a warm repeat could skip it) or its log cannot be read.
     # Other tools run in place with no limit.
     $guarded = [IO.Path]::GetFileName($File) -like 'Godot*'
     if (-not $Step) { $Step = [IO.Path]::GetFileName($File) }

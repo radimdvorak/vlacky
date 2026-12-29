@@ -43,7 +43,7 @@ foreach ($relative in ($files | Select-Object -Unique)) {
 $projectPath = Join-Path $stage 'project.godot'
 & "$PSScriptRoot\sentry-sdk.ps1" -Destination $stage -Dsn $SentryDsn
 $project = [IO.File]::ReadAllText($projectPath).Replace('enabled=PackedStringArray("res://addons/android_updates/plugin.cfg")', 'enabled=PackedStringArray()')
-Write-Utf8 $projectPath ($project -replace 'config/version="[^"]*"', "config/version=`"$Version`"")
+Write-Utf8 $projectPath (($project -replace 'config/version="[^"]*"', "config/version=`"$Version`"") + $singleThreadImport)
 $metadataPath = Join-Path $stage 'updates\release.json'
 $metadata = Get-Content -LiteralPath $metadataPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $metadata.version = $Version
