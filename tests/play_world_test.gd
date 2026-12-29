@@ -1494,6 +1494,7 @@ func _finished_worlds() -> void:
 	for kind in WorldPresets.LAYOUTS:
 		var encoded := {}
 		var drawings := {}
+		var ring_drawings := {}
 		for seed_value in range(1, FINISHED_SEEDS + 1):
 			var built = WorldPresets.build(_world, kind, seed_value, empty)
 			var faults: Array = built.failed + _finished_world_faults(kind)
@@ -1502,6 +1503,7 @@ func _finished_worlds() -> void:
 			if not Main.WorldStore.validate(data): faults.append("the save format refuses it")
 			encoded[Main.WorldStore.encode(data).md5_text()] = true
 			drawings[built.plan.drawing] = true
+			if kind == "town" and WorldPresets.Checklist.counts(_world).get("forest ring", 0) == 1: ring_drawings[built.plan.drawing] = true
 			_check(faults.is_empty(), "%s of seed %d is a complete, sound world %s" % [kind, seed_value, faults])
 			if seed_value > 1: continue
 			var saved := Main.WorldStore.encode(data)
@@ -1514,6 +1516,7 @@ func _finished_worlds() -> void:
 			_check(Main.WorldStore.encode(Main.WorldStore.capture(_world)) == saved, "%s of one seed is built the same twice" % kind)
 		_check(encoded.size() == FINISHED_SEEDS, "Every seed of %s gives another world" % kind)
 		_check(drawings.size() == 2, "The seeds of %s use both of its street plans" % kind)
+		if kind == "town": _check(ring_drawings.size() == 2, "The forest track goes around the town in both street plans")
 		# Without any attempt left, the fixed world of the kind stands there, whole.
 		var fallback = WorldPresets.build(_world, kind, 99, empty, 0)
 		var standing := Main.WorldStore.encode(Main.WorldStore.capture(_world))
@@ -1522,7 +1525,21 @@ func _finished_worlds() -> void:
 			await _bus_line()
 			_world._roads.set("traffic_lights", [])
 			_check(WorldPresets.Checklist.missing(_world, kind) == ["0 of 1 traffic lights"], "A town without its traffic lights is not complete")
+			await _town_variants(empty)
 	await _finished_world_menu()
+
+
+## Twenty-four town seeds: how many variants they need, and that the fallback is (almost) never used.
+func _town_variants(empty: Dictionary) -> void:
+	var fallbacks := 0
+	var variants := {}
+	for seed_value in range(1, 25):
+		var built = WorldPresets.build(_world, "town", seed_value, empty)
+		var fallback: bool = built.plan.variant == 0 and not built.discarded.is_empty()
+		if fallback: fallbacks += 1
+		else: variants[built.plan.variant] = int(variants.get(built.plan.variant, 0)) + 1
+		_check(built.failed.is_empty() and WorldPresets.Checklist.counts(_world).get("forest ring", 0) == 1, "Town of seed %d stands complete with its forest ring" % seed_value)
+	_check(fallbacks <= 1, "At most about one of twenty-four town seeds needs the fallback (variants %s, fallbacks %d)" % [str(variants), fallbacks])
 
 
 ## The bus of the town just built comes to its stop, and from the street of the terminal to the terminal.
@@ -1652,7 +1669,49 @@ func _finished_world_menu() -> void:
 			_check(_world._toolbar.reset_pending and _world._preset_pending == Main.Toolbar.PRESET_ACTIONS[action], "A tap reaches %s on a %s screen" % [Main.Toolbar.PRESET_ACTIONS[action], size])
 			_world._toolbar.cancel_reset()
 		_world._toolbar.close_menus()
+	await _preset_restore_checks()
 	root.size = Vector2i(1280, 720)
+
+
+## From a populated world: a preset that even the fallback cannot build leaves the old world exactly
+## as it was (no history record, no generation change, no leftover nodes) with a calm notice; the
+## normal path lands a whole town and one Undo brings the populated world back; a replace that is
+## cancelled or replaced during its waiting frames does nothing.
+func _preset_restore_checks() -> void:
+	await _fresh()
+	_stroke([Vector2(200, 350), Vector2(1100, 350)])
+	_world._set_season("winter")
+	_world._set_day_phase("evening")
+	_world._camera.position = Vector2(123, 456)
+	_world._camera.zoom = Vector2.ONE * 0.8
+	var original := Main.HistoryState.capture(_world)
+	var generation: int = _world.world_state.generation
+	var depth: int = _world._history.size()
+	var node_count: int = WorldPresets._nodes(_world).size()
+	var lamps: int = WorldPresets.Checklist.REQUIRED["town"]["lamps"]
+	WorldPresets.Checklist.REQUIRED["town"]["lamps"] = 9999
+	_world._reset_world(true, "town")
+	WorldPresets.Checklist.REQUIRED["town"]["lamps"] = lamps
+	for i in 3: await process_frame
+	_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(original), "A preset that cannot be built leaves the old world as it was")
+	_check(_world.world_state.generation == generation and _world._history.size() == depth, "The refused preset leaves no history record and no generation change")
+	_check(WorldPresets._nodes(_world).size() == node_count, "The refused preset leaves no nodes behind")
+	_check(_world._toolbar._play_notice.text == "Nový svět se nepovedlo postavit. Tvůj svět zůstal, jak byl.", "The refused preset shows the calm notice")
+	_world._reset_world(true, "town")
+	var town_faults := _finished_world_faults("town")
+	_check(WorldPresets.Checklist.missing(_world, "town").is_empty() and town_faults.is_empty(), "A complete town stands after a reset from the populated world: missing %s, faults %s" % [str(WorldPresets.Checklist.missing(_world, "town")), str(town_faults)])
+	_world._undo_last_track()
+	_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(original), "One Undo brings the populated world back exactly")
+	_world._request_world_reset(false, "town")
+	_world._replace_world()
+	_world._toolbar.cancel_reset()
+	for i in 3: await process_frame
+	_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(original), "A replace cancelled during its waiting frames keeps the world")
+	_world._request_world_reset(false, "town")
+	_world._replace_world()
+	_world._preset_pending = "village"
+	for i in 3: await process_frame
+	_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(original), "A replace replaced during its waiting frames does nothing")
 
 
 func _lake_building() -> void:

@@ -31,8 +31,15 @@ static func build(world, kind: String, seed_value: int, empty: Dictionary, attem
 		HistoryState.apply(world, empty)
 		for node in after:
 			if node not in before: node.queue_free()
+	var before_fallback := _nodes(world)
 	var fallback := _attempt(world, kind, FALLBACK_SEEDS[kind], 0, empty)
 	fallback.discarded = discarded
+	if not fallback.failed.is_empty():
+		# Even the fallback is not complete: leave no half-built world behind for the caller to refuse.
+		var after := _nodes(world)
+		HistoryState.apply(world, empty)
+		for node in after:
+			if node not in before_fallback: node.queue_free()
 	return fallback
 
 

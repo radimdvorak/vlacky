@@ -120,13 +120,16 @@ static func _blocks(p: Plan, seed_value: int) -> void:
 		p.road([Vector2(-w, my), Vector2(w, my)]),
 		p.road([Vector2(tx, my), Vector2(tx, short * h)]),
 		p.road([Vector2(terminal, h), Vector2(terminal, h + 170)])]
-	p.tracks = [p.road([Vector2(joint, -h), Vector2(joint, -h - 580), Vector2(joint + 170, -h - 720), Vector2(out, -h - 600), Vector2(out + 30, -500), Vector2(out - 40, 0), Vector2(w, my)] if p.chance(0.5) else
-		[Vector2(joint, -h), Vector2(joint, -h - 580), Vector2(joint + 170, -h - 720), Vector2(out, -h - 600), Vector2(out + 40, -500), Vector2(out - 30, 100), Vector2(out + 20, 620),
-		Vector2(700, h + 420), Vector2(150, h + 480), Vector2(-420, h + 640), Vector2(-1060, h + 480), Vector2(-1190, 380), Vector2(-1090, my - 210), Vector2(-w, my - 210)], 170)]
+	# The forest track always goes the long way round the town; which side it comes back on is seeded.
+	var back := my - 210 if p.chance(0.5) else my + 210
+	p.tracks = [p.road([Vector2(joint, -h), Vector2(joint, -h - 580), Vector2(joint + 170, -h - 720), Vector2(out, -h - 600), Vector2(out + 40, -500), Vector2(out - 30, 100), Vector2(out + 20, 620),
+		Vector2(700, h + 420), Vector2(150, h + 480), Vector2(-420, h + 640), Vector2(-1060, h + 480), Vector2(-1190, 380 if back < my else 520), Vector2(-1090, back), Vector2(-w, back)], 170)]
 	var halt := rng.randf_range(100, 130)
 	_railway(p, -h, halt, -720, 1660)
 	p.place(p.roadside, "fuel", [0, 15, -15].map(func(shift): return Vector2((tx + w) * 0.5 - 10 + shift, h + 15)), true)
-	p.place(p.roadside, "parking", [235, 220, 250].map(func(y): return Vector2(-w - 30, my + y)), true)
+	# The parking stands on the west side opposite the forest track's way back, clear of its lane.
+	var park := -1.0 if back > my else 1.0
+	p.place(p.roadside, "parking", [235, 220, 250].map(func(y): return Vector2(-w - 30, my + park * y)), true)
 	p.place(p.stops, "bus_terminal", [Vector2(terminal, h + 170)], true)
 	p.place(p.stops, "bus_stop", [0, 20, -20].map(func(shift): return Vector2(-500 + shift, -h + 30)), true)
 	p.place(p.stops, "bus_stop", [0, 20, -20].map(func(shift): return Vector2(shift, h - 30)), true)

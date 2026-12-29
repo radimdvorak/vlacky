@@ -2,7 +2,7 @@
 param(
     [string]$Godot = $env:GODOT_CONSOLE,
     [string]$WorldFile,
-    [ValidateSet("demo","regular","stress")][string]$Fixture = "demo",
+    [ValidateSet("demo","regular","stress","village","town","waterside")][string]$Fixture = "demo",
     [switch]$Test,
     [switch]$Benchmark,
     [switch]$CpuCost,

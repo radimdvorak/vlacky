@@ -2,10 +2,16 @@ extends RefCounted
 ## Deterministic larger worlds using the existing simulation and placement rules.
 const Main := preload("res://scripts/main.gd")
 const Junction := preload("res://scripts/rail_junction.gd")
+const WorldPresets := preload("res://scripts/world_presets/world_presets.gd")
+## The finished worlds of the menu, built by the game's own builder with seed 1.
+const PRESET_KINDS := ["village", "town", "waterside"]
 const SIZE := Vector2(2496, 1728)
 const ORIGINS := [Vector2.ZERO, Vector2(1248, 0), Vector2(0, 864), Vector2(1248, 864)]
 
 static func populate(world, kind: String) -> void:
+	if kind in PRESET_KINDS:
+		_populate_preset(world, kind)
+		return
 	seed(37511)
 	var history: bool = world.record_object_history
 	world.record_object_history = false
@@ -95,3 +101,23 @@ static func populate(world, kind: String) -> void:
 	world.world_state.notify_edited()
 	world._select_tool(Main.Toolbar.Action.HAND)
 	assert(world._trains.size() == train_count and world._cars.size() == target, "Larger fixture did not reach the requested vehicle counts")
+
+
+## A finished world (village, town or waterside) with seed 1, built exactly as the menu builds it:
+## the empty-world reset, then `WorldPresets.build` on its history record. Trains and cars are
+## explicitly sent off, as in the larger fixture, so every measured view has live traffic.
+static func _populate_preset(world, kind: String) -> void:
+	var history: bool = world.record_object_history
+	world.record_object_history = false
+	world._reset_world()
+	var empty: Dictionary = world._capture_history_state()
+	var built = WorldPresets.build(world, kind, 1, empty)
+	for train in world._trains: train.set_stopped(false)
+	for car in world._cars: world.request_road_vehicle_action(car.get_instance_id(), "depart")
+	world._frame_view(built.plan.view)
+	world.record_object_history = history
+	world._landscape.invalidate_clearance()
+	world._landscape.queue_redraw()
+	world.world_state.notify_edited()
+	world._select_tool(Main.Toolbar.Action.HAND)
+	assert(world._trains.size() >= 1 and world._cars.size() >= 2, "Preset fixture %s did not reach its vehicles" % kind)

@@ -15,6 +15,7 @@ const Watch := preload("res://tests/simulation/play_watch.gd")
 const RoadCar := preload("res://scripts/road_car.gd")
 const Roads := preload("res://tests/simulation/play_roads_stress.gd")
 const Village := preload("res://tests/simulation/play_village.gd")
+const Presets := preload("res://tests/simulation/play_presets.gd")
 const WalkCrossings := preload("res://scripts/walkway_crossings.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const Action := Main.Toolbar.Action
@@ -26,6 +27,9 @@ const PROFILE_TOWN := "town"
 const PROFILE_ROADS := "roads_stress"
 const PROFILE_GENERATED := "generated"
 const PROFILE_VILLAGE := "village"
+const PROFILE_PRESETS := "presets"
+## The finished worlds of the menu, in the order every seed goes through them in the Presets profile.
+const PRESET_KINDS := ["village", "town", "waterside"]
 ## Every new recording fixes the calendar month: the Christmas mode is offered in December and winter only,
 ## so a replay must not depend on the day it runs. Recordings without `calendar_month` keep the system clock.
 const CALENDAR_MONTH := 12
@@ -60,6 +64,9 @@ var _failures := 0
 var _seen := {}
 var _seed := 0
 var _profile := PROFILE_TOWN
+var _preset_kind := ""
+var _preset_kinds: Array = PRESET_KINDS.duplicate()
+var _watch_seconds := 0.0
 var _trace: Dictionary = {}
 var _report := {"schema": REPORT_SCHEMA, "status": "running", "profile": PROFILE_TOWN, "seeds": [], "findings": [], "coverage": {}, "aid_combinations": {}, "created": _zeroes(CREATED_KEYS), "figure_stories": _zeroes(STORY_KEYS), "operations": 0, "timing": "gesture wall time with event dispatch; headless, not tablet or GPU timing"}
 var _watch
@@ -79,6 +86,9 @@ func _run() -> void:
 		elif arg.begins_with("--steps="): _steps = clampi(int(arg.trim_prefix("--steps=")), 2, 500)
 		elif arg.begins_with("--output="): _output = arg.trim_prefix("--output=")
 		elif arg.begins_with("--profile="): requested_profile = arg.trim_prefix("--profile=")
+		elif arg.begins_with("--watch-seconds="): _watch_seconds = clampf(float(arg.trim_prefix("--watch-seconds=")), 0.0, 3600.0)
+		elif arg.begins_with("--preset-kinds="):
+			_preset_kinds = Array(arg.trim_prefix("--preset-kinds=").split(",", false)).filter(func(kind): return kind in PRESET_KINDS)
 		elif arg.begins_with("--replay="):
 			var parsed = JSON.parse_string(FileAccess.get_file_as_string(arg.trim_prefix("--replay=")))
 			var replay_format: int = _replay_format(parsed)
@@ -98,7 +108,7 @@ func _run() -> void:
 		quit(2)
 		return
 	_profile = replay_profile if not _replay.is_empty() else (requested_profile if not requested_profile.is_empty() else PROFILE_TOWN)
-	if _profile not in [PROFILE_TOWN, PROFILE_ROADS, PROFILE_GENERATED, PROFILE_VILLAGE]:
+	if _profile not in [PROFILE_TOWN, PROFILE_ROADS, PROFILE_GENERATED, PROFILE_VILLAGE, PROFILE_PRESETS]:
 		push_error("Unknown live-play profile: " + _profile)
 		quit(2)
 		return
@@ -110,6 +120,7 @@ func _run() -> void:
 		quit(2)
 		return
 	if not _replay.is_empty(): _seeds = [int(_replay.get("seed", 0))]
+	if not _replay.is_empty() and _watch_seconds <= 0.0: _watch_seconds = float(_replay.get("watch_seconds", 0.0))
 	_write("engine-pid.json", {"pid": OS.get_process_id()})
 	print("SIMULATION_OUTPUT ", _output)
 	_report["engine"] = Engine.get_version_info().string
@@ -117,7 +128,15 @@ func _run() -> void:
 	if _self_test:
 		await _verify_harness()
 	else:
-		for seed_value in _seeds: await _run_seed(int(seed_value))
+		for seed_value in _seeds:
+			if _profile == PROFILE_PRESETS and _replay.is_empty():
+				# Every seed goes through the finished worlds (all three unless --preset-kinds narrows it).
+				for kind in _preset_kinds:
+					_preset_kind = kind
+					await _run_seed(int(seed_value))
+			else:
+				if _profile == PROFILE_PRESETS: _preset_kind = str(_replay.get("preset_kind", PRESET_KINDS[0]))
+				await _run_seed(int(seed_value))
 	if is_instance_valid(_world):
 		_world.process_mode = Node.PROCESS_MODE_DISABLED
 		for tween in get_processed_tweens(): tween.kill()
@@ -140,6 +159,10 @@ func _run_seed(seed_value: int) -> void:
 		# The same reset path as the player's Generate button, with deterministic global RNG.
 		seed(seed_value)
 		_world._reset_world(true)
+	elif _profile == PROFILE_PRESETS:
+		# The same reset path as the menu's finished worlds, with deterministic global RNG.
+		seed(seed_value)
+		_world._reset_world(true, _preset_kind)
 	_seen.clear()
 	_watch = Watch.new()
 	_longest_wait = 0.0
@@ -149,19 +172,28 @@ func _run_seed(seed_value: int) -> void:
 	_apply_initial_aids()
 	var fixture: int = int(_replay.get("fixture_version", 1)) if not _replay.is_empty() else (3 if _profile == PROFILE_VILLAGE else 2)
 	_trace = {"schema": 1, "format": _format, "digest_version": int(_replay.get("digest_version", 1)) if not _replay.is_empty() else 2, "fixture_version": fixture, "profile": _profile, "seed": _seed, "calendar_month": calendar, "initial_aids": _aids_state(), "steps": [], "viewport": [1280, 720]}
+	if _profile == PROFILE_PRESETS: _trace["preset_kind"] = _preset_kind
+	if _watch_seconds > 0.0: _trace["watch_seconds"] = _watch_seconds
 	var built: Dictionary
 	if _profile == PROFILE_ROADS: built = await Roads.build(self, _world, _seed)
 	elif _profile == PROFILE_VILLAGE: built = await Village.build(self, _world, _seed)
 	elif _profile == PROFILE_GENERATED and _trace.fixture_version >= 2: built = await Generated.build(self, _world, _seed)
+	elif _profile == PROFILE_PRESETS: built = Presets.build(_world, _preset_kind)
 	else: built = await Build.build(self, _world, _seed)
 	var entry := {"seed": _seed, "build": built}
+	if _profile == PROFILE_PRESETS: entry["preset_kind"] = _preset_kind
 	var living: bool
 	if _profile == PROFILE_ROADS: living = await _phase_a_roads(entry)
 	elif _profile == PROFILE_VILLAGE: living = await _phase_a_village(entry)
 	elif _profile == PROFILE_GENERATED: living = await _phase_a_generated(entry)
+	elif _profile == PROFILE_PRESETS: living = await _phase_a_presets(entry)
 	else: living = await _phase_a(entry)
 	_collect_stories()
-	if living:
+	if living and _watch_seconds > 0.0 and _profile == PROFILE_PRESETS:
+		# A pure watch: no player actions at all, the world just lives for the watched game time.
+		entry["watch_seconds"] = _watch_seconds
+		_pure_watch(entry)
+	elif living:
 		var generator = Roads.new(_seed) if _profile == PROFILE_ROADS else (Village.Generator.new(_seed) if _profile == PROFILE_VILLAGE else Ops.new(_seed))
 		var count: int = _replay.steps.size() if not _replay.is_empty() else _steps
 		var generator_step := 0
@@ -290,6 +322,115 @@ func _phase_a_village(entry: Dictionary) -> bool:
 	_check(living.road_car >= 1, "phase_living_car", "A road car drives after the warm-up")
 	_check(living.figure >= 1, "phase_living_figure", "A figure walks within the warm-up (up to %.0f s)" % FIGURE_WARM_UP)
 	return _start_is_sound("The constructed village differs from the recorded run")
+
+
+## Phase A of Presets: the finished world must hold a station, a train, cars and figures, and the
+## warm-up must show a train, a car and a figure moving. The tick findings of the warm-up are kept,
+## unlike the other profiles, because the pure watch judges exactly this living traffic.
+func _phase_a_presets(entry: Dictionary) -> bool:
+	var built: Dictionary = entry.build
+	if _preset_kind == "waterside": entry["waterside_crossing"] = _waterside_crossing(entry)
+	var before := _living_poses()
+	_simulate(WARM_UP)
+	var waited := WARM_UP
+	while int(_moved_kinds(before, _living_poses()).get("figure", 0)) == 0 and waited < FIGURE_WARM_UP:
+		_simulate(0.5)
+		waited += 0.5
+	entry["figure_warm_up"] = snappedf(waited, 0.1)
+	var moved := _moved_kinds(before, _living_poses())
+	var living := {"train": int(moved.get("train", 0)), "road_car": int(moved.get("road_car", 0)), "boat": int(moved.get("boat", 0)), "figure": int(moved.get("figure", 0))}
+	entry["living"] = living
+	entry["layout"] = Build.layout(_world)
+	_write("seed-%s-%s.json" % [_seed, _preset_kind], {"build": built, "living": living, "layout": entry.layout})
+	_check(built.stations >= 1 and built.trains >= 1, "phase_presets_rail", "A station and a train stand on the line (%s)" % _preset_kind)
+	_check(built.road_cars >= 2, "phase_presets_road", "Cars stand on the roads (%s)" % _preset_kind)
+	_check(built.figures >= 3, "phase_presets_figures", "Three or more people stand in the world (%s)" % _preset_kind)
+	_check(built.houses >= 1 and built.road_junctions >= 1, "phase_presets_places", "A house and a road junction stand (%s)" % _preset_kind)
+	_check(living.train >= 1, "phase_living_train", "The train moves after the warm-up (%s)" % _preset_kind)
+	_check(living.road_car >= 1, "phase_living_car", "A road car drives after the warm-up (%s)" % _preset_kind)
+	_check(living.figure >= 1, "phase_living_figure", "A figure walks within the warm-up (up to %.0f s, %s)" % [FIGURE_WARM_UP, _preset_kind])
+	for issue in _issues: _finding(issue)
+	_issues = []
+	return _start_is_sound("The finished world (%s) differs from the recorded run" % _preset_kind)
+
+
+## The start of U vody: the lower train stands with its wagons over the forest-road crossing.
+## While it occupies the crossing no car may stand on or enter it, and once it has left, the gate
+## must open again. Sampled every quarter second of game time; violations are counted per sample.
+func _waterside_crossing(entry: Dictionary) -> Dictionary:
+	var traffic = _world._traffic
+	var result := {"found": false, "car_violations": 0, "gate_opened": false, "left_after_s": -1.0}
+	var crossing: Dictionary = {}
+	var train = null
+	for candidate in _world._roads.rail_crossings:
+		if not _world._roads.rough_at(candidate.position): continue
+		for item in _world._trains:
+			if is_instance_valid(item) and item.track == candidate.track and _train_spans(item, candidate):
+				crossing = candidate
+				train = item
+				break
+		if not crossing.is_empty(): break
+	if crossing.is_empty():
+		result["note"] = "no train stands on a forest-road crossing at the start"
+		return result
+	result["found"] = true
+	result["position"] = [crossing.position.x, crossing.position.y]
+	var waited := 0.0
+	while waited < 120.0:
+		_simulate(0.25)
+		waited += 0.25
+		if _train_spans(train, crossing):
+			for car in _world._cars:
+				if is_instance_valid(car) and traffic._occupies(car, crossing): result["car_violations"] = int(result["car_violations"]) + 1
+		elif float(result["left_after_s"]) < 0.0:
+			result["left_after_s"] = waited
+		if float(result["left_after_s"]) >= 0.0 and not traffic.crossing_blocked(crossing):
+			result["gate_opened"] = true
+			break
+		if float(result["left_after_s"]) >= 0.0 and waited - float(result["left_after_s"]) > 15.0: break
+	_check(not result["found"] or (result["car_violations"] == 0 and result["gate_opened"]), "waterside_start_crossing", "The train leaves the forest crossing, no car stands on it meanwhile and the gate opens (%s)" % str(result))
+	return result
+
+
+## Whether any car of `train` stands on `crossing` (the watch's board reach along the track).
+func _train_spans(train, crossing: Dictionary) -> bool:
+	for at in train.car_locations():
+		if at.track != crossing.track: continue
+		var gap: float = absf(at.offset - crossing.track_offset)
+		if crossing.track.closed: gap = minf(gap, crossing.track.length() - gap)
+		if gap < Watch.BOARD_REACH: return true
+	return false
+
+
+## The pure watch of the Presets profile: simulate the watched game time with no player actions,
+## flush every watch finding, and run the structural checks along the way. Movement over the whole
+## watch is recorded per kind, so a train, car, boat or figure that never moves is visible in the report.
+func _pure_watch(entry: Dictionary) -> void:
+	var before := _living_poses()
+	var remaining := _watch_seconds
+	var chunk_no := 0
+	var found: Array = []
+	while remaining > 0.0:
+		var chunk := minf(10.0, remaining)
+		_simulate(chunk)
+		# Every finding, not only the first of a code: the report names each stalled entity.
+		for issue in _issues:
+			found.append(issue)
+			_finding(issue)
+		_issues = []
+		chunk_no += 1
+		if chunk_no % 3 == 0 or remaining <= chunk:
+			for issue in _structure():
+				found.append(issue)
+				_finding(issue)
+		_collect_stories()
+		remaining -= chunk
+		_write("seed-%s-%s-progress.json" % [_seed, _preset_kind], _trace)
+		_write("report.json", _report)
+	entry["watch_issues"] = found
+	entry["watch_living"] = _moved_kinds(before, _living_poses())
+	entry["watch_movers"] = before.size()
+	_collect_stories()
 
 
 ## A real winter visit: the snowman is built through the places menu, a Sněhošlápek through the passenger
@@ -1302,6 +1443,33 @@ func _verify_harness() -> void:
 		# Other cars stand still in this test, so only the moved car is judged.
 		var moved_reports: Array = moving_watch._reported.get(parked.get_instance_id(), [])
 		_expect(not moved_reports.has("car_stalled"), "A road car that leaves its 20 px circle is not reported as stalled", moved)
+	# A walking figure is judged by progress, not by total walk time: making progress restarts its
+	# no-progress time, so a long honest walk is not reported, but standing still while "walking" is.
+	var walk_people: Array = _world._cargo.filter(func(item): return is_instance_valid(item) and Watch.figure(item))
+	if walk_people.is_empty():
+		_expect(false, "The self-test needs a figure for the walk progress check")
+	else:
+		var walker = walk_people[0]
+		var walker_parent: Node = walker.get_parent()
+		var walker_position: Vector2 = walker.position
+		var walker_rotation: float = walker.rotation
+		var walker_settle = walker._settle
+		walker.reparent(_world._cargo_layer, false)
+		walker.position = Vector2(100000.0, 100000.0)
+		walker._settle = walker.create_tween()
+		walker._settle.tween_property(walker, "rotation", walker_rotation + 1.0, 1000.0)
+		var figure_watch := Watch.new()
+		var walker_id: int = walker.get_instance_id()
+		figure_watch._figure_walk(_world, walker, walker_id, 20.0)
+		walker.position += Vector2(Watch.WALK_PROGRESS_PX + 10.0, 0.0)
+		_expect(figure_watch._figure_walk(_world, walker, walker_id, 20.0).is_empty(), "A figure that moves on is not reported for the length of its walk")
+		figure_watch._figure_walk(_world, walker, walker_id, 20.0)
+		_expect(_has(figure_watch._figure_walk(_world, walker, walker_id, 16.0), "figure_walk_stuck"), "A figure that makes no progress for more than the walk limit is reported")
+		walker._settle.kill()
+		walker._settle = walker_settle
+		walker.reparent(walker_parent, false)
+		walker.position = walker_position
+		walker.rotation = walker_rotation
 	# The stub exemption: a car on a junction edge is always judged, and two cars that cannot fit on an
 	# isolated stub are boxed in only while the stub is too short for them.
 	if cars.size() < 2 or edges.is_empty():

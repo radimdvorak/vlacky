@@ -84,7 +84,7 @@ func _ready() -> void:
 	column.add_child(status)
 	var worlds := HBoxContainer.new()
 	column.add_child(worlds)
-	for entry in [["demo", "Malý"], ["regular", "Větší"], ["stress", "Zátěžový"]]:
+	for entry in [["demo", "Malý"], ["regular", "Větší"], ["stress", "Zátěžový"], ["village", "Vesnička"], ["town", "Městečko"], ["waterside", "U vody"]]:
 		var button := Button.new()
 		button.text = entry[1]
 		button.toggle_mode = true
@@ -184,7 +184,7 @@ func _ready() -> void:
 	column.move_child(fieldroad_cost_button, 10)
 	buttons["fieldroad_cost"] = fieldroad_cost_button
 	fieldroad_cost_button.pressed.connect(start.bind("fieldroad_cost"))
-	for entry in [["field_cost", "Plodiny polí (A/B)"], ["field_heavy_cost", "Plodiny: samá pole (A/B)"], ["field_winter_cost", "Plodiny v zimě (A/B)"], ["field_press_cost", "Pokládání plodin (A/B)"], ["drive_tracks", "Stopy při volné jízdě (A/B)"], ["drive_tracks_return", "Stopy: návrat z mapy"], ["drive_piles", "Hromady při volné jízdě (A/B)"], ["drive_lift", "Svezení postavičky (A/B)"], ["drive_wash", "Bláto a mytí auta (A/B)"], ["drive_hitches", "Záseky při volné jízdě"], ["drive_sheets", "Záseky: obrázky aut"]]:
+	for entry in [["field_cost", "Plodiny polí (A/B)"], ["field_heavy_cost", "Plodiny: samá pole (A/B)"], ["field_winter_cost", "Plodiny v zimě (A/B)"], ["field_press_cost", "Pokládání plodin (A/B)"], ["drive_tracks", "Stopy při volné jízdě (A/B)"], ["drive_tracks_return", "Stopy: návrat z mapy"], ["drive_piles", "Hromady při volné jízdě (A/B)"], ["drive_lift", "Svezení postavičky (A/B)"], ["drive_wash", "Bláto a mytí auta (A/B)"], ["drive_hitches", "Záseky při volné jízdě"], ["drive_sheets", "Záseky: obrázky aut"], ["drive_preset", "Volná jízda v sídle"], ["preset_build", "Nové světy: čas sestavení"]]:
 		var field_button := Button.new()
 		field_button.text = entry[1]
 		field_button.custom_minimum_size = Vector2(390, 44)
@@ -453,7 +453,7 @@ func _ready() -> void:
 
 func choose_fixture(value: String) -> void:
 	fixture = value
-	for kind in ["demo", "regular", "stress"]: buttons["fixture_" + kind].set_pressed_no_signal(kind == fixture)
+	for kind in ["demo", "regular", "stress", "village", "town", "waterside"]: buttons["fixture_" + kind].set_pressed_no_signal(kind == fixture)
 
 func announce() -> void:
 	var positions: Dictionary = {}
@@ -601,7 +601,7 @@ func _maybe_run_request() -> void:
 	if views is Array:
 		for view_name in views: request_people_views.append(str(view_name))
 	elif views is String and views != "": request_people_views.append(views)
-	if not requested_fixture in ["demo", "regular", "stress"]:
+	if not requested_fixture in ["demo", "regular", "stress", "village", "town", "waterside"]:
 		print("VIEW3D_FAILED ", fixture, " (neznámá fixture: ", requested_fixture, ")")
 		return
 	choose_fixture(requested_fixture)
@@ -774,7 +774,7 @@ func start(action: String) -> void:
 		comparison.sky_bench_planets = request_sky_planets
 		comparison.sky_bench_voice = request_sky_voice
 		comparison.sky_explorer_scenario = request_sky_explorer_scenario
-	if action in ["drive_tracks", "drive_tracks_return", "drive_piles", "drive_lift", "drive_wash", "drive_hitches", "drive_sheets"]:
+	if action in ["drive_tracks", "drive_tracks_return", "drive_piles", "drive_lift", "drive_wash", "drive_hitches", "drive_sheets", "drive_preset"]:
 		comparison.queue_free()
 		comparison = load("res://experiments/view3d/drive_tracks_bench.gd").new()
 		comparison.profile_label = action
@@ -839,6 +839,10 @@ func start(action: String) -> void:
 		comparison.profile = "tablet"
 		comparison.profile_label = "prepare"
 		comparison.prepare_cases = true
+	if action == "preset_build":
+		comparison.profile = ""
+		comparison.profile_label = "preset_build"
+		comparison.game_ui = true
 	if action == "camera":
 		comparison.profile = "tablet"
 		comparison.profile_label = "camera"

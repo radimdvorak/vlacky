@@ -1,7 +1,7 @@
 extends SceneTree
 ## Small pictures of the finished worlds (Vesnička, Městečko, U vody) with their counts and refused parts.
 ## Without --out only the text is printed and no window is needed.
-##   godot --path . --script res://tools/world_presets_capture.gd -- --kinds=village --seeds=1,2,3 [--out=C:/temp/x] [--shots=map,open,street,over]
+##   godot --path . --script res://tools/world_presets_capture.gd -- --kinds=village --seeds=1,2,3 [--out=C:/temp/x] [--shots=map,open,street,over] [--season=winter] [--phase=evening] [--tag=winter]
 ## --live=300 then lets every world live for so many seconds of game time and reports waits, travel and walks.
 const Support := preload("res://tests/test_support.gd")
 const Presets := preload("res://scripts/world_presets/world_presets.gd")
@@ -11,6 +11,9 @@ const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 var _world
 var _out := ""
 var _live := 0.0
+var _season := ""
+var _phase := ""
+var _tag := ""
 
 
 func _initialize() -> void:
@@ -32,6 +35,9 @@ func _run() -> void:
 		if arg.begins_with("--seeds="): seeds = arg.trim_prefix("--seeds=").split(",")
 		if arg.begins_with("--shots="): shots = arg.trim_prefix("--shots=").split(",")
 		if arg.begins_with("--live="): _live = float(arg.trim_prefix("--live="))
+		if arg.begins_with("--season="): _season = arg.trim_prefix("--season=")
+		if arg.begins_with("--phase="): _phase = arg.trim_prefix("--phase=")
+		if arg.begins_with("--tag="): _tag = arg.trim_prefix("--tag=")
 		if arg.begins_with("--out="): _out = arg.trim_prefix("--out=")
 	_world = await Support.fresh_world(self, null, false, true)
 	if not _out.is_empty(): root.size = Vector2i(1280, 900)
@@ -54,8 +60,13 @@ func _show(kind: String, seed_value: int, shots: PackedStringArray) -> void:
 	print("  trains %d stations %d tracks %d roads %d walks %d zebras %d lights %d signs %d %s" % [_world._trains.size(), _world._stations.size(), _world._tracks.size(), _world._roads.paths.size(), _world._walkways.paths.size(), _world._walkways.pedestrian_crossings.roads.size(), _world._roads.traffic_lights.size(), _world._roads.signs.size(), counts])
 	if _live > 0.0: _simulate(_live)
 	if _out.is_empty(): return
+	# The requested season and day phase for this picture (the reset world is summer by day).
+	if not _season.is_empty(): _world._set_season(_season)
+	if _phase == "evening": _world._set_day_phase("evening")
+	elif _phase == "night": _world._set_day_phase("night")
+	elif _phase == "day": _world._set_day_phase("day")
 	_world.world_state.notify_edited()
-	var name := "%s-%d" % [kind, seed_value]
+	var name := "%s-%d" % [kind, seed_value] + ("-" + _tag if not _tag.is_empty() else "")
 	_world._frame_view(built.plan.view)
 	if "open" in shots: await _shot(name + "-open")
 	if "map" in shots:
