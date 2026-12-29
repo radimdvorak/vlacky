@@ -88,6 +88,13 @@ one APK:
   `BENCH_PRESET_BUILD` and `BENCH_3D` lines with `build_ms` (the milliseconds of
   `WorldPresets.build` on an empty world, the menu's reset path), `frame_max_ms` (the longest frame
   around the build), the variant and the refused-part count.
+- `train_signals`: the cost of the railway signals on the `stress` fixture (5 trains, 32 cars,
+  live traffic, normal processing; `experiments/view3d/train_signals_bench.gd`). Per view
+  (`map` 2D over a switch, `near` 3D at a signal, `cab`) the order in one process is off, on, on,
+  off: 5 signals placed and erased through the real place path, 3 s settle, then 20 s measured.
+  Every case reports the frame average/P95/max and frames over 40 ms, the driven train distance
+  (a run whose trains did not move fails), the signal count, the sampled held-train frames and the
+  evaluator's own step/tick median and P95 from a timed harness subclass. Timeout 600 s.
 
 Build once (the first run builds the benchmark APK), then repeat with `-Apk` and `-ReuseInstalled`:
 
