@@ -2160,10 +2160,12 @@ func _menu_touch_scroll() -> void:
 	_check(scroll.scroll_vertical > 0 and toolbar.group_menu_open(Action.WORLD) and _world._camera.position == camera, "A finger drag over the world menu scrolls its sections, and the world stays where it was")
 	# Dragging to the end and then tapping: the tap still opens the parental Zvuk panel.
 	var to_end := start + Vector2(0, -200)
-	_panel_touch(0, true, start)
-	for step in 12: _panel_drag(0, start + Vector2(0, -20.0 * (step + 1)))
-	_panel_touch(0, false, to_end)
+	for swipe in 2:
+		_panel_touch(0, true, start)
+		for step in 12: _panel_drag(0, start + Vector2(0, -20.0 * (step + 1)))
+		_panel_touch(0, false, to_end)
 	_check(absf(scroll.scroll_vertical - reach) < 2.0, "The menu scroll stops at the end of its sections")
+	await process_frame  # The container moves the buttons in its next layout.
 	var audio_center := Support.button_center(_world, Action.AUDIO)
 	_panel_touch(0, true, audio_center)
 	_panel_touch(0, false, audio_center)

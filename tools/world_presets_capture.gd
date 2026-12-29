@@ -115,7 +115,7 @@ func _simulate(seconds: float) -> void:
 		for node in [_world._helpers, _world._walks, _world._takers, _world._invitations]: node._process(STEP)
 		Support.advance_animations(self, STEP)
 		# The watch reports every walk over 35 s; ways through a whole settlement are longer, so their time counts here.
-		for seconds_walked in watch._walking.values(): longest_walk = maxf(longest_walk, seconds_walked)
+		for walk in watch._walking.values(): longest_walk = maxf(longest_walk, walk.time)
 		for issue in watch.tick(_world, STEP): issues["%s %s" % [issue.code, issue.detail]] = snappedf(i * STEP, 0.1)
 		for mover in movers:
 			var at: Vector2 = mover.cars[0].global_position if mover.get("cars") is Array else mover.global_position

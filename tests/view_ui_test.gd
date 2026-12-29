@@ -4168,18 +4168,31 @@ func _hud_touch_checks(view: ViewMode) -> void:
 	if not tb.group_menu_open(Action.WORLD):
 		tb.activate(Action.WORLD)
 		await process_frame
-	_tap(view._env_button.get_global_rect().get_center())
+	# A menu button may lie there too: the tap goes to the menu's own surface between its buttons.
+	var corner := _menu_surface_over(tb, view._env_button.get_global_rect())
+	_check(corner.is_finite(), "The open menu covers the Environment button")
+	_tap(corner)
 	await process_frame
 	_check(not view._env_open and view.mode == ViewMode.CAB, "Mouse on the open menu corner hits the menu, not the Environment popover")
 	if not tb.group_menu_open(Action.WORLD):
 		tb.activate(Action.WORLD)
 		await process_frame
 	if tb.group_menu_open(Action.WORLD):
-		_touch_tap(50, view._env_button.get_global_rect().get_center())
+		_touch_tap(50, corner)
 		await process_frame
 		_check(not view._env_open and view.mode == ViewMode.CAB, "Touch on the open menu corner hits the menu, not the Environment popover")
 	tb.close_menus()
 	_check_input_clean(view, "menu corner taps")
+
+
+func _menu_surface_over(tb, area: Rect2) -> Vector2:
+	var panel: Rect2 = tb._group_panels[Main.Toolbar.Action.WORLD].get_global_rect()
+	var buttons: Array = tb.group_options(Main.Toolbar.Action.WORLD).map(func(action): return tb._buttons[action].get_global_rect())
+	for y in range(ceili(area.position.y) + 1, floori(area.end.y), 2):
+		for x in range(ceili(area.position.x) + 1, floori(area.end.x), 2):
+			var point := Vector2(x, y)
+			if panel.has_point(point) and not buttons.any(func(button): return button.has_point(point)): return point
+	return Vector2.INF
 
 
 ## Regression: interrupted gestures must not stick. A foreign touch release
