@@ -174,7 +174,6 @@ An optional festive layer tied to the season and calendar, without changing game
 - **Invitations to play:** gentle connected reactions of the surroundings (the gardener waves to a passing train, the bunny reacts to a little crate, a child on the slide waves); possibly rocking of a wagon also in 3D. Must not trigger further tasks or several concurrent distracting animations. Later an alternating switch with priority of a manual tap and an observation mode “Nech to běžet” (Let it run). Verify that automation does not take the game away from the child.
 - **Trains later (ideas, each with its own short plan and approval):**
   - **Request stop:** the train stops at a station only when someone waits and waves or a passenger wants to get off; otherwise it toots and passes.
-  - **Line signal:** red when the section ahead is occupied; the child can switch it by a tap.
   - **Night in the shed:** the train drives into the shed in the evening and out again in the morning.
   - **Trains taking notice of each other:** keeping distance, waiting at an occupied switch, and a head-on meeting where both stop, toot, and one backs away. Must never jam; hard rules stay hard.
 

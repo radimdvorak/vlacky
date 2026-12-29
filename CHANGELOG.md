@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Nové **Návěstidlo** v nabídce Železnice: ťukni vedle koleje a signalizace zastaví vlak, když je kus koleje před ním obsazený jiným vlakem; vlak za čekajícím vlakem zastaví za ním. Ťuknutím na návěstidlo ho přepneš rukou: červená drží vlaky, dokud ji zase nepřepneš, zelená pustí jeden vlak a pak návěstidlo zase hlídá samo. Po dvaceti vteřinách čekání před automatickou červenou vlak pustí dál, takže se nikdy nezasekne.
+
 ## [0.57.0] – 2026-12-29
 
 Nový svět může začít hotový: Vesnička, Městečko nebo U vody. A mapa plná chodících postaviček běží plynuleji.
