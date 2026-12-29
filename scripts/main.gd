@@ -250,6 +250,9 @@ var _lakes_before: Array = []
 var _pools_before: Array = []
 var _generate_pending := false
 var _preset_pending := ""
+## Android Back belongs to the question about a new world, and what it did before.
+var _back_held := false
+var _back_quits := true
 var _stream_last := Vector2.ZERO
 var _stream_overflow := false
 const Appearance := preload("res://scripts/appearance.gd")
@@ -835,7 +838,8 @@ func _ready() -> void:
 	_toolbar.reset_requested.connect(_request_world_reset)
 	_toolbar.generate_requested.connect(func(): _request_world_reset(true))
 	_toolbar.preset_requested.connect(func(kind): _request_world_reset(true, kind))
-	_toolbar.reset_confirmed.connect(func(): _reset_world(_generate_pending, _preset_pending))
+	_toolbar.reset_confirmed.connect(_replace_world)
+	_toolbar.reset_pending_changed.connect(_sync_back_button, CONNECT_DEFERRED)
 	_toolbar.zoom_requested.connect(_zoom_from_control)
 	_toolbar.zoom_reset_requested.connect(func(): _zoom_from_control(1.0))
 	_toolbar.cinema_requested.connect(_start_cinema)
@@ -7340,6 +7344,9 @@ func _scene_bounds(include_nature := true, frame_layout := false) -> Rect2:
 # --- Běh na pozadí a nový svět ------------------------------------------------
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _toolbar != null and _toolbar.reset_pending:
+		_cancel_interaction()
+		_toolbar.cancel_reset()
 	if what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 		_in_background = false
 		_window_focused = true
@@ -7371,6 +7378,26 @@ func _request_world_reset(generated := false, preset := "") -> void:
 	_preset_pending = preset
 	_toolbar.show_reset_confirmation(generated, preset)
 	queue_redraw()
+
+
+## The answer to the question. A finished world takes a moment to build, so its picture is painted first.
+func _replace_world() -> void:
+	if not _preset_pending.is_empty():
+		_toolbar.show_building(_preset_pending)
+		for i in 2: await get_tree().process_frame
+		if not _toolbar.reset_pending: return  # Back or leaving the game still keeps the old world.
+		_toolbar.cancel_reset()
+	_reset_world(_generate_pending, _preset_pending)
+
+
+## While the question is open, Android Back closes it instead of the game. Always called deferred: the engine
+## asks whether to quit only after everybody has heard about the press, and the view of the landscape gives
+## the button back the same way when the question closes it.
+func _sync_back_button() -> void:
+	if _toolbar.reset_pending == _back_held: return
+	_back_held = _toolbar.reset_pending
+	if _back_held: _back_quits = get_tree().quit_on_go_back
+	get_tree().quit_on_go_back = not _back_held and _back_quits
 
 
 func _set_upload(value: bool) -> void:

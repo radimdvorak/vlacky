@@ -10,6 +10,8 @@ const TOWN := ["townhouse", "townhouse", "cottage"]
 const ARC := 0.5523
 var rng := RandomNumberGenerator.new()
 var variant := 0
+## The name of the street plan the seed chose; a kind has one or more clearly different ones.
+var drawing := ""
 var flip := Vector2.ONE
 ## Where passengers wait on a platform south of its street (unmirrored): -1 left, 1 right. A mirrored drawing turns
 ## the station round, it does not mirror it.
@@ -46,6 +48,12 @@ func _init(seed_value: int, attempt := 0) -> void:
 	rng.seed = seed_value + variant * 7919
 	flip = Vector2(-1 if rng.randf() < 0.5 else 1, -1 if rng.randf() < 0.5 else 1)
 	platform_side = -flip.x * flip.y
+
+
+## For layouts whose railway side works only one way round: passengers then always wait on the right.
+func turn_platform_right() -> void:
+	flip.x = -flip.y
+	platform_side = 1.0
 
 
 func at(x: float, y: float) -> Vector2:
@@ -123,8 +131,23 @@ func houses(from: Vector2, step: Vector2, count: int, kinds := HOUSES) -> void:
 		place(plots, kinds[rng.randi_range(0, kinds.size() - 1)], [from + step * i])
 
 
-func lamp_row(from: Vector2, step: Vector2, count: int) -> void:
-	for i in count: lamps.append((from + step * i) * flip)
+## Houses along a street from `from` to `to` in the row `y`, evenly spaced, with a gap at every `avoid` (side streets,
+## stops, paths).
+func row(y: float, from: float, to: float, gap: float, avoid: Array = [], kinds := HOUSES) -> void:
+	var count := maxi(1, floori((to - from) / gap) + 1)
+	var step := (to - from) / maxi(1, count - 1)
+	for i in count:
+		var x := from + step * i
+		if avoid.all(func(other): return absf(x - other) >= 68.0): place(plots, kinds[rng.randi_range(0, kinds.size() - 1)], [Vector2(x, y)])
+
+
+## Lamps in the gaps of such a row, `y` beside the footpath.
+func lamps_between(y: float, from: float, to: float, gap: float, avoid: Array = []) -> void:
+	var count := maxi(1, floori((to - from) / gap) + 1)
+	var step := (to - from) / maxi(1, count - 1)
+	for i in count - 1:
+		var x := from + step * (i + 0.5)
+		if avoid.all(func(other): return absf(x - other) >= 40.0): lamps.append(Vector2(x, y) * flip)
 
 
 func points(list: Array, unmirrored: Array) -> void:

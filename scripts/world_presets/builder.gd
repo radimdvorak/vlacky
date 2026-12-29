@@ -301,3 +301,5 @@ func _person(record: Dictionary) -> void:
 func _set_off() -> void:
 	for train in world._trains: train.set_stopped(false)
 	for car in world._cars: car.stopped = false
+	for boat in world._boats:
+		if not boat.sailing(): boat.toggle_mode()

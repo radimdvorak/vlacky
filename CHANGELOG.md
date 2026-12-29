@@ -4,7 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-- Nový svět umí začít rovnou hotový: v nabídce ☰ jsou vedle prázdné louky a náhodné krajiny nově **Vesnička**, **Městečko** a **U vody**. Domy, silnice, hřiště, vlaky i auta už stojí na místě a jezdí, pokaždé trochu jinak – a všechno jde dál přestavovat.
+- Nový svět umí začít rovnou hotový: v nabídce ☰ jsou vedle prázdné louky a náhodné krajiny nově **Vesnička**, **Městečko** a **U vody**. Domy, silnice, hřiště, vlaky i auta už stojí na místě a jezdí, pokaždé jinak – a všechno jde dál přestavovat.
+- Tlačítko Zpět na telefonu a tabletu zavře otázku na nový svět, místo aby ukončilo hru.
 
 ## [0.56.0] – 2026-12-28
 
