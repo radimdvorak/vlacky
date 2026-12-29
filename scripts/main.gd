@@ -59,6 +59,7 @@ const AudioSettings := preload("res://scripts/audio_settings.gd")
 const AudioSettingsPanel := preload("res://scripts/audio_settings_panel.gd")
 const SkySettingsPanel := preload("res://scripts/sky_settings_panel.gd")
 const WorldGenerator := preload("res://scripts/world_generator.gd")
+const WorldPresets := preload("res://scripts/world_presets/world_presets.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 const SkyState := preload("res://scripts/astronomy/sky_state.gd")
@@ -467,6 +468,7 @@ const TAP_RADIUS := 60.0         # jak blĂ­zko vozu musĂ­ ĹĄuknutĂ­ bĂ�
 const MOUSE_POINTER := -2
 const WHEEL_STEP := 80.0
 const MIN_ZOOM := 0.4
+const PRESET_MIN_ZOOM := 0.55
 const MAX_ZOOM := 2.5
 const WHEEL_ZOOM_FACTOR := 1.12
 const MIN_PINCH_SPAN := 20.0
@@ -7257,6 +7259,16 @@ func _return_to_railway() -> void:
 	_request_save(false)
 
 
+## Shows `area` in the part of the screen no control covers, but never so small that houses lose their detail: a
+## narrow phone then sees the middle of the area only.
+func _frame_view(area: Rect2) -> void:
+	var view := _toolbar.safe_view_rect()
+	var fit := minf(view.size.x / area.size.x, view.size.y / area.size.y)
+	_camera.zoom = Vector2.ONE * clampf(fit, PRESET_MIN_ZOOM, 1.0)
+	_camera.position = area.get_center() - view.get_center() / _camera.zoom.x
+	_camera.force_update_scroll()
+
+
 ## World-space box around everything the child has built, with room for its width.
 ## Home and idle Cinema frame the layout. A detached car can be arbitrarily
 ## far away, but remains a useful target when there is nothing else to show.
@@ -7371,7 +7383,8 @@ func _upload_current_world(reason: String) -> void:
 	if _uploader != null and _uploader.enabled: _uploader.submit(WorldStore.capture(self, true), reason)
 
 
-func _reset_world(generated := false) -> void:
+## `preset` names a finished settlement of world_presets/ ("" for none); it implies the generated country around it.
+func _reset_world(generated := false, preset := "") -> void:
 	_end_free_drive_session()
 	_cancel_interaction()
 	_upload_current_world("generated" if generated else "reset")
@@ -7379,19 +7392,26 @@ func _reset_world(generated := false) -> void:
 	before["view"] = {"position": _camera.position, "zoom": _camera.zoom}
 	var empty := {"tracks": [], "trains": [], "stations": [], "cargo": [], "loose": [], "switches": [], "features": [], "evening": false, "day_phase": "day", "day_auto": false, "day_auto_minutes": WorldState.DAY_AUTO_DEFAULT_MINUTES, "season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES, "color": 0, "landscape": {},
 		"view": {"position": Vector2.ZERO, "zoom": Vector2.ONE}}
+	var target := empty
 	if generated:
 		var seed_value := randi()
 		_crash_reports.generation_seed = seed_value
-		_crash_reports.record("generate", {"seed": seed_value})
-		empty.merge(WorldGenerator.generate(seed_value), true)
-		empty.view = {"position": -_toolbar.safe_view_rect().get_center(), "zoom": Vector2.ONE}
-	HistoryState.apply(self, empty)
+		_crash_reports.generation_preset = preset
+		_crash_reports.record("generate", {"seed": seed_value} if preset.is_empty() else {"seed": seed_value, "preset": preset})
+		if preset.is_empty(): target.merge(WorldGenerator.generate(seed_value), true)
+		target.view = {"position": -_toolbar.safe_view_rect().get_center(), "zoom": Vector2.ONE}
+		if not preset.is_empty():
+			var built := WorldPresets.build(self, preset, seed_value, empty)
+			_frame_view(built.plan.view)
+			target = _capture_history_state()
+			target["view"] = {"position": _camera.position, "zoom": _camera.zoom}
+	if preset.is_empty(): HistoryState.apply(self, target)
 	_season_auto_remaining = season_auto_interval_seconds()
 	# A fresh world is a season-date source change even when the
 	# previous world happened to sit on the same fields (fix3 point 2).
 	sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	world_state.generation += 1
-	_push_history({"kind": "state", "before": before, "after": empty, "full_environment": true, "restore_sky_clock": true})
+	_push_history({"kind": "state", "before": before, "after": target, "full_environment": true, "restore_sky_clock": true})
 	for player in find_children("*", "AudioStreamPlayer", true, false):
 		if player.get_parent() != _soundscape: player.stop()
 	_smoke.clear()
