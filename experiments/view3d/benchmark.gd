@@ -1,6 +1,7 @@
 extends SceneTree
 const Comparison := preload("res://experiments/view3d/comparison.gd")
 const DriveBench := preload("res://experiments/view3d/drive_tracks_bench.gd")
+const TrainSignalsBench := preload("res://experiments/view3d/train_signals_bench.gd")
 const Store := preload("res://scripts/world_store.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
@@ -15,6 +16,9 @@ func run() -> void:
 	if arguments.has("--drive-preset"):
 		comparison.free()
 		comparison = DriveBench.new()
+	if arguments.has("--train-signals"):
+		comparison.free()
+		comparison = TrainSignalsBench.new()
 	# Character Art III A/B display mode (display only; C reference, D production).
 	if not PersonLookAssign.apply_cli(arguments):
 		push_error("Unknown --character-variant; use C or D")
@@ -113,6 +117,11 @@ func run() -> void:
 			requested_profiles.append("drive_preset")
 			comparison.profile = ""
 			comparison.profile_label = "drive_preset"
+			comparison.game_ui = true
+		if arg == "--train-signals":
+			requested_profiles.append("train_signals")
+			comparison.profile = ""
+			comparison.profile_label = "train_signals"
 			comparison.game_ui = true
 		if arg.begins_with("--scenario="):
 			var scenario_name: String = arg.trim_prefix("--scenario=").to_upper()

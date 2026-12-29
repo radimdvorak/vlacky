@@ -184,7 +184,7 @@ func _ready() -> void:
 	column.move_child(fieldroad_cost_button, 10)
 	buttons["fieldroad_cost"] = fieldroad_cost_button
 	fieldroad_cost_button.pressed.connect(start.bind("fieldroad_cost"))
-	for entry in [["field_cost", "Plodiny polí (A/B)"], ["field_heavy_cost", "Plodiny: samá pole (A/B)"], ["field_winter_cost", "Plodiny v zimě (A/B)"], ["field_press_cost", "Pokládání plodin (A/B)"], ["drive_tracks", "Stopy při volné jízdě (A/B)"], ["drive_tracks_return", "Stopy: návrat z mapy"], ["drive_piles", "Hromady při volné jízdě (A/B)"], ["drive_lift", "Svezení postavičky (A/B)"], ["drive_wash", "Bláto a mytí auta (A/B)"], ["drive_hitches", "Záseky při volné jízdě"], ["drive_sheets", "Záseky: obrázky aut"], ["drive_preset", "Volná jízda v sídle"], ["preset_build", "Nové světy: čas sestavení"]]:
+	for entry in [["field_cost", "Plodiny polí (A/B)"], ["field_heavy_cost", "Plodiny: samá pole (A/B)"], ["field_winter_cost", "Plodiny v zimě (A/B)"], ["field_press_cost", "Pokládání plodin (A/B)"], ["drive_tracks", "Stopy při volné jízdě (A/B)"], ["drive_tracks_return", "Stopy: návrat z mapy"], ["drive_piles", "Hromady při volné jízdě (A/B)"], ["drive_lift", "Svezení postavičky (A/B)"], ["drive_wash", "Bláto a mytí auta (A/B)"], ["drive_hitches", "Záseky při volné jízdě"], ["drive_sheets", "Záseky: obrázky aut"], ["drive_preset", "Volná jízda v sídle"], ["preset_build", "Nové světy: čas sestavení"], ["train_signals", "Návěstidla (A/B)"]]:
 		var field_button := Button.new()
 		field_button.text = entry[1]
 		field_button.custom_minimum_size = Vector2(390, 44)
@@ -777,6 +777,11 @@ func start(action: String) -> void:
 	if action in ["drive_tracks", "drive_tracks_return", "drive_piles", "drive_lift", "drive_wash", "drive_hitches", "drive_sheets", "drive_preset"]:
 		comparison.queue_free()
 		comparison = load("res://experiments/view3d/drive_tracks_bench.gd").new()
+		comparison.profile_label = action
+		comparison.measure_seconds = 20.0
+	if action == "train_signals":
+		comparison.queue_free()
+		comparison = preload("res://experiments/view3d/train_signals_bench.gd").new()
 		comparison.profile_label = action
 		comparison.measure_seconds = 20.0
 	if action == "breakdown":
