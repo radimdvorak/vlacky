@@ -164,6 +164,16 @@ try {
         Assert-Tool ($mock.Starts -eq $case.Starts -and ($messages -match 'CAUGHT') -eq $case.Fails) ("Engine exit codes {0} must be repeated only after a native crash." -f ($case.Codes -join ', '))
         if ($case.Starts -eq 2) { Assert-Tool ($messages -match 'CRASHED crash retry \| attempt=1/2' -and $messages -match 'RETRY crash retry') 'A crash must be logged before it is repeated.' }
     }
+    $log = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-crash-log-' + [guid]::NewGuid().ToString('N') + '.log')
+    try {
+        foreach ($case in @(@{ Text = 'ERROR: Failed to read the root certificate store.'; Starts = 2 }, @{ Text = 'SCRIPT ERROR: Parse Error'; Starts = 1 })) {
+            [IO.File]::WriteAllText($log, $case.Text)
+            $mock.Starts = 0
+            $mock.Codes = @(-1073741819, 0)
+            $null = & { try { Invoke-Checked 'GodotCrashFixture.exe' @('--import', '--log-file', $log) -Step 'crash log' } catch { } } 6>&1 3>&1
+            Assert-Tool ($mock.Starts -eq $case.Starts) 'A crashed step that logged a build error must not be repeated.'
+        }
+    } finally { if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log } }
 }
 $cleanupStage = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-export-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $cleanupStage | Out-Null

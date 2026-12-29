@@ -88,11 +88,20 @@ function Invoke-TimedStep([string]$Step, [scriptblock]$Action) {
     }
 }
 
+# Whether the engine log named by --log-file holds build errors (the same rule as windows.ps1).
+function Test-GodotLogErrors([string[]]$Arguments) {
+    $index = [Array]::IndexOf($Arguments, '--log-file')
+    if ($index -lt 0 -or -not (Test-Path -LiteralPath $Arguments[$index + 1])) { return $false }
+    $lines = @(Get-Content -LiteralPath $Arguments[$index + 1] -Encoding UTF8) -replace '\x1b\[[0-9;]*m', ''
+    return @($lines -match '^\s*(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))').Count -gt 0
+}
+
 function Invoke-Checked([string]$File, [string[]]$Arguments, [string]$Step = '') {
     # The engine occasionally fails to exit after finishing an import or export.
     # Such a call is stopped after a generous limit and repeated once; every call
     # is idempotent. A native crash (0xC0000005, 0xC0000374: seen on the CI runner
-    # after a finished import with the Sentry library) is repeated once as well.
+    # after a finished import with the Sentry library) is repeated once as well, unless
+    # the crashed attempt logged an error: a warm repeat could skip it.
     # Other tools run in place with no limit.
     $guarded = [IO.Path]::GetFileName($File) -like 'Godot*'
     if (-not $Step) { $Step = [IO.Path]::GetFileName($File) }
@@ -131,7 +140,7 @@ function Invoke-Checked([string]$File, [string[]]$Arguments, [string]$Step = '')
                         $result += " pid=$($process.Id) exit=$exitCode"
                         # NTSTATUS errors 0xC0000000-0xCFFFFFFF as a signed exit code.
                         $crashed = $exitCode -ge -1073741824 -and $exitCode -lt -805306368
-                        if (-not $crashed -or $attempt -ge $attempts) { break }
+                        if (-not $crashed -or $attempt -ge $attempts -or -not $stopped -or (Test-GodotLogErrors $Arguments)) { break }
                         $state = 'CRASHED'
                         Write-Warning ("{0} crashed (0x{1:X8}); repeating it (attempt {2} of {3})." -f $Step, $exitCode, $attempt, $attempts)
                     } else {
