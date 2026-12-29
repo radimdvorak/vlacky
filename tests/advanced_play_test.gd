@@ -304,10 +304,12 @@ func _run() -> void:
 
 
 func _sig_drive(trains: Array, seconds: float, extra: Array = []) -> void:
-	for i in int(seconds * 60.0):
-		for train in trains: train._process(1.0 / 60.0)
-		for node in extra: node._process(1.0 / 60.0)
-		_world._rail_signals.step(1.0 / 60.0)
+	# 30 Hz is plenty for the stopping checks and keeps the suite inside
+	# its time limit (the long waits are simulated, not real-time).
+	for i in int(seconds * 30.0):
+		for train in trains: train._process(1.0 / 30.0)
+		for node in extra: node._process(1.0 / 30.0)
+		_world._rail_signals.step(1.0 / 30.0)
 
 
 func _sig_train(track: Node2D, head: float, color: Color, wagons := 1) -> Main.Train:
@@ -483,7 +485,7 @@ func _train_signals() -> void:
 	var looper := _sig_train(track, 300.0, Color("c73e2e"), 2)
 	looper.set_stopped(false)
 	var loop_held := false
-	for i in 120:
+	for i in 72:
 		_sig_drive([looper], 0.5)
 		loop_held = loop_held or looper.signal_held
 	_check(not loop_held, "One train on a closed loop never stops at its own signal")

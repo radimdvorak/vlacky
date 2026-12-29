@@ -625,7 +625,7 @@ func _decide(trains: Array, routes: Dictionary, occupancy: Dictionary, approach:
 			if d > LOOKAHEAD + STOP_BEFORE: continue
 			var key := [train, uid]
 			present[key] = true
-			if _dismissed.has(key) or train.signal_held and int(train._held_signal_uid) == uid and false: continue
+			if _dismissed.has(key): continue
 			if _aspect_green(sig, train, occupancy[uid]): continue
 			var stop_d := d - STOP_BEFORE
 			# Too close to stop smoothly: the shortfall must beat the
