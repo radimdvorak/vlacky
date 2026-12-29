@@ -25,3 +25,7 @@ date,task,type,size,model,effort,rounds,active_min,tablet_min,output_tokens,unca
 2026-12-29,Cached pictures of walking figures on the map,perf,S,muse-ember-1.1,high,1,?,0,?,?,?,?,2,3,3,4,normal,yes,0,0,1,0,accepted,redraw 0.7-5.8 ms -> 0.06-0.16 ms and pixel-identical
 2026-12-29,Footpath route search 50 -> 5 ms with equal routes,perf,M,claude-opus-5-6,high,1,?,0,?,?,?,?,57,70,23,24,public-promo,lead+workers,0,0,1,0,accepted,cause pinned down before the brief; equality on 14436 results
 2026-12-29,Review: lived-in starting worlds (3 rounds),review,,gpt-6.2-sol,medium,3,?,0,?,?,?,?,0,31,0,5,normal,?,0,7,9,,accepted,lead declined findings about cases a player cannot reach
+2026-12-29,Gold band on the selected switch route (2D map),feature 2D,S,muse-ember-1.1,max,?,?,0,?,?,?,?,?,?,?,?,normal,yes,,,,0,accepted,cosmetic; checked by the lead only
+2026-12-29,Railway semaphore signal with an arm (2D+3D and rules),feature 2D+3D,L,muse-ember-1.1,max,6,?,0,?,?,?,?,?,?,?,?,normal,yes,0,4,0,3,accepted,rounds is a lower bound; reviews 2 and 3 found 3 more P2 and 1 P3 that were fixed; the speed-up and the loop fix each brought a new fault
+2026-12-29,Tablet profile train_signals and its A7 measurement,tooling,S,muse-ember-1.1,max,1,?,?,?,?,?,?,?,?,?,?,normal,?,,,,0,accepted,two full tablet runs
+2026-12-29,Review: railway semaphore signal (4 rounds),review,,gpt-6.2-sol,medium,4,?,0,?,?,?,?,?,?,?,?,normal,?,0,4,0,,accepted,first round counted; later rounds found 4 more P2 and 1 P3; one P2 declined by the lead as harmless
