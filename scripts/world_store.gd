@@ -39,6 +39,8 @@ const VERSION := 45
 ## Passing pools (tůňky) a stream may hold; each is a centre point on the stream.
 const MAX_POOLS := 16
 const MAX_FILE_BYTES := 64 * 1024 * 1024
+# The live walk can differ by one 0.002 nudge, so this clamped walk allows a little more.
+const TAIL_FIT_TOLERANCE := 0.005
 
 
 ## Omitting terrain is only for SaveJob, which receives its own cell dictionary.
@@ -1028,7 +1030,7 @@ static func _tail_fits(data: Dictionary, record: Dictionary, lengths: Array) -> 
 		var boundary: float = lengths[track] if direction > 0 else 0.0
 		if best_junction >= 0: boundary = best_offset
 		total += absf(boundary - offset)
-		if total + 0.001 >= span: return true
+		if total + TAIL_FIT_TOLERANCE >= span: return true
 		if best_junction < 0:
 			if not data.tracks[track].closed: return false
 			offset = 0.002 if direction > 0 else lengths[track] - 0.002
@@ -1046,8 +1048,9 @@ static func _tail_fits(data: Dictionary, record: Dictionary, lengths: Array) -> 
 		if int(out_port.track) < 0: return false
 		track = int(out_port.track)
 		direction = float(out_port.direction)
-		offset = clampf(float(out_port.offset) + direction * 0.002, 0.0, lengths[track])
-		total += absf(offset - float(out_port.offset))
+		var out_offset := clampf(float(out_port.offset), 0.0, lengths[track])
+		offset = clampf(out_offset + direction * 0.002, 0.0, lengths[track])
+		total += absf(offset - out_offset)
 	return true
 
 

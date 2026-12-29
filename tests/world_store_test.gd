@@ -474,6 +474,8 @@ func _run() -> void:
 	_check(Store.validate(_tail_fit_document(expected, [120.0], 128.0)), "Tail exactly at the end behind one switch fits")
 	_check(Store.validate(_tail_fit_document(expected, [80.0, 40.0], 128.0)), "Tail exactly at the end behind two switches fits")
 	_check(not Store.validate(_tail_fit_document(expected, [120.0], 127.99)), "Tail 0.01 beyond the end behind one switch is rejected")
+	_check(Store.validate(_tail_fit_document(expected, [8.0, 48.0], 0.0, -1.0)), "Tail exactly at the end behind two switches fits facing -1")
+	_check(Store.validate(_tail_fit_review_document(expected)), "Tail needing 0.0015 after a switch near a dead end fits")
 	bad = expected.duplicate(true)
 	bad.camera.position[0] = NAN
 	_check(not Store.validate(bad), "Nonfinite camera position is rejected")
@@ -714,6 +716,7 @@ func _run() -> void:
 	await _background_saves()
 	await _autosave_frequency()
 	await _shortened_switch_save()
+	await _tail_exact_live_save()
 	await _bus_save()
 	await _manual_bus_autosave()
 	await _service_bay_saves()
@@ -2855,9 +2858,9 @@ func _await_saved_snapshot(path: String, matches: Callable, timeout_msec := 1000
 
 ## A small valid-based document: a 128-long straight track, a short branch
 ## track, straight-through switches on the main track at the given offsets,
-## and one train (2 wagons, spacing 64) with its head at `head`, facing 1,
-## so its tail walks backwards from the head towards offset 0.
-func _tail_fit_document(base: Dictionary, switch_offsets: Array, head: float) -> Dictionary:
+## and one train (2 wagons, spacing 64) with its head at `head` and the given
+## facing, so its tail walks backwards from the head towards the far end.
+func _tail_fit_document(base: Dictionary, switch_offsets: Array, head: float, facing := 1.0) -> Dictionary:
 	var doc: Dictionary = base.duplicate(true)
 	doc.tracks = [
 		{"closed": false, "bake": 4.0, "points": [[0, 0, 0, 0, 0, 0], [128, 0, 0, 0, 0, 0]]},
@@ -2866,12 +2869,12 @@ func _tail_fit_document(base: Dictionary, switch_offsets: Array, head: float) ->
 	var switches: Array = []
 	for switch_offset in switch_offsets:
 		switches.append({"position": [float(switch_offset), 0], "selected": 1, "ports": [
-			{"track": 0, "offset": float(switch_offset), "tangent": [1, 0], "direction": 1.0},
-			{"track": 0, "offset": float(switch_offset), "tangent": [-1, 0], "direction": -1.0},
+			{"track": 0, "offset": float(switch_offset), "tangent": [facing, 0], "direction": facing},
+			{"track": 0, "offset": float(switch_offset), "tangent": [-facing, 0], "direction": -facing},
 			{"track": 1, "offset": 10.0, "tangent": [-1, 0], "direction": -1.0},
 		]})
 	doc.switches = switches
-	doc.trains = [{"track": 0, "head": head, "facing": 1.0, "direction": 1.0, "wagons": 2, "spacing": 64.0, "color": [0.9, 0.3, 0.2, 1.0], "routes": [], "garage": -1}]
+	doc.trains = [{"track": 0, "head": head, "facing": facing, "direction": facing, "wagons": 2, "spacing": 64.0, "color": [0.9, 0.3, 0.2, 1.0], "routes": [], "garage": -1}]
 	doc.stations = []
 	doc.cargo = []
 	doc.cars = []
@@ -2881,6 +2884,50 @@ func _tail_fit_document(base: Dictionary, switch_offsets: Array, head: float) ->
 	for key in ["walkways", "road_signs", "traffic_lights", "forest_roads"]:
 		doc.erase(key)
 	return doc
+
+
+## The review case: the head is at the very end of the 128 track facing 1.
+## The only switch sits 0.0015 before the tail's target, and its outgoing
+## port on the branch track lies 0.00025 before that track's dead end, so
+## the clamped walk stops a hair short of the 128 span.
+func _tail_fit_review_document(base: Dictionary) -> Dictionary:
+	var doc := _tail_fit_document(base, [], 128.0)
+	doc.switches = [{"position": [0.0015, 0], "selected": 1, "ports": [
+		{"track": 0, "offset": 0.0015, "tangent": [1, 0], "direction": 1.0},
+		{"track": 1, "offset": 0.00025, "tangent": [-1, 0], "direction": -1.0},
+	]}]
+	return doc
+
+
+## A real live train parked with its tail exactly at the start of a 128
+## track, behind a straight-through switch at offset 120, saves normally.
+func _tail_exact_live_save() -> void:
+	var path := _directory.path_join("tail-exact-live.json")
+	await _fresh_world(path)
+	var main_curve := Curve2D.new()
+	main_curve.bake_interval = 4.0
+	main_curve.add_point(Vector2(200, 300))
+	main_curve.add_point(Vector2(328, 300))
+	var main_track = _add_curve(main_curve)
+	var branch_curve := Curve2D.new()
+	branch_curve.bake_interval = 4.0
+	branch_curve.add_point(Vector2(200, 400))
+	branch_curve.add_point(Vector2(210, 400))
+	var branch_track = _add_curve(branch_curve)
+	var live_train := Main.Train.new()
+	live_train.setup(main_track, Color("8e5ea2"), 2)
+	live_train.restore_parked(128.0, 1.0, 1.0, 64.0)
+	_world._train_layer.add_child(live_train)
+	_world._trains.append(live_train)
+	live_train.set_process(false)
+	var junction := preload("res://scripts/rail_junction.gd").new()
+	junction.position = Vector2(320, 300)
+	junction.ports.append({"track": main_track, "origin": main_track, "offset": 120.0, "direction": 1.0, "tangent": Vector2.RIGHT})
+	junction.ports.append({"track": main_track, "origin": main_track, "offset": 120.0, "direction": -1.0, "tangent": -Vector2.RIGHT})
+	junction.ports.append({"track": branch_track, "origin": branch_track, "offset": 10.0, "direction": -1.0, "tangent": -Vector2.RIGHT})
+	_world.add_child(junction)
+	_world._switches.append(junction)
+	_check(_world._save_world() == OK and Store.load_world(path).status == "loaded", "Live train with tail exactly at the end behind a switch saves")
 
 
 func _check(condition: bool, label: String) -> bool:
