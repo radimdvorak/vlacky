@@ -20,4 +20,8 @@ date,task,type,size,model,effort,rounds,active_min,tablet_min,output_tokens,unca
 2026-12-28,Route of wagons-first trains through switches,fix simulation,M,claude-opus-5-6,high,2,?,0,84489,75,255026,7680309,34,?,14,17,public-promo,lead+workers,0,2,0,0,accepted,last round only finished tests because the limit ran low
 2026-12-28,Station stops at the seam of a closed track,fix simulation,S,gemini-helium,high,1,?,0,?,?,?,?,0,5,23,24,normal,no,,,,0,accepted,checked by the lead only
 2026-12-28,Review: trains at switches (5 rounds),review,,gpt-6.2-sol,medium,5,?,0,?,?,?,?,5,?,8,13,normal,?,0,3,3,,accepted,the first round counted; later rounds found 11 more P2
-2026-12-29,Lived-in starting worlds (village town waterside),feature 2D+3D,L,claude-opus-5-6,high,,,,,,,,0,,18,,public-promo,lead,,,,,running,night run; plan approved by the user
+2026-12-29,Lived-in starting worlds (village town waterside),feature 2D+3D,L,claude-opus-5-6,high,2,?,0,?,?,?,?,0,52,18,22,public-promo,lead,0,6,3,2,partly accepted,night run; round 3 fixes went to Ember; percentages include the lead
+2026-12-29,World presets: simulation profile tablet fixtures and review fixes,tooling,M,muse-ember-1.1,high,4,?,0,?,?,?,?,0,3,2,4,normal,yes,,,,1,accepted,ended its turn early three times and had to be told to go on
+2026-12-29,Cached pictures of walking figures on the map,perf,S,muse-ember-1.1,high,1,?,0,?,?,?,?,2,3,3,4,normal,yes,0,0,1,0,accepted,redraw 0.7-5.8 ms -> 0.06-0.16 ms and pixel-identical
+2026-12-29,Footpath route search 50 -> 5 ms with equal routes,perf,M,claude-opus-5-6,high,1,?,0,?,?,?,?,57,70,23,24,public-promo,lead+workers,0,0,1,0,accepted,cause pinned down before the brief; equality on 14436 results
+2026-12-29,Review: lived-in starting worlds (3 rounds),review,,gpt-6.2-sol,medium,3,?,0,?,?,?,?,0,31,0,5,normal,?,0,7,9,,accepted,lead declined findings about cases a player cannot reach
