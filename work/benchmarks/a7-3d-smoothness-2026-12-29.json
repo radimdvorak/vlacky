@@ -20,7 +20,9 @@
       "worst_frame_ms": 133.5,
       "worst_t_s": 22.651,
       "lod_ms_at_worst": 74.6,
-      "lod_changes_at_worst": 11
+      "lod_changes_at_worst": 11,
+      "vp": "1600x960",
+      "hlod": "off"
     },
     "a2_1f9d5b35": {
       "worst_frame_ms": 99.015,
@@ -32,25 +34,28 @@
       "draws_mean": 294.6,
       "prims_mean": 153958,
       "car_distance_world": 99278.4,
-      "train_distance_world": 18232.1
+      "train_distance_world": 18232.1,
+      "vp": "1600x960",
+      "hlod": "off"
     }
   },
   "regular_gameplay_a2": {
-    "map": { "p95_ms": 23.657, "mean_ms": 20.766, "draws": 304.7, "prims": 98346, "vp": "1280x768" },
-    "parking": { "p95_ms": 27.393, "mean_ms": 24.274, "draws": 124.7, "prims": 113985, "vp": "1024x614" },
-    "depot": { "p95_ms": 27.551, "mean_ms": 24.565, "draws": 166.1, "prims": 107150, "vp": "1024x614" },
-    "near": { "p95_ms": 28.093, "mean_ms": 25.064, "draws": 267.7, "prims": 128968, "vp": "1024x614" },
-    "cab": { "p95_ms": 29.242, "mean_ms": 26.055, "draws": 260.5, "prims": 143580, "vp": "1600x960" },
-    "driver": { "p95_ms": 29.616, "mean_ms": 25.826, "draws": 278.3, "prims": 150354, "vp": "1280x768" },
-    "driver_fog": { "p95_ms": 31.831, "mean_ms": 26.529, "draws": 258.7, "prims": 143004, "vp": "1088x653" }
+    "map": { "p95_ms": 23.657, "mean_ms": 20.766, "draws": 304.7, "prims": 98346, "vp": "1280x768", "hlod": "off" },
+    "parking": { "p95_ms": 27.393, "mean_ms": 24.274, "draws": 124.7, "prims": 113985, "vp": "1024x614", "hlod": "off" },
+    "depot": { "p95_ms": 27.551, "mean_ms": 24.565, "draws": 166.1, "prims": 107150, "vp": "1024x614", "hlod": "off" },
+    "near": { "p95_ms": 28.093, "mean_ms": 25.064, "draws": 267.7, "prims": 128968, "vp": "1024x614", "hlod": "off" },
+    "cab": { "p95_ms": 29.242, "mean_ms": 26.055, "draws": 260.5, "prims": 143580, "vp": "1600x960", "hlod": "off" },
+    "driver": { "p95_ms": 29.616, "mean_ms": 25.826, "draws": 278.3, "prims": 150354, "vp": "1280x768", "hlod": "off" },
+    "driver_fog": { "p95_ms": 31.831, "mean_ms": 26.529, "draws": 258.7, "prims": 143004, "vp": "1088x653", "hlod": "off" }
   },
   "drive_preset_a2b_hlod_off": {
-    "village": { "p50_ms": 30.07, "mean_ms": 31.07, "p95_ms": 38.64, "p99_ms": 44.18, "max_ms": 1657.51, "draws": 286.5, "prims": 219939, "driven": 8070.5, "car_distance_world": 14118.9, "train_distance_world": 6165.0 },
-    "town": { "p50_ms": 30.15, "mean_ms": 30.97, "p95_ms": 41.36, "p99_ms": 47.26, "max_ms": 145.64, "draws": 294.0, "prims": 227610, "driven": 8222.0, "car_distance_world": 24886.2, "train_distance_world": 9150.9 },
-    "waterside": { "p50_ms": 27.99, "mean_ms": 28.65, "p95_ms": 37.92, "p99_ms": 43.13, "max_ms": 74.9, "draws": 276.1, "prims": 197548, "driven": 7839.7, "car_distance_world": 17177.3, "train_distance_world": 11967.5 }
+    "village": { "p50_ms": 30.07, "mean_ms": 31.07, "p95_ms": 38.64, "p99_ms": 44.18, "max_ms": 1657.51, "draws": 286.5, "prims": 219939, "driven": 8070.5, "car_distance_world": 14118.9, "train_distance_world": 6165.0, "vp": "1280x768", "hlod": "off" },
+    "town": { "p50_ms": 30.15, "mean_ms": 30.97, "p95_ms": 41.36, "p99_ms": 47.26, "max_ms": 145.64, "draws": 294.0, "prims": 227610, "driven": 8222.0, "car_distance_world": 24886.2, "train_distance_world": 9150.9, "vp": "1280x768", "hlod": "off" },
+    "waterside": { "p50_ms": 27.99, "mean_ms": 28.65, "p95_ms": 37.92, "p99_ms": 43.13, "max_ms": 74.9, "draws": 276.1, "prims": 197548, "driven": 7839.7, "car_distance_world": 17177.3, "train_distance_world": 11967.5, "vp": "1280x768", "hlod": "off" }
   },
   "gameplay_hlod_off_apples_to_apples": {
     "baseline_a559783a": {
+      "hlod": "off",
       "town": {
         "overview": { "p95_ms": 41.3, "mean_ms": 33.4, "draws": 646, "prims": 424533, "vp": "1120x672" },
         "cab": { "p95_ms": 42.0, "mean_ms": 36.6, "draws": 371, "prims": 304712, "vp": "1600x960" },
@@ -63,6 +68,7 @@
       }
     },
     "a2_1f9d5b35": {
+      "hlod": "off",
       "town": {
         "map": { "p50_ms": 18.297, "mean_ms": 18.588, "p95_ms": 22.712, "draws": 291.0, "prims": 123648, "vp": "1280x768", "car_distance_world": 7300.2, "train_distance_world": 1125.0 },
         "overview": { "p50_ms": 32.826, "mean_ms": 33.464, "p95_ms": 41.92, "draws": 548.9, "prims": 304792, "vp": "1280x768", "car_distance_world": 7282.6, "train_distance_world": 1116.3 },
@@ -86,6 +92,7 @@
       }
     },
     "a2b_4335aef4": {
+      "hlod": "off",
       "town": {
         "map": { "p50_ms": 18.352, "mean_ms": 18.951, "p95_ms": 23.132, "draws": 291.7, "prims": 123732, "vp": "1280x768" },
         "overview": { "p50_ms": 33.251, "mean_ms": 33.41, "p95_ms": 41.399, "draws": 366.9, "prims": 304795, "vp": "1280x768" },
@@ -109,6 +116,7 @@
       }
     },
     "a3_83b6fbc9": {
+      "hlod": "off",
       "town": {
         "map": { "p50_ms": 18.25, "mean_ms": 18.75, "p95_ms": 22.941, "draws": 291.7, "prims": 123715, "vp": "1280x768" },
         "overview": { "p50_ms": 33.623, "mean_ms": 33.523, "p95_ms": 41.341, "draws": 366.9, "prims": 304796, "vp": "1280x768" },
@@ -134,6 +142,7 @@
   },
   "gameplay_hlod_on_true_ingame": {
     "a2b_hlod_c415ccf5": {
+      "hlod": "55 m",
       "town": {
         "map": { "p50_ms": 18.18, "mean_ms": 18.77, "p95_ms": 22.76, "draws": 291.7, "prims": 123712, "vp": "1280x768", "car_distance_world": 7250.0, "train_distance_world": 1111.0 },
         "overview": { "p50_ms": 30.4, "mean_ms": 30.76, "p95_ms": 38.79, "draws": 400.7, "prims": 238575, "vp": "1280x768", "car_distance_world": 7293.0, "train_distance_world": 1133.0 },
@@ -157,6 +166,7 @@
       }
     },
     "a3_hlod_b1e7938a": {
+      "hlod": "38 m",
       "town": {
         "map": { "p50_ms": 18.361, "mean_ms": 18.67, "p95_ms": 22.92, "draws": 290.7, "prims": 123613, "vp": "1280x768", "car_distance_world": 7296.7, "train_distance_world": 1121.7 },
         "overview": { "p50_ms": 29.654, "mean_ms": 30.04, "p95_ms": 38.085, "draws": 407.7, "prims": 219743, "vp": "1280x768", "car_distance_world": 7291.6, "train_distance_world": 1138.6 },

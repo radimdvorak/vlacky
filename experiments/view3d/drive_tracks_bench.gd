@@ -1219,7 +1219,7 @@ func _report(scene: String, camera: String, variant: String, repeat: int, times:
 	for ms in sorted: total += ms
 	line.over = {}
 	for limit in [33.34, 40.0, 50.0, 100.0]: line.over["over_%d" % int(limit)] = sorted.filter(func(ms): return ms > limit).size()
-	var result := {"mode": line.mode, "profile": profile_label, "fixture": fixture, "scene": scene, "camera": camera, "variant": variant, "repeat": repeat, "frames": sorted.size(), "measured_seconds": snappedf(total / 1000.0, 0.01), "mean_ms": snappedf(total / sorted.size(), 0.01), "p50_ms": snappedf(sorted[sorted.size() / 2], 0.01), "p95_ms": snappedf(sorted[ceili(sorted.size() * 0.95) - 1], 0.01), "p99_ms": snappedf(sorted[ceili(sorted.size() * 0.99) - 1], 0.01), "max_ms": snappedf(sorted[-1], 0.01), "viewport_3d": [_experiment.viewport_3d.size.x, _experiment.viewport_3d.size.y]}
+	var result := {"mode": line.mode, "profile": profile_label, "fixture": fixture, "scene": scene, "camera": camera, "variant": variant, "repeat": repeat, "frames": sorted.size(), "measured_seconds": snappedf(total / 1000.0, 0.01), "mean_ms": snappedf(total / sorted.size(), 0.01), "p50_ms": snappedf(sorted[sorted.size() / 2], 0.01), "p95_ms": snappedf(sorted[ceili(sorted.size() * 0.95) - 1], 0.01), "p99_ms": snappedf(sorted[ceili(sorted.size() * 0.99) - 1], 0.01), "max_ms": snappedf(sorted[-1], 0.01), "viewport_3d": [_experiment.viewport_3d.size.x, _experiment.viewport_3d.size.y], "hlod_distance": _experiment.view.options.hlod_distance}
 	result.merge(more)
 	if scene == "discarded": return result  # The launcher counts the printed cases.
 	print("BENCH_FIELD ", JSON.stringify(line))

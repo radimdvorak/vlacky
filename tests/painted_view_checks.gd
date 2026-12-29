@@ -748,7 +748,66 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	view.hybrid_shadows = false
 	await view.rebuild(world.world_state)
 	check.call(not view.ground_shadows._house_cache.is_empty() and _same_masks(painted_masks, _shadow_masks(view)), "Turning painted shadows back on restores the same house masks")
-	check.call(view.ground_shadows.nodes.size() >= 2 and view.ground_shadows.nodes.size() <= 4 and view.ground_shadows.nodes.all(func(node): return node.mesh is ArrayMesh and node.has_meta("shadow_tiles")), "Ground mask tiles batch into compact atlas page nodes (%d nodes)" % view.ground_shadows.nodes.size())
+	check.call(view.ground_shadows.nodes.size() >= 2 and view.ground_shadows.nodes.all(func(node): return node.mesh is ArrayMesh and node.has_meta("shadow_tiles") and node.has_meta("shadow_page")), "Ground mask tiles batch into spatial atlas page nodes (%d nodes)" % view.ground_shadows.nodes.size())
+	# P2 #1 regression: packing a dark tile beside an empty tile must produce a
+	# mipmap-free atlas with zero bleed across every interior texel and border.
+	var dark_tile := Image.create_empty(View.GroundShadows.SIDE, View.GroundShadows.SIDE, false, Image.FORMAT_L8)
+	dark_tile.fill(Color.WHITE)
+	var empty_tile := Image.create_empty(View.GroundShadows.SIDE, View.GroundShadows.SIDE, false, Image.FORMAT_L8)
+	empty_tile.fill(Color.BLACK)
+	var packed_bleed := View.GroundShadows.pack_page([{"cell": Vector2i(0, 0)}, {"cell": Vector2i(1, 0)}], [dark_tile, empty_tile])
+	var bleed_img: Image = packed_bleed.image
+	var no_mips := not bleed_img.has_mipmaps() and bleed_img.get_mipmap_count() == 0
+	var shader_ok := not View.GroundShadows.SHADER.code.contains("filter_linear_mipmap")
+	var empty_clean := true
+	var dark_clean := true
+	var side_px: int = View.GroundShadows.SIDE
+	for entry in packed_bleed.packed_tiles:
+		var ox: int = int(entry[1]) * side_px
+		var oy: int = int(entry[2]) * side_px
+		var want_white: bool = entry[0] == Vector2i(0, 0)
+		for y in side_px:
+			for x in [0, 1, side_px - 2, side_px - 1]:
+				var v := bleed_img.get_pixel(ox + x, oy + y).r
+				if want_white: dark_clean = dark_clean and v > 0.99
+				else: empty_clean = empty_clean and v < 0.01
+	check.call(no_mips and shader_ok and empty_clean and dark_clean, "Ground shadow atlas disables mipmaps and isolates adjacent dark/empty tiles with zero bleed")
+	# P2 #2 regression: unchanged warm rebuild uploads 0 pages; a 1-house move re-uploads
+	# only affected spatial page(s); removing a distant chunk prunes its page; clearing
+	# the cache releases all cached pages.
+	var warm_pages_before: int = view.ground_shadows.texture_uploads
+	var warm_page_count: int = view.ground_shadows._page_cache.size()
+	await view.rebuild(world.world_state)
+	check.call(view.ground_shadows.texture_uploads == warm_pages_before and view.ground_shadows.page_misses == 0 and view.ground_shadows.page_hits == warm_page_count and warm_page_count > 0, "An unchanged warm rebuild reuses all cached shadow atlas pages with zero uploads (%d hits)" % view.ground_shadows.page_hits)
+	# Add a distant forest cell in a separate 8x8 spatial page (page (1, 0)) so moving
+	# a cottage in page (0, 0) proves partial page re-upload and deletion proves pruning.
+	var far_forest_cell := Vector2i(80, 10)
+	var far_had_cell: bool = world.world_state.landscape_cells.has(far_forest_cell)
+	world.world_state.landscape_cells[far_forest_cell] = "forest"
+	await view.rebuild(world.world_state)
+	var far_page_key := [false, Vector2i(1, 0)]
+	var far_dusk_key := [true, Vector2i(1, 0)]
+	var pages_with_far: int = view.ground_shadows._page_cache.size()
+	var far_page_tex = view.ground_shadows._page_cache[far_page_key].texture if view.ground_shadows._page_cache.has(far_page_key) else null
+	check.call(far_page_tex != null and view.ground_shadows._page_cache.has(far_dusk_key) and pages_with_far > warm_page_count, "Distant forest cell populates its own spatial shadow atlas pages (%d -> %d)" % [warm_page_count, pages_with_far])
+	var moved_house = null
+	for f in world._features:
+		if f.kind == "cottage":
+			moved_house = f
+			break
+	if moved_house != null and far_page_tex != null:
+		var orig_pos: Vector2 = moved_house.position
+		var uploads_pre: int = view.ground_shadows.texture_uploads
+		moved_house.position = orig_pos + Vector2(24.0, 0.0)
+		await view.rebuild(world.world_state)
+		var delta_uploads: int = view.ground_shadows.texture_uploads - uploads_pre
+		var same_far_tex: bool = view.ground_shadows._page_cache.has(far_page_key) and view.ground_shadows._page_cache[far_page_key].texture == far_page_tex
+		check.call(delta_uploads > 0 and delta_uploads < pages_with_far and view.ground_shadows.page_hits >= 2 and same_far_tex, "Moving one house re-uploads only the affected shadow atlas pages (%d of %d, far page reused=%s)" % [delta_uploads, pages_with_far, same_far_tex])
+		moved_house.position = orig_pos
+	if not far_had_cell:
+		world.world_state.landscape_cells.erase(far_forest_cell)
+	await view.rebuild(world.world_state)
+	check.call(not view.ground_shadows._page_cache.has(far_page_key) and not view.ground_shadows._page_cache.has(far_dusk_key), "Removing a distant forest cell prunes its spatial shadow atlas pages")
 	# A cache clear during an awaited build must not let that build fill the cache again.
 	var clearing := ClearingView.new()
 	clearing.scenery = view.scenery
@@ -769,7 +828,7 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	late.static_root.free()
 	late.sun.free()
 	view.ground_shadows.clear_cache()
-	check.call(view.ground_shadows.cache.is_empty() and view.ground_shadows._batch_cache.is_empty() and view.ground_shadows._house_cache.is_empty() and view.ground_shadows._vertex_cache.is_empty(), "Clearing the shadow cache releases masks, batches, houses and vertices")
+	check.call(view.ground_shadows.cache.is_empty() and view.ground_shadows._page_cache.is_empty() and view.ground_shadows._batch_cache.is_empty() and view.ground_shadows._house_cache.is_empty() and view.ground_shadows._vertex_cache.is_empty(), "Clearing the shadow cache releases masks, pages, batches, houses and vertices")
 	await view.rebuild(world.world_state)
 	check.call(view.ground_shadows.batch_hits == 0 and view.ground_shadows.batch_misses > 0 and view.ground_shadows.misses > 0 and view.ground_shadows.hits == 0, "A cleared cache projects and rasterizes every tile again")
 	var sync_masks := _shadow_masks(view)

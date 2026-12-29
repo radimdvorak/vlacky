@@ -980,7 +980,8 @@ func _hlod_trees() -> bool:
 	return view.model_lod_enabled and opts.hlod_distance > 0.0
 
 ## Non-HLOD static kinds merged into 2x2 chunk super-batches inside `_flush()`.
-const SUPER_CHUNK_KINDS := ["groundtile", "fieldtile", "slab", "wash", "shrub"]
+## `shrub` stays per-original-chunk so far thinning cutoffs stay identical to baseline.
+const SUPER_CHUNK_KINDS := ["groundtile", "fieldtile", "slab", "wash"]
 
 ## Groups chunk dictionaries into 2x2 super-chunks without mutating `_batches`.
 static func _super_chunks(chunks: Dictionary) -> Dictionary:

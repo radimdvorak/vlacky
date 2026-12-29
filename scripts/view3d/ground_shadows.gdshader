@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode unshaded, blend_mul, depth_draw_never, cull_disabled, fog_disabled;
-uniform sampler2D mask : filter_linear_mipmap, repeat_disable;
+uniform sampler2D mask : filter_linear, repeat_disable;
 uniform float pixels = 128.0;
 uniform bool raw_uv = false;
 uniform float strength = 0.3;

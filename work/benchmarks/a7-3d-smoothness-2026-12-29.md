@@ -30,33 +30,33 @@ Benchmark package kept installed (`-KeepInstalled`, explicit `-Device`); provena
 
 ## True in-game results (HLOD ON — matches production game)
 
-Target on Samsung Galaxy Tab A7: whole-frame **P95 ≤ 40 ms**.
+Target on Samsung Galaxy Tab A7: whole-frame **P95 ≤ 40 ms**. Each cell states P95, viewport, HLOD state, draws, and prims so matched vs non-matched comparisons remain explicit.
 
-| World / view | Baseline *(HLOD off)* | **A2b + HLOD `55 m`** *(lossless, `1600×960` cab)* | **A3 + HLOD `38 m`** *(Adreno 610 tweaks, `1280×768` cab)* |
-|---|---:|---:|---:|
-| `town overview` | 41.3 ms (646 draws, 425k prims) | **38.79 ms** ✅ (401 draws, 239k) | **38.09 ms** ✅ (408 draws, 220k) |
-| `town cab` | 42.0 ms (371 draws, 305k prims) | 40.19 ms (279 draws, 196k) | **29.48 ms** ✅ (278 draws, 157k) |
-| `town driver` | 34.5 ms | **32.25 ms** ✅ | **30.61 ms** ✅ |
-| `village overview` | 50.0 ms (608 draws, 418k prims) | **36.47 ms** ✅ (365 draws, 227k) | **35.32 ms** ✅ (373 draws, 209k) |
-| `village cab` | 55.2 ms (418 draws, 385k prims) | 50.37 ms (p50 33.65, 301 draws, 236k) | **31.43 ms** ✅ (291 draws, 167k) |
-| `village driver` | 35.8 ms | **32.36 ms** ✅ | **30.66 ms** ✅ |
-| `waterside overview` | ~44.0 ms | **39.80 ms** ✅ (390 draws, 240k) | **38.46 ms** ✅ (396 draws, 222k) |
-| `waterside cab` | ~42.1 ms | 41.25 ms (305 draws, 206k) | **30.04 ms** ✅ (302 draws, 171k) |
-| `waterside driver` | — | **32.87 ms** ✅ | **29.37 ms** ✅ |
+| World / view | Baseline *(HLOD `off`)* | A2b *(lossless, HLOD `55 m`)* | A3 *(Adreno 610, HLOD `38 m`)* |
+|---|---|---|---|
+| `town overview` | 41.3 ms · `1120×672` · HLOD `off` · 646d · 425k | **38.79 ms** ✅ · `1280×768` · HLOD `55 m` · 401d · 239k | **38.09 ms** ✅ · `1280×768` · HLOD `38 m` · 408d · 220k |
+| `town cab` | 42.0 ms · `1600×960` · HLOD `off` · 371d · 305k | 40.19 ms · `1600×960` · HLOD `55 m` · 279d · 196k | **29.48 ms** ✅ · `1280×768` · HLOD `38 m` · 278d · 157k |
+| `town driver` | 34.5 ms · `1088×653` · HLOD `off` · 336d · 227k | **32.25 ms** ✅ · `1280×768` · HLOD `55 m` · 255d · 158k | **30.61 ms** ✅ · `1280×768` · HLOD `38 m` · 257d · 143k |
+| `village overview` | 50.0 ms · `1280×768` · HLOD `off` · 608d · 418k | **36.47 ms** ✅ · `1280×768` · HLOD `55 m` · 365d · 227k | **35.32 ms** ✅ · `1280×768` · HLOD `38 m` · 373d · 209k |
+| `village cab` | 55.2 ms · `1600×960` · HLOD `off` · 418d · 385k | 50.37 ms *(p50 33.65)* · `1600×960` · HLOD `55 m` · 301d · 236k | **31.43 ms** ✅ · `1280×768` · HLOD `38 m` · 291d · 167k |
+| `village driver` | 35.8 ms · `1280×768` · HLOD `off` · 407d · 269k | **32.36 ms** ✅ · `1280×768` · HLOD `55 m` · 305d · 179k | **30.66 ms** ✅ · `1280×768` · HLOD `38 m` · 309d · 148k |
+| `waterside overview` | ~44.0 ms · `1280×768` · HLOD `off` | **39.80 ms** ✅ · `1280×768` · HLOD `55 m` · 390d · 240k | **38.46 ms** ✅ · `1280×768` · HLOD `38 m` · 396d · 222k |
+| `waterside cab` | ~42.1 ms · `1600×960` · HLOD `off` | 41.25 ms · `1600×960` · HLOD `55 m` · 305d · 206k | **30.04 ms** ✅ · `1280×768` · HLOD `38 m` · 302d · 171k |
+| `waterside driver` | — | **32.87 ms** ✅ · `1280×768` · HLOD `55 m` · 302d · 217k | **29.37 ms** ✅ · `1280×768` · HLOD `38 m` · 298d · 177k |
 
-## Apples-to-apples HLOD-off comparison (draws / prims / P95)
+## Apples-to-apples HLOD-off comparison (viewport, HLOD, P95 / draws / prims)
 
-| World / view | Baseline | A2 | A2b *(+ shadow atlas)* | A3 *(no HLOD in harness)* |
-|---|---:|---:|---:|---:|
-| `town overview` | 41.3 ms / 646d / 425k | 41.92 ms / 549d / 305k | 41.40 ms / **367d** / 305k | 41.34 ms / 367d / 305k |
-| `town cab` | 42.0 ms / 371d / 305k | 40.26 ms / 339d / 212k | **39.04 ms** / **273d** / 212k | **30.86 ms** / 268d / 188k |
-| `village overview` | 50.0 ms / 608d / 418k | **38.86 ms** / 513d / 295k | 49.10 ms *(p50 32.8)* / **332d** / 295k | 50.76 ms *(p50 32.6)* / 332d / 295k |
-| `village cab` | 55.2 ms / 418d / 385k | 50.30 ms / 370d / 256k | 50.06 ms / **293d** / 257k | **32.73 ms** / 279d / 203k |
-| `waterside overview` | ~44.0 ms | 41.82 ms / 534d / 310k | 41.03 ms / **358d** / 310k | 41.69 ms / 358d / 310k |
-| `waterside cab` | ~42.1 ms | 42.48 ms / 374d / 229k | 40.76 ms / **299d** / 229k | **32.41 ms** / 290d / 209k |
+| World / view | Viewport | HLOD | Baseline | A2 | A2b *(+ shadow atlas)* | A3 *(HLOD `off` in harness)* |
+|---|---|---|---|---|---|---|
+| `town overview` | Base `1120×672`; A2/A2b/A3 `1280×768` | `off` | 41.3 ms / 646d / 425k | 41.92 ms / 549d / 305k | 41.40 ms / **367d** / 305k | 41.34 ms / 367d / 305k |
+| `town cab` | `1600×960` (A3: `1280×768`) | `off` | 42.0 ms / 371d / 305k | 40.26 ms / 339d / 212k | **39.04 ms** / **273d** / 212k | **30.86 ms** / 268d / 188k |
+| `village overview` | `1280×768` | `off` | 50.0 ms / 608d / 418k | **38.86 ms** / 513d / 295k | 49.10 ms *(p50 32.8)* / **332d** / 295k | 50.76 ms *(p50 32.6)* / 332d / 295k |
+| `village cab` | `1600×960` (A3: `1280×768`) | `off` | 55.2 ms / 418d / 385k | 50.30 ms / 370d / 256k | 50.06 ms / **293d** / 257k | **32.73 ms** / 279d / 203k |
+| `waterside overview` | `1280×768` | `off` | ~44.0 ms | 41.82 ms / 534d / 310k | 41.03 ms / **358d** / 310k | 41.69 ms / 358d / 310k |
+| `waterside cab` | `1600×960` (A3: `1280×768`) | `off` | ~42.1 ms | 42.48 ms / 374d / 229k | 40.76 ms / **299d** / 229k | **32.41 ms** / 290d / 209k |
 
-`regular` gameplay on A2 (HLOD off): `cab` **29.24 ms**, `driver` **29.62 ms**, `near` **28.09 ms** (no regression).
-`drive_preset` on A2b (HLOD off): `village` **38.64 ms**, `town` **41.36 ms**, `waterside` **37.92 ms** (all `driven > 7,800`).
+`regular` gameplay on A2 (HLOD `off`): `cab` (`1600×960`) **29.24 ms**, `driver` (`1280×768`) **29.62 ms**, `near` (`1024×614`) **28.09 ms** (no regression).
+`drive_preset` on A2b (`1280×768`, HLOD `off`, all `driven > 7,800`): `village` **38.64 ms**, `town` **41.36 ms**, `waterside` **37.92 ms**.
 
 ## A3 visual comparison renders
 

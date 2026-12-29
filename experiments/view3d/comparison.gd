@@ -2306,6 +2306,7 @@ func _run_inner() -> Dictionary:
 			summary.erase("steady")
 		print("BENCH_3D_WORST ", JSON.stringify({"mode": case[0], "profile": summary.profile, "frame": samples.reduce(func(a, b): return a if a.frame_ms > b.frame_ms else b)}))
 		summary.erase("worst_frame")
+		summary.hlod_distance = experiment.view.options.hlod_distance
 		if JSON.stringify(summary).to_utf8_buffer().size() > 950:
 			push_error("3D summary exceeds the Android log transport limit")
 			await dispose(experiment)
