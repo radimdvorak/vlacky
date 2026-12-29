@@ -143,6 +143,38 @@ try {
         Remove-Item -LiteralPath $engineDirectory
     }
 }
+# A native crash is repeated once; a second crash and an ordinary error still fail.
+& {
+    $mock = @{ Starts = 0; Codes = @() }
+    function Start-Process($FilePath, $ArgumentList, [switch]$NoNewWindow, [switch]$PassThru) {
+        $process = [pscustomobject]@{ Id = 4243; Handle = 0; ExitCode = $mock.Codes[$mock.Starts] }
+        $mock.Starts++
+        $process | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param($Limit) return $true }
+        return $process
+    }
+    foreach ($case in @(
+        @{ Codes = @(-1073741819, 0); Starts = 2; Fails = $false },
+        @{ Codes = @(-1073740940, -1073740940); Starts = 2; Fails = $true },
+        @{ Codes = @(1, 0); Starts = 1; Fails = $true },
+        @{ Codes = @(-1, 0); Starts = 1; Fails = $true })) {
+        $mock.Starts = 0
+        $mock.Codes = $case.Codes
+        $records = @(& { try { Invoke-Checked 'GodotCrashFixture.exe' @() -Step 'crash retry' } catch { Write-Output 'CAUGHT' } } 6>&1 3>&1)
+        $messages = ($records | ForEach-Object { $_.ToString() }) -join "`n"
+        Assert-Tool ($mock.Starts -eq $case.Starts -and ($messages -match 'CAUGHT') -eq $case.Fails) ("Engine exit codes {0} must be repeated only after a native crash." -f ($case.Codes -join ', '))
+        if ($case.Starts -eq 2) { Assert-Tool ($messages -match 'CRASHED crash retry \| attempt=1/2' -and $messages -match 'RETRY crash retry') 'A crash must be logged before it is repeated.' }
+    }
+    $log = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-crash-log-' + [guid]::NewGuid().ToString('N') + '.log')
+    try {
+        foreach ($case in @(@{ Text = 'ERROR: Failed to read the root certificate store.'; Starts = 2 }, @{ Text = 'SCRIPT ERROR: Parse Error'; Starts = 1 })) {
+            [IO.File]::WriteAllText($log, $case.Text)
+            $mock.Starts = 0
+            $mock.Codes = @(-1073741819, 0)
+            $null = & { try { Invoke-Checked 'GodotCrashFixture.exe' @('--import', '--log-file', $log) -Step 'crash log' } catch { } } 6>&1 3>&1
+            Assert-Tool ($mock.Starts -eq $case.Starts) 'A crashed step that logged a build error must not be repeated.'
+        }
+    } finally { if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log } }
+}
 $cleanupStage = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-export-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $cleanupStage | Out-Null
 $lockedPath = Join-Path $cleanupStage 'locked-fixture.dat'

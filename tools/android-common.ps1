@@ -76,6 +76,10 @@ function Write-BuildTiming([string]$Event, [string]$Step, [string]$Detail = '') 
     Write-Host ('[{0}] {1} {2}{3}' -f (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss.fffK'), $Event, $Step, $(if ($Detail) { ' | ' + $Detail } else { '' }))
 }
 
+# Godot 4.7.2 crashes at random while importing on several threads on a CI runner (92 of 302
+# clean imports, with and without Sentry; 0 of 64 on one thread). Staged builds use one thread.
+$singleThreadImport = "`n[editor]`n`nimport/use_multiple_threads=false`n"
+
 function Invoke-TimedStep([string]$Step, [scriptblock]$Action) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $state = 'FAILED'
@@ -88,10 +92,21 @@ function Invoke-TimedStep([string]$Step, [scriptblock]$Action) {
     }
 }
 
+# Whether the engine log named by --log-file holds build errors (the same rule as windows.ps1).
+function Test-GodotLogErrors([string[]]$Arguments) {
+    $index = [Array]::IndexOf($Arguments, '--log-file')
+    if ($index -lt 0 -or -not (Test-Path -LiteralPath $Arguments[$index + 1])) { return $false }
+    $lines = @(Get-Content -LiteralPath $Arguments[$index + 1] -Encoding UTF8 -ErrorAction Stop) -replace '\x1b\[[0-9;]*m', ''
+    return @($lines -match '^\s*(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))').Count -gt 0
+}
+
 function Invoke-Checked([string]$File, [string[]]$Arguments, [string]$Step = '') {
     # The engine occasionally fails to exit after finishing an import or export.
     # Such a call is stopped after a generous limit and repeated once; every call
-    # is idempotent. Other tools run in place with no limit.
+    # is idempotent. A native crash (0xC0000005, 0xC0000374: seen on the CI runner
+    # during a multi-threaded import) is repeated once as well, unless the crashed
+    # attempt logged an error (a warm repeat could skip it) or its log cannot be read.
+    # Other tools run in place with no limit.
     $guarded = [IO.Path]::GetFileName($File) -like 'Godot*'
     if (-not $Step) { $Step = [IO.Path]::GetFileName($File) }
     $attempts = if ($guarded) { 2 } else { 1 }
@@ -127,14 +142,19 @@ function Invoke-Checked([string]$File, [string[]]$Arguments, [string]$Step = '')
                         if (-not $stopped) { Write-Warning ("Could not confirm cleanup of the process tree for {0} (PID {1})." -f $Step, $process.Id) }
                         $state = if ($exitCode -eq 0) { 'DONE' } else { 'FAILED' }
                         $result += " pid=$($process.Id) exit=$exitCode"
-                        break
+                        # NTSTATUS errors 0xC0000000-0xCFFFFFFF as a signed exit code.
+                        $crashed = $exitCode -ge -1073741824 -and $exitCode -lt -805306368
+                        if (-not $crashed -or $attempt -ge $attempts -or -not $stopped -or (Test-GodotLogErrors $Arguments)) { break }
+                        $state = 'CRASHED'
+                        Write-Warning ("{0} crashed (0x{1:X8}); repeating it (attempt {2} of {3})." -f $Step, $exitCode, $attempt, $attempts)
+                    } else {
+                        $state = 'TIMEOUT'
+                        $result += " pid=$($process.Id)"
+                        Write-Warning "Engine se po 20 minutách neukončil; zastavuji ho (pokus $attempt z $attempts)."
+                        $stopped = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000
+                        if (-not $stopped) { Write-Warning ("Process tree of {0} (PID {1}) could not be confirmed stopped after timeout." -f $Step, $process.Id) }
+                        $exitCode = -1
                     }
-                    $state = 'TIMEOUT'
-                    $result += " pid=$($process.Id)"
-                    Write-Warning "Engine se po 20 minutách neukončil; zastavuji ho (pokus $attempt z $attempts)."
-                    $stopped = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000
-                    if (-not $stopped) { Write-Warning ("Process tree of {0} (PID {1}) could not be confirmed stopped after timeout." -f $Step, $process.Id) }
-                    $exitCode = -1
                 } finally {
                     if ($null -ne $tracked) {
                         if (-not $stopped) { $null = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000 }
