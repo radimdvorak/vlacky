@@ -65,6 +65,7 @@ var _seen := {}
 var _seed := 0
 var _profile := PROFILE_TOWN
 var _preset_kind := ""
+var _preset_kinds: Array = PRESET_KINDS.duplicate()
 var _watch_seconds := 0.0
 var _trace: Dictionary = {}
 var _report := {"schema": REPORT_SCHEMA, "status": "running", "profile": PROFILE_TOWN, "seeds": [], "findings": [], "coverage": {}, "aid_combinations": {}, "created": _zeroes(CREATED_KEYS), "figure_stories": _zeroes(STORY_KEYS), "operations": 0, "timing": "gesture wall time with event dispatch; headless, not tablet or GPU timing"}
@@ -86,6 +87,8 @@ func _run() -> void:
 		elif arg.begins_with("--output="): _output = arg.trim_prefix("--output=")
 		elif arg.begins_with("--profile="): requested_profile = arg.trim_prefix("--profile=")
 		elif arg.begins_with("--watch-seconds="): _watch_seconds = clampf(float(arg.trim_prefix("--watch-seconds=")), 0.0, 3600.0)
+		elif arg.begins_with("--preset-kinds="):
+			_preset_kinds = Array(arg.trim_prefix("--preset-kinds=").split(",", false)).filter(func(kind): return kind in PRESET_KINDS)
 		elif arg.begins_with("--replay="):
 			var parsed = JSON.parse_string(FileAccess.get_file_as_string(arg.trim_prefix("--replay=")))
 			var replay_format: int = _replay_format(parsed)
@@ -127,8 +130,8 @@ func _run() -> void:
 	else:
 		for seed_value in _seeds:
 			if _profile == PROFILE_PRESETS and _replay.is_empty():
-				# Every seed goes through all three finished worlds, in a fixed order.
-				for kind in PRESET_KINDS:
+				# Every seed goes through the finished worlds (all three unless --preset-kinds narrows it).
+				for kind in _preset_kinds:
 					_preset_kind = kind
 					await _run_seed(int(seed_value))
 			else:

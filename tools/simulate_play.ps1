@@ -8,6 +8,8 @@ param(
     [ValidateSet('Town', 'RoadsStress', 'Generated', 'Village', 'Presets')][string]$Profile = 'Town',
     # Presets only: pure watch of game-time seconds with no player actions (0 = the usual operations).
     [ValidateRange(0, 3600)][int]$WatchSeconds = 0,
+    # Presets only: which finished worlds each seed goes through (default: all three).
+    [string[]]$PresetKinds = @(),
     [string]$Replay,
     [switch]$SelfTest,
     [string]$Godot = $env:GODOT_CONSOLE,
@@ -44,6 +46,7 @@ if ($Replay) {
 }
 if ($SelfTest) { $arguments += '--self-test' }
 if ($WatchSeconds -gt 0) { $arguments += ('--watch-seconds=' + $WatchSeconds) }
+if ($PresetKinds.Count -gt 0) { $arguments += ('--preset-kinds=' + ($PresetKinds -join ',')) }
 if (Get-Command git -ErrorAction SilentlyContinue) {
     $revision = (& git -C $projectRoot rev-parse HEAD).Trim()
     $arguments += ('--revision=' + $revision)
