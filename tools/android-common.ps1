@@ -91,7 +91,9 @@ function Invoke-TimedStep([string]$Step, [scriptblock]$Action) {
 function Invoke-Checked([string]$File, [string[]]$Arguments, [string]$Step = '') {
     # The engine occasionally fails to exit after finishing an import or export.
     # Such a call is stopped after a generous limit and repeated once; every call
-    # is idempotent. Other tools run in place with no limit.
+    # is idempotent. A native crash (0xC0000005, 0xC0000374: seen on the CI runner
+    # after a finished import with the Sentry library) is repeated once as well.
+    # Other tools run in place with no limit.
     $guarded = [IO.Path]::GetFileName($File) -like 'Godot*'
     if (-not $Step) { $Step = [IO.Path]::GetFileName($File) }
     $attempts = if ($guarded) { 2 } else { 1 }
@@ -127,14 +129,19 @@ function Invoke-Checked([string]$File, [string[]]$Arguments, [string]$Step = '')
                         if (-not $stopped) { Write-Warning ("Could not confirm cleanup of the process tree for {0} (PID {1})." -f $Step, $process.Id) }
                         $state = if ($exitCode -eq 0) { 'DONE' } else { 'FAILED' }
                         $result += " pid=$($process.Id) exit=$exitCode"
-                        break
+                        # NTSTATUS errors 0xC0000000-0xCFFFFFFF as a signed exit code.
+                        $crashed = $exitCode -ge -1073741824 -and $exitCode -lt -805306368
+                        if (-not $crashed -or $attempt -ge $attempts) { break }
+                        $state = 'CRASHED'
+                        Write-Warning ("{0} crashed (0x{1:X8}); repeating it (attempt {2} of {3})." -f $Step, $exitCode, $attempt, $attempts)
+                    } else {
+                        $state = 'TIMEOUT'
+                        $result += " pid=$($process.Id)"
+                        Write-Warning "Engine se po 20 minutách neukončil; zastavuji ho (pokus $attempt z $attempts)."
+                        $stopped = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000
+                        if (-not $stopped) { Write-Warning ("Process tree of {0} (PID {1}) could not be confirmed stopped after timeout." -f $Step, $process.Id) }
+                        $exitCode = -1
                     }
-                    $state = 'TIMEOUT'
-                    $result += " pid=$($process.Id)"
-                    Write-Warning "Engine se po 20 minutách neukončil; zastavuji ho (pokus $attempt z $attempts)."
-                    $stopped = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000
-                    if (-not $stopped) { Write-Warning ("Process tree of {0} (PID {1}) could not be confirmed stopped after timeout." -f $Step, $process.Id) }
-                    $exitCode = -1
                 } finally {
                     if ($null -ne $tracked) {
                         if (-not $stopped) { $null = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000 }
