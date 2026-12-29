@@ -1032,6 +1032,7 @@ static func _tail_fits(data: Dictionary, record: Dictionary, lengths: Array) -> 
 		if best_junction < 0:
 			if not data.tracks[track].closed: return false
 			offset = 0.002 if direction > 0 else lengths[track] - 0.002
+			total += 0.002
 			continue
 		var exit_port := -1
 		for route in record.routes:
@@ -1046,6 +1047,7 @@ static func _tail_fits(data: Dictionary, record: Dictionary, lengths: Array) -> 
 		track = int(out_port.track)
 		direction = float(out_port.direction)
 		offset = clampf(float(out_port.offset) + direction * 0.002, 0.0, lengths[track])
+		total += absf(offset - float(out_port.offset))
 	return true
 
 

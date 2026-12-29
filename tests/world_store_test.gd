@@ -471,6 +471,9 @@ func _run() -> void:
 	bad = expected.duplicate(true)
 	bad.trains[3].spacing = 64
 	_check(not Store.validate(bad), "Formation that does not fit open path is rejected")
+	_check(Store.validate(_tail_fit_document(expected, [120.0], 128.0)), "Tail exactly at the end behind one switch fits")
+	_check(Store.validate(_tail_fit_document(expected, [80.0, 40.0], 128.0)), "Tail exactly at the end behind two switches fits")
+	_check(not Store.validate(_tail_fit_document(expected, [120.0], 127.99)), "Tail 0.01 beyond the end behind one switch is rejected")
 	bad = expected.duplicate(true)
 	bad.camera.position[0] = NAN
 	_check(not Store.validate(bad), "Nonfinite camera position is rejected")
@@ -2848,6 +2851,36 @@ func _await_saved_snapshot(path: String, matches: Callable, timeout_msec := 1000
 		await process_frame
 	var loaded := Store.load_world(path)
 	return loaded.status == "loaded" and matches.call(loaded.get("data", {}))
+
+
+## A small valid-based document: a 128-long straight track, a short branch
+## track, straight-through switches on the main track at the given offsets,
+## and one train (2 wagons, spacing 64) with its head at `head`, facing 1,
+## so its tail walks backwards from the head towards offset 0.
+func _tail_fit_document(base: Dictionary, switch_offsets: Array, head: float) -> Dictionary:
+	var doc: Dictionary = base.duplicate(true)
+	doc.tracks = [
+		{"closed": false, "bake": 4.0, "points": [[0, 0, 0, 0, 0, 0], [128, 0, 0, 0, 0, 0]]},
+		{"closed": false, "bake": 4.0, "points": [[0, 100, 0, 0, 0, 0], [10, 100, 0, 0, 0, 0]]},
+	]
+	var switches: Array = []
+	for switch_offset in switch_offsets:
+		switches.append({"position": [float(switch_offset), 0], "selected": 1, "ports": [
+			{"track": 0, "offset": float(switch_offset), "tangent": [1, 0], "direction": 1.0},
+			{"track": 0, "offset": float(switch_offset), "tangent": [-1, 0], "direction": -1.0},
+			{"track": 1, "offset": 10.0, "tangent": [-1, 0], "direction": -1.0},
+		]})
+	doc.switches = switches
+	doc.trains = [{"track": 0, "head": head, "facing": 1.0, "direction": 1.0, "wagons": 2, "spacing": 64.0, "color": [0.9, 0.3, 0.2, 1.0], "routes": [], "garage": -1}]
+	doc.stations = []
+	doc.cargo = []
+	doc.cars = []
+	doc.boats = []
+	doc.features = []
+	doc.loose_wagons = []
+	for key in ["walkways", "road_signs", "traffic_lights", "forest_roads"]:
+		doc.erase(key)
+	return doc
 
 
 func _check(condition: bool, label: String) -> bool:

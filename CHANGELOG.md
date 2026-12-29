@@ -11,6 +11,7 @@ Nový svět může začít hotový: Vesnička, Městečko nebo U vody. A mapa pl
 - Nový svět umí začít rovnou hotový: v nabídce ☰ jsou vedle prázdné louky a náhodné krajiny nově **Vesnička**, **Městečko** a **U vody**. Domy, silnice, hřiště, vlaky i auta už stojí na místě a jezdí, pokaždé jinak – a všechno jde dál přestavovat.
 - Tlačítko Zpět na telefonu a tabletu zavře otázku na nový svět, místo aby ukončilo hru.
 - Mapa s mnoha chodícími postavičkami běží plynuleji a hra se nezadrhne, když se některá z nich vydá na cestu.
+- Svět se uloží i tehdy, když vlak stojí koncem přesně na konci koleje za výhybkou.
 
 ## [0.56.0] – 2026-12-28
 
