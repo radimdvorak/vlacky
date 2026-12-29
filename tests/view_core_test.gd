@@ -1052,6 +1052,7 @@ func _bridge_post_view_checks() -> void:
 	await _bridge_deck_extent_checks()
 	await _bridge_curved_switch_checks()
 	await _switch_route_overlay_checks()
+	await _switch_band_checks()
 	await _bridge_level_branch_checks()
 	await _bridge_curve_mount_checks()
 	_world = await TestSupport.fresh_world(self, _world)
@@ -1259,6 +1260,66 @@ func _switch_route_overlay_checks() -> void:
 	_check(not view._switch_routes.has(junction.get_instance_id()), "An erased switch loses its gold rails on rebuild")
 	view.queue_free()
 	await process_frame
+
+
+## The 2D gold band of a switch: at a normal zoom it is 26 units wide with a
+## 3-unit edge; zooming out widens it (once) so it stays readable on screen,
+## and at rest the overlay is not redrawn.
+func _switch_band_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._traffic.set_process(false)
+	var stem := Main.Track.new()
+	_world._track_layer.add_child(stem)
+	stem.points = PackedVector2Array([Vector2(200, 430), Vector2(1150, 430)])
+	stem.finalize(false)
+	var branch := Main.Track.new()
+	_world._track_layer.add_child(branch)
+	branch.points = PackedVector2Array([Vector2(800, 430), Vector2(950, 300), Vector2(1150, 200)])
+	branch.finalize(false)
+	_world._tracks.assign([stem, branch])
+	var junction = preload("res://scripts/rail_junction.gd").new()
+	junction.position = Vector2(800, 430)
+	junction.ports = [
+		{"track": stem, "offset": 600.0, "direction": -1.0, "tangent": Vector2.LEFT, "origin": stem},
+		{"track": stem, "offset": 600.0, "direction": 1.0, "tangent": Vector2.RIGHT, "origin": stem},
+		{"track": branch, "offset": 0.0, "direction": 1.0, "tangent": Vector2(150, -130).normalized(), "origin": branch}]
+	_world.add_child(junction)
+	_world._switches.append(junction)
+	_world._network.refresh()
+	junction._process(1.0)
+	var tiny: Vector2 = junction._band_size_for(0.05)
+	_check(junction._band_size_for(2.5) == Vector2(26, 3) and tiny.x >= 26.0 and tiny.x + tiny.y * 2.0 <= 57.0, "Gold band size is 26+3 at a normal zoom and never wider than 1.5x the ballast (tiny zoom %.0f+2x%.0f)" % [tiny.x, tiny.y])
+	var draws := [0]
+	junction._overlay.draw.connect(func(): draws[0] += 1)
+	_world._set_view_anchor(junction.position, Vector2(640, 360), 1.4)
+	for i in 30:
+		await process_frame
+		if junction._band_size == Vector2(26, 3) and draws[0] > 0:
+			break
+	var settled: int = draws[0]
+	_world._set_view_anchor(junction.position, Vector2(640, 360), 0.4)
+	for i in 60:
+		await process_frame
+		if junction._band_size.x > 26.0:
+			break
+	var far_size: Vector2 = junction._band_size
+	for i in 3:
+		await process_frame
+	_check(far_size.x * 0.4 >= 10.5 and far_size.y * 0.4 >= 1.4 and far_size.x + far_size.y * 2.0 <= 57.0, "Zooming out to 0.4 widens the gold band to about 11 screen px with a 1.5 px edge (%.0f+2x%.0f units)" % [far_size.x, far_size.y])
+	_check(draws[0] == settled + 1, "A zoom change redraws the gold band exactly once (%d -> %d)" % [settled, draws[0]])
+	for i in 10:
+		await process_frame
+		junction._process(0.016)
+		junction.set_band_zoom(_world._camera.zoom.x)
+	_check(draws[0] == settled + 1 and junction._band_size == far_size, "The gold band is not redrawn at rest (%d draws)" % draws[0])
+	_world._set_view_anchor(junction.position, Vector2(640, 360), 1.4)
+	for i in 60:
+		await process_frame
+		if junction._band_size == Vector2(26, 3):
+			break
+	for i in 3:
+		await process_frame
+	_check(junction._band_size == Vector2(26, 3) and draws[0] == settled + 2, "Zooming back in restores the 26+3 band with one more redraw (%d draws)" % draws[0])
 
 
 func _bridge_curved_switch_checks() -> void:

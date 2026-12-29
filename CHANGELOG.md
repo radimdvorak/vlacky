@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Nastavený směr výhybky teď na mapě ukazuje výrazný zlatý pás, dobře viditelný i při oddálení pohledu.
+
 ## [0.57.0] – 2026-12-29
 
 Nový svět může začít hotový: Vesnička, Městečko nebo U vody. A mapa plná chodících postaviček běží plynuleji.

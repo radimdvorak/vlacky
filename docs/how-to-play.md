@@ -60,7 +60,7 @@ A small panel above Undo and Redo:
 ## Railway
 
 - **Tracks:** draw with a finger. Drag from a loose end to extend the track, or join two ends. Tracks that only cross are not connected.
-- **Switches:** start or end a stroke in the middle of a track to make a branch. The gold rails show the chosen direction, on the map and in 3D from above and from the cab; tap the junction to change it. For a train driving itself, see Speed and automatic running.
+- **Switches:** start or end a stroke in the middle of a track to make a branch. A gold band on the map and the gold rails in 3D (from above and from the cab) show the chosen direction; tap the junction to change it. For a train driving itself, see Speed and automatic running.
 - **Eraser and repair:** drag the eraser along the track to remove a piece. The repair tool replaces a section with a new curve. Track under a train is protected.
 - **Trains:** up to 3 on one track and 5 in the world. Tap the front of the engine to go forward, the back to reverse, and hold it to stop or start. Drag the engine to carry the whole train elsewhere.
 - **Wagons:** tap a track to add one. Bring it to the rear coupling of a standing train to connect it, up to 3 per train. Drag a wagon away to uncouple it.
