@@ -4,7 +4,11 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-- Nové **Návěstidlo** v nabídce Železnice zastaví vlak, když je kousek před ním jiný. Ťuknutím ho přepneš.
+## [0.58.0] – 2026-12-29
+
+Nové návěstidlo s ramenem hlídá vlaky na trati a zlatý pás na mapě ukazuje, kam výhybka vede.
+
+- Nové **Návěstidlo** v nabídce Železnice zastaví vlak, když je kousek před ním jiný. Postavíš ho ťuknutím těsně vedle koleje, dalším ťuknutím ho přepneš.
 - Nastavený směr výhybky teď na mapě ukazuje výrazný zlatý pás, dobře viditelný i při oddálení pohledu.
 
 ## [0.57.0] – 2026-12-29

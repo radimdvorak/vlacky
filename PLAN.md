@@ -196,7 +196,7 @@ The first stage and Stages E, F and G (90°/45° Grid for roads/paths/sidewalks,
 - A bus station with several bays and transferring passengers.
 - A narrowed bus turnaround in the shape of a drop ([study](work/bus-turnaround-concepts.html)).
 - More characters (e.g. a bear), benches and further small reactions of animals or passengers.
-- Manual barriers and signals; a switch lever and choosing a car's direction at a junction.
+- Manual barriers; a switch lever and choosing a car's direction at a junction.
 - Editing lake shores with a brush and moving watercourses.
 - **Boats on the pond — further stages.** A steamer with slow paddle wheels, puffing, a short toot and a lit cabin at night. A detail: measure the integrated boat with a passenger on Moto G73.
 - Optional automatic adding of a train and a station, gentle zoom snapping around 100%.
