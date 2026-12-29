@@ -2,6 +2,10 @@
 
 Here live the stories from which the rules in [work/ai-workflow.md](ai-workflow.md) and [AGENTS.md](../AGENTS.md) arose. The file is **not loaded automatically** and nothing in it is binding — only the normative sentences in the required documents are binding. New experience belongs here (as history with a date and limitations) and its practical conclusion is worked into an existing rule; see “Maintaining instructions” in `work/ai-workflow.md` §4.
 
+## Relay model update and 4-way worker comparison (2026-12-29)
+
+Relay `list_agents` updated Claude Code (`claude`) to `opus` (Opus 5.6) and `sonnet` (Sonnet 5.6), while Antigravity (`antigravity`) still exposes `claude-opus-5-5` and `claude-sonnet-5-5` and now reports `usage_limits` (`gemini-5h`/`gemini-weekly`, `3p-5h`/`3p-weekly`); OpenCode Go expired on 2026-12-17. By user decision, `Claude Opus 5.6 Low` was added as an experimental worker for small/medium implementation and the ongoing worker comparison in [model-task-stats.md](model-task-stats.md) expanded to four configurations (Sonnet 5.6 High, Ember 1.1 Max, Opus 5.6 Low, Gemini Helium High; 3–5 comparable production tasks each, no duplicate runs, default lineup unchanged pending recommendation).
+
 ## Gemini Helium availability (2026-12-18)
 
 Relay `list_agents` listed Gemini Helium under `antigravity` as `gemini-helium`, with `low`, `medium`, `high` and `xhigh`. Quality and quota efficiency remain untested.

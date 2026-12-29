@@ -724,3 +724,7 @@ Helium worker preference, against `c1364192` (`context_metrics.py --cut new`, by
 ## AI workflow update (2026-12-19)
 
 Bilingual player guide rule (`docs/hrani.md` + `docs/how-to-play.md`), against `0d5d1935` (`context_metrics.py --cut new`, bytes): lead 25,116 to 25,281 (+165); worker 11,970 to 12,080 (+110).
+
+## AI workflow update (2026-12-29)
+
+Relay model names, Opus 5.6 Low experimental worker and worker-stats pointer, against `cadfb78b` (`context_metrics.py --cut new`, bytes): lead 25,281 to 25,562 (+281); worker 12,080 (unchanged).

@@ -10,21 +10,21 @@ Choose models by task, availability and quota. See [optional history](ai-workflo
 - **Worker:** Muse Ember 1.1 Max.
 - **Primary independent reviewer:** GPT-6.2 Sol Medium (Codex).
 
-Choose alternatives by fit. After OpenCode Go expires (2026-12-17), use DeepSeek only through another permitted subscription.
+Choose alternatives by fit. OpenCode Go expired (2026-12-17); use DeepSeek only through another permitted subscription.
 
 | Model | Suitable for |
 |---|---|
-| Muse Ember 1.1 Max (provider `muse` in Relay; ID via `list_agents`) | Main worker. Default Max; High experimentally for routine work |
-| Codex Sol 6.2 Medium (ChatGPT Plus) | **Primary independent reviewer**; analyses, diagnostics |
-| Codex Sol 6.2 High | Exceptionally complex/risky review; escalation, geometry, performance |
-| Gemini 4 Neon Medium/High (Antigravity / Google AI Pro) | **Default lead** (High for more complex tasks); analyses, coordination; alt. reviewer |
+| Muse Ember 1.1 (`muse` / `muse-ember-1.1`) | Main worker. Default Max; High for routine work |
+| GPT-6.2 Sol Medium (`codex` / `gpt-6.2-sol`, ChatGPT Plus) | **Primary independent reviewer**; analyses, diagnostics |
+| GPT-6.2 Sol High | Exceptionally complex/risky review; escalation, geometry, performance |
+| Gemini 4 Neon Medium/High (`antigravity` / `gemini-4-neon`, Google AI Pro) | **Default lead** (High for more complex tasks); analyses, coordination; alt. reviewer |
 | ChatGPT | Consultation, diagnostic briefs, screenshots with the user |
-| Codex Terra 6.1 Medium/High (ChatGPT Plus) | Worker reserve (High for more complex tasks); shares capacity with Sol |
-| Gemini Helium (`gemini-helium`, Antigravity / Google AI Pro) | Preferred Gemini worker. Medium for routine tasks, High for complex implementation, XHigh for demanding algorithms and diagnostics. Experimental pending evidence of quality and quota efficiency. Shares capacity with Neon |
-| Gemini Hydrogen (Antigravity / Google AI Pro) | Fallback only if Helium is unavailable. Medium for routine tasks, High for complex tasks |
-| Claude Sonnet 5.5 Medium/High (Claude Code, or Antigravity) | Alternative lead/reviewer; own quota in Antigravity (§3.5) |
-| Claude Opus 5.5 High (Claude Code, or Antigravity) | Expert escalation (architecture, debugging, critical review); not the default lead (quota) |
-| Claude Haiku 5.5 Medium/High/Xhigh (Claude Code, optional) | Worker reserve (High/Xhigh); Medium only light exploration; shares Claude capacity |
+| GPT-6.1 Terra Medium/High (`codex` / `gpt-6.1-terra`, ChatGPT Plus) | Worker reserve (High for more complex tasks); shares capacity with Sol |
+| Gemini Helium (`antigravity` / `gemini-helium`, Google AI Pro) | Preferred Gemini worker. Medium routine, High complex/experimental, XHigh demanding algorithms/diagnostics; shares Gemini capacity with Neon |
+| Gemini Hydrogen (`antigravity` / `gemini-4-hydrogen`, Google AI Pro) | Fallback only if Helium is unavailable. Medium routine, High complex |
+| Claude Sonnet 5.6 Medium/High (`claude` / `sonnet`) | Alternative lead/reviewer; High experimental worker; shares Claude capacity (Antigravity 3P: §3.5) |
+| Claude Opus 5.6 Low/High (`claude` / `opus`) | **Low:** experimental worker for S/M implementation. **High:** expert escalation (architecture, debugging, critical review); not the default lead (quota) |
+| Claude Haiku 5.5 Medium/High/Xhigh (`claude` / `haiku`, optional) | Worker reserve (High/Xhigh); Medium only light exploration; shares Claude capacity |
 
 ## 2. Collaboration rules
 
@@ -48,8 +48,9 @@ Choose alternatives by fit. After OpenCode Go expires (2026-12-17), use DeepSeek
 
 ### 3.1 Lead, selection and delegation
 
-- **Default lineup** see §1 and §2 point 3. Alternative leads: Sonnet 5.5 Medium/High, Sol Medium. Opus High only for expert escalation, not a default choice.
+- **Default lineup** see §1 and §2 point 3. Alternative leads: Sonnet 5.6 Medium/High, Sol Medium. Opus High only for expert escalation, not a default choice.
 - **Worker selection** by the lead, if the user does not decide; respect an explicit choice and, if it is unavailable, do not substitute without consent. The user may give a small clear task directly to a worker.
+- **Worker comparison & stats:** log delegated tasks and select comparable S/M production tasks across the compared worker configurations per [model-task-stats.md](model-task-stats.md); keep the default lineup unchanged until a data-backed recommendation is approved.
 - **Delegation** by separate Relay threads (`start_threads`); provider/model/reasoning per `list_agents`, without routinely asking the user, order per §1. Only active subscriptions, not paid API. Threads are not native subagents; respect Relay approvals.
 
 ### 3.2 Effort
@@ -69,12 +70,12 @@ Choose alternatives by fit. After OpenCode Go expires (2026-12-17), use DeepSeek
 
 ### 3.5 Third-party models in Antigravity
 
-- Via `agent: "antigravity"`, `claude-sonnet-5-5` and `claude-opus-5-5` run in Google AI Pro without credits (GPT models are not there; if added, the same applies). Their own quota (5h + weekly) is separate from both Gemini and Claude Pro; it is unknown to Relay (§3.6) and **do not determine it with unofficial scripts** (the user may supply the figure; take into account when it was captured, whether it shows used or remaining quota, and the window reset time). The condition of §3.3 applies to them too.
+- Via `agent: "antigravity"`, `claude-sonnet-5-5` and `claude-opus-5-5` (5.5; GPT not listed, same rule if added) run in Google AI Pro without credits. Their own quota (`3p-5h` + `3p-weekly` in `usage_limits`) is separate from both Gemini and Claude Pro; if unavailable, treat as unknown (§3.6) and **do not determine it with unofficial scripts** (for a user-supplied figure, note capture time, used vs. remaining, and reset time). §3.3 applies to them too.
 - Only deliberately as an alternative review (`readOnly: true`) or a narrow escalation, not routine; default `claude-sonnet-5-5` (`medium`), Opus only for high risk.
 
 ### 3.6 Unknown and exhausted quota, fallback
 
-1. An unknown limit (Antigravity) = **unknown**, not zero/full. Try the model when the ordinary subscription is known; when exhaustion is imminent, prefer verified capacity.
+1. An unknown limit (when unavailable in `usage_limits`) = **unknown**, not zero/full. Try the model when the ordinary subscription is known; when exhaustion is imminent, prefer verified capacity.
 2. An exhausted short window takes the group out until the reset. On a limit/unavailability error, end the attempt and hand the rest to an agent with capacity, including findings and open points; do not retry blindly.
 3. Extra Usage/credits/account change/paid API only with explicit consent; without a suitable model in the subscription, inform the user. Substitute reviewer per §2 point 3: an agent that did not implement the change, a different family than the implementer, with capacity until the reset for the whole review scope.
 

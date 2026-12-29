@@ -33,8 +33,8 @@ The original locations refer to revisions `6057a3e` and `1e397f7d`: both files a
 | R25 | `CHANGELOG.md` `[Nevydáno]` for players; release only on instruction, primarily Actions, limits 140/2000 | `AGENTS.md` “News and releases”; `docs/dev/release-and-hygiene.md` | L | before release |
 | R26 | Model choice by task, availability and quota | `work/ai-workflow.md` §1 intro, §2.1 | L | when delegating |
 | R27 | Default lineup: Neon Medium lead (High more complex), Ember Max worker, Sol Medium reviewer | `work/ai-workflow.md` §1, §3.1 (link from `AGENTS.md`) | L | at choice (auto via required reading) |
-| R28 | Gemini worker preference and Hydrogen fallback; other alternatives and shared capacities | `work/ai-workflow.md` §1 table | L | at choice |
-| R29 | DeepSeek/OpenCode Go: skip automatically after the subscription ends (end 17. 12. 2026) | `work/ai-workflow.md` §1 (conditional sentence); detail in history | L | at choice |
+| R28 | Gemini worker preference, experimental workers and Hydrogen fallback; other alternatives and shared capacities | `work/ai-workflow.md` §1 table | L | at choice |
+| R29 | DeepSeek/OpenCode Go: expired 2026-12-17; use DeepSeek only through another permitted subscription | `work/ai-workflow.md` §1; detail in history | L | at choice |
 | R30 | Demanding design/diagnostics with a strong model (also when Medium is not enough → High); Sol High only demanding (quota) | `work/ai-workflow.md` §2.2 | L | when needed |
 | R31 | Review: Sol Medium primary; `readOnly`, clean context + diff; reviewer does not fix; after fixing serious findings explicitly a repeated independent review; different family for a Sol implementer; substitute = non-implementer with capacity until reset for the whole scope; trivial/docs by the lead; lead responsible for relevance; passes rules to the reviewer in the brief | `work/ai-workflow.md` §2.3 | L, R | L before review; R in the brief |
 | R32 | The user judges looks/screenshots, the agent does not approve | `work/ai-workflow.md` §2.4 | L, W | before judging looks |
@@ -46,7 +46,7 @@ The original locations refer to revisions `6057a3e` and `1e397f7d`: both files a
 | R38 | Clean/committed tree incl. `.uid`/`.import` before handoff | `work/ai-workflow.md` §2.7 | W | before handoff |
 | R39 | Handoff: branch + SHA/revision, changes, tests/measurements, risks; without this not accepted | `work/ai-workflow.md` §2.8 | W, L | W before report, L on acceptance |
 | R40 | Merge/release only on instruction (neither tests nor documentation are consent) | `work/ai-workflow.md` §2.9; `AGENTS.md` R08 | L | before merge |
-| R41 | Worker chosen by the lead; respect the user's choice; direct assignment to a worker allowed | `work/ai-workflow.md` §3.1 | L | when delegating |
+| R41 | Worker chosen by the lead (incl. active worker comparison & stats via `model-task-stats.md`); respect the user's choice; direct assignment to a worker allowed | `work/ai-workflow.md` §3.1 | L | when delegating |
 | R42 | Delegate by Relay threads per `list_agents` without routinely asking; only active subscriptions, not paid API; threads ≠ subagents, Relay approvals | `work/ai-workflow.md` §3.1 | L | when delegating |
 | R43 | Only offered reasoning; do not raise without reason; watch consumption per task | `work/ai-workflow.md` §3.2 | L | when delegating |
 | R44 | At the start of a larger task/on a change, check `list_agents` + `usage_limits` | `work/ai-workflow.md` §3.3 | L | at start / on change |
@@ -55,7 +55,7 @@ The original locations refer to revisions `6057a3e` and `1e397f7d`: both files a
 | R47 | Pace reserve: formula, window, short-window safeguards (Muse 5h + weekly) | `work/ai-workflow.md` §3.4 | L | at choice |
 | R48 | Prefer a higher reserve from a different subscription; separate limits of individual models; do not check quotas repeatedly; review by a different family | `work/ai-workflow.md` §3.4 | L | at choice |
 | R49 | Antigravity third parties: only alternative review/escalation, not routine; Sonnet default, Opus only risk | `work/ai-workflow.md` §3.5 | L | at choice/review |
-| R50 | Do not determine the Antigravity quota unofficially; unknown ≠ zero nor unlimited; for a snapshot, capture time + window reset time | `work/ai-workflow.md` §3.5, §3.6.1 | L | at choice |
+| R50 | Antigravity quota via `usage_limits` when available; do not determine unofficially; unknown ≠ zero nor unlimited; for a user snapshot, capture time + used/remaining + reset time | `work/ai-workflow.md` §3.5, §3.6.1 | L | at choice |
 | R51 | Fallback: exhaustion → hand over with findings, do not retry blindly; paid only with consent; without a model, inform; substitute reviewer = non-implementer with capacity until reset for the whole scope | `work/ai-workflow.md` §3.6 | L | on a limit error |
 | R52 | Brief: goal, revision, files/hypotheses, constraints, verification, output; without the whole history; for the Muse client (no automatic loading of `AGENTS.md`) the brief begins with an instruction to read `AGENTS.md` and the required workflow parts | `work/ai-workflow.md` §3.7 “Task brief” | L, W | L when delegating, W at start |
 | R53 | **Base revision:** lead `git fetch`+verify `origin/main`, SHA in the brief; worker compares `HEAD` with the assigned SHA; lead verifies the resulting diff against `merge-base`; safe remedy | `work/ai-workflow.md` §3.7 “Base revision”; briefly `AGENTS.md` intro | L, W | L before a stage/on acceptance, W at start |
