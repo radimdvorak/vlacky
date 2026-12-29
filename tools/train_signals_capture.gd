@@ -155,6 +155,39 @@ func _run() -> void:
 	_camera_at(Vector2(640, 380), 0.42)
 	await _frames(3)
 	await _shot("11_2d_map_zoomed_out")
+	# Close-ups on the other sides of a track: below the south arc,
+	# and left and right of a straight vertical track.
+	var south_point: Vector2 = loop.curve.sample_baked(loop.length() * 0.68)
+	for mark in _world.world_state.rail_signal_marks:
+		if int(mark.track_id) == loop.get_instance_id() and absf(float(mark.offset) - loop.length() * 0.68) < 2.0 and _world._rail_signals.shown_green(int(mark.uid)):
+			_world._rail_signals.tap_uid(int(mark.uid))
+	await _frames(20)
+	_camera_at(south_point + Vector2(0, 20), 1.6)
+	await _frames(3)
+	await _shot("17_2d_red_below_track")
+	var vertical := _direct_track([Vector2(640, 60), Vector2(640, 360), Vector2(640, 700)], false)
+	_world._refresh_station_stops()
+	_signal_at(vertical, 260.0, -1.0)
+	_signal_at(vertical, 430.0, 1.0)
+	_world._rail_signals.evaluate_now()
+	for mark in _world.world_state.rail_signal_marks:
+		if int(mark.track_id) == vertical.get_instance_id() and _world._rail_signals.shown_green(int(mark.uid)):
+			_world._rail_signals.tap_uid(int(mark.uid))
+	await _frames(20)
+	_camera_at(Vector2(640, 320) + Vector2(-30, 40), 1.5)
+	await _frames(3)
+	await _shot("18_2d_red_right_of_track")
+	var right_uid := 0
+	for mark in _world.world_state.rail_signal_marks:
+		if int(mark.track_id) == vertical.get_instance_id() and absf(float(mark.offset) - 260.0) < 2.0:
+			right_uid = int(mark.uid)
+	if right_uid > 0:
+		_world._rail_signals.tap_uid(right_uid)
+	await _frames(20)
+	await _shot("19_2d_green_right_of_track")
+	_camera_at(Vector2(640, 490) + Vector2(30, 40), 1.5)
+	await _frames(3)
+	await _shot("20_2d_red_left_of_track")
 	# 3D overhead: the north signal red, then green by hand.
 	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
 	for i in 240:
@@ -170,7 +203,8 @@ func _run() -> void:
 	await _frames(40)
 	await _shot("13_3d_green_overhead")
 	_world._set_season("winter")
-	await _frames(20)
+	_world.view_mode.view.rebuild(_world.world_state)
+	await _frames(30)
 	await _shot("14_3d_green_winter")
 	_world._set_day_phase("night")
 	await _frames(10)
