@@ -168,9 +168,9 @@ class TimedFoam extends WashFoam:
 		Parts.spent.foam += Time.get_ticks_usec() - from
 
 class TimedMud extends VehicleMud:
-	func sync(model: Node3D, pose, winter: bool) -> void:
+	func sync(model: Node3D, pose, winter: bool, phase := "day") -> void:
 		var from := Time.get_ticks_usec()
-		super(model, pose, winter)
+		super(model, pose, winter, phase)
 		Parts.spent.mud += Time.get_ticks_usec() - from
 
 ## Where the time of a frame's update goes, and what was made for the first time in it.
@@ -954,7 +954,7 @@ func _bursts(times: Array[float], at: Array[int]) -> Array:
 
 
 func _finish(results: Array) -> Dictionary:
-	var size := _world._scene_bounds(false).size
+	var size: Vector2 = _world._scene_bounds(false).size
 	var stats := {"world_size": [roundi(size.x), roundi(size.y)] if fixture in PRESET_FIXTURES else [2496, 1728], "field_cells": FIELD.get_area(), "trains": _world._trains.size(), "cars": _world._cars.size()}
 	await dispose(_experiment)
 	if results.any(func(result): return result.is_empty()): return {}
