@@ -1,0 +1,66 @@
+# Galaxy Tab A7 3D smoothness (Track 1: A2 + A2b + A3) — 2026-12-29
+
+Device: **Samsung Galaxy Tab A7 (SM-T500)**, Android 12, Adreno (TM) 610, OpenGL ES (`gl_compatibility`).
+Godot `4.7.2.stable.official.ed1daf0bf`, base revision `a559783a50ea057c6e76140ad5787cb3cb002251`.
+Benchmark package kept installed (`-KeepInstalled`, explicit `-Device`); provenance `verified` on every device run. All `car_distance_world > 0` and `train_distance_world > 0`. Full numbers: [a7-3d-smoothness-2026-12-29.json](a7-3d-smoothness-2026-12-29.json).
+
+## Branches and changes
+
+- **`perf/a7-3d-smoothness`** (lossless, zero intended visual change):
+  - `1f9d5b35` (**A2**):
+    - Prewarm open-door templates (`bus_open_mesh` / `bus_door_leaf_mesh`) for live buses during `WorldView.rebuild()` (`lod_templates`), leaving `ModelLOD.vehicle()` lazy for arbitrary new colors.
+    - Replace over-tessellated Godot `CylinderMesh`/`SphereMesh` scenery primitives with exact low-poly `ArrayMesh`es: `blade` (`16 → 4` tris), `pebble` (`25 → 15` tris), `cone` (`40 → 16` tris with bottom cap and two-tone gradient), `bloom` (`80 → 24` tris), far `shrub` LOD 2 (`48 → 24` tris).
+    - Drop hidden `trunk` top cap (`30 → 24` tris) and interior `fieldtile` sides (`32 → 26/24` tris, keeping outer border skirts via `_ground_skirt`).
+    - Switch `FieldCrops` far stalks (`> 11 m`) from 6-tri spindles to 3-tri tapered pyramids (`136.8k → 68.4k` tris in `village cab`).
+    - Merge non-HLOD static MultiMeshes (`groundtile`, `fieldtile`, `slab`, `wash`, `shrub`) into `2×2` super-chunks in `Scenery._flush()` without mutating `_batches` or the chunk cache.
+  - `4335aef4` (**A2b**):
+    - Batch painted ground shadow tiles (`ground_shadows.gd`) into `<= 2048×2048` L8 atlas pages (`1` draw call per day/dusk mask set instead of ~185 separate `MeshInstance3D` draw calls in `town overview`), keeping the per-tile `Image` cache and identical UV math.
+  - `c415ccf5` (**harness fix**):
+    - `experiments/view3d/tablet_entry.gd:719` had `comparison.hlod_groves = false` for `gameplay`, `hitch_gameplay`, and `drive_preset`, so `comparison.gd:323` forced `opts.hlod_distance = 0.0` (forest HLOD OFF) in all prior Android `gameplay`/`drive_preset` runs. Enabling it measures true in-game behavior (`hlod_distance = 55.0`).
+- **`exp/a7-3d-look-tradeoffs`** (separate optional A3 experiment, Adreno 610 Android only):
+  - `83b6fbc9` (**A3**): disable locomotive cab `1.25×` still-sharpening (`1600×960 → 1280×768`), pull `hlod_distance` `55 → 38 m`, tighten `FieldCrops` far range/density (`42 → 26 m`, `THIN_FROM 16 → 11 m`, `THIN_LEAST 0.5 → 0.35`).
+  - `b1e7938a`: same 2-line `tablet_entry.gd` HLOD harness fix.
+
+## Stress cab recurring hitch (eliminated in A2)
+
+| Run | Worst frame | Max `lod_ms` (60 s) | Draws | Prims |
+|---|---:|---:|---:|---:|
+| Baseline (`a559783a`, t=22.65 s) | 133.5 ms | **74.6 ms** (11 LOD changes) | — | — |
+| **A2 (`1f9d5b35`)** | **99.0 ms** | **4.9 ms** | 294.6 | 154k |
+
+## True in-game results (HLOD ON — matches production game)
+
+Target on Samsung Galaxy Tab A7: whole-frame **P95 ≤ 40 ms**.
+
+| World / view | Baseline *(HLOD off)* | **A2b + HLOD `55 m`** *(lossless, `1600×960` cab)* | **A3 + HLOD `38 m`** *(Adreno 610 tweaks, `1280×768` cab)* |
+|---|---:|---:|---:|
+| `town overview` | 41.3 ms (646 draws, 425k prims) | **38.79 ms** ✅ (401 draws, 239k) | **38.09 ms** ✅ (408 draws, 220k) |
+| `town cab` | 42.0 ms (371 draws, 305k prims) | 40.19 ms (279 draws, 196k) | **29.48 ms** ✅ (278 draws, 157k) |
+| `town driver` | 34.5 ms | **32.25 ms** ✅ | **30.61 ms** ✅ |
+| `village overview` | 50.0 ms (608 draws, 418k prims) | **36.47 ms** ✅ (365 draws, 227k) | **35.32 ms** ✅ (373 draws, 209k) |
+| `village cab` | 55.2 ms (418 draws, 385k prims) | 50.37 ms (p50 33.65, 301 draws, 236k) | **31.43 ms** ✅ (291 draws, 167k) |
+| `village driver` | 35.8 ms | **32.36 ms** ✅ | **30.66 ms** ✅ |
+| `waterside overview` | ~44.0 ms | **39.80 ms** ✅ (390 draws, 240k) | **38.46 ms** ✅ (396 draws, 222k) |
+| `waterside cab` | ~42.1 ms | 41.25 ms (305 draws, 206k) | **30.04 ms** ✅ (302 draws, 171k) |
+| `waterside driver` | — | **32.87 ms** ✅ | **29.37 ms** ✅ |
+
+## Apples-to-apples HLOD-off comparison (draws / prims / P95)
+
+| World / view | Baseline | A2 | A2b *(+ shadow atlas)* | A3 *(no HLOD in harness)* |
+|---|---:|---:|---:|---:|
+| `town overview` | 41.3 ms / 646d / 425k | 41.92 ms / 549d / 305k | 41.40 ms / **367d** / 305k | 41.34 ms / 367d / 305k |
+| `town cab` | 42.0 ms / 371d / 305k | 40.26 ms / 339d / 212k | **39.04 ms** / **273d** / 212k | **30.86 ms** / 268d / 188k |
+| `village overview` | 50.0 ms / 608d / 418k | **38.86 ms** / 513d / 295k | 49.10 ms *(p50 32.8)* / **332d** / 295k | 50.76 ms *(p50 32.6)* / 332d / 295k |
+| `village cab` | 55.2 ms / 418d / 385k | 50.30 ms / 370d / 256k | 50.06 ms / **293d** / 257k | **32.73 ms** / 279d / 203k |
+| `waterside overview` | ~44.0 ms | 41.82 ms / 534d / 310k | 41.03 ms / **358d** / 310k | 41.69 ms / 358d / 310k |
+| `waterside cab` | ~42.1 ms | 42.48 ms / 374d / 229k | 40.76 ms / **299d** / 229k | **32.41 ms** / 290d / 209k |
+
+`regular` gameplay on A2 (HLOD off): `cab` **29.24 ms**, `driver` **29.62 ms**, `near` **28.09 ms** (no regression).
+`drive_preset` on A2b (HLOD off): `village` **38.64 ms**, `town` **41.36 ms**, `waterside` **37.92 ms** (all `driven > 7,800`).
+
+## A3 visual comparison renders
+
+PC renders matching A7 settings (`model_lod_enabled = true`, `use_painted_shadows()`; not device screenshots) stitched side-by-side in `%TEMP%\vlacky-a7-a3-visuals\side-by-side\`:
+`town_overview_summer.png`, `town_cab_summer.png`, `village_overview_summer.png`, `village_cab_summer.png`, `village_cab_winter.png`, `village_cab_spring.png`, `village_cab_autumn.png`, `waterside_overview_summer.png`, `waterside_cab_summer.png`.
+
+Note: in `*_cab_*.png`, the left image (`BEFORE`) is `1600×960` and the right image (`AFTER`) is `1280×768` (reflecting the actual viewport change).
