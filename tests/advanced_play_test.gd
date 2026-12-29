@@ -916,6 +916,56 @@ func _train_signals() -> void:
 	_sig_drive([train_b], 12.0)
 	var b_front: Dictionary = train_b.car_locations()[0]
 	_check(train_b.signal_held and b_front.track == first_track and float(b_front.offset) < float(a_tail.offset) and float(b_front.offset) > float(a_tail.offset) - 90.0, "Train B queues behind A's tail on the first track")
+	# A long train backing out of a shed at the track end stops at the
+	# red by the door without the end clamp jumping it forward; with
+	# and without a switch elsewhere in the world.
+	for with_switch in [false, true]:
+		await _fresh()
+		track = _sig_straight()
+		if with_switch:
+			var spur := Main.Track.new()
+			_world._track_layer.add_child(spur)
+			spur.points = PackedVector2Array([Vector2(450, 350), Vector2(450, 550)])
+			spur.finalize(false)
+			_world._tracks.append(spur)
+			_world._create_junction({"track": track, "offset": 300.0, "position": Vector2(450, 350)}, spur, spur.length(), -1.0)
+		var end_depot := Main.Depot.new()
+		end_depot.kind = "depot"
+		end_depot.world = _world
+		end_depot.attached_track = track
+		end_depot.end_at_max = true
+		end_depot.dock_offset = track.length()
+		end_depot.door_offset = track.length() - Main.Depot.LENGTH
+		end_depot.position = track.curve.sample_baked(track.length())
+		_world.add_child(end_depot)
+		_world._features.append(end_depot)
+		end_depot.rebind(_world._tracks)
+		_world._refresh_station_stops()
+		_sig_tap(Vector2(980, 308))
+		_check(_world._train_signals.size() == 1, "Signal by the shed door at the track end stands")
+		_world._rail_signals.step(0.3)
+		_world._rail_signals.tap_index(0)
+		var end_train := _sig_train(track, 300.0, Color("c73e2e"), 3)
+		end_train.enter_garage(end_depot)
+		end_depot.tap()
+		var max_jump := 0.0
+		var prev_front := INF
+		for i in int(12.0 * 30.0):
+			end_train._process(1.0 / 30.0)
+			end_depot._process(1.0 / 30.0)
+			_world._rail_signals.step(1.0 / 30.0)
+			var front_now: float = float(end_train.car_locations()[-1].offset)
+			if prev_front < INF: max_jump = maxf(max_jump, absf(front_now - prev_front))
+			prev_front = front_now
+			if end_train.signal_held and i > 30: break
+		var end_front: Dictionary = end_train.car_locations()[-1]
+		var end_loco: Dictionary = end_train.car_locations()[0]
+		_check(end_train.signal_held and float(end_front.offset) > 842.0 and float(end_front.offset) < 847.0, "The leaving train stops at the usual distance before the red by the door")
+		_check(max_jump <= 7.0, "No vehicle jumps more than one frame's travel at the stop")
+		_check(float(end_loco.offset) > end_depot.door_offset and end_train.garage == end_depot, "Half-out at the red, the locomotive is still inside the shed")
+		_world._rail_signals.tap_index(0)
+		_sig_drive([end_train], 10.0, [end_depot])
+		_check(end_train.garage == null and float(end_train.car_locations()[-1].offset) < 830.0, "After green the held half-out train leaves the shed")
 
 
 func _day_controls() -> void:

@@ -632,7 +632,12 @@ func set_auto_drive(value: bool) -> void:
 ## vehicle: snap there (through switches like a station stop) and
 ## wait as held — not `stopped`, so the train starts by itself.
 func _arrive_at_signal_stop(decision: Dictionary, distance: float) -> void:
-	if network != null and not network.world._switches.is_empty():
+	if garage != null:
+		# Leaving a shed at the track end: the locomotive may still be
+		# past the end inside the shed, where neither the end clamp nor
+		# move_head is the shed's movement — step like _drive_garage.
+		_head += _dir * distance
+	elif network != null and not network.world._switches.is_empty():
 		network.move_head(self, _dir * distance)
 		if stopped: return  # The tail ran out of route on the way.
 	elif track.closed:
