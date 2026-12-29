@@ -1043,7 +1043,7 @@ func add_grove(source: Dictionary, bush_meshes: Array = [], bush_material: Mater
 		entries[i]["thin"] = flag & 1 != 0
 		entries[i]["inner"] = flag & 2 != 0
 		entries[i]["rep"] = flag & 4 != 0
-	var grove := {"entries": entries, "batches": batches, "center": _chunk_center(source.chunk) if source.has("chunk") else Vector2.ZERO,
+	var grove := {"entries": entries, "batches": batches, "center": source.center if source.has("center") else (_chunk_center(source.chunk) if source.has("chunk") else Vector2.ZERO),
 		"thinned": false, "chunk": source.get("chunk", Vector2i.ZERO), "trees": not bushes and not source.has("bounds"),
 		"bounds": bounds, "lod_bounds": AABB(), "max_height": 0.0, "writes": 0,
 		"counts": [0, 0, 0], "tree_counts": [0, 0, 0], "dirty": false,

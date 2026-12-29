@@ -89,7 +89,7 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	# while verifying `scenery._two_tone` and the base `"cone"`/`"slab"` mesh contracts.
 	var tree_layer := _lean_cone_mesh(view.scenery)
 	var original_cone: Mesh = view.scenery._mesh("cone")
-	check.call(tree_layer.get_aabb().is_equal_approx(original_cone.get_aabb()) and tree_layer.surface_get_array_index_len(0) < original_cone.surface_get_array_index_len(0), "Lean conifers preserve the outline bounds while removing triangles")
+	check.call(tree_layer.get_aabb().is_equal_approx(original_cone.get_aabb()) and original_cone.surface_get_array_index_len(0) <= tree_layer.surface_get_array_index_len(0) and original_cone.surface_get_array_index_len(0) == 16 * 3, "Conifer cone preserves outline bounds at 16 triangles (%d indices)" % original_cone.surface_get_array_index_len(0))
 	var crop: Mesh = view.scenery._mesh("slab")
 	var top := _crop_top(crop)
 	check.call(top.surface_get_array_index_len(0) == 6 and top.surface_get_material(0) == crop.surface_get_material(0), "Distant crops use the original top face and material")
@@ -166,7 +166,7 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 		var a := tile_corners[tile_triangles[t]]
 		tile_front = tile_front and (tile_corners[tile_triangles[t + 1]] - a).cross(tile_corners[tile_triangles[t + 2]] - a).dot(tile_normals[tile_triangles[t]]) < 0.0
 	var tile_box := tile_mesh.get_aabb()
-	check.call(tile_front and tile_box.size.is_equal_approx(Vector3.ONE) and tile_box.get_center().is_zero_approx(), "The painted field tile is a unit slab with outward faces (%s)" % [tile_box])
+	check.call(tile_front and is_equal_approx(tile_box.position.y, 0.5) and is_equal_approx(tile_box.size.x, 1.0) and is_equal_approx(tile_box.size.z, 1.0) and tile_box.size.y < 0.001, "The painted field tile is a unit top face with outward normals (%s)" % [tile_box])
 	var trees_painted := [view.scenery.tree_count, view.scenery.conifer_count, view.scenery.bush_count]
 	var previous_field: int = view.options.field_style
 	var previous_road: int = view.options.road_style

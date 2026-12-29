@@ -51,10 +51,11 @@ static func _mesh_checks(view, check: Callable) -> void:
 			var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 			for normal in arrays[Mesh.ARRAY_NORMAL]: up = up and normal.y > 0.9999
+			var stride := 5 if near else 4
 			for t in range(0, order.size(), 3):
-				# Five points of a stalk: foot, three around it, tip.
-				var base := order[t] / 5 * 5
-				var middle := (points[base + 1] + points[base + 2] + points[base + 3]) / 3.0
+				# Five points of a near spindle stalk (foot, ring, tip) or four of a far pyramid.
+				var base := order[t] / stride * stride
+				var middle := (points[base + 1] + points[base + 2] + points[base + 3]) / 3.0 if near else (points[base] + points[base + 1] + points[base + 2]) / 3.0
 				var a := points[order[t]]
 				var b := points[order[t + 1]]
 				var c := points[order[t + 2]]

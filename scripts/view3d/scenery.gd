@@ -233,10 +233,16 @@ func _terrain() -> void:
 			if kind == "field" and FieldCrops.supports(opts.field_style):
 				# Its top (-0.005) lies above the four levels of the meadow washes, which would
 				# show through the crops, and under the shadow blobs and contact patches.
-				_add("fieldtile", chunk, Transform3D(tile, view.point(center, -0.009)), FieldCrops.ground(geometry.season, tile_color, field))
+				var field_at: Vector3 = view.point(center, -0.009)
+				var field_color := FieldCrops.ground(geometry.season, tile_color, field)
+				_add("fieldtile", chunk, Transform3D(tile, field_at), field_color)
+				_ground_skirt(chunk, cell, tile, field_at, field_color, true)
 			elif kind == "field" and opts.field_style > 0:
 				# The furrow shades only darken the tile; this brings the average back.
-				_add("fieldtile", chunk, Transform3D(tile, view.point(center, -0.014)), Color(minf(tile_color.r * 1.05, 1.0), minf(tile_color.g * 1.05, 1.0), minf(tile_color.b * 1.05, 1.0)))
+				var field_at: Vector3 = view.point(center, -0.014)
+				var field_color := Color(minf(tile_color.r * 1.05, 1.0), minf(tile_color.g * 1.05, 1.0), minf(tile_color.b * 1.05, 1.0))
+				_add("fieldtile", chunk, Transform3D(tile, field_at), field_color)
+				_ground_skirt(chunk, cell, tile, field_at, field_color)
 			else:
 				var at: Vector3 = view.point(center, -0.014)
 				_add("groundtile", chunk, Transform3D(tile, at), tile_color)
@@ -284,7 +290,7 @@ func _terrain() -> void:
 ## Skirts only the open outer sides of a ground tile. A neighbouring forest or field
 ## cell already has a top face at the same height, so only meadow, water and the map
 ## edge see the 8 mm side the box used to draw on all four sides.
-func _ground_skirt(chunk: Vector2i, cell: Vector2i, tile: Basis, at: Vector3, color: Color) -> void:
+func _ground_skirt(chunk: Vector2i, cell: Vector2i, tile: Basis, at: Vector3, color: Color, field_only := false) -> void:
 	var sides := [
 		[Vector2i(0, 1), 0.0],
 		[Vector2i(1, 0), PI * 0.5],
@@ -292,7 +298,7 @@ func _ground_skirt(chunk: Vector2i, cell: Vector2i, tile: Basis, at: Vector3, co
 		[Vector2i(-1, 0), -PI * 0.5]]
 	for side in sides:
 		var neighbour: String = geometry.landscape.get(cell + side[0], "")
-		if neighbour == "forest" or neighbour == "field": continue
+		if neighbour == "field" or (not field_only and neighbour == "forest"): continue
 		# The same unit quad as the top, turned upright: the X rotation makes it face
 		# +z, the Y rotation picks the side, and the tile scale gives it the 8 mm height.
 		var upright := Basis(Vector3.UP, side[1]) * Basis(Vector3.RIGHT, PI * 0.5)
@@ -362,20 +368,7 @@ static func _field_tile_mesh(row := 7.0, first := -18.0) -> ArrayMesh:
 		var b := i * 2
 		# Godot front faces run clockwise seen from above, where this cross product points down.
 		if xs[i + 1] - xs[i] > 0.0001: indices.append_array([b, b + 2, b + 1, b + 1, b + 2, b + 3])
-	# Sides, in one colour.
-	var corners := [Vector3(-0.5, 0.5, -0.5), Vector3(0.5, 0.5, -0.5), Vector3(0.5, 0.5, 0.5), Vector3(-0.5, 0.5, 0.5)]
-	for k in 4:
-		var top0: Vector3 = corners[k]
-		var top1: Vector3 = corners[(k + 1) % 4]
-		var bottom0 := top0 + Vector3(0, -1, 0)
-		var bottom1 := top1 + Vector3(0, -1, 0)
-		var normal := Vector3.UP.cross(top1 - top0).normalized()
-		var base := vertices.size()
-		vertices.append_array([top0, top1, bottom0, bottom1])
-		for j in 4:
-			normals.append(normal)
-			colors.append(Color(0.9, 0.9, 0.9))
-		indices.append_array([base, base + 2, base + 1, base + 1, base + 2, base + 3])
+	# Outer edges receive skirts from `_ground_skirt`; interior sides stay hidden.
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -517,17 +510,7 @@ static func _trunk_mesh(bark: bool) -> ArrayMesh:
 			var high: float = ring_shade[r + 1] * side_shade[k]
 			colors.append_array([Color(low, low, low), Color(low, low, low), Color(high, high, high), Color(high, high, high)] if bark else [Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE])
 			indices.append_array([base, base + 1, base + 2, base + 1, base + 3, base + 2])
-	var top: int = rings.size() - 1
-	var centre := Vector3(0, 0.5, 0)
-	var cap := vertices.size()
-	vertices.append(centre)
-	normals.append(Vector3.UP)
-	colors.append(Color.WHITE)
-	for k in sides:
-		vertices.append(corners[top][k])
-		normals.append(Vector3.UP)
-		colors.append(Color.WHITE)
-	for k in sides: indices.append_array([cap, cap + 1 + k, cap + 1 + (k + 1) % sides])
+	# No top cap: the top of every trunk sits buried inside its crown or cones.
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -945,6 +928,14 @@ func _flush() -> void:
 		view.static_root.add_child(crops)
 		await view.yield_if_due()
 	for kind in _batches:
+		if kind in SUPER_CHUNK_KINDS:
+			# Coarser 2x2 super-batches cut draw calls in overview while leaving `_batches`
+			# and the region cache unchanged (ground_aabb still bounds lamp material swaps).
+			var merged_chunks := _super_chunks(_batches[kind])
+			for super_chunk in merged_chunks:
+				_flush_batch(kind, merged_chunks[super_chunk])
+				await view.yield_if_due()
+			continue
 		for chunk in _batches[kind]:
 			_batches[kind][chunk]["chunk"] = chunk
 			var made = _flush_batch(kind, _batches[kind][chunk])
@@ -988,9 +979,36 @@ func _hlod_trees() -> bool:
 	var opts: RenderOptions = _opts
 	return view.model_lod_enabled and opts.hlod_distance > 0.0
 
+## Non-HLOD static kinds merged into 2x2 chunk super-batches inside `_flush()`.
+const SUPER_CHUNK_KINDS := ["groundtile", "fieldtile", "slab", "wash", "shrub"]
+
+## Groups chunk dictionaries into 2x2 super-chunks without mutating `_batches`.
+static func _super_chunks(chunks: Dictionary) -> Dictionary:
+	var out := {}
+	for chunk in chunks:
+		var key := Vector2i(floori(chunk.x / 2.0), floori(chunk.y / 2.0))
+		var source: Dictionary = chunks[chunk]
+		if not out.has(key):
+			out[key] = {"poses": [], "colors": PackedColorArray(), "thin": PackedByteArray(), "chunk": key, "_sum": Vector2.ZERO}
+		var dest: Dictionary = out[key]
+		dest.poses.append_array(source.poses)
+		dest.colors.append_array(source.colors)
+		dest.thin.append_array(source.get("thin", PackedByteArray()))
+		var sum: Vector2 = dest._sum
+		for pose: Transform3D in source.poses:
+			sum += Vector2(pose.origin.x, pose.origin.z)
+		dest._sum = sum
+	for key in out:
+		var dest: Dictionary = out[key]
+		var count: int = dest.poses.size()
+		if count > 0:
+			dest["center"] = dest._sum / float(count)
+		dest.erase("_sum")
+	return out
+
 ## Mesh shape of a kind; small meadow kinds reuse the shapes of the bigger ones.
 var _bush_lods: Array = []
-const SHAPES := {"tuft": "blade", "bloom": "ball", "slab": "box", "trunk": "box", "shrub": "ball", "blob": "flatdisc", "lily": "flatdisc"}
+const SHAPES := {"tuft": "blade", "slab": "box", "trunk": "box", "shrub": "ball", "blob": "flatdisc", "lily": "flatdisc"}
 ## Kinds that cast no shadow: flat or tiny things on the ground.
 const NO_SHADOW := ["slab", "groundtile", "crop", "fieldtile", "disc", "flatdisc", "wash", "tuft", "bloom", "blob", "pebble", "blossom", "leaf", "lily"]
 const LITE_NO_SHADOW := ["trunk", "shrub"]
@@ -1069,26 +1087,18 @@ func _mesh(kind: String) -> Mesh:
 		mesh = _blossom_mesh()
 	elif kind == "leaf":
 		mesh = _leaf_mesh()
+	elif kind == "bloom":
+		# Small meadow flower head: 24 tris instead of sharing the 80-tri ball.
+		var blossom_ball := SphereMesh.new()
+		blossom_ball.radius = 0.5
+		blossom_ball.height = 1
+		blossom_ball.radial_segments = 6
+		blossom_ball.rings = 1
+		mesh = blossom_ball
 	elif kind == "pebble":
-		# A low five-sided stone: sloping sides and a flat top, 15 triangles, no base.
-		var stone := CylinderMesh.new()
-		stone.top_radius = 0.34
-		stone.bottom_radius = 0.5
-		stone.height = 1
-		stone.radial_segments = 5
-		stone.rings = 1
-		stone.cap_bottom = false
-		mesh = stone
+		mesh = _pebble_mesh()
 	elif kind == "blade":
-		# Four-sided spike without a base: a grass blade for 4 triangles.
-		var blade := CylinderMesh.new()
-		blade.top_radius = 0.0
-		blade.bottom_radius = 0.5
-		blade.height = 1
-		blade.radial_segments = 4
-		blade.rings = 1
-		blade.cap_bottom = false
-		mesh = blade
+		mesh = _blade_mesh()
 	elif kind == "crown":
 		var crown := SphereMesh.new()
 		crown.radius = 0.5
@@ -1097,13 +1107,7 @@ func _mesh(kind: String) -> Mesh:
 		crown.rings = 4
 		mesh = _two_tone(crown, 0.86, 1.0)
 	elif kind == "cone":
-		var cone := CylinderMesh.new()
-		cone.top_radius = 0.0
-		cone.bottom_radius = 0.5
-		cone.height = 1
-		cone.radial_segments = 8
-		cone.rings = 1
-		mesh = _two_tone(cone, 0.84, 1.0)
+		mesh = _cone_mesh()
 	else:
 		var cube := BoxMesh.new()
 		cube.size = Vector3.ONE
@@ -1151,6 +1155,99 @@ static func _leaf_mesh() -> ArrayMesh:
 	return _flat_mesh(vertices, normals, indices)
 
 
+## Four-sided grass blade spike with no base: 4 triangles (Godot's CylinderMesh
+## emitted 16 for the same parameters).
+static func _blade_mesh() -> ArrayMesh:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	for k in 4:
+		var angle := TAU * float(k) / 4.0
+		vertices.append(Vector3(cos(angle) * 0.5, -0.5, sin(angle) * 0.5))
+		normals.append(Vector3(cos(angle), 0.5, sin(angle)).normalized())
+	vertices.append(Vector3(0.0, 0.5, 0.0))
+	normals.append(Vector3.UP)
+	for k in 4:
+		# Clockwise seen from outside.
+		indices.append_array([k, (k + 1) % 4, 4])
+	return _flat_mesh(vertices, normals, indices)
+
+
+## Low five-sided tapered stone with a flat top and no base: 15 triangles
+## (Godot's CylinderMesh emitted 25 for the same parameters).
+static func _pebble_mesh() -> ArrayMesh:
+	var sides := 5
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	for k in sides:
+		var angle := TAU * float(k) / sides
+		vertices.append(Vector3(cos(angle) * 0.5, -0.5, sin(angle) * 0.5))
+		normals.append(Vector3(cos(angle), 0.16, sin(angle)).normalized())
+	for k in sides:
+		var angle := TAU * float(k) / sides
+		vertices.append(Vector3(cos(angle) * 0.34, 0.5, sin(angle) * 0.34))
+		normals.append(Vector3(cos(angle), 0.16, sin(angle)).normalized())
+	for k in sides:
+		var n := (k + 1) % sides
+		indices.append_array([k, n, sides + n, k, sides + n, sides + k])
+	var top_centre := vertices.size()
+	vertices.append(Vector3(0.0, 0.5, 0.0))
+	normals.append(Vector3.UP)
+	var top_ring := vertices.size()
+	for k in sides:
+		var angle := TAU * float(k) / sides
+		vertices.append(Vector3(cos(angle) * 0.34, 0.5, sin(angle) * 0.34))
+		normals.append(Vector3.UP)
+	for k in sides:
+		indices.append_array([top_centre, top_ring + k, top_ring + (k + 1) % sides])
+	return _flat_mesh(vertices, normals, indices)
+
+
+## Eight-sided conifer cone with bottom cap and two-tone vertex gradient: 16 triangles
+## (Godot's CylinderMesh emitted 40 with a redundant ring and degenerate top cap).
+static func _cone_mesh() -> ArrayMesh:
+	var sides := 8
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var low := Color(0.84, 0.84, 0.84)
+	var high := Color(1.0, 1.0, 1.0)
+	for k in sides:
+		var angle := TAU * float(k) / sides
+		vertices.append(Vector3(cos(angle) * 0.5, -0.5, sin(angle) * 0.5))
+		normals.append(Vector3(cos(angle), 0.45, sin(angle)).normalized())
+		colors.append(low)
+	var apex := vertices.size()
+	vertices.append(Vector3(0.0, 0.5, 0.0))
+	normals.append(Vector3.UP)
+	colors.append(high)
+	for k in sides:
+		indices.append_array([k, (k + 1) % sides, apex])
+	var bot_centre := vertices.size()
+	vertices.append(Vector3(0.0, -0.5, 0.0))
+	normals.append(Vector3.DOWN)
+	colors.append(low)
+	var bot_ring := vertices.size()
+	for k in sides:
+		var angle := TAU * float(k) / sides
+		vertices.append(Vector3(cos(angle) * 0.5, -0.5, sin(angle) * 0.5))
+		normals.append(Vector3.DOWN)
+		colors.append(low)
+	for k in sides:
+		indices.append_array([bot_centre, bot_ring + (k + 1) % sides, bot_ring + k])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
 static func _flat_mesh(vertices: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -1184,7 +1281,7 @@ func _two_tone(source: PrimitiveMesh, low: float, high: float) -> ArrayMesh:
 ## Bush spheres: rounder close up, the ordinary one at medium range, a few faces far away.
 func _bush_meshes() -> Array:
 	if _bush_lods.is_empty():
-		for segments in [[16, 8], null, [6, 3]]:
+		for segments in [[16, 8], null, [6, 1]]:
 			if segments == null:
 				_bush_lods.append(_mesh("shrub"))
 				continue

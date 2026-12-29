@@ -132,6 +132,9 @@ func _run() -> void:
 	_group_begin("_traffic_light_cache_checks")
 	await _traffic_light_cache_checks()
 	_group_end()
+	_group_begin("_a2_smoothness_checks")
+	await _a2_smoothness_checks()
+	_group_end()
 
 	await _prepare_fixture_s5()
 	var cull_checks = load("res://tests/cull_render_checks.gd")
@@ -1034,5 +1037,69 @@ func _traffic_light_cache_checks() -> void:
 		"Live aspects and their revision stay out of the 3D rebuild signature")
 	state.traffic_light_aspects = saved_aspects
 	state.traffic_light_revision = saved_revision
+	view.queue_free()
+	await process_frame
+
+
+## Regression checks for Track 1 (A2): lean scenery meshes, 2x2 super-chunk merging,
+## and prewarming live bus open-door templates during rebuild.
+func _a2_smoothness_checks() -> void:
+	var tri_count := func(mesh: Mesh) -> int:
+		var total := 0
+		for si in mesh.get_surface_count():
+			var arrays := mesh.surface_get_arrays(si)
+			total += (arrays[Mesh.ARRAY_INDEX].size() if arrays[Mesh.ARRAY_INDEX] != null else arrays[Mesh.ARRAY_VERTEX].size()) / 3
+		return total
+	var outward := func(mesh: ArrayMesh) -> bool:
+		var arrays := mesh.surface_get_arrays(0)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for t in range(0, idx.size(), 3):
+			var a := verts[idx[t]]
+			if (verts[idx[t + 1]] - a).cross(verts[idx[t + 2]] - a).dot(norms[idx[t]]) >= 0.0:
+				return false
+		return true
+	var Scenery := preload("res://scripts/view3d/scenery.gd")
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	_world.add_child(view)
+	await view.rebuild(_world.world_state)
+	var blade: ArrayMesh = view.scenery._mesh("blade")
+	var pebble: ArrayMesh = view.scenery._mesh("pebble")
+	var cone: ArrayMesh = view.scenery._mesh("cone")
+	var bloom: Mesh = view.scenery._mesh("bloom")
+	var trunk: ArrayMesh = Scenery._trunk_mesh(true)
+	var fieldtile: ArrayMesh = Scenery._field_tile_mesh()
+	var shrub_lod2: Mesh = view.scenery._bush_meshes()[2]
+	_check(tri_count.call(blade) == 4 and outward.call(blade), "Grass blade mesh uses 4 outward triangles")
+	_check(tri_count.call(pebble) == 15 and outward.call(pebble), "Pebble mesh uses 15 outward triangles")
+	_check(tri_count.call(cone) == 16 and outward.call(cone), "Conifer cone mesh uses 16 outward triangles")
+	_check(tri_count.call(bloom) == 24 and tri_count.call(shrub_lod2) == 24, "Bloom and far shrub LOD2 use 24 triangles")
+	_check(tri_count.call(trunk) == 24 and tri_count.call(fieldtile) == 26, "Trunk omits hidden top cap and fieldtile omits hidden sides")
+	var raw_chunks := {
+		Vector2i(0, 0): {"poses": [Transform3D(Basis.IDENTITY, Vector3(1, 0, 1))], "colors": PackedColorArray([Color.RED]), "thin": PackedByteArray([0])},
+		Vector2i(1, 1): {"poses": [Transform3D(Basis.IDENTITY, Vector3(3, 0, 5))], "colors": PackedColorArray([Color.BLUE]), "thin": PackedByteArray([1])},
+	}
+	var merged: Dictionary = Scenery._super_chunks(raw_chunks)
+	_check(raw_chunks.size() == 2 and merged.size() == 1 and merged[Vector2i(0, 0)].poses.size() == 2 and merged[Vector2i(0, 0)].thin.size() == 2 and merged[Vector2i(0, 0)].center.is_equal_approx(Vector2(2, 3)),
+		"Super-chunking merges 2x2 batches without mutating source chunks")
+	# Live bus prewarming during rebuild (without altering lazy vehicle() behavior).
+	var bus_color := Color("d89b55")
+	if not _world._cars.is_empty():
+		var vehicle = _world._cars[0]
+		var prev_kind: String = vehicle.kind
+		var prev_color: Color = vehicle.color
+		vehicle.kind = "bus"
+		vehicle.color = bus_color
+		view.model_lod.templates.clear()
+		await view.rebuild(_world.world_state)
+		var has_open: bool = view.model_lod.templates.keys().any(func(k): return k is Array and k.size() >= 3 and k[0] == "bus_open" and k[1] == bus_color and k[2] == 0)
+		var has_leaf: bool = view.model_lod.templates.keys().any(func(k): return k is Array and k.size() >= 4 and k[0] == "bus_door" and k[2] == bus_color and k[3] == 0)
+		_check(has_open and has_leaf, "WorldView rebuild prewarms open-door templates for live buses")
+		vehicle.kind = prev_kind
+		vehicle.color = prev_color
+	else:
+		_check(false, "Could not locate vehicle fixture for rebuild prewarm check")
 	view.queue_free()
 	await process_frame
