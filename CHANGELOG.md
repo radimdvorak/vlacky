@@ -6,6 +6,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 - Nový svět umí začít rovnou hotový: v nabídce ☰ jsou vedle prázdné louky a náhodné krajiny nově **Vesnička**, **Městečko** a **U vody**. Domy, silnice, hřiště, vlaky i auta už stojí na místě a jezdí, pokaždé jinak – a všechno jde dál přestavovat.
 - Tlačítko Zpět na telefonu a tabletu zavře otázku na nový svět, místo aby ukončilo hru.
+- Hra se ve městečku a dalších světech se spoustou chodníků přestala zadrhávat, když se postavička vydá na cestu.
 
 ## [0.56.0] – 2026-12-28
 

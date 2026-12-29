@@ -1042,8 +1042,7 @@ static func edge_key(a: int, b: int) -> int:
 ## edges that are not walked and the areas they leave joined; without it the
 ## whole graph is open. The nearest start that has an admissible goal in its area
 ## wins, and with it the goal nearest to `to`.
-## With `any_goal` only the existence of a way counts: the answer holds just its goal.
-func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, approach := Callable(), goal_ok := Callable(), fences := {}, any_goal := false) -> PackedVector2Array:
+func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, approach := Callable(), goal_ok := Callable(), fences := {}) -> PackedVector2Array:
 	if reach_to < 0.0: return PackedVector2Array()
 	var blocked: Dictionary = fences.get("blocked", {})
 	var areas: PackedInt32Array = fences.get("areas", _components)
@@ -1080,7 +1079,7 @@ func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, appro
 		var goal: int = goal_of[area]
 		if goal < 0: continue
 		if approach.is_valid() and not approach.call(from, _nodes[start]): continue
-		return PackedVector2Array([_nodes[goal]]) if any_goal else _search(start, goal, to, blocked)
+		return _search(start, goal, to, blocked)
 	return PackedVector2Array()
 
 

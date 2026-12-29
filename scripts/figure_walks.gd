@@ -279,6 +279,7 @@ func _begin_session_for(item_id: int) -> void:
 		"gate_routes": {},
 		"hub_data": {},
 		"comps": {},
+		"areas_near": {},
 		"obstacles": null,
 		"station_bounds": null,
 		"crossing_axes": null,
@@ -539,6 +540,7 @@ func _plan_transit_inner(item, goal_wish: String, piers = null) -> Dictionary:
 	var target_indices: Dictionary = {}
 	var target_memo: Dictionary = _session.get("target_memo", {}) if piers == null else {}
 	for spot in goal_spots:
+		if target_indices.size() == reachable.size(): break
 		var spot_pt: Vector2 = spot.get("approach", spot.point)
 		var spot_reach := _reach_goal(spot)
 		var spot_comps: Array[int] = _components_cached(spot_pt, spot_reach)
@@ -546,13 +548,14 @@ func _plan_transit_inner(item, goal_wish: String, piers = null) -> Dictionary:
 		for i in hubs.size():
 			if target_indices.has(i) or not reachable.has(i): continue
 			if _shares_component(hub_comps[i], spot_comps):
-				# Spots of one yard share its gate: the same (hub, gate) pair
-				# is only searched once per session.
-				var key := [i, spot_pt, spot_reach, spot.get("feature", 0)]
-				if not target_memo.has(key):
-					target_memo[key] = not world._walkways.route(hub_points[i], spot_pt, _hub_reach(hubs[i]), spot_reach, Callable(), Callable(self, "_goal_link_clear").bind(spot_pt, item, approaches, instance_from_id(spot.feature)), _fences(), true).is_empty()
-				if target_memo[key]:
-					target_indices[i] = true
+				# Spots of one yard share its gate: whether an area leads to
+				# it is only asked once per session.
+				for area in _areas_near(hub_points[i], _hub_reach(hubs[i])):
+					var key := [area, spot_pt, spot_reach, spot.get("feature", 0)]
+					if not target_memo.has(key): target_memo[key] = _area_leads_to(area, spot_pt, spot_reach, item, approaches, instance_from_id(spot.feature))
+					if target_memo[key]:
+						target_indices[i] = true
+						break
 	if target_indices.is_empty(): return {}
 	var start_indices: Array[int] = []
 	if parent_idx >= 0:
@@ -681,6 +684,34 @@ func _components_cached(point: Vector2, reach: float) -> Array:
 	var key := [point, reach]
 	if not cache.has(key): cache[key] = world._walkways.components_near(point, reach)
 	return cache[key]
+
+
+## Session-cached fence areas (see `_fences`) with a node within `reach` of `point`.
+func _areas_near(point: Vector2, reach: float) -> Array:
+	var cache: Dictionary = _session.get("areas_near", {})
+	var key := [point, reach]
+	if cache.has(key): return cache[key]
+	var ww = world._walkways
+	var areas: PackedInt32Array = _fences().areas
+	var found: Dictionary = {}
+	for i in ww._nodes_near_buckets(point, reach):
+		if not found.has(areas[i]) and point.distance_squared_to(ww._nodes[i]) <= reach * reach: found[areas[i]] = true
+	cache[key] = found.keys()
+	return cache[key]
+
+
+## Whether some node of the fence area `area` within `reach` of `target` has a clear last link to it.
+func _area_leads_to(area: int, target: Vector2, reach: float, item, approaches: Dictionary, destination) -> bool:
+	var ww = world._walkways
+	var areas: PackedInt32Array = _fences().areas
+	var nodes: Array = []
+	for i in ww._nodes_near_buckets(target, reach):
+		var gap: float = target.distance_squared_to(ww._nodes[i])
+		if areas[i] == area and gap <= reach * reach: nodes.append([gap, i])
+	nodes.sort()
+	for entry in nodes:
+		if _goal_link_clear(ww._nodes[entry[1]], target, item, approaches, destination): return true
+	return false
 
 
 func _dest_bounds(destination) -> Rect2:
