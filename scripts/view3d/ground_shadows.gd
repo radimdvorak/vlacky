@@ -652,6 +652,8 @@ func _style(view, node) -> void:
 	if view.hybrid_shadows:
 		var reach: float = view.sun.directional_shadow_max_distance
 		_set_param(node, node.material_override, "depth_fade", Vector2(reach * view.sun.directional_shadow_fade_start, reach))
+	else:
+		_set_param(node, node.material_override, "depth_fade", Vector2.ZERO)
 	var strength := 0.13 if cloudy else (0.25 if dusk else 0.3)
 	if view.get("source") != null and "day_light_sample" in view.source:
 		var sample = view.source.get("day_light_sample")

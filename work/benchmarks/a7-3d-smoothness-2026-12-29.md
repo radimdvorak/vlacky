@@ -44,7 +44,9 @@ Target on Samsung Galaxy Tab A7: whole-frame **P95 ≤ 40 ms**. Each cell states
 | `waterside cab` | ~42.1 ms · `1600×960` · HLOD `off` | 41.25 ms · `1600×960` · HLOD `55 m` · 305d · 206k | **30.04 ms** ✅ · `1280×768` · HLOD `38 m` · 302d · 171k |
 | `waterside driver` | — | **32.87 ms** ✅ · `1280×768` · HLOD `55 m` · 302d · 217k | **29.37 ms** ✅ · `1280×768` · HLOD `38 m` · 298d · 177k |
 
-## Apples-to-apples HLOD-off comparison (viewport, HLOD, P95 / draws / prims)
+## HLOD-off results (viewport, HLOD, P95 / draws / prims)
+
+Matched settings: `village overview` (`1280×768`), `waterside overview` (`1280×768`), and Baseline/A2/A2b `*_cab` (`1600×960`). Differing viewports: `town overview` (Baseline `1120×672` vs A2/A2b/A3 `1280×768`) and A3 `*_cab` (`1280×768` vs Baseline/A2/A2b `1600×960`).
 
 | World / view | Viewport | HLOD | Baseline | A2 | A2b *(+ shadow atlas)* | A3 *(HLOD `off` in harness)* |
 |---|---|---|---|---|---|---|

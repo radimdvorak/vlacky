@@ -747,7 +747,7 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	check.call(not _same_masks(painted_masks, hybrid_masks), "Hybrid shadows remove the house masks from the output")
 	view.hybrid_shadows = false
 	await view.rebuild(world.world_state)
-	check.call(not view.ground_shadows._house_cache.is_empty() and _same_masks(painted_masks, _shadow_masks(view)), "Turning painted shadows back on restores the same house masks")
+	check.call(not view.ground_shadows._house_cache.is_empty() and _same_masks(painted_masks, _shadow_masks(view)) and view.ground_shadows.nodes.all(func(node): return node.material_override.get_shader_parameter("depth_fade") == Vector2.ZERO), "Turning painted shadows back on restores the same house masks and clears depth_fade")
 	check.call(view.ground_shadows.nodes.size() >= 2 and view.ground_shadows.nodes.all(func(node): return node.mesh is ArrayMesh and node.has_meta("shadow_tiles") and node.has_meta("shadow_page")), "Ground mask tiles batch into spatial atlas page nodes (%d nodes)" % view.ground_shadows.nodes.size())
 	# P2 #1 regression: packing a dark tile beside an empty tile must produce a
 	# mipmap-free atlas with zero bleed across every interior texel and border.
@@ -804,6 +804,16 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 		var same_far_tex: bool = view.ground_shadows._page_cache.has(far_page_key) and view.ground_shadows._page_cache[far_page_key].texture == far_page_tex
 		check.call(delta_uploads > 0 and delta_uploads < pages_with_far and view.ground_shadows.page_hits >= 2 and same_far_tex, "Moving one house re-uploads only the affected shadow atlas pages (%d of %d, far page reused=%s)" % [delta_uploads, pages_with_far, same_far_tex])
 		moved_house.position = orig_pos
+		# Verify a reused cached page clears hybrid depth_fade back to Vector2.ZERO on hybrid -> painted.
+		var far_mat: ShaderMaterial = view.ground_shadows._page_cache[far_page_key].material
+		view.hybrid_shadows = true
+		await view.rebuild(world.world_state)
+		var hybrid_far_fade: Vector2 = far_mat.get_shader_parameter("depth_fade")
+		view.hybrid_shadows = false
+		await view.rebuild(world.world_state)
+		var reused_far_mat: bool = view.ground_shadows._page_cache.has(far_page_key) and view.ground_shadows._page_cache[far_page_key].material == far_mat
+		var painted_far_fade: Vector2 = far_mat.get_shader_parameter("depth_fade")
+		check.call(reused_far_mat and hybrid_far_fade.y > 0.0 and painted_far_fade == Vector2.ZERO, "Reused spatial shadow page resets depth_fade after hybrid -> painted (hybrid=%s, painted=%s)" % [hybrid_far_fade, painted_far_fade])
 	if not far_had_cell:
 		world.world_state.landscape_cells.erase(far_forest_cell)
 	await view.rebuild(world.world_state)
