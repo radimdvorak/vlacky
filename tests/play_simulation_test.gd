@@ -326,6 +326,7 @@ func _phase_a_village(entry: Dictionary) -> bool:
 ## unlike the other profiles, because the pure watch judges exactly this living traffic.
 func _phase_a_presets(entry: Dictionary) -> bool:
 	var built: Dictionary = entry.build
+	if _preset_kind == "waterside": entry["waterside_crossing"] = _waterside_crossing(entry)
 	var before := _living_poses()
 	_simulate(WARM_UP)
 	var waited := WARM_UP
@@ -348,6 +349,54 @@ func _phase_a_presets(entry: Dictionary) -> bool:
 	for issue in _issues: _finding(issue)
 	_issues = []
 	return _start_is_sound("The finished world (%s) differs from the recorded run" % _preset_kind)
+
+
+## The start of U vody: the lower train stands with its wagons over the forest-road crossing.
+## While it occupies the crossing no car may stand on or enter it, and once it has left, the gate
+## must open again. Sampled every quarter second of game time; violations are counted per sample.
+func _waterside_crossing(entry: Dictionary) -> Dictionary:
+	var traffic = _world._traffic
+	var result := {"found": false, "car_violations": 0, "gate_opened": false, "left_after_s": -1.0}
+	var crossing: Dictionary = {}
+	var train = null
+	for candidate in _world._roads.rail_crossings:
+		if not _world._roads.rough_at(candidate.position): continue
+		for item in _world._trains:
+			if is_instance_valid(item) and item.track == candidate.track and _train_spans(item, candidate):
+				crossing = candidate
+				train = item
+				break
+		if not crossing.is_empty(): break
+	if crossing.is_empty():
+		result["note"] = "no train stands on a forest-road crossing at the start"
+		return result
+	result["found"] = true
+	result["position"] = [crossing.position.x, crossing.position.y]
+	var waited := 0.0
+	while waited < 120.0:
+		_simulate(0.25)
+		waited += 0.25
+		if _train_spans(train, crossing):
+			for car in _world._cars:
+				if is_instance_valid(car) and traffic._occupies(car, crossing): result["car_violations"] = int(result["car_violations"]) + 1
+		elif float(result["left_after_s"]) < 0.0:
+			result["left_after_s"] = waited
+		if float(result["left_after_s"]) >= 0.0 and not traffic.crossing_blocked(crossing):
+			result["gate_opened"] = true
+			break
+		if float(result["left_after_s"]) >= 0.0 and waited - float(result["left_after_s"]) > 15.0: break
+	_check(not result["found"] or (result["car_violations"] == 0 and result["gate_opened"]), "waterside_start_crossing", "The train leaves the forest crossing, no car stands on it meanwhile and the gate opens (%s)" % str(result))
+	return result
+
+
+## Whether any car of `train` stands on `crossing` (the watch's board reach along the track).
+func _train_spans(train, crossing: Dictionary) -> bool:
+	for at in train.car_locations():
+		if at.track != crossing.track: continue
+		var gap: float = absf(at.offset - crossing.track_offset)
+		if crossing.track.closed: gap = minf(gap, crossing.track.length() - gap)
+		if gap < Watch.BOARD_REACH: return true
+	return false
 
 
 ## The pure watch of the Presets profile: simulate the watched game time with no player actions,
