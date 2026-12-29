@@ -16,7 +16,7 @@ static func plan(seed_value: int, variant := 0) -> Plan:
 	var p := Plan.new(seed_value, variant)
 	var rng := p.rng
 	var west := rng.randf_range(810, 880)
-	var east := rng.randf_range(810, 880)
+	var east := rng.randf_range(850, 900)
 	# The playground in one half, the garden in the other.
 	var play := -1.0 if p.chance(0.5) else 1.0
 	# A lane with a farm below the eastern half.

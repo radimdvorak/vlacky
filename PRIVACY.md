@@ -17,7 +17,8 @@ Po zapnutí hra při pádu nebo chybě pošle technickou zprávu službě [Sentr
 - popis chyby a místo v programu,
 - verzi hry, typ zařízení, operační systém a grafickou kartu,
 - počty objektů ve světě a stav 3D kamery,
-- omezený seznam posledních akcí ve hře.
+- omezený seznam posledních akcí ve hře,
+- pokud se od spuštění hry založil nový vytvořený svět: číslo, ze kterého vznikl, a jeho druh (náhodná krajina, Vesnička, Městečko nebo U vody).
 
 Neobsahuje uložený svět, screenshoty, logy, jméno ani jiné osobní údaje. IP adresu a údaje o uživateli Sentry podle nastavení projektu odstraňuje. Zprávy slouží jen k opravě chyb a čte je jen autor hry.
 
@@ -65,7 +66,8 @@ When turned on, after a crash or an error the game sends a technical report to [
 - the error description and the place in the program,
 - the game version, device type, operating system and graphics card,
 - counts of objects in the world and the state of the 3D camera,
-- a limited list of recent actions in the game.
+- a limited list of recent actions in the game,
+- if a new generated world was created since the game started: the number it was made from and its kind (random country, Vesnička, Městečko or U vody).
 
 It does not contain the saved world, screenshots, logs, a name or other personal data. According to the project settings, Sentry removes the IP address and user data. The reports serve only to fix bugs and are read only by the game's author.
 

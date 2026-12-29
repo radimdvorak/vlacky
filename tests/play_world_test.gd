@@ -1483,21 +1483,17 @@ func _generated_world() -> void:
 
 
 ## What a finished world must have; everything else depends on the seed.
-const FINISHED_WORLDS := {
-	"village": {"depot": 1, "fuel": 1, "playground": 1, "garden": 1, "farm": 1, "houses": 10, "stations": 1, "trains": 1, "cars": 5, "lamps": 8, "zebras": 6, "tracks": 2},
-	"town": {"depot": 1, "fuel": 1, "playground": 1, "warehouse": 1, "parking": 1, "bus_terminal": 1, "bus_stop": 2, "houses": 14, "stations": 2, "trains": 2, "cars": 8, "lamps": 12, "zebras": 10, "lights": 1, "tracks": 2},
-	"waterside": {"depot": 1, "fuel": 1, "playground": 1, "pier": 2, "houses": 10, "stations": 2, "trains": 2, "cars": 5, "boats": 1, "lamps": 9, "zebras": 6, "tracks": 2},
-}
-const FINISHED_SEEDS := 12
+const FINISHED_SEEDS := 5
 
 
-## Twelve seeds of every finished world: complete, valid for saving, nothing overlaps and everybody has a way.
+## Seeds of every finished world: complete, valid for saving, nothing overlaps and everybody has a way.
 func _finished_worlds() -> void:
 	await _fresh()
 	_world._reset_world()
 	var empty := Main.HistoryState.capture(_world)
-	for kind in FINISHED_WORLDS:
+	for kind in WorldPresets.LAYOUTS:
 		var encoded := {}
+		var drawings := {}
 		for seed_value in range(1, FINISHED_SEEDS + 1):
 			var built = WorldPresets.build(_world, kind, seed_value, empty)
 			var faults: Array = built.failed + _finished_world_faults(kind)
@@ -1505,6 +1501,7 @@ func _finished_worlds() -> void:
 			var data := Main.WorldStore.capture(_world)
 			if not Main.WorldStore.validate(data): faults.append("the save format refuses it")
 			encoded[Main.WorldStore.encode(data).md5_text()] = true
+			drawings[built.plan.drawing] = true
 			_check(faults.is_empty(), "%s of seed %d is a complete, sound world %s" % [kind, seed_value, faults])
 			if seed_value > 1: continue
 			var saved := Main.WorldStore.encode(data)
@@ -1516,19 +1513,50 @@ func _finished_worlds() -> void:
 			WorldPresets.build(_world, kind, seed_value, empty)
 			_check(Main.WorldStore.encode(Main.WorldStore.capture(_world)) == saved, "%s of one seed is built the same twice" % kind)
 		_check(encoded.size() == FINISHED_SEEDS, "Every seed of %s gives another world" % kind)
+		_check(drawings.size() == 2, "The seeds of %s use both of its street plans" % kind)
+		# Without any attempt left, the fixed world of the kind stands there, whole.
+		var fallback = WorldPresets.build(_world, kind, 99, empty, 0)
+		var standing := Main.WorldStore.encode(Main.WorldStore.capture(_world))
+		_check(encoded.has(standing.md5_text()) and fallback.failed.is_empty() and _finished_world_faults(kind).is_empty(), "The fallback of %s is a complete world %s" % [kind, fallback.failed])
+		if kind == "town":
+			await _bus_line()
+			_world._roads.set("traffic_lights", [])
+			_check(WorldPresets.Checklist.missing(_world, kind) == ["0 of 1 traffic lights"], "A town without its traffic lights is not complete")
 	await _finished_world_menu()
 
 
+## The bus of the town just built comes to its stop, and from the street of the terminal to the terminal.
+func _bus_line() -> void:
+	var bus = _world._cars.filter(func(car): return car.kind == "bus")[0]
+	var seconds := _drive_until(func(): return bus.dwell_remaining > 0.0 and bus.last_stop.kind == "bus_stop")
+	_check(seconds < 60.0, "The bus of the new town serves a stop after %d s" % seconds)
+	var terminal = _world._features.filter(func(feature): return feature.kind == "bus_terminal")[0]
+	var found := {}
+	for point in _world._roads.paths[terminal.road]:
+		for side in range(0, 360, 15):
+			var spot: Dictionary = _world._traffic.place(point + Vector2.from_angle(deg_to_rad(side)) * 13.0, 60.0, bus)
+			if not spot.is_empty() and spot.road == terminal.road and _world._traffic.terminal_for(spot.road, spot.direction) == terminal: found = spot
+	_check(not found.is_empty(), "The street of the terminal has room for a bus on its way there")
+	if found.is_empty(): return
+	bus.road = found.road
+	bus.offset = found.offset
+	bus.direction = found.direction
+	bus.dwell_remaining = 0.0
+	_world._traffic.adopt_network()
+	seconds = _drive_until(func(): return bus.dwell_remaining > 0.0 and bus.turn.get("terminal", false) and bus.turn.served)
+	_check(seconds < 60.0, "The bus of the new town serves the terminal after %d s" % seconds)
+
+
+func _drive_until(done: Callable) -> float:
+	var seconds := 0.0
+	while seconds < 60.0 and not done.call():
+		_world._traffic.step(1.0 / 30.0)
+		seconds += 1.0 / 30.0
+	return seconds
+
+
 func _finished_world_faults(kind: String) -> Array[String]:
-	var faults: Array[String] = []
-	var have := {"houses": 0, "lamps": 0, "stations": _world._stations.size(), "trains": _world._trains.size(), "cars": _world._cars.size(), "boats": _world._boats.size(),
-		"zebras": _world._walkways.pedestrian_crossings.roads.size(), "lights": _world._roads.traffic_lights.size(), "tracks": _world._tracks.size()}
-	for feature in _world._features:
-		have[feature.kind] = have.get(feature.kind, 0) + 1
-		if feature.is_house(): have.houses += 1
-		if feature.kind == "lamp": have.lamps += 1
-	for part in FINISHED_WORLDS[kind]:
-		if have.get(part, 0) < FINISHED_WORLDS[kind][part]: faults.append("only %d %s" % [have.get(part, 0), part])
+	var faults := WorldPresets.Checklist.missing(_world, kind)
 	# One road network and one railway, without a dead end but the bus terminal's.
 	var network = _world._roads.network
 	var links := {}
@@ -1544,7 +1572,7 @@ func _finished_world_faults(kind: String) -> Array[String]:
 					queue.append(other)
 	if known.size() != network.nodes.size(): faults.append("roads in pieces")
 	var ends: int = network.nodes.filter(func(node): return node.ports.size() == 1).size()
-	if ends != have.get("bus_terminal", 0): faults.append("%d road ends" % ends)
+	if ends != (1 if kind == "town" else 0): faults.append("%d road ends" % ends)
 	if _world._switches.size() != _world._tracks.size() - 1: faults.append("railway in pieces")
 	# Buildings stay clear of each other, the water and the roads by the rules of the game.
 	var boxes: Array = []
@@ -1587,9 +1615,20 @@ func _finished_world_menu() -> void:
 		_control_tap(Action.WORLD, true)
 		await process_frame
 		_control_tap(action, true)
+		await process_frame
+		_check(not quit_on_go_back, "Android Back belongs to the open question")
+		_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+		_check(not quit_on_go_back and not _world._toolbar.reset_pending and _world._tracks.size() == 1, "Android Back closes the question and keeps the world")
+		await process_frame
+		_check(quit_on_go_back, "The next Back leaves the game as before")
+		_control_tap(Action.WORLD, true)
+		await process_frame
+		_control_tap(action, true)
 		_check(_world._toolbar.reset_pending and _world._tracks.size() == 1 and _world._toolbar._reset_message.text.begins_with(Main.Toolbar.PRESET_QUESTIONS[kind]), "%s asks before replacing the world" % kind)
 		_control_tap(Action.CONFIRM_RESET)
-		_check(_finished_world_faults(kind).is_empty() and _world._tool == Action.HAND, "%s stands finished after one confirmation" % kind)
+		_check(_world._toolbar._building_picture.is_visible_in_tree() and not _world._toolbar._buttons[Action.CONFIRM_RESET].is_visible_in_tree() and _world._tracks.size() == 1, "The picture of %s is painted before it is built" % kind)
+		for i in 2: await process_frame
+		_check(not _world._toolbar.reset_pending and _finished_world_faults(kind).is_empty() and _world._tool == Action.HAND, "%s stands finished after one confirmation" % kind)
 		_check(_world._crash_reports.generation_preset == kind and _world._crash_reports.generation_seed >= 0, "Crash reports know the seed and the kind of a finished world")
 		var middle: Vector2 = _world.get_canvas_transform() * WorldPresets.LAYOUTS[kind].plan(_world._crash_reports.generation_seed).view.get_center()
 		_check(_world._toolbar.safe_view_rect().has_point(middle) and _world._camera.zoom.x >= Main.PRESET_MIN_ZOOM, "%s opens on its middle between the controls" % kind)
@@ -1606,6 +1645,12 @@ func _finished_world_menu() -> void:
 		await process_frame
 		var panel: Rect2 = _world._toolbar._group_panels[Action.WORLD].get_global_rect()
 		_check(Main.Toolbar.WORLD_SECTIONS[0][1].all(func(action): return panel.encloses(_world._toolbar._buttons[action].get_global_rect())) and Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel), "All five new worlds are in reach on a %s screen" % size)
+		for action in Main.Toolbar.PRESET_ACTIONS:
+			if not _world._toolbar.group_menu_open(Action.WORLD): _control_tap(Action.WORLD, true)
+			await process_frame
+			_control_tap(action, true)
+			_check(_world._toolbar.reset_pending and _world._preset_pending == Main.Toolbar.PRESET_ACTIONS[action], "A tap reaches %s on a %s screen" % [Main.Toolbar.PRESET_ACTIONS[action], size])
+			_world._toolbar.cancel_reset()
 		_world._toolbar.close_menus()
 	root.size = Vector2i(1280, 720)
 

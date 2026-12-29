@@ -53,6 +53,8 @@ signal upload_requested(enabled: bool)
 ## 0 = 2D map, 1 = 3D landscape, 2 = cab of the chosen vehicle.
 signal view_requested(mode: int)
 signal reset_confirmed
+## The question about a new world opened or closed.
+signal reset_pending_changed
 signal zoom_requested(value: float)
 signal zoom_reset_requested
 signal cinema_requested
@@ -185,7 +187,11 @@ var _shadows_3d := true
 var _performance_info := false
 var _performance_label: Label
 var _upload_enabled := false
-var reset_pending := false
+var reset_pending := false:
+	set(value):
+		if value == reset_pending: return
+		reset_pending = value
+		reset_pending_changed.emit()
 
 var _panel: PanelContainer
 var _buttons: Dictionary = {}
@@ -219,6 +225,8 @@ var _play_notice_timer: Timer
 var _reset_overlay: Control
 var _reset_panel: Panel
 var _reset_message: Label
+## The picture of the settlement that is just being built, in the place of the two buttons.
+var _building_picture: ToolButton
 var _remove: Control
 var _zoom_control: Control
 var _environment_overlay: Control
@@ -641,6 +649,9 @@ func _layout() -> void:
 		var button: ToolButton = _buttons[Action.CANCEL_RESET if i == 0 else Action.CONFIRM_RESET]
 		button.size = choice_size
 		button.position = Vector2((dialog_size.x - 2 * choice_size.x - 8 * scale) * 0.5 + i * (choice_size.x + 8 * scale), dialog_size.y - choice_size.y - 16 * scale)
+	_building_picture.ui_scale = _buttons[Action.CANCEL_RESET].ui_scale
+	_building_picture.size = choice_size
+	_building_picture.position = Vector2((dialog_size.x - choice_size.x) * 0.5, dialog_size.y - choice_size.y - 16 * scale)
 	_music_controls.layout()
 
 
@@ -1133,6 +1144,12 @@ func _build_reset_confirmation(root: Control) -> void:
 		button.focus_mode = Control.FOCUS_NONE
 		_reset_panel.add_child(button)
 		_buttons[action] = button
+	_building_picture = ToolButton.new()
+	_building_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_building_picture.focus_mode = Control.FOCUS_NONE
+	_building_picture.icon_only = true
+	_reset_panel.add_child(_building_picture)
+	_building_picture.hide()
 	_reset_overlay.hide()
 
 
@@ -1140,6 +1157,19 @@ func show_reset_confirmation(generated := false, preset := "") -> void:
 	close_menus()
 	var question := "Vytvořit novou krajinu?" if generated else "Začít na prázdné louce?"
 	_reset_message.text = PRESET_QUESTIONS.get(preset, question) + "\nSoučasný svět nahradí nový.\nTlačítko Zpět ho může vrátit."
+	_show_reset_panel(false)
+
+
+## Shown while a finished world is being built, which takes a moment on a tablet. The controls wait with it.
+func show_building(preset: String) -> void:
+	_reset_message.text = "Stavím nový svět…"
+	_building_picture.action = PRESET_ACTIONS.find_key(preset)
+	_show_reset_panel(true)
+
+
+func _show_reset_panel(building: bool) -> void:
+	_building_picture.visible = building
+	for action in [Action.CANCEL_RESET, Action.CONFIRM_RESET]: _buttons[action].visible = not building
 	reset_pending = true
 	_reset_overlay.show()
 	_layout()
@@ -1359,7 +1389,7 @@ func set_appearance(mode: String, dark: bool) -> void:
 	for panel in [_hand_panel, _environment_panel, _reset_panel]:
 		panel.get_theme_stylebox("panel").bg_color = _surface.bg_color
 	for panel in _group_panels.values(): panel.get_theme_stylebox("panel").bg_color = _surface.bg_color
-	for button in _buttons.values(): button.dark = dark
+	for button in _buttons.values() + [_building_picture]: button.dark = dark
 	for spacer in _tool_spacers:
 		spacer.dark = dark
 		spacer.queue_redraw()

@@ -27,7 +27,7 @@ static func _railway(p: Plan, north: float, halt: float, left: float, width: flo
 	p.place(p.roadside, "depot", [Vector2(left + 260, rail - 160)], true)
 	p.place(p.roadside, "warehouse", [235, 230, 240, 225, 245].map(func(gap): return Vector2(halt - gap, north - 50)), true)
 	p.walkways = [p.road([Vector2(halt + 175, north - 40), Vector2(halt + 175, rail + 30)])]
-	p.trains = [p.at(left + width - 250, rail), p.at(left + 160, rail - 300)]
+	p.trains = [p.at(halt + 60, rail), p.at(left + 160, rail - 300)]
 
 
 static func _cross(p: Plan, seed_value: int) -> void:
@@ -81,7 +81,7 @@ static func _cross(p: Plan, seed_value: int) -> void:
 	p.points(p.lamps, [Vector2(w + 60, my - down * 200), Vector2(w + 60, my - down * 60), Vector2(-w - 60, yard + 95)])
 	p.points(p.lights, [Vector2(mx, my)])
 	p.points(p.signs, [Vector2(mx, -h), Vector2(mx, h), Vector2(-w, my), Vector2(w, my)])
-	p.vehicle("bus", -480, -h + 13)
+	p.vehicle("bus", -150, -h + 13)  # just before its stop
 	p.vehicle("truck", 150, -h - 13)
 	p.vehicle("car", -300, my + 13)
 	p.vehicle("car", 300, my - 13)
@@ -155,7 +155,7 @@ static func _blocks(p: Plan, seed_value: int) -> void:
 	p.points(p.lamps, [Vector2(terminal + 60, h + 90), Vector2(-w - 60, my + 330), Vector2(w + 60, my + 200), Vector2(w + 60, my - 200)])
 	p.points(p.lights, [Vector2(mx, my)])
 	p.points(p.signs, [Vector2(tx, my), Vector2(tx, short * h), Vector2(mx, -h), Vector2(mx, h), Vector2(-w, my)])
-	p.vehicle("bus", -620, -h + 13)
+	p.vehicle("bus", -370, -h + 13)  # just before its stop
 	p.vehicle("truck", 180, -h - 13)
 	p.vehicle("car", -500, my + 13)
 	p.vehicle("car", 480, my - 13)
