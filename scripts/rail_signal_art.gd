@@ -15,7 +15,7 @@ const ARM_W := 9.0
 const LAMP_R := 7.0
 const ARM_SECONDS := 0.4
 ## How far the drawn foot moves out when the post is below the track.
-const DRAWN_EXTRA := 58.0
+const DRAWN_EXTRA := 70.0
 const SNOW := Color("f7f9f6")
 const INK := Color("4a4640")
 const RED := Color("c73e2e")

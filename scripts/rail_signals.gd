@@ -63,9 +63,29 @@ var _decisions: Dictionary = {}
 var _dismissed: Dictionary = {}
 var _grants: Dictionary = {}
 var _held_seconds: Dictionary = {}
-var _prev_approach: Dictionary = {}
+## The previous tick's approach, per train: {train: {signal uid:
+## distance}} (only signals the train's route actually collected).
+var _prev_by_train: Dictionary = {}
 var _signature: Array = []
 var _next_uid := 1
+## Section routes are reused until the rails, the signals or a switch
+## change: the key is (RailNetwork.revision, the resolve signature,
+## each signal's track/offset/direction). `_locs` caches one
+## `car_locations()` per train for the duration of a tick.
+var _section_cache_key: Array = []
+var _section_cache: Dictionary = {}
+## The key whose routes the resolved signals already carry (same
+## dictionaries between resolves, so a steady tick touches nothing).
+var _sec_applied_key: Array = []
+var _locs: Dictionary = {}
+## Bumped by every resolve(); with RailNetwork.revision it keys the
+## section cache (a resolve recreates the resolved list, so budgets
+## and offsets can be re-read from there instead of deep-compared).
+var _resolve_gen := 0
+## Signals indexed by track (typed columns) and by uid, rebuilt in
+## resolve(): the tick walk then reads plain numbers, no dictionaries.
+var _signals_by_track: Dictionary = {}
+var _sig_by_uid: Dictionary = {}
 
 
 func _init(main = null) -> void:
@@ -146,6 +166,16 @@ func resolve(commit := true) -> void:
 		state.rail_signal_marks = resolved.map(func(sig): return {"index": sig.index, "uid": sig.uid, "position": sig.post,
 			"centre": sig.centre, "heading": sig.heading, "track_id": sig.track.get_instance_id(), "offset": sig.offset, "direction": sig.dir})
 	_resolved = resolved
+	_resolve_gen += 1
+	_signals_by_track.clear()
+	_sig_by_uid.clear()
+	for sig in resolved:
+		_sig_by_uid[int(sig.uid)] = sig
+		var entry: Dictionary = _signals_by_track.get(sig.track, {"uids": PackedInt64Array(), "offsets": PackedFloat64Array(), "dirs": PackedFloat64Array()})
+		entry.uids.append(int(sig.uid))
+		entry.offsets.append(float(sig.offset))
+		entry.dirs.append(float(sig.dir))
+		_signals_by_track[sig.track] = entry
 	_signature = _compute_signature()
 	var live_uids: Dictionary = {}
 	for sig in resolved:
@@ -473,9 +503,13 @@ func reset_live() -> void:
 	_dismissed.clear()
 	_grants.clear()
 	_held_seconds.clear()
-	_prev_approach.clear()
+	_prev_by_train.clear()
 	_resolved = []
 	_signature = []
+	_section_cache_key = []
+	_section_cache.clear()
+	_sec_applied_key = []
+	_locs.clear()
 	resolve()
 	evaluate_now()
 
@@ -526,13 +560,19 @@ static func _front_index(train) -> int:
 	return 0 if train._dir == train.facing else train.cars.size() - 1
 
 
-static func _front_loc(train) -> Dictionary:
-	var locations: Array = train.car_locations()
+## This tick's vehicle locations of a train (read once per tick).
+func _locations(train) -> Array:
+	if not _locs.has(train): _locs[train] = train.car_locations()
+	return _locs[train]
+
+
+func _front_loc(train) -> Dictionary:
+	var locations: Array = _locations(train)
 	return locations[_front_index(train)] if not locations.is_empty() else {}
 
 
-static func _tail_loc(train) -> Dictionary:
-	var locations: Array = train.car_locations()
+func _tail_loc(train) -> Dictionary:
+	var locations: Array = _locations(train)
 	return locations[train.cars.size() - 1 - _front_index(train)] if not locations.is_empty() else {}
 
 
@@ -571,51 +611,103 @@ func _tick(dt: float) -> void:
 	if world == null: return
 	resolve_if_needed()
 	_decisions.clear()
+	_locs.clear()
 	if _resolved.is_empty(): return
 	var network = world._network
 	var trains := _counting_trains()
 	var subjects := _subject_trains(trains)
+	# Each train's vehicles read once and indexed by track (typed
+	# columns), so a section only reads vehicles on its own segments.
+	var vehicles_by_track: Dictionary = {}
+	for train in trains:
+		for loc in _locations(train):
+			var entry = vehicles_by_track.get(loc.track)
+			if entry == null:
+				entry = {"trains": [], "offsets": PackedFloat64Array()}
+				vehicles_by_track[loc.track] = entry
+			entry.trains.append(train)
+			entry.offsets.append(float(loc.offset))
 	var routes: Dictionary = {}
 	for train in subjects:
-		var front := _front_loc(train)
+		var locs: Array = _locs.get(train, [])
+		var front: Dictionary = locs[_front_index(train)] if not locs.is_empty() else {}
 		routes[train] = network.route_ahead(front.track, float(front.offset), float(front.direction), LONG_BUDGET) if not front.is_empty() else []
-	# Sections: the live route from each signal, cut at the next signal
-	# valid for the same direction (excluding the signal itself).
+	_ensure_sections(network)
+	# Approach: walk each train's route once and collect the signals
+	# on its segments, instead of every signal asking every train.
+	# The nearest arriving train per signal decides the shown aspect.
+	var approach_list: Dictionary = {}
+	var cur_by_train: Dictionary = {}
+	var nearest: Dictionary = {}
+	var nearest_d: Dictionary = {}
+	for train in subjects:
+		var found: Dictionary = {}
+		var collected: Array = []
+		for segment in routes[train]:
+			if float(segment[3]) > LONG_BUDGET: break
+			var entry = _signals_by_track.get(segment[0])
+			if entry == null: continue
+			var seg_start := float(segment[1])
+			var seg_dir := float(segment[2])
+			var seg_travel := float(segment[3])
+			var seg_len := float(segment[4])
+			var uids: PackedInt64Array = entry.uids
+			var offsets: PackedFloat64Array = entry.offsets
+			var dirs: PackedFloat64Array = entry.dirs
+			for i in uids.size():
+				if dirs[i] != seg_dir: continue
+				var ahead: float = (offsets[i] - seg_start) * seg_dir
+				if ahead < -0.001 or ahead > seg_len + 0.001: continue
+				var d := seg_travel + maxf(0.0, ahead)
+				if d > LONG_BUDGET: continue
+				var uid: int = int(uids[i])
+				if found.has(uid): continue
+				found[uid] = d
+				collected.append([uid, d])
+				if d < float(nearest_d.get(uid, INF)):
+					nearest_d[uid] = d
+					nearest[uid] = train
+		approach_list[train] = collected
+		cur_by_train[train] = found
 	for sig in _resolved:
-		var route: Array = network.route_ahead(sig.track, sig.offset, sig.dir, SECTION_LENGTH)
-		var length := SECTION_LENGTH
-		for other in _resolved:
-			if other.uid == sig.uid: continue
-			var d: float = RailNetwork.distance_on_route(route, other.track, other.offset, SECTION_LENGTH)
-			if d > 1.0 and _dir_at(route, d, other.track) == other.dir:
-				length = minf(length, d)
-		sig["section_route"] = route
-		sig["section_len"] = length
-	# Section occupancy per train (computed once per signal, then the
-	# per-train aspect is "occupied by anyone but me").
+		sig["_nearest"] = nearest.get(int(sig.uid))
+	# Occupancy per signal as [any vehicle inside, the only train
+	# inside (null when mixed)]: the per-train aspect is then an O(1)
+	# comparison. A signal far from every train costs one empty
+	# lookup per section segment here.
 	var occupancy: Dictionary = {}
 	for sig in _resolved:
-		var occ: Dictionary = {}
-		for train in trains:
-			if _train_in_section(sig, train): occ[train] = true
-		occupancy[sig.uid] = occ
-	# The nearest arriving train per signal (valid direction, signal
-	# ahead on its live route) decides the shown aspect.
-	var approach: Dictionary = {}
-	for sig in _resolved:
-		var best = null
-		var best_d := INF
-		var here: Dictionary = {}
-		for train in subjects:
-			var d: float = RailNetwork.distance_on_route(routes[train], sig.track, sig.offset, LONG_BUDGET)
-			if d < 0.0: continue
-			if _dir_at(routes[train], d, sig.track) != sig.dir: continue
-			here[train] = d
-			if d < best_d:
-				best_d = d
-				best = train
-		approach[sig.uid] = here
-		sig["_nearest"] = best
+		var sec: Dictionary = sig._sec
+		var only = null
+		var any_inside := false
+		var mixed := false
+		var tracks: Array = sec.tracks
+		var starts: PackedFloat64Array = sec.starts
+		var sdirs: PackedFloat64Array = sec.dirs
+		var travels: PackedFloat64Array = sec.travels
+		var slens: PackedFloat64Array = sec.lens
+		var section_len := float(sig.section_len)
+		for s in tracks.size():
+			var entry = vehicles_by_track.get(tracks[s])
+			if entry == null: continue
+			var vtrains: Array = entry.trains
+			var voffsets: PackedFloat64Array = entry.offsets
+			var start := starts[s]
+			var dir := sdirs[s]
+			var travel := travels[s]
+			var slen := slens[s]
+			for j in voffsets.size():
+				var ahead: float = (voffsets[j] - start) * dir
+				if ahead < -0.001 or ahead > slen + 0.001: continue
+				if travel + maxf(0.0, ahead) > section_len: continue
+				any_inside = true
+				if not mixed:
+					if only == null:
+						only = vtrains[j]
+					elif only != vtrains[j]:
+						mixed = true
+						only = null
+		occupancy[int(sig.uid)] = [any_inside, only]
 	_consume_passages(dt, subjects)
 	# Shown aspects.
 	var changed := false
@@ -631,34 +723,68 @@ func _tick(dt: float) -> void:
 		_publish_live()
 		var state = _state()
 		if state != null: state.rail_signal_revision += 1
-	_decide(subjects, routes, occupancy, approach)
-	_prev_approach = approach
+	_decide(subjects, routes, occupancy, approach_list)
+	_prev_by_train = cur_by_train
 	_update_hold_timers(dt, subjects, routes)
 	# Publishing is for aspect changes only (resolve() publishes new
 	# signals): the clock still advances every frame in step(), which
 	# is all the arm animation needs between changes.
 
 
-## Whether any vehicle of `train` stands in the signal's section
-## (from the signal along its live route to the section end).
-func _train_in_section(sig: Dictionary, train) -> bool:
-	for loc in train.car_locations():
-		var d: float = RailNetwork.distance_on_route(sig.section_route, loc.track, float(loc.offset), float(sig.section_len))
-		if d >= 0.0: return true
-	return false
+## The section routes from the signals, cut at the next signal valid
+## for the same direction (excluding the signal itself). Recomputed
+## only when the rails, the signals or a switch changed: the network
+## revision counts switch changes, the resolve signature covers the
+## tracks and records, and each signal's own place is listed too.
+func _ensure_sections(network) -> void:
+	var key: Array = [RailNetwork.revision, _resolve_gen]
+	if key == _section_cache_key:
+		if key == _sec_applied_key: return
+		_sec_applied_key = key
+		for sig in _resolved:
+			var cached: Dictionary = _section_cache.get(int(sig.uid), {})
+			if not cached.is_empty():
+				sig["section_route"] = cached.route
+				sig["section_len"] = cached.len
+				sig["_sec"] = cached.sec
+		return
+	_section_cache_key = key
+	_sec_applied_key = key
+	_section_cache.clear()
+	for sig in _resolved:
+		var route: Array = network.route_ahead(sig.track, sig.offset, sig.dir, SECTION_LENGTH)
+		var length := SECTION_LENGTH
+		for other in _resolved:
+			if other.uid == sig.uid: continue
+			var d: float = RailNetwork.distance_on_route(route, other.track, other.offset, SECTION_LENGTH)
+			if d > 1.0 and _dir_at(route, d, other.track) == other.dir:
+				length = minf(length, d)
+		# Typed columns for the occupancy walk: the plain segment
+		# arrays stay for distance_on_route callers (passages).
+		var sec := {"tracks": [], "starts": PackedFloat64Array(), "dirs": PackedFloat64Array(),
+			"travels": PackedFloat64Array(), "lens": PackedFloat64Array()}
+		for segment in route:
+			sec.tracks.append(segment[0])
+			sec.starts.append(float(segment[1]))
+			sec.dirs.append(float(segment[2]))
+			sec.travels.append(float(segment[3]))
+			sec.lens.append(float(segment[4]))
+		sig["section_route"] = route
+		sig["section_len"] = length
+		sig["_sec"] = sec
+		_section_cache[int(sig.uid)] = {"route": route, "len": length, "sec": sec}
 
 
 ## The aspect one train sees: hand modes win; a granted pass (20 s
 ## rule) goes; else red while anyone but this train is in the section.
+## `occupancy` is [any vehicle inside, sole train inside or null];
 ## `train` null gives the "no arrival" aspect (occupied by anyone).
-func _aspect_green(sig: Dictionary, train, occupancy: Dictionary) -> bool:
+func _aspect_green(sig: Dictionary, train, occupancy: Array) -> bool:
 	var mode: int = _modes.get(sig.uid, MODE_AUTO)
 	if mode == MODE_HAND_RED: return false
 	if mode == MODE_HAND_GREEN: return true
-	if train != null and _grants.has([train, sig.uid]): return true
-	for other in occupancy.keys():
-		if other != train: return false
-	return true
+	if train != null and not _grants.is_empty() and _grants.has([train, sig.uid]): return true
+	return not occupancy[0] or occupancy[1] == train
 
 
 ## Whether `train`'s leading vehicle really crossed the signal since
@@ -682,16 +808,17 @@ func _crossed(sig: Dictionary, train, dt: float, prev_d: float) -> bool:
 ## to have been approaching at the previous tick within look-ahead.
 func _consume_passages(dt: float, trains: Array) -> void:
 	if dt <= 0.0: return
-	for sig in _resolved:
-		var uid: int = sig.uid
-		var was: Dictionary = _prev_approach.get(uid, {})
-		if was.is_empty(): continue
-		for train in trains:
-			if not was.has(train) or float(was[train]) > LOOKAHEAD: continue
-			if not _crossed(sig, train, dt, float(was[train])): continue
-			if int(_modes.get(uid, MODE_AUTO)) == MODE_HAND_GREEN:
-				_modes[uid] = MODE_AUTO
-			_grants.erase([train, uid])
+	for train in _prev_by_train.keys():
+		if not trains.has(train): continue
+		for uid in _prev_by_train[train].keys():
+			var prev_d: float = float(_prev_by_train[train][uid])
+			if prev_d > LOOKAHEAD: continue
+			var sig: Dictionary = _sig_by_uid.get(int(uid), {})
+			if sig.is_empty(): continue
+			if not _crossed(sig, train, dt, prev_d): continue
+			if int(_modes.get(int(uid), MODE_AUTO)) == MODE_HAND_GREEN:
+				_modes[int(uid)] = MODE_AUTO
+			_grants.erase([train, int(uid)])
 
 
 ## Braking distance the train needs to stop smoothly (its station
@@ -705,22 +832,22 @@ static func _needed(train) -> float:
 ## (too close to stop smoothly: dismissed for this approach and the
 ## train goes on) and the queue behind a held train. Only trains
 ## held by a signal count as queue obstacles.
-func _decide(trains: Array, routes: Dictionary, occupancy: Dictionary, approach: Dictionary) -> void:
+func _decide(trains: Array, routes: Dictionary, occupancy: Dictionary, approach_list: Dictionary) -> void:
 	var present: Dictionary = {}
 	for train in trains:
 		var route: Array = routes[train]
 		var needed := _needed(train)
 		var best_stop := INF
 		var best := {}
-		for sig in _resolved:
-			var uid: int = sig.uid
-			var here: Dictionary = approach[uid]
-			if not here.has(train): continue
-			var d: float = float(here[train])
+		for entry in approach_list.get(train, []):
+			var uid: int = int(entry[0])
+			var d: float = float(entry[1])
 			if d > LOOKAHEAD + STOP_BEFORE: continue
 			var key := [train, uid]
 			present[key] = true
 			if _dismissed.has(key): continue
+			var sig: Dictionary = _sig_by_uid.get(uid, {})
+			if sig.is_empty(): continue
 			if _aspect_green(sig, train, occupancy[uid]): continue
 			var stop_d := d - STOP_BEFORE
 			# Too close to stop smoothly: the shortfall must beat the
@@ -784,8 +911,8 @@ func _update_hold_timers(dt: float, trains: Array, routes: Dictionary) -> void:
 		if not is_instance_valid(train) or not trains.has(train):
 			_grants.erase(key)
 			continue
-		var here: Dictionary = _prev_approach.get(uid, {})
-		if not here.has(train) and not (train.signal_held and int(train._held_signal_uid) == uid):
+		var prev: Dictionary = _prev_by_train.get(train, {})
+		if not prev.has(uid) and not (train.signal_held and int(train._held_signal_uid) == uid):
 			_grants.erase(key)
 
 
