@@ -7,7 +7,7 @@ const Landscape := preload("res://scripts/landscape.gd")
 const HOUSES := ["cottage", "cottage", "townhouse"]
 const TOWN := ["townhouse", "townhouse", "cottage"]
 ## Smaller forests than the plain generated country (0.08): a settlement and its forest together must stay smooth on a tablet.
-const FOREST_FROM := 0.2
+const FOREST_FROM := 0.28
 ## Handle length of a quarter circle drawn as one Bezier curve.
 const ARC := 0.5523
 var rng := RandomNumberGenerator.new()
