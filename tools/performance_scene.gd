@@ -502,9 +502,15 @@ func _measure_lake_transit() -> void:
 	var parks: Array = world._features.filter(func(f): return f.kind == "playground")
 	if stops.size() >= 2 and not parks.is_empty():
 		var s1_pt: Vector2 = stops[1].to_global(stops[1].helper_spots()[0])
-		var park_slot: String = parks[0].Art.SLOTS.keys()[0] if parks[0].Art.SLOTS is Dictionary else parks[0].Art.SLOTS[0]
-		var park_pt: Vector2 = parks[0].to_global(parks[0].Art.project(parks[0].slot_pose(park_slot)))
-		world._walkways.paths.append(PackedVector2Array([s1_pt + Vector2(0, 10), park_pt]))
+		# Reach the playground gate from outside its fence: the
+		# fence-aware planner credits a transit goal only when the
+		# hub's fence area holds a node with a clear last link, and
+		# a path drawn straight into the yard crosses the far fence
+		# outside the gate opening, which splits the areas and plans
+		# no journey. Routing west and south around the yard and in
+		# through the gate is the route a real entrance footpath takes.
+		var park_pt: Vector2 = world._walks._yard_gate(parks[0]) + Vector2(0, 115)
+		world._walkways.paths.append(PackedVector2Array([s1_pt + Vector2(0, 10), park_pt + Vector2(-330, 0), park_pt, park_pt + Vector2(0, -115)]))
 		world._walkways.refresh()
 	world._refresh_station_stops()
 	if stops.size() >= 2:
