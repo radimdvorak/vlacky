@@ -4,6 +4,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+## [0.58.1] – 2026-12-30
+
+Plynulejší 3D v rušnějších světech na tabletu a rychlejší, plynulejší příprava při prvním vstupu do 3D.
+
 - 3D je na tabletu plynulejší i v rušnějším světě: krajina se kreslí s menšími nároky a zastínění pohromadě místo po stovkách kousků, takže obraz méně škube. U autobusu už otevřené dveře nezaseknou přepnutí detailů.
 - První vstup do 3D je rychlejší: scéna se připravuje krok za krokem po malých kouscích za hláškou „Připravuji 3D krajinu…“.
 
