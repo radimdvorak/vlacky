@@ -23,6 +23,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -116,7 +117,9 @@ class FakeBackend:
     def __init__(self, behaviors=None, cleanup_ok=True, terminate_ok=True,
                  on_launch=None, import_behavior=None, import_hook=None,
                  forced_names=(), unreadable_logs=(),
-                 interrupt_on_launch=None, interrupt_on_import=False):
+                 interrupt_on_launch=None, interrupt_on_import=False,
+                 import_allowance=0):
+        self.import_startup_allowance = import_allowance
         self.behaviors = behaviors or {}
         self.cleanup_ok = cleanup_ok
         self.terminate_ok = terminate_ok
@@ -299,7 +302,7 @@ class RunnerFixture(unittest.TestCase):
 
     def run_runner(self, *, behaviors=None, backend=None, git=None,
                    environ=None, suites=("zoom",), profile="Quick", jobs=1,
-                   timeout_seconds=0, scanner=None):
+                   timeout_seconds=0, scanner=None, platform_name="win32"):
         backend = backend or FakeBackend(behaviors=behaviors)
         git = git or FakeGitRunner()
         out = io.StringIO()
@@ -310,7 +313,7 @@ class RunnerFixture(unittest.TestCase):
                 self.root, profile=profile,
                 suites=list(suites) if suites is not None else None,
                 jobs=jobs, timeout_seconds=timeout_seconds,
-                environ=environ or self.environ(), platform_name="win32",
+                environ=environ or self.environ(), platform_name=platform_name,
                 which=lambda cmd: "git" if cmd == "git" else None,
                 user_reader=lambda: "", backend=backend, git_runner=git,
                 conflict_scanner=scanner,
@@ -844,6 +847,48 @@ class PosixTrackingTests(unittest.TestCase):
                                    exit_status=0)
         self.assertFalse(backend.cleanup_after_exit(handle))
 
+    def test_verified_pidfd_open_rejects_recycled_pid(self):
+        backend = self.make_backend({"snap": {}})
+        backend._pidfd_opener = lambda pid: 424242
+        backend._stat_reader = lambda pid: runner.ProcStat(
+            pid, 1, pid, 9999, "R", "x")
+        self.assertIsNone(backend._open_verified_pidfd(1001, 5010))
+        backend._stat_reader = lambda pid: runner.ProcStat(
+            pid, 1, pid, 5010, "R", "x")
+        self.assertEqual(backend._open_verified_pidfd(1001, 5010), 424242)
+
+    def _escaped_handle(self):
+        handle = runner.ExecHandle(kind="posix", pid=1000, pgid=1000,
+                                   root_start=5000, root_exit_tick=6000,
+                                   exit_status=0)
+        handle.tracked[1001] = runner.TrackedEntry(1001, 1000, 5010)
+        handle.tracked_pidfds[1001] = 424242
+        return handle
+
+    def test_escaped_signal_without_pidfd_send_gaps_without_kill(self):
+        snap = {1001: self.stat_entry(1001, 1000, 5010, pgrp=9999)}
+        backend = self.make_backend({"snap": snap})
+        backend._fd_exited = lambda fd: False
+        backend._pidfd_send = None
+        handle = self._escaped_handle()
+        with mock.patch.object(runner.os, "kill") as kill_mock:
+            backend._signal_tracked(handle, runner._SIGKILL, snap)
+        kill_mock.assert_not_called()
+        self.assertTrue(handle.tracking_gap)
+
+    def test_escaped_signal_uses_pidfd_send_only(self):
+        snap = {1001: self.stat_entry(1001, 1000, 5010, pgrp=9999)}
+        backend = self.make_backend({"snap": snap})
+        backend._fd_exited = lambda fd: False
+        sent = []
+        backend._pidfd_send = lambda fd, sig: sent.append((fd, sig))
+        handle = self._escaped_handle()
+        with mock.patch.object(runner.os, "kill") as kill_mock:
+            backend._signal_tracked(handle, runner._SIGKILL, snap)
+        kill_mock.assert_not_called()
+        self.assertEqual(sent, [(424242, runner._SIGKILL)])
+        self.assertFalse(handle.tracking_gap)
+
 
 _FAKE_SUPERVISOR_CODE = """
 import json, os, subprocess, sys, time
@@ -863,6 +908,24 @@ if mode == "ProcessScan":
          "CommandLine": "Godot_console.exe --headless --path " + root}]})
     raise SystemExit(0)
 if mode == "Import":
+    (log_dir / "import.out").write_text(
+        "[ DONE ] loading_editor_layout\\n", encoding="utf-8")
+    if not os.environ.get("FAKE_PS_SKIP_ERR"):
+        (log_dir / "import.err").write_text("", encoding="utf-8")
+    if os.environ.get("FAKE_PS_IMPORT_SLEEP"):
+        control = Path(get("-ControlPath"))
+        deadline = time.time() + 15
+        while time.time() < deadline and not control.exists():
+            time.sleep(0.05)
+        write_result({"Accepted": False, "Cancelled": True,
+                      "Reason": "cancelled", "TimedOut": True,
+                      "ExitCode": None, "ErrorLines": [], "MissingCache": [],
+                      "CacheStable": False, "ProcessTreeStopped": True,
+                      "Phase": {"Complete": False, "LayoutDone": False,
+                                "ReimportDone": False, "FirstScanDone": False,
+                                "Unfinished": [], "Completed": []},
+                      "OutputTail": []})
+        raise SystemExit(1)
     write_result({"Accepted": True, "Reason": "completed", "TimedOut": False,
                   "ExitCode": 0, "ErrorLines": [], "MissingCache": [],
                   "CacheStable": True, "ProcessTreeStopped": True,
@@ -930,29 +993,37 @@ class WindowsBackendFakeTests(RunnerFixture):
         self.assertTrue(self.backend.was_forced(handle))
         self.backend.close_files(handle)
 
-    def test_import_cancelled_result_is_rejected(self):
+    def test_import_cancelled_via_real_control_file_exchange(self):
+        env = dict(os.environ)
+        env["FAKE_PS_IMPORT_SLEEP"] = "1"
         handle = self.backend.launch_import(
-            "godot", self.root, self.log_dir, dict(os.environ), 90)
-        self.assertTrue(self.backend.wait_exit(handle, 15))
-        handle.supervisor_result_loaded = True
-        handle.supervisor_result = {
-            "Accepted": True, "Cancelled": True, "Reason": "cancelled",
-            "TimedOut": True, "ExitCode": None, "ErrorLines": [],
-            "MissingCache": [], "CacheStable": True,
-            "ProcessTreeStopped": True,
-            "Phase": {"Complete": True, "LayoutDone": True,
-                      "ReimportDone": True, "FirstScanDone": True,
-                      "Unfinished": [], "Completed": []},
-            "OutputTail": []}
-        self.backend.close_files(handle)
+            "godot", self.root, self.log_dir, env, 90)
+        self.assertTrue(self.backend.terminate(handle))
+        self.assertTrue(self.backend.poll(handle))
+        self.assertTrue(self.backend.cleanup_after_exit(handle))
         result = self.backend.import_result(handle)
         self.assertFalse(result.accepted)
         self.assertEqual(result.reason, "cancelled")
+        self.backend.close_files(handle)
+
+    def test_import_missing_stderr_is_log_unreadable(self):
+        env = dict(os.environ)
+        env["FAKE_PS_SKIP_ERR"] = "1"
+        handle = self.backend.launch_import(
+            "godot", self.root, self.log_dir, env, 90)
+        self.assertTrue(self.backend.wait_exit(handle, 15))
+        result = self.backend.import_result(handle)
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.reason, "log-unreadable")
+        self.backend.close_files(handle)
 
     def test_import_result_from_supervisor(self):
         handle = self.backend.launch_import(
             "godot", self.root, self.log_dir, dict(os.environ), 90)
         self.assertTrue(self.backend.wait_exit(handle, 15))
+        # The import payload supplies ProcessTreeStopped (not
+        # tree_stopped); cleanup must consume that spelling.
+        self.assertTrue(self.backend.cleanup_after_exit(handle))
         result = self.backend.import_result(handle)
         self.assertIsNotNone(result)
         self.assertTrue(result.accepted)
@@ -1095,6 +1166,21 @@ class RunnerIntegrationTests(RunnerFixture):
         self.assertEqual(code, 1)
         self.assertFalse(report["Suites"][0]["Passed"])
         self.assertIn("could not read suite log", out)
+
+    def test_linux_children_get_run_dir_temp_variables(self):
+        env = {"PATH": "", "HOME": str(self.base / "home"),
+               "GODOT_CONSOLE": str(self.godot)}
+        code, out, _err, backend, report = self.run_runner(
+            environ=env, platform_name="linux")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(backend.launches), 1)
+        child_env = backend.launches[0]["env"]
+        for var in ("TEMP", "TMP", "TMPDIR"):
+            value = child_env[var]
+            self.assertTrue(Path(value).is_absolute(), var)
+            self.assertTrue(Path(value).is_dir(), var)
+            self.assertEqual(Path(value).name, "tmp", var)
+        self.assertEqual(child_env["TEMP"], child_env["TMPDIR"])
 
     def test_interrupt_during_suite_launch_still_cleans_up(self):
         backend = FakeBackend(behaviors={"zoom": {"sleep": 30}},
@@ -1277,6 +1363,28 @@ class RunnerImportTests(RunnerFixture):
         self.assertEqual(code, 130)
         self.assertTrue(backend.terminated)
         self.assertEqual(backend.launches, [])
+
+    def test_import_watchdog_uses_backend_startup_allowance(self):
+        # Supervisor-owned deadline: with an allowance, a slow import
+        # finishing after the engine timeout is not pre-empted by a
+        # Python-side control request.
+        dest = self.break_cache()
+
+        def recreate(root):
+            dest.write_bytes(b"cache")
+
+        backend = FakeBackend(
+            import_behavior={"lines": IMPORT_DONE_LINES, "sleep": 2.5},
+            import_hook=recreate, import_allowance=5)
+        log_dir = self.base / "import-watchdog-logs"
+        log_dir.mkdir()
+        paths = runner.scan_project(self.root).import_files
+        result = runner.run_import(backend, "godot", self.root, log_dir,
+                                   paths, self.environ(), timeout_seconds=1)
+        self.assertTrue(result.accepted, result.reason)
+        self.assertEqual(result.reason, "completed")
+        self.assertFalse(result.timed_out)
+        self.assertFalse(backend.terminated)
 
     def test_import_timeout_with_complete_cache_is_accepted(self):
         dest = self.break_cache()
