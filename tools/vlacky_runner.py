@@ -2702,7 +2702,8 @@ _PLAY_SUMMARY_RE = re.compile(
     r"Play simulation: (\d+) checks, (\d+) failures")
 # world_presets_capture.gd prints one build line per world (its `failed`
 # list names refused required parts; discarded/refused are notes) and,
-# with --live, one watch line whose `issues` dict is {} when clean.
+# with --live, one watch line whose `issues` dict prints as "{  }" when
+# clean (GDScript dictionary spelling, spaces included).
 _CAPTURE_BUILD_RE = re.compile(
     r"(?m)^(\S+) (-?\d+): .*?failed (\[[^\]]*\]), discarded ")
 _CAPTURE_LIVE_RE = re.compile(
@@ -3724,8 +3725,16 @@ def run_capture(
                     "preset build failed for %s seed %s: %s"
                     % (build_match.group(1), build_match.group(2),
                        build_match.group(3)))
-        for live_match in _CAPTURE_LIVE_RE.finditer(combined):
-            if live_match.group(1).strip() != "{}":
+        live_matches = list(_CAPTURE_LIVE_RE.finditer(combined))
+        if float(live) > 0 and not live_matches:
+            # Requested live output must be present and parseable;
+            # a missing or malformed live line is never a pass.
+            reasons.append(
+                "missing live-watch output for requested --live %.6g"
+                % float(live))
+        for live_match in live_matches:
+            # GDScript prints an empty dictionary as "{  }".
+            if "".join(live_match.group(1).split()) != "{}":
                 reasons.append("live capture findings: %s"
                                % live_match.group(1))
         gallery_path = _write_capture_gallery(ctx.log_dir, present,

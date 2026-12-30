@@ -562,7 +562,9 @@ class CaptureTests(StageCFixture):
                       gallery.read_text(encoding="utf-8"))
 
     def test_season_phase_tag_live_args(self):
-        backend = FakeBackend({})
+        backend = FakeBackend({"stdout_lines": [
+            '  live 2 s: longest wait 1.0, longest walk 2, issues {  }, '
+            'walks []']})
         code, out, _err, result, _log = self.run_capture(
             backend, kinds=("town",), seeds=(3,), shots=("map",),
             season="winter", phase="evening", tag="winter", live=2.5)
@@ -589,7 +591,7 @@ class CaptureTests(StageCFixture):
         backend = FakeBackend({"stdout_lines": [
             'village 1: 12 ms, variant 1, failed []'
             ', discarded ["pond"], refused ["tree (1, 2)"]',
-            '  live 5 s: longest wait 1.0, longest walk 2, issues {}, '
+            '  live 5 s: longest wait 1.0, longest walk 2, issues {  }, '
             'walks []']})
         code, out, _err, result, _log = self.run_capture(
             backend, kinds=("village",), seeds=(1,), shots=("map",),
@@ -608,6 +610,22 @@ class CaptureTests(StageCFixture):
         self.assertEqual(code, 1)
         self.assertTrue(any("live capture findings" in r
                             for r in result["reasons"]))
+
+    def test_live_requested_without_live_output_fails(self):
+        # --live was requested but the capture printed no parseable
+        # live line: never a pass on missing or malformed output.
+        for lines in (
+                ['village 1: 12 ms, variant 0, failed [], discarded []'
+                 ', refused []'],
+                ['  live 5 s: longest wait 1.0, longest walk 2, '
+                 'issues {']):
+            backend = FakeBackend({"stdout_lines": lines})
+            code, out, _err, result, _log = self.run_capture(
+                backend, kinds=("village",), seeds=(1,), shots=("map",),
+                live=5)
+            self.assertEqual(code, 1, lines)
+            self.assertTrue(any("missing live-watch output" in r
+                                for r in result["reasons"]), lines)
 
     def test_bad_tag_is_usage_error_without_launch(self):
         backend = FakeBackend({})
