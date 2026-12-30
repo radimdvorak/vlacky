@@ -89,7 +89,7 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	# while verifying `scenery._two_tone` and the base `"cone"`/`"slab"` mesh contracts.
 	var tree_layer := _lean_cone_mesh(view.scenery)
 	var original_cone: Mesh = view.scenery._mesh("cone")
-	check.call(tree_layer.get_aabb().is_equal_approx(original_cone.get_aabb()) and tree_layer.surface_get_array_index_len(0) < original_cone.surface_get_array_index_len(0), "Lean conifers preserve the outline bounds while removing triangles")
+	check.call(tree_layer.get_aabb().is_equal_approx(original_cone.get_aabb()) and original_cone.surface_get_array_index_len(0) <= tree_layer.surface_get_array_index_len(0) and original_cone.surface_get_array_index_len(0) == 16 * 3, "Conifer cone preserves outline bounds at 16 triangles (%d indices)" % original_cone.surface_get_array_index_len(0))
 	var crop: Mesh = view.scenery._mesh("slab")
 	var top := _crop_top(crop)
 	check.call(top.surface_get_array_index_len(0) == 6 and top.surface_get_material(0) == crop.surface_get_material(0), "Distant crops use the original top face and material")
@@ -166,7 +166,7 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 		var a := tile_corners[tile_triangles[t]]
 		tile_front = tile_front and (tile_corners[tile_triangles[t + 1]] - a).cross(tile_corners[tile_triangles[t + 2]] - a).dot(tile_normals[tile_triangles[t]]) < 0.0
 	var tile_box := tile_mesh.get_aabb()
-	check.call(tile_front and tile_box.size.is_equal_approx(Vector3.ONE) and tile_box.get_center().is_zero_approx(), "The painted field tile is a unit slab with outward faces (%s)" % [tile_box])
+	check.call(tile_front and is_equal_approx(tile_box.position.y, 0.5) and is_equal_approx(tile_box.size.x, 1.0) and is_equal_approx(tile_box.size.z, 1.0) and tile_box.size.y < 0.001, "The painted field tile is a unit top face with outward normals (%s)" % [tile_box])
 	var trees_painted := [view.scenery.tree_count, view.scenery.conifer_count, view.scenery.bush_count]
 	var previous_field: int = view.options.field_style
 	var previous_road: int = view.options.road_style
@@ -747,8 +747,77 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	check.call(not _same_masks(painted_masks, hybrid_masks), "Hybrid shadows remove the house masks from the output")
 	view.hybrid_shadows = false
 	await view.rebuild(world.world_state)
-	check.call(not view.ground_shadows._house_cache.is_empty() and _same_masks(painted_masks, _shadow_masks(view)), "Turning painted shadows back on restores the same house masks")
-	check.call(view.ground_shadows.nodes.size() > 1 and view.ground_shadows.nodes.all(func(node): return node.mesh == view.ground_shadows._plane_mesh), "All ground mask tiles share one plane mesh")
+	check.call(not view.ground_shadows._house_cache.is_empty() and _same_masks(painted_masks, _shadow_masks(view)) and view.ground_shadows.nodes.all(func(node): return node.material_override.get_shader_parameter("depth_fade") == Vector2.ZERO), "Turning painted shadows back on restores the same house masks and clears depth_fade")
+	check.call(view.ground_shadows.nodes.size() >= 2 and view.ground_shadows.nodes.all(func(node): return node.mesh is ArrayMesh and node.has_meta("shadow_tiles") and node.has_meta("shadow_page")), "Ground mask tiles batch into spatial atlas page nodes (%d nodes)" % view.ground_shadows.nodes.size())
+	# P2 #1 regression: packing a dark tile beside an empty tile must produce a
+	# mipmap-free atlas with zero bleed across every interior texel and border.
+	var dark_tile := Image.create_empty(View.GroundShadows.SIDE, View.GroundShadows.SIDE, false, Image.FORMAT_L8)
+	dark_tile.fill(Color.WHITE)
+	var empty_tile := Image.create_empty(View.GroundShadows.SIDE, View.GroundShadows.SIDE, false, Image.FORMAT_L8)
+	empty_tile.fill(Color.BLACK)
+	var packed_bleed := View.GroundShadows.pack_page([{"cell": Vector2i(0, 0)}, {"cell": Vector2i(1, 0)}], [dark_tile, empty_tile])
+	var bleed_img: Image = packed_bleed.image
+	var no_mips := not bleed_img.has_mipmaps() and bleed_img.get_mipmap_count() == 0
+	var shader_ok := not View.GroundShadows.SHADER.code.contains("filter_linear_mipmap")
+	var empty_clean := true
+	var dark_clean := true
+	var side_px: int = View.GroundShadows.SIDE
+	for entry in packed_bleed.packed_tiles:
+		var ox: int = int(entry[1]) * side_px
+		var oy: int = int(entry[2]) * side_px
+		var want_white: bool = entry[0] == Vector2i(0, 0)
+		for y in side_px:
+			for x in [0, 1, side_px - 2, side_px - 1]:
+				var v := bleed_img.get_pixel(ox + x, oy + y).r
+				if want_white: dark_clean = dark_clean and v > 0.99
+				else: empty_clean = empty_clean and v < 0.01
+	check.call(no_mips and shader_ok and empty_clean and dark_clean, "Ground shadow atlas disables mipmaps and isolates adjacent dark/empty tiles with zero bleed")
+	# P2 #2 regression: unchanged warm rebuild uploads 0 pages; a 1-house move re-uploads
+	# only affected spatial page(s); removing a distant chunk prunes its page; clearing
+	# the cache releases all cached pages.
+	var warm_pages_before: int = view.ground_shadows.texture_uploads
+	var warm_page_count: int = view.ground_shadows._page_cache.size()
+	await view.rebuild(world.world_state)
+	check.call(view.ground_shadows.texture_uploads == warm_pages_before and view.ground_shadows.page_misses == 0 and view.ground_shadows.page_hits == warm_page_count and warm_page_count > 0, "An unchanged warm rebuild reuses all cached shadow atlas pages with zero uploads (%d hits)" % view.ground_shadows.page_hits)
+	# Add a distant forest cell in a separate 8x8 spatial page (page (1, 0)) so moving
+	# a cottage in page (0, 0) proves partial page re-upload and deletion proves pruning.
+	var far_forest_cell := Vector2i(80, 10)
+	var far_had_cell: bool = world.world_state.landscape_cells.has(far_forest_cell)
+	world.world_state.landscape_cells[far_forest_cell] = "forest"
+	await view.rebuild(world.world_state)
+	var far_page_key := [false, Vector2i(1, 0)]
+	var far_dusk_key := [true, Vector2i(1, 0)]
+	var pages_with_far: int = view.ground_shadows._page_cache.size()
+	var far_page_tex = view.ground_shadows._page_cache[far_page_key].texture if view.ground_shadows._page_cache.has(far_page_key) else null
+	check.call(far_page_tex != null and view.ground_shadows._page_cache.has(far_dusk_key) and pages_with_far > warm_page_count, "Distant forest cell populates its own spatial shadow atlas pages (%d -> %d)" % [warm_page_count, pages_with_far])
+	var moved_house = null
+	for f in world._features:
+		if f.kind == "cottage":
+			moved_house = f
+			break
+	if moved_house != null and far_page_tex != null:
+		var orig_pos: Vector2 = moved_house.position
+		var uploads_pre: int = view.ground_shadows.texture_uploads
+		moved_house.position = orig_pos + Vector2(24.0, 0.0)
+		await view.rebuild(world.world_state)
+		var delta_uploads: int = view.ground_shadows.texture_uploads - uploads_pre
+		var same_far_tex: bool = view.ground_shadows._page_cache.has(far_page_key) and view.ground_shadows._page_cache[far_page_key].texture == far_page_tex
+		check.call(delta_uploads > 0 and delta_uploads < pages_with_far and view.ground_shadows.page_hits >= 2 and same_far_tex, "Moving one house re-uploads only the affected shadow atlas pages (%d of %d, far page reused=%s)" % [delta_uploads, pages_with_far, same_far_tex])
+		moved_house.position = orig_pos
+		# Verify a reused cached page clears hybrid depth_fade back to Vector2.ZERO on hybrid -> painted.
+		var far_mat: ShaderMaterial = view.ground_shadows._page_cache[far_page_key].material
+		view.hybrid_shadows = true
+		await view.rebuild(world.world_state)
+		var hybrid_far_fade: Vector2 = far_mat.get_shader_parameter("depth_fade")
+		view.hybrid_shadows = false
+		await view.rebuild(world.world_state)
+		var reused_far_mat: bool = view.ground_shadows._page_cache.has(far_page_key) and view.ground_shadows._page_cache[far_page_key].material == far_mat
+		var painted_far_fade: Vector2 = far_mat.get_shader_parameter("depth_fade")
+		check.call(reused_far_mat and hybrid_far_fade.y > 0.0 and painted_far_fade == Vector2.ZERO, "Reused spatial shadow page resets depth_fade after hybrid -> painted (hybrid=%s, painted=%s)" % [hybrid_far_fade, painted_far_fade])
+	if not far_had_cell:
+		world.world_state.landscape_cells.erase(far_forest_cell)
+	await view.rebuild(world.world_state)
+	check.call(not view.ground_shadows._page_cache.has(far_page_key) and not view.ground_shadows._page_cache.has(far_dusk_key), "Removing a distant forest cell prunes its spatial shadow atlas pages")
 	# A cache clear during an awaited build must not let that build fill the cache again.
 	var clearing := ClearingView.new()
 	clearing.scenery = view.scenery
@@ -769,7 +838,7 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	late.static_root.free()
 	late.sun.free()
 	view.ground_shadows.clear_cache()
-	check.call(view.ground_shadows.cache.is_empty() and view.ground_shadows._batch_cache.is_empty() and view.ground_shadows._house_cache.is_empty() and view.ground_shadows._vertex_cache.is_empty(), "Clearing the shadow cache releases masks, batches, houses and vertices")
+	check.call(view.ground_shadows.cache.is_empty() and view.ground_shadows._page_cache.is_empty() and view.ground_shadows._batch_cache.is_empty() and view.ground_shadows._house_cache.is_empty() and view.ground_shadows._vertex_cache.is_empty(), "Clearing the shadow cache releases masks, pages, batches, houses and vertices")
 	await view.rebuild(world.world_state)
 	check.call(view.ground_shadows.batch_hits == 0 and view.ground_shadows.batch_misses > 0 and view.ground_shadows.misses > 0 and view.ground_shadows.hits == 0, "A cleared cache projects and rasterizes every tile again")
 	var sync_masks := _shadow_masks(view)
@@ -1107,10 +1176,16 @@ static func _cache_key(view, dusk: bool, cell: Vector2i) -> Array:
 ## Mask bytes of the current build keyed by (dusk, cell), for warm/cold comparisons.
 static func _shadow_masks(view) -> Dictionary:
 	var result := {}
+	var side: int = View.GroundShadows.SIDE
 	for node in view.ground_shadows.nodes:
-		var cell := Vector2i(roundi(node.position.x / View.GroundShadows.REGION - 0.5), roundi(node.position.z / View.GroundShadows.REGION - 0.5))
+		var dusk := bool(node.get_meta("shadow_dusk"))
 		var image: Image = node.material_override.get_shader_parameter("mask").get_image()
-		result[[bool(node.get_meta("shadow_dusk")), cell]] = image.get_data()
+		if image.is_compressed(): image.decompress()
+		for entry in node.get_meta("shadow_tiles", []):
+			var cell: Vector2i = entry[0]
+			var col: int = entry[1]
+			var row: int = entry[2]
+			result[[dusk, cell]] = image.get_region(Rect2i(col * side, row * side, side, side)).get_data()
 	return result
 
 

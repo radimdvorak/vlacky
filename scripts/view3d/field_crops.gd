@@ -416,8 +416,10 @@ func clump_mesh(season: String, near: bool) -> ArrayMesh:
 	return made
 
 
-## Stalks around the middle of a clump, leaning towards +X. Each is a slim three-sided
-## spindle of five vertices: foot, three around the thickest part, tip.
+## Stalks around the middle of a clump, leaning towards +X. Near stalks are slim
+## three-sided spindles (five vertices, six triangles); far stalks (> NEAR m) are
+## three-sided tapered pyramids (four vertices, three triangles), since every normal
+## points up and stalks at that distance are only a few pixels wide.
 static func build_clump(season: String, near: bool) -> ArrayMesh:
 	var look: Dictionary = LOOKS[season]
 	var stalks: int = look.near if near else look.far
@@ -437,21 +439,35 @@ static func build_clump(season: String, near: bool) -> ArrayMesh:
 		var foot: Vector3 = out * look.spread * (0.75 if k % 2 == 0 or not look.turn else 0.45)
 		var height: float = look.height * (0.90 + 0.14 * sin(k * 2.3 + 0.6))
 		var tip: Vector3 = foot + out * look.spread * (0.35 if look.turn else 0.0) + Vector3(look.lean * look.height, height, 0.0)
-		var middle: Vector3 = foot.lerp(tip, look.ring)
 		var base := vertices.size()
-		vertices.append(foot)
-		colors.append(foot_color)
-		for j in 3:
-			var turn := TAU * j / 3.0 + around
-			vertices.append(middle + Vector3(cos(turn), 0.0, sin(turn)) * radius)
-			colors.append(side_color * [0.95, 1.0, 1.05][j])
-		vertices.append(tip)
-		colors.append(tip_color)
-		for j in 3:
-			var a := base + 1 + j
-			var b := base + 1 + (j + 1) % 3
-			# Godot front faces run clockwise seen from outside.
-			indices.append_array([base, b, a, base + 4, a, b])
+		if near:
+			var middle: Vector3 = foot.lerp(tip, look.ring)
+			vertices.append(foot)
+			colors.append(foot_color)
+			for j in 3:
+				var turn := TAU * j / 3.0 + around
+				vertices.append(middle + Vector3(cos(turn), 0.0, sin(turn)) * radius)
+				colors.append(side_color * [0.95, 1.0, 1.05][j])
+			vertices.append(tip)
+			colors.append(tip_color)
+			for j in 3:
+				var a := base + 1 + j
+				var b := base + 1 + (j + 1) % 3
+				# Godot front faces run clockwise seen from outside.
+				indices.append_array([base, b, a, base + 4, a, b])
+		else:
+			var mid_color := foot_color.lerp(side_color, 0.55)
+			for j in 3:
+				var turn := TAU * j / 3.0 + around
+				vertices.append(foot + Vector3(cos(turn), 0.0, sin(turn)) * radius)
+				colors.append(mid_color * [0.95, 1.0, 1.05][j])
+			vertices.append(tip)
+			colors.append(tip_color)
+			for j in 3:
+				var a := base + j
+				var b := base + (j + 1) % 3
+				# Godot front faces run clockwise seen from outside.
+				indices.append_array([base + 3, a, b])
 	for i in colors.size(): colors[i] = colors[i].clamp()
 	var normals := PackedVector3Array()
 	normals.resize(vertices.size())

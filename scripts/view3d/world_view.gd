@@ -971,6 +971,15 @@ func rebuild(state: State, cold := false) -> void:
 			for lod in 3:
 				model_lod.mesh(pose.kind, pose.color, lod)
 				await yield_if_due()
+			if pose.kind == "bus":
+				# Prewarm open-door templates for live buses so the first LOD 2->1
+				# switch while doors are open never stalls inside ModelLOD._head.
+				for lod in 2:
+					model_lod.bus_open_mesh(pose.color, lod)
+					await yield_if_due()
+					for side in [-1.0, 1.0]:
+						model_lod.bus_door_leaf_mesh(pose.color, lod, side)
+						await yield_if_due()
 		await _phase("lod_templates")
 		for pose in source.read_payloads():
 			if pose.kind not in ["person", "snowman"] and pose.kind not in ANIMAL_KINDS: continue

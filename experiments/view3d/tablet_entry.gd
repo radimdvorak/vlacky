@@ -790,6 +790,9 @@ func start(action: String) -> void:
 		comparison.breakdown = true
 	comparison.clock = "fixed" if action.ends_with("_fixed") else "realtime"
 	comparison.fixture = fixture
+	# Apply HLOD policy after any benchmark class replacement (e.g. drive_preset).
+	if action in ["gameplay", "gameplay_forest", "hitch_gameplay", "drive_preset"]:
+		comparison.hlod_groves = true
 	if action.begins_with("gameplay"):
 		comparison.profile = ""  # The actual shared game rendering, including LOD.
 		comparison.profile_label = action

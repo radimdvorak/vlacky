@@ -3,12 +3,19 @@ extends RefCounted
 const REGION := 8.0
 const PIXELS := 128
 const SIDE := PIXELS + 2  # Matching one-texel gutters keep region edges continuous.
+## Stable spatial page size in tiles (8 x 8 = 64 m x 64 m, max 1040 x 1040 L8).
+## Keeps edits local (only the affected page re-uploads) and frustum culling tight.
+const PAGE_CELLS := 8
 const SHADER := preload("res://scripts/view3d/ground_shadows.gdshader")
 const Weather := preload("res://scripts/weather.gd")
 const KINDS := ["crown", "cone", "trunk", "shrub", "ball"]
 var cache := {}
 var hits := 0
 var misses := 0
+## Spatial atlas page cache: [dusk, page_coord] -> {signature, texture, mesh, material, packed_tiles}.
+var _page_cache := {}
+var page_hits := 0
+var page_misses := 0
 ## Projected scenery batches reused by the last build.
 var batch_hits := 0
 var batch_misses := 0
@@ -72,6 +79,7 @@ func clear_cache() -> void:
 	_generation += 1
 	pending = false
 	cache.clear()
+	_page_cache.clear()
 	_batch_cache.clear()
 	_house_cache.clear()
 	_vertex_cache.clear()
@@ -104,6 +112,8 @@ func build(view, sliced := false) -> void:
 	shapes.clear()
 	hits = 0
 	misses = 0
+	page_hits = 0
+	page_misses = 0
 	batch_hits = 0
 	batch_misses = 0
 	var used := {}
@@ -234,45 +244,93 @@ func build(view, sliced := false) -> void:
 			rasterizations += cells.size()
 			if _stopped(generation, serial): return
 			for i in keys.size(): images[keys[i]] = results[i]
-	for tile in tiles:
-		if _stopped(generation, serial): return
-		var key: Array = tile.key
-		var texture: ImageTexture
-		if cache.has(key):
-			texture = cache[key]
-			hits += 1
-		else:
-			var image: Image = images.get(key)
-			if image == null:
-				var polygons: Array = []
-				for contributor in tile.contributors:
-					polygons.append_array(contributor[2])
-				image = rasterize(tile.cell, polygons)
-				rasterizations += 1
-			var upload_started := Time.get_ticks_usec()
-			texture = ImageTexture.create_from_image(image)
-			texture_uploads += 1
-			_upload_usec += Time.get_ticks_usec() - upload_started
-			cache[key] = texture
-			misses += 1
-		var material := ShaderMaterial.new()
-		material.shader = SHADER
-		material.set_shader_parameter("mask", texture)
-		material.set_shader_parameter("pixels", float(PIXELS))
-		material_writes += 2
-		var node := MeshInstance3D.new()
-		node.mesh = _plane_mesh
-		node.material_override = material
-		node.position = Vector3((tile.cell.x + 0.5) * REGION, 0.024, (tile.cell.y + 0.5) * REGION)
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.set_meta("unmerged", true)
-		node.set_meta("ignore_pick", true)
-		node.set_meta("shadow_dusk", tile.dusk)
-		_style(view, node)
-		view.static_root.add_child(node)
-		nodes.append(node)
-		tiles_created += 1
-		if not await _yield(view, generation, serial): return
+	var used_pages := {}
+	for dusk in [false, true]:
+		var pages := {}
+		for tile in tiles:
+			if bool(tile.dusk) != dusk: continue
+			var cell: Vector2i = tile.cell
+			var page_coord := Vector2i(floori(float(cell.x) / float(PAGE_CELLS)), floori(float(cell.y) / float(PAGE_CELLS)))
+			if not pages.has(page_coord): pages[page_coord] = []
+			pages[page_coord].append(tile)
+		if pages.is_empty(): continue
+		var page_coords: Array = pages.keys()
+		page_coords.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
+		for page_coord: Vector2i in page_coords:
+			if _stopped(generation, serial): return
+			var page_tiles: Array = pages[page_coord]
+			page_tiles.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				var ca: Vector2i = a.cell
+				var cb: Vector2i = b.cell
+				return ca.y < cb.y or (ca.y == cb.y and ca.x < cb.x))
+			var page_sig: Array = []
+			for tile in page_tiles:
+				var key: Array = tile.key
+				page_sig.append([tile.cell, key[2]])
+			var page_key := [dusk, page_coord]
+			used_pages[page_key] = true
+			var cached_page: Dictionary = _page_cache.get(page_key, {})
+			var entry: Dictionary
+			if not cached_page.is_empty() and cached_page.signature == page_sig:
+				entry = cached_page
+				page_hits += 1
+				hits += page_tiles.size()
+			else:
+				var tile_images: Array[Image] = []
+				for tile in page_tiles:
+					if _stopped(generation, serial): return
+					var key: Array = tile.key
+					var image: Image
+					if cache.has(key):
+						image = cache[key]
+						hits += 1
+					else:
+						image = images.get(key)
+						if image == null:
+							var polygons: Array = []
+							for contributor in tile.contributors:
+								polygons.append_array(contributor[2])
+							image = rasterize(tile.cell, polygons)
+							rasterizations += 1
+						cache[key] = image
+						misses += 1
+					tile_images.append(image)
+				var packed := pack_page(page_tiles, tile_images)
+				var upload_started := Time.get_ticks_usec()
+				var texture := ImageTexture.create_from_image(packed.image)
+				texture_uploads += 1
+				_upload_usec += Time.get_ticks_usec() - upload_started
+				var material := ShaderMaterial.new()
+				material.shader = SHADER
+				material.set_shader_parameter("mask", texture)
+				material.set_shader_parameter("pixels", float(PIXELS))
+				material.set_shader_parameter("raw_uv", true)
+				material_writes += 3
+				entry = {
+					"signature": page_sig,
+					"texture": texture,
+					"mesh": packed.mesh,
+					"material": material,
+					"packed_tiles": packed.packed_tiles,
+				}
+				_page_cache[page_key] = entry
+				page_misses += 1
+			var node := MeshInstance3D.new()
+			node.mesh = entry.mesh
+			node.material_override = entry.material
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.set_meta("unmerged", true)
+			node.set_meta("ignore_pick", true)
+			node.set_meta("shadow_dusk", dusk)
+			node.set_meta("shadow_page", page_coord)
+			node.set_meta("shadow_tiles", entry.packed_tiles)
+			_style(view, node)
+			view.static_root.add_child(node)
+			nodes.append(node)
+			tiles_created += 1
+			if not await _yield(view, generation, serial): return
+	for key in _page_cache.keys():
+		if not used_pages.has(key): _page_cache.erase(key)
 	for key in _batch_cache.keys():
 		if not used_batches.has(key): _batch_cache.erase(key)
 	for id in _vertex_cache.keys():
@@ -476,8 +534,68 @@ static func rasterize(cell: Vector2i, polygons: Array) -> Image:
 			if inner_to > inner_from: image.fill_rect(Rect2i(inner_from, y, inner_to - inner_from, 1), Color.WHITE)
 			for x in range(first, inner_from): _cover(image, x, y, left, right)
 			for x in range(inner_to, last): _cover(image, x, y, left, right)
-	image.generate_mipmaps()
 	return image
+
+## Packs one spatial page's tile images into a mipmap-free L8 atlas texture image
+## and matching quad mesh. Without mipmaps, hardware bilinear filtering (`filter_linear`)
+## stays strictly within each tile's own 1-texel gutter, preventing cross-tile bleed.
+static func pack_page(page_tiles: Array, tile_images: Array) -> Dictionary:
+	var count := page_tiles.size()
+	var cols := ceili(sqrt(float(count)))
+	var rows := ceili(float(count) / float(cols))
+	var atlas_w := cols * SIDE
+	var atlas_h := rows * SIDE
+	var atlas_img := Image.create_empty(atlas_w, atlas_h, false, Image.FORMAT_L8)
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	verts.resize(count * 4)
+	normals.resize(count * 4)
+	normals.fill(Vector3.UP)
+	uvs.resize(count * 4)
+	indices.resize(count * 6)
+	var packed_tiles: Array = []
+	for i in count:
+		var col := i % cols
+		var row := i / cols
+		var img: Image = tile_images[i]
+		atlas_img.blit_rect(img, Rect2i(0, 0, SIDE, SIDE), Vector2i(col * SIDE, row * SIDE))
+		var cell: Vector2i = page_tiles[i].cell
+		packed_tiles.append([cell, col, row])
+		var x0 := cell.x * REGION
+		var z0 := cell.y * REGION
+		var x1 := x0 + REGION
+		var z1 := z0 + REGION
+		var u0 := (col * SIDE + 1.0) / float(atlas_w)
+		var v0 := (row * SIDE + 1.0) / float(atlas_h)
+		var u1 := (col * SIDE + 1.0 + PIXELS) / float(atlas_w)
+		var v1 := (row * SIDE + 1.0 + PIXELS) / float(atlas_h)
+		var vb := i * 4
+		verts[vb] = Vector3(x0, 0.024, z0)
+		verts[vb + 1] = Vector3(x1, 0.024, z0)
+		verts[vb + 2] = Vector3(x1, 0.024, z1)
+		verts[vb + 3] = Vector3(x0, 0.024, z1)
+		uvs[vb] = Vector2(u0, v0)
+		uvs[vb + 1] = Vector2(u1, v0)
+		uvs[vb + 2] = Vector2(u1, v1)
+		uvs[vb + 3] = Vector2(u0, v1)
+		var ib := i * 6
+		indices[ib] = vb
+		indices[ib + 1] = vb + 1
+		indices[ib + 2] = vb + 2
+		indices[ib + 3] = vb
+		indices[ib + 4] = vb + 2
+		indices[ib + 5] = vb + 3
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return {"image": atlas_img, "mesh": mesh, "packed_tiles": packed_tiles}
 
 static func _cover(image: Image, x: int, y: int, left: float, right: float) -> void:
 	var coverage := clampf(minf(right, x + 1.0) - maxf(left, x), 0.0, 1.0)
@@ -518,11 +636,11 @@ func refresh(view) -> void:
 
 ## Writes one shadow uniform only when its value actually moved for
 ## this node (meta cache); restyles in steady light write nothing.
-func _set_param(node: MeshInstance3D, material: ShaderMaterial, key: String, value: Variant) -> void:
+func _set_param(_node: MeshInstance3D, material: ShaderMaterial, key: String, value: Variant) -> void:
 	var meta_key := "w_" + key
-	if node.has_meta(meta_key) and node.get_meta(meta_key) == value:
+	if material.has_meta(meta_key) and material.get_meta(meta_key) == value:
 		return
-	node.set_meta(meta_key, value)
+	material.set_meta(meta_key, value)
 	material.set_shader_parameter(key, value)
 	material_writes += 1
 
@@ -534,6 +652,8 @@ func _style(view, node) -> void:
 	if view.hybrid_shadows:
 		var reach: float = view.sun.directional_shadow_max_distance
 		_set_param(node, node.material_override, "depth_fade", Vector2(reach * view.sun.directional_shadow_fade_start, reach))
+	else:
+		_set_param(node, node.material_override, "depth_fade", Vector2.ZERO)
 	var strength := 0.13 if cloudy else (0.25 if dusk else 0.3)
 	if view.get("source") != null and "day_light_sample" in view.source:
 		var sample = view.source.get("day_light_sample")
