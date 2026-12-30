@@ -292,21 +292,37 @@ usage error (bad flags, the check-manifest single-suite file rule),
   gets `SIGTERM`, a 2 s grace period, then `SIGKILL` to the process
   group (`os.killpg`), and the group plus tracked descendants are
   verified empty before continuing — the counterpart of the Win32 job
-  object with `KILL_ON_JOB_CLOSE`. Descendants are tracked by PID +
-  start time (from `/proc/<pid>/stat` field 22) while the root runs;
-  the runner never kills by a bare recycled PID, and an unverifiable
-  cleanup or tree is `FAIL`/`unverified`, never success. Known limit:
-  after the root exits, only the tracked set can be verified (orphans
-  are reparented), so polling while running is load-bearing, as with
-  the Windows fallback path.
+  object with `KILL_ON_JOB_CLOSE`. Identity stays anchored through
+  cleanup: where available the root is probed with
+  `waitid(WEXITED|WNOHANG|WNOWAIT)` and kept unreaped until the
+  verdict, so its PID/PGID cannot be recycled underneath the final
+  sweep (a group signal after reaping is refused and unverified);
+  tracked descendants are signalled through pidfds opened when they
+  were tracked (`pidfd_send_signal` where known, otherwise a
+  re-verified kill), never by a bare PID from a stale snapshot.
+  Descendants are tracked by PID + start time (from
+  `/proc/<pid>/stat` field 22) while the root runs. A tracking scan
+  that loses evidence about the root or a tracked descendant sticks
+  as a gap and fails the cleanup verdict, even if a later scan looks
+  empty; unrelated `/proc` entries vanishing (the ENOENT race) or
+  unreadable under hidepid do not. Known limit: after the root exits,
+  only the tracked set can be verified (orphans are reparented), so
+  polling while running is load-bearing, as with the Windows fallback
+  path. Interruptions during a launch are deferred until the new
+  handle is registered with its cleanup loop.
   Windows: one narrow PowerShell supervisor per suite/import
   (`tools/win32-test-supervisor.ps1`) owns the existing job-object and
   CIM tracking helpers from `tests/godot-import.ps1`; Python launches
   it and requests termination through a control file in the run
-  directory. The Windows runner therefore needs `powershell.exe`
-  (or `pwsh`) in PATH; without it the runner refuses to start. If the
-  supervisor itself is hard-killed, the job handle closes and the OS
-  still terminates the tree, but the cleanup is reported unverified.
+  directory (for imports, the optional `-ControlPath` hook in
+  `Invoke-GodotImportCache` stops the tree through the same verified
+  sweep and reports `Cancelled`). The supervisor's forced disposition
+  is authoritative: a suite it timed out fails as a timeout even if
+  Godot exited 0 with a passing summary. The Windows runner therefore
+  needs `powershell.exe` (or `pwsh`) in PATH; without it the runner
+  refuses to start. If the supervisor itself is hard-killed, the job
+  handle closes and the OS still terminates the tree, but the cleanup
+  is reported unverified.
 - **Imports and sidecars.** Same fixed preflight order as
   `tests/run.ps1`: missing `.uid`/`.import` metadata stops the run
   before any import; UTF-8-without-BOM check for `.gd`/`.md`/`.json`;
@@ -314,7 +330,13 @@ usage error (bad flags, the check-manifest single-suite file rule),
   single `--import` accepted only with confirmed phases, no error
   lines (tolerating only the root-certificate message) and a complete,
   stable cache. After an accepted import, `git status` must show no
-  new `.uid`/`.import` metadata, as in CI.
+  new `.uid`/`.import` metadata, as in CI; both status snapshots
+  (NUL-delimited `-z` records, so renames and filenames containing
+  ` -> ` are told apart) are required — if either read fails, the
+  gate is reported unverified in provenance instead of skipped.
+  Suite and import logs are read strictly: a stream that still cannot
+  be read after retries fails the suite/import rather than counting
+  as empty (a readable empty stream stays valid).
 - **Logs, results, parallelism.** One isolated run directory under
   `${TMPDIR:-/tmp}` (`vlacky-tests-<random>/`) with per-suite
   `.out`/`.err`/`.log`; a schema-compatible `results.json` (profile,
@@ -349,13 +371,21 @@ usage error (bad flags, the check-manifest single-suite file rule),
   content, tree-changed detection) is ported from
   `tools/provenance-common.ps1` with identical reasons and hash
   inputs; an unavailable guard or git read stays `unverified`.
+  The guard comparison also runs on the import-rejection path (after
+  engine cleanup), so a failing import cannot hide a save change —
+  unlike the PowerShell flow, which returns before comparing.
 - **Source locks.** The single-writer rule is preserved: the
   worktree process-conflict scan ports from CIM to `/proc/<pid>/stat`
   + `/proc/<pid>/cmdline` on Linux (the Windows scan reuses CIM via
   the supervisor) and unavailable reads stay a warning
-  (`WARN`/`unverified` in provenance), never a silent pass. The
-  matcher also treats `tools/*.py` runners as scripts, so two Python
-  runners on one worktree conflict. The ADB device lock is out of
+  (`WARN` in output and `unverified` in provenance), never a silent
+  pass. Relative invocations are resolved against the process
+  working directory where one is available (`/proc/<pid>/cwd` on
+  Linux; Windows/CIM has no cwd, so absolute paths only there), so
+  a second `python3 tools/vlacky.py test` launched from the same
+  checkout is caught. The matcher also treats `tools/*.py` runners
+  as scripts, so two Python runners on one worktree conflict. The
+  ADB device lock is out of
   scope for Stage B: neither test runner ever held it (it belongs to
   the Android measurement scripts, which stay PowerShell), so
   importing the runner changes nothing about device locking.
@@ -363,9 +393,13 @@ usage error (bad flags, the check-manifest single-suite file rule),
   descendants stay in the runner-created session; a descendant that
   calls `setsid` itself is covered only if it was tracked while the
   root was alive (the same class of limit as the Windows job
-  assignment window). (2) Root-exit times on POSIX are detection
-  times (within one 20 ms poll), used only for the post-exit
-  attribution bound. (3) On Windows the supervisor is launched with
+  assignment window). A foreign process that explicitly joins the
+  group is counted as a member like any other. (2) Without
+  `waitid(WNOWAIT)` support the POSIX backend falls back to
+  `Popen.poll` reaping: root-exit times are then detection times
+  (within one 20 ms poll) and any cleanup that needed the group
+  after reaping is reported unverified. On Linux the anchored path
+  is used. (3) On Windows the supervisor is launched with
   `-ExecutionPolicy Bypass` for that process only. (4) Symlinked
   project directories are walked with cycle protection; exotic
   setups may resolve relative paths differently from PowerShell.
@@ -379,7 +413,9 @@ usage error (bad flags, the check-manifest single-suite file rule),
   existing Windows job and switching the commands in
   `AGENTS.md`/`README.md`.
 
-Unit tests (offline; fake suites/supervisor/git, no real Godot):
+Unit tests (offline; fake suites/supervisor/git, no real Godot — plus
+real owned-process POSIX tests that run only on Linux/WSL and are
+skipped elsewhere):
 
 ```bash
 python3 tools/test_vlacky_runner.py
