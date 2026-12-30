@@ -225,5 +225,53 @@
     "village_drive_preset": {
       "p50_ms": 29.71, "mean_ms": 30.21, "p95_ms": 38.4, "p99_ms": 43.23, "max_ms": 375.72, "draws": 302.7, "prims": 204369, "driven": 8211.7, "car_distance_world": 15151.7, "train_distance_world": 6198.3, "vp": "1280x768", "hlod": "55 m"
     }
+  },
+  "integrated_verification": {
+    "date": "2026-12-30",
+    "branch": "integration/a7-3d-perf",
+    "base_commit": "a559783a50ea057c6e76140ad5787cb3cb002251",
+    "merge_commits": ["9eec3b572ba5ab7a5ab58186f9aa98fe7a1466aa", "8b9fa08f07e90fbd49d8eb8fd9869ffdc15b29ce"],
+    "tested_commit": "c175d9df6bad36867df637a9e77afca2df1442b6",
+    "full": { "checks": 23302, "suites_passed": 18, "suites_total": 18, "seconds": 200.59, "provenance_status": "verified", "dirty": false },
+    "apk": "one benchmark APK built from tested_commit, reused on both devices with SHA-256 verified identity; provenance verified on every run; 0 GL/shader error lines in run logs",
+    "a7": {
+      "device": "Samsung Galaxy Tab A7 (SM-T500), Android 12, Adreno (TM) 610",
+      "gameplay": {
+        "town": {
+          "map": { "p50_ms": 18.231, "mean_ms": 18.856, "p95_ms": 23.093, "draws": 291.6, "prims": 123712, "vp": "1280x768", "hlod": "55 m", "car_distance_world": 7250.2, "train_distance_world": 1107.7 },
+          "overview": { "p50_ms": 30.39, "mean_ms": 30.843, "p95_ms": 38.375, "draws": 433.7, "prims": 238576, "vp": "1280x768", "hlod": "55 m", "car_distance_world": 7282.1, "train_distance_world": 1124.9 },
+          "near": { "p50_ms": 26.441, "mean_ms": 26.367, "p95_ms": 31.186, "draws": 307.6, "prims": 180667, "vp": "1024x614", "hlod": "55 m", "car_distance_world": 7284.4, "train_distance_world": 1130.5 },
+          "cab": { "p50_ms": 30.589, "mean_ms": 31.126, "p95_ms": 38.779, "draws": 291.0, "prims": 195362, "vp": "1600x960", "hlod": "55 m", "car_distance_world": 7293.4, "train_distance_world": 1130.5 },
+          "driver": { "p50_ms": 24.283, "mean_ms": 24.994, "p95_ms": 30.674, "draws": 263.5, "prims": 155929, "vp": "1280x768", "hlod": "55 m", "car_distance_world": 7292.6, "train_distance_world": 1126.8 }
+        },
+        "village": {
+          "map": { "p50_ms": 16.664, "mean_ms": 16.915, "p95_ms": 17.731, "draws": 235.0, "prims": 76537, "vp": "1280x768", "hlod": "55 m", "car_distance_world": 4976.1, "train_distance_world": 727.0 },
+          "overview": { "p50_ms": 30.662, "mean_ms": 30.499, "p95_ms": 35.771, "draws": 399.1, "prims": 227230, "vp": "1280x768", "hlod": "55 m", "car_distance_world": 5077.2, "train_distance_world": 727.0 },
+          "near": { "p50_ms": 26.924, "mean_ms": 26.169, "p95_ms": 30.801, "draws": 260.3, "prims": 187437, "vp": "1024x614", "hlod": "55 m", "car_distance_world": 5076.1, "train_distance_world": 727.0 },
+          "cab": { "p50_ms": 33.661, "mean_ms": 33.898, "p95_ms": 49.634, "draws": 315.2, "prims": 234624, "vp": "1600x960", "hlod": "55 m", "car_distance_world": 4998.9, "train_distance_world": 727.0 },
+          "driver": { "p50_ms": 24.744, "mean_ms": 25.208, "p95_ms": 31.197, "draws": 320.5, "prims": 176478, "vp": "1280x768", "hlod": "55 m", "car_distance_world": 4992.2, "train_distance_world": 727.0 }
+        }
+      },
+      "prepare_town": {
+        "first_build_ms": 3215.1, "cold_build_ms": 2400.1,
+        "warm_rebuilds_ms": [1082.4, 1099.0, 1111.9, 1105.8],
+        "sliced_longest_slice_ms": [47.5, 45.6, 45.7],
+        "sliced_worst_frame_ms": [204.9, 60.4, 58.7],
+        "sliced_wall_ms": [2411.9, 2061.1, 2015.4],
+        "sliced_frames": [68, 66, 67],
+        "note": "town overview noise question settled: integrated overview P95 38.375 ms stays <= 40 ms"
+      }
+    },
+    "moto_g73": {
+      "device": "Moto G73 5G, PowerVR BXM-8-256",
+      "gameplay_town": {
+        "map": { "p50_ms": 16.669, "mean_ms": 17.215, "p95_ms": 21.467, "draws": 290.3, "prims": 125376, "vp": "2000x900", "hlod": "55 m", "car_distance_world": 7282.4, "train_distance_world": 1115.6 },
+        "overview": { "p50_ms": 17.374, "mean_ms": 17.745, "p95_ms": 23.027, "draws": 432.9, "prims": 238427, "vp": "2400x1080", "hlod": "55 m", "car_distance_world": 7294.6, "train_distance_world": 1118.2 },
+        "near": { "p50_ms": 17.411, "mean_ms": 17.701, "p95_ms": 23.218, "draws": 329.8, "prims": 187956, "vp": "2000x900", "hlod": "55 m", "car_distance_world": 7284.9, "train_distance_world": 1112.0 },
+        "cab": { "p50_ms": 27.495, "mean_ms": 30.699, "p95_ms": 33.312, "draws": 318.5, "prims": 204097, "vp": "2400x1080", "hlod": "55 m", "car_distance_world": 6583.3, "train_distance_world": 679.7 },
+        "driver": { "p50_ms": 22.273, "mean_ms": 23.019, "p95_ms": 29.932, "draws": 285.4, "prims": 169426, "vp": "2000x900", "hlod": "55 m", "car_distance_world": 7128.1, "train_distance_world": 1019.0 }
+      },
+      "gameplay_village": "not measured: wireless connection dropped during the run (logcat failure) and the phone then refused new connections; no village numbers claimed"
+    }
   }
 }

@@ -92,3 +92,38 @@ PC renders matching A7 settings (`model_lod_enabled = true`, `use_painted_shadow
 `town_overview_summer.png`, `town_cab_summer.png`, `village_overview_summer.png`, `village_cab_summer.png`, `village_cab_winter.png`, `village_cab_spring.png`, `village_cab_autumn.png`, `waterside_overview_summer.png`, `waterside_cab_summer.png`.
 
 Note: in `*_cab_*.png`, the left image (`BEFORE`) is `1600×960` and the right image (`AFTER`) is `1280×768` (reflecting the actual viewport change).
+
+## Integrated verification (`integration/a7-3d-perf`, 2026-12-30)
+
+Both approved branches merged on `a559783a` (merge commits `9eec3b57` + `8b9fa08f`, documentation commit `c175d9df`): lossless A2/A2b smoothness plus the sliced first-entry build. One benchmark APK built from `c175d9df`, reused on both devices (`-ReuseInstalled`, SHA-256 verified); provenance `verified` on every run, benchmark package kept installed, 0 GL/shader error lines in the run logs, all car and train distances > 0. `Full` on `c175d9df`: 23,302 checks, 18/18 suites PASS, provenance `verified`.
+
+**Galaxy Tab A7** (`gameplay`, HLOD `55 m`; target whole-frame P95 ≤ 40 ms):
+
+| World / view | Viewport | P95 | Mean | Draws | Prims | Travel (car / train) |
+|---|---|---:|---:|---:|---:|---:|
+| `town map` | `1280×768` | **23.09 ms** ✅ | 18.86 | 291.6 | 123,712 | 7,250.2 / 1,107.7 |
+| `town overview` | `1280×768` | **38.38 ms** ✅ | 30.84 | 433.7 | 238,576 | 7,282.1 / 1,124.9 |
+| `town near` | `1024×614` | **31.19 ms** ✅ | 26.37 | 307.6 | 180,667 | 7,284.4 / 1,130.5 |
+| `town cab` | `1600×960` | **38.78 ms** ✅ | 31.13 | 291.0 | 195,362 | 7,293.4 / 1,130.5 |
+| `town driver` | `1280×768` | **30.67 ms** ✅ | 24.99 | 263.5 | 155,929 | 7,292.6 / 1,126.8 |
+| `village map` | `1280×768` | **17.73 ms** ✅ | 16.92 | 235.0 | 76,537 | 4,976.1 / 727.0 |
+| `village overview` | `1280×768` | **35.77 ms** ✅ | 30.50 | 399.1 | 227,230 | 5,077.2 / 727.0 |
+| `village near` | `1024×614` | **30.80 ms** ✅ | 26.17 | 260.3 | 187,437 | 5,076.1 / 727.0 |
+| `village cab` | `1600×960` | 49.63 ms | 33.90 | 315.2 | 234,624 | 4,998.9 / 727.0 |
+| `village driver` | `1280×768` | **31.20 ms** ✅ | 25.21 | 320.5 | 176,478 | 4,992.2 / 727.0 |
+
+The integrated `town overview` P95 (38.38 ms) settles the single-run 43.9 ms outlier of the entry-build branch as noise: with both changes merged, the overview stays ≤ 40 ms, as does the town cab. The lossless `village cab` stays over the limit (49.63 ms, as before); the A3 look-tradeoff experiment remains the separate optional lever.
+
+**Galaxy Tab A7** (`town`, `prepare`): first build **3,215.1 ms** (baseline 4,755.6 ms, −32 %; entry-build branch alone 3,273.7/3,261.2 ms), rebuild without region cache 2,400.1 ms, warm rebuilds 1,082.4 / 1,099.0 / 1,111.9 / 1,105.8 ms. Sliced builds: longest slice **47.5 / 45.6 / 45.7 ms** (baseline 552–561 ms), worst frame 204.9 / 60.4 / 58.7 ms, wall time 2,411.9 / 2,061.1 / 2,015.4 ms over 68 / 66 / 67 frames. Both the ≤ 40 ms overview gains and the −31 % / −92 % entry-build gains hold in the merged tree.
+
+**Moto G73 5G, PowerVR BXM-8-256** (`town`, `gameplay`, HLOD `55 m`; target P95 ≤ 33.3 ms): the mip-free L8 spatial shadow atlas, lean meshes, super-batches and merged entry build render cleanly with 0 GL/shader error lines.
+
+| View | Viewport | P95 | Mean | Draws | Prims | Travel (car / train) |
+|---|---|---:|---:|---:|---:|---:|
+| `map` | `2000×900` | **21.47 ms** ✅ | 17.22 | 290.3 | 125,376 | 7,282.4 / 1,115.6 |
+| `overview` | `2400×1080` | **23.03 ms** ✅ | 17.75 | 432.9 | 238,427 | 7,294.6 / 1,118.2 |
+| `near` | `2000×900` | **23.22 ms** ✅ | 17.70 | 329.8 | 187,956 | 7,284.9 / 1,112.0 |
+| `cab` | `2400×1080` | 33.312 ms | 30.70 | 318.5 | 204,097 | 6,583.3 / 679.7 |
+| `driver` | `2000×900` | **29.93 ms** ✅ | 23.02 | 285.4 | 169,426 | 7,128.1 / 1,019.0 |
+
+The `cab` P95 is 33.312 ms against the 33.3 ms target (over by 0.012 ms, i.e. at the limit within noise; mean 30.70 ms). `village` gameplay on the Moto G73 is **not measured** in this verification: the wireless connection dropped during the run and the phone then refused new connections, so no village numbers are claimed; the town run on the same APK verifies the PowerVR path.
