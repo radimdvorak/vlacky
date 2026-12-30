@@ -1447,6 +1447,9 @@ func _generated_world() -> void:
 	var fine := Main.WorldGenerator.generate(1729, {"forest": WorldPlan.FOREST_FROM})
 	_check(woods == Main.WorldGenerator.generate(1729, woods_options) and woods.landscape != fine.landscape, "The forest frequency of the finished worlds gives another forest, the same one every time")
 	_check(_interior_share(woods.landscape) > 0.5 and _interior_share(woods.landscape) > _interior_share(fine.landscape) + 0.08, "The forest frequency of the finished worlds gathers the trees into coherent woods (%.2f against %.2f)" % [_interior_share(woods.landscape), _interior_share(fine.landscape)])
+	var grown: int = woods.landscape.values().count("forest")
+	var former: int = Main.WorldGenerator.generate(1729, {"forest": 0.28}).landscape.values().count("forest")
+	_check(grown > former * 1.15 and grown < sample.landscape.values().count("forest"), "The woods of the finished worlds are clearly larger than before (%d against %d cells) and still smaller than in the plain country" % [grown, former])
 	var clear := true
 	for cell in sample.landscape:
 		if ((Vector2(cell) + Vector2.ONE * 0.5) * Main.Landscape.CELL).length() < 550: clear = false
