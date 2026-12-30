@@ -60,7 +60,7 @@ V nabídce ☰ → Pro rodiče → Hlášení chyb může dospělý povolit nebo
 
 Godot 4.7 (Standard): otevři `project.godot` a spusť F5. Pravidla práce a ověřování jsou v [AGENTS.md](AGENTS.md).
 
-**Linux a WSL2:** samostatný klon v `~/git/vlacky`, nativní ověřený Godot 4.7.2 a kontrola prostředí `python tools/vlacky.py doctor`: [docs/dev/linux-wsl.md](docs/dev/linux-wsl.md).
+**Linux a WSL2:** samostatný klon v `~/git/vlacky`, nativní ověřený Godot 4.7.2 a kontrola prostředí `python3 tools/vlacky.py doctor`: [docs/dev/linux-wsl.md](docs/dev/linux-wsl.md).
 
 ### Diagnostika pádů
 
@@ -266,7 +266,7 @@ In the **☰ → Pro rodiče → Hlášení chyb** (For parents → Error report
 
 Godot 4.7 (Standard): open `project.godot` and press F5. The rules for work and verification are in [AGENTS.md](AGENTS.md).
 
-**Linux and WSL2:** an independent clone in `~/git/vlacky`, a verified native Godot 4.7.2 install, and the `python tools/vlacky.py doctor` environment check: [docs/dev/linux-wsl.md](docs/dev/linux-wsl.md).
+**Linux and WSL2:** an independent clone in `~/git/vlacky`, a verified native Godot 4.7.2 install, and the `python3 tools/vlacky.py doctor` environment check: [docs/dev/linux-wsl.md](docs/dev/linux-wsl.md).
 
 #### Crash diagnostics
 

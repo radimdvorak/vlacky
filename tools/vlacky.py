@@ -170,6 +170,14 @@ def resolve_godot(
     return "", ""
 
 
+def _is_windows_drive_mount(path) -> bool:
+    """True for a WSL Windows-drive path (/mnt/<letter>/...), wherever the
+    mnt/<letter> components appear in the resolved target. Native Linux
+    volumes such as /mnt/data do not match."""
+    normalized = str(path).replace("\\", "/")
+    return re.search(r"/mnt/[A-Za-z](/|$)", normalized) is not None
+
+
 def _godot_native_check(
     godot_path: str, source: str, platform_name: str
 ) -> Check:
@@ -178,47 +186,62 @@ def _godot_native_check(
     is_windows = platform_name == "win32"
     failures: List[str] = []
     warnings: List[str] = []
+    path = Path(godot_path).expanduser()
+    try:
+        resolved = path.resolve()
+    except (OSError, RuntimeError):
+        resolved = path
     lowered = godot_path.lower()
-    if is_linux and lowered.endswith((".exe", ".bat", ".cmd", ".com")):
+    resolved_lowered = resolved.name.lower()
+    if is_linux and (
+        lowered.endswith((".exe", ".bat", ".cmd", ".com"))
+        or resolved_lowered.endswith((".exe", ".bat", ".cmd", ".com"))
+    ):
         failures.append(
             "Windows executable %r cannot run natively on Linux; download the "
             "Linux build (see docs/dev/linux-wsl.md) and point GODOT_CONSOLE at it"
             % godot_path
         )
-    if is_linux and godot_path.replace("\\", "/").startswith("/mnt/"):
+    if is_linux and (_is_windows_drive_mount(path) or _is_windows_drive_mount(resolved)):
         failures.append(
-            "%r is on a Windows-mounted drive (/mnt/...); use a native Linux "
-            "Godot inside the Linux filesystem (see docs/dev/linux-wsl.md)"
-            % godot_path
+            "%r resolves under a Windows drive mount (/mnt/<letter>/...); use "
+            "a native Linux Godot inside the Linux filesystem "
+            "(see docs/dev/linux-wsl.md)" % godot_path
         )
-    path = Path(godot_path)
-    if not path.is_file():
+    if not resolved.is_file():
         failures.append(
             "Godot executable not found: %s (via %s); pass --godot <path> or set "
             "GODOT_CONSOLE to the native %s build"
             % (godot_path, source, EXPECTED_GODOT_VERSION_STR)
         )
     else:
-        magic = _read_magic(path)
-        if is_linux and magic[:2] == b"MZ":
-            failures.append(
-                "%r is a Windows PE binary, not a native Linux build; download "
-                "the Linux archive (see docs/dev/linux-wsl.md)" % godot_path
-            )
+        magic = _read_magic(resolved)
+        if is_linux:
+            if magic[:4] == b"\x7fELF":
+                pass  # Native ELF confirmed (required on Linux).
+            elif magic[:2] == b"MZ":
+                failures.append(
+                    "%r is a Windows PE binary, not a native Linux build; download "
+                    "the Linux archive (see docs/dev/linux-wsl.md)" % godot_path
+                )
+            else:
+                failures.append(
+                    "%r is not a native Linux ELF binary; download the Linux "
+                    "build (see docs/dev/linux-wsl.md) and point GODOT_CONSOLE "
+                    "at it" % godot_path
+                )
         elif is_windows and magic[:4] == b"\x7fELF":
             failures.append(
                 "%r is a Linux ELF binary, not a native Windows build; use the "
                 "Windows Godot build" % godot_path
             )
-        elif magic[:4] == b"\x7fELF" and is_linux:
-            pass  # Native ELF confirmed.
         elif magic[:2] == b"MZ" and is_windows:
             pass  # Native PE confirmed.
         elif magic:
             warnings.append("could not confirm the native binary format of %r" % godot_path)
-        if is_linux and not os.access(path, os.X_OK):
+        if is_linux and not os.access(resolved, os.X_OK):
             failures.append("%r is not executable; run: chmod +x %r" % (godot_path, godot_path))
-    if is_windows and not failures and "console" not in path.name.lower():
+    if is_windows and not failures and "console" not in resolved.name.lower():
         warnings.append(
             "prefer the *_console.exe build for headless and test runs "
             "(the editor exe can detach from the terminal)"
@@ -307,7 +330,7 @@ def _git_checks(
     )
 
     code, out, err = run_cmd(
-        [git_path, "-C", str(root), "status", "--porcelain"],
+        [git_path, "--no-optional-locks", "-C", str(root), "status", "--porcelain"],
         COMMAND_TIMEOUT_SECONDS,
     )
     if code != 0:
@@ -323,8 +346,8 @@ def _git_checks(
                 "worktree",
                 STATUS_WARN,
                 "dirty worktree: %d changed/untracked entr%s; doctor is "
-                "read-only, so checks continue, but test provenance will "
-                "be unverified"
+                "read-only, so checks continue (the test runner records "
+                "the dirty state and a diff hash in its provenance)"
                 % (len(entries), "y" if len(entries) == 1 else "ies"),
             )
         )
@@ -427,6 +450,23 @@ def _display_check(environ: Mapping[str, str], platform_name: str) -> Check:
     return Check("display", STATUS_WARN, "display is not checked on this platform")
 
 
+def _template_marker_status(marker: Path) -> Tuple[str, str]:
+    """Presence of one export-template marker without raising on fs errors.
+
+    Returns ("present", ""), ("missing", "") or ("error", message). A
+    marker removed between checks is "missing"; any other filesystem
+    error is reported so the optional export check degrades to WARN
+    instead of aborting the whole doctor run.
+    """
+    try:
+        present = marker.stat().st_size > 0
+    except FileNotFoundError:
+        return "missing", ""
+    except OSError as exc:
+        return "error", str(exc)
+    return ("present", "") if present else ("missing", "")
+
+
 def _export_check(
     root: Path, environ: Mapping[str, str], platform_name: str
 ) -> Check:
@@ -444,7 +484,13 @@ def _export_check(
         else:
             templates = Path(appdata) / "Godot" / "export_templates" / version_dir
             marker = templates / "windows_release_x86_64.exe"
-            if not (marker.is_file() and marker.stat().st_size > 0):
+            status, detail = _template_marker_status(marker)
+            if status == "error":
+                warnings.append(
+                    "cannot check export templates in %s (%s); required "
+                    "only for exports" % (templates, detail)
+                )
+            elif status != "present":
                 warnings.append(
                     "export templates not found in %s; required only for "
                     "exports, run tools/export-templates.ps1 once" % templates
@@ -455,7 +501,13 @@ def _export_check(
         )
         templates = Path(xdg_data) / "godot" / "export_templates" / version_dir
         marker = templates / "linux_release.x86_64"
-        if not (marker.is_file() and marker.stat().st_size > 0):
+        status, detail = _template_marker_status(marker)
+        if status == "error":
+            warnings.append(
+                "cannot check export templates in %s (%s); required "
+                "only for exports" % (templates, detail)
+            )
+        elif status != "present":
             warnings.append(
                 "export templates not found in %s; required only for "
                 "exports, install the verified archive as described in "
@@ -537,6 +589,10 @@ def run_doctor(
             )
         )
     else:
+        # Inspect and execute exactly one file: absolutize first, so a
+        # relative value such as "godot" can never be read from one place
+        # (./godot) and run from another (PATH lookup).
+        godot_path = str(Path(godot_path).expanduser().resolve())
         result.godot_path = godot_path
         result.godot_source = source
         godot_check = _godot_native_check(godot_path, source, platform_name)

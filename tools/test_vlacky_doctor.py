@@ -14,10 +14,12 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -267,6 +269,7 @@ class GitFailureTests(DoctorFixture):
         check = by_name(result, "worktree")
         self.assertEqual(check.status, "WARN")
         self.assertIn("2 changed/untracked", check.detail)
+        self.assertNotIn("unverified", check.detail)
         self.assertEqual(vlacky.exit_code(result), 0)
         self.assertEqual(vlacky.exit_code(result, strict=True), 1)
         code, text = self.main_doctor("--strict", runner=FakeRunner(
@@ -465,6 +468,12 @@ class SafetyTests(DoctorFixture):
                     path.read_bytes()).hexdigest()
         return snapshot
 
+    def test_status_uses_no_optional_locks(self):
+        _result, runner = self.doctor()
+        status_calls = [call for call in runner.calls if "status" in call]
+        self.assertEqual(len(status_calls), 1)
+        self.assertEqual(status_calls[0][1], "--no-optional-locks")
+
     def test_doctor_runs_no_mutating_commands_and_writes_nothing(self):
         before = self._snapshot()
         runner = FakeRunner()
@@ -489,6 +498,132 @@ class SafetyTests(DoctorFixture):
                 [sys.executable, script] + argv,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
             self.assertEqual(bad.returncode, 2, argv)
+
+
+class DriveMountHelperTests(unittest.TestCase):
+    def test_windows_drive_mounts(self):
+        for path in ("/mnt/c/Godot/godot", "/mnt/d", "C:\\mnt\\c\\godot",
+                     "/home/user/mnt/c/godot"):
+            self.assertTrue(vlacky._is_windows_drive_mount(path), path)
+
+    def test_native_mnt_volumes_and_other_paths(self):
+        for path in ("/mnt/data/godot", "/mnt/cc/godot", "/mnt2/c/godot",
+                     "/home/user/godot", "/opt/godot-4.7.2/godot"):
+            self.assertFalse(vlacky._is_windows_drive_mount(path), path)
+
+
+class LinuxNativeFormatTests(DoctorFixture):
+    def test_unknown_format_rejected_on_linux(self):
+        script = make_godot(
+            self.base, "godot-launcher",
+            b"#!/bin/sh\nexec godot-real \"$@\"\n")
+        result, _runner = self.doctor(platform="linux", godot_override=str(script))
+        check = by_name(result, "godot")
+        self.assertEqual(check.status, "FAIL")
+        self.assertIn("ELF", check.detail)
+        self.assertFalse(has_check(result, "godot-version"))
+
+    def test_native_mnt_volume_allowed_on_linux(self):
+        data_dir = self.base / "mnt" / "data"
+        data_dir.mkdir(parents=True)
+        exe = make_godot(data_dir, "godot", ELF_MAGIC)
+        result, _runner = self.doctor(platform="linux", godot_override=str(exe))
+        check = by_name(result, "godot")
+        self.assertNotEqual(check.status, "FAIL")
+        self.assertNotIn("Windows drive mount", check.detail)
+
+    def test_relative_override_inspects_and_runs_same_file(self):
+        dir_a = self.base / "cwd-godot"
+        dir_b = self.base / "path-godot"
+        dir_a.mkdir()
+        dir_b.mkdir()
+        local = make_godot(dir_a, "godot", ELF_MAGIC)
+        foreign = make_godot(dir_b, "godot", PE_MAGIC)
+        old_cwd = os.getcwd()
+        os.chdir(dir_a)
+        self.addCleanup(os.chdir, old_cwd)
+        result, runner = self.doctor(
+            platform="linux",
+            godot_override="godot",
+            which_map={"godot": str(foreign)},
+        )
+        self.assertEqual(result.godot_path, str(local.resolve()))
+        self.assertEqual(by_name(result, "godot").status, "PASS")
+        probes = [call for call in runner.calls
+                  if "--version" in call and not Path(call[0]).name.startswith("git")]
+        self.assertEqual(len(probes), 1)
+        self.assertEqual(probes[0][0], result.godot_path)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX symlinks")
+    def test_symlink_into_windows_drive_mount_rejected(self):
+        target_dir = self.base / "mnt" / "c" / "Godot"
+        target_dir.mkdir(parents=True)
+        target = make_godot(target_dir, "godot", ELF_MAGIC)
+        link = self.base / "godot-link"
+        link.symlink_to(target)
+        result, _runner = self.doctor(platform="linux", godot_override=str(link))
+        check = by_name(result, "godot")
+        self.assertEqual(check.status, "FAIL")
+        self.assertIn("/mnt/<letter>", check.detail)
+
+    def test_export_marker_error_warns_instead_of_aborting(self):
+        real_stat = Path.stat
+
+        def flaky(self, *args, **kwargs):
+            if self.name == "windows_release_x86_64.exe":
+                raise PermissionError("denied by fixture")
+            return real_stat(self, *args, **kwargs)
+
+        with unittest.mock.patch.object(Path, "stat", flaky):
+            result, _runner = self.doctor()
+        check = by_name(result, "export")
+        self.assertEqual(check.status, "WARN")
+        self.assertIn("cannot check export templates", check.detail)
+        self.assertIn("denied by fixture", check.detail)
+        self.assertEqual(by_name(result, "godot-version").status, "PASS")
+
+
+@unittest.skipUnless(shutil.which("git"), "git is not installed")
+class RealGitIndexTests(DoctorFixture):
+    def test_status_does_not_refresh_stale_index(self):
+        git = shutil.which("git")
+        repo = self.base / "realrepo"
+        repo.mkdir()
+
+        def git_run(*args):
+            subprocess.run([git, "-C", str(repo)] + list(args), check=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+        git_run("init", "-q")
+        git_run("config", "user.email", "test@example.invalid")
+        git_run("config", "user.name", "Test")
+        (repo / "a.txt").write_text("hello\n", encoding="utf-8")
+        make_project(repo)
+        git_run("add", ".")
+        git_run("commit", "-q", "-m", "init")
+        index = repo / ".git" / "index"
+        before = index.read_bytes()
+        touched = repo / "a.txt"
+        stat = touched.stat()
+        os.utime(touched, (stat.st_atime, stat.st_mtime + 5))
+        result = vlacky.run_doctor(
+            repo,
+            godot_override=str(self.godot),
+            environ={"PATH": os.environ.get("PATH", ""),
+                     "APPDATA": str(self.appdata)},
+            platform_name="win32",
+            which=FakeWhich({"git": git}),
+            run_cmd=vlacky.default_run_command,
+            user_reader=lambda: "",
+            version_info=(3, 12, 0),
+        )
+        self.assertEqual(by_name(result, "worktree").status, "PASS")
+        self.assertEqual(index.read_bytes(), before)
+        # Sensitivity proof: plain status refreshes the same fixture.
+        subprocess.run([git, "-C", str(repo), "status", "--porcelain"],
+                       check=True, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE)
+        self.assertNotEqual(index.read_bytes(), before)
 
 
 if __name__ == "__main__":
