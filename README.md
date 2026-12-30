@@ -60,6 +60,8 @@ V nabídce ☰ → Pro rodiče → Hlášení chyb může dospělý povolit nebo
 
 Godot 4.7 (Standard): otevři `project.godot` a spusť F5. Pravidla práce a ověřování jsou v [AGENTS.md](AGENTS.md).
 
+**Linux a WSL2:** samostatný klon v `~/git/vlacky`, nativní ověřený Godot 4.7.2 a kontrola prostředí `python tools/vlacky.py doctor`: [docs/dev/linux-wsl.md](docs/dev/linux-wsl.md).
+
 ### Diagnostika pádů
 
 Android i Windows export automaticky připraví Sentry SDK 2.5.0 s ověřeným SHA-256 do dočasného pracovního adresáře. Projektovou DSN lze předat přes `-SentryDsn` nebo `SENTRY_DSN`; pro vývoj v editoru připraví SDK `tools/sentry-sdk.ps1 -Destination . -Dsn '<HTTPS DSN>'`. Stažené binární soubory v `addons/sentry/` se necommitují. [Nastavení Sentry a zkouška pádu na telefonu](work/crash-reporting.md).
@@ -263,6 +265,8 @@ In the **☰ → Pro rodiče → Hlášení chyb** (For parents → Error report
 ### Development
 
 Godot 4.7 (Standard): open `project.godot` and press F5. The rules for work and verification are in [AGENTS.md](AGENTS.md).
+
+**Linux and WSL2:** an independent clone in `~/git/vlacky`, a verified native Godot 4.7.2 install, and the `python tools/vlacky.py doctor` environment check: [docs/dev/linux-wsl.md](docs/dev/linux-wsl.md).
 
 #### Crash diagnostics
 

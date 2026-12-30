@@ -1,0 +1,684 @@
+#!/usr/bin/env python3
+"""Vlacky developer tools (Python 3 standard library only).
+
+Stage A provides one read-only subcommand:
+
+    python tools/vlacky.py doctor [--root PATH] [--godot PATH] [--json] [--strict]
+
+It checks the local environment for developing and testing Vlacky on
+Windows and on native Linux / WSL2: Python, Git and the checkout, the
+project files, and a native Godot build matching the CI pin. Display and
+export-template checks are optional warnings, never hard failures (unless
+--strict is given), because headless tests need neither.
+
+Doctor never mutates anything: it runs no `git fetch`, no Godot --import
+and writes no files. Exit codes: 0 = no FAIL check (WARN allowed unless
+--strict), 1 = a FAIL check (or a WARN with --strict), 2 = usage error.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, List, Mapping, Optional, Sequence, Tuple
+
+sys.dont_write_bytecode = True
+
+# Keep in sync with GODOT_VERSION in .github/workflows/tests.yml and
+# .github/workflows/build.yml; the matching SHA-512 pins live there too.
+EXPECTED_GODOT_VERSION: Tuple[int, int, int] = (4, 7, 2)
+EXPECTED_GODOT_VERSION_STR = "4.7.2"
+MIN_PYTHON: Tuple[int, int] = (3, 9)
+COMMAND_TIMEOUT_SECONDS = 15
+
+STATUS_PASS = "PASS"
+STATUS_WARN = "WARN"
+STATUS_FAIL = "FAIL"
+
+# (exit code, stdout, stderr); exit code None means timeout or spawn error.
+RunResult = Tuple[Optional[int], str, str]
+RunCommand = Callable[[Sequence[str], float], RunResult]
+WhichCommand = Callable[[str], Optional[str]]
+
+_VERSION_LINE_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)\.stable\b")
+_FEATURES_RE = re.compile(r"config/features\s*=\s*PackedStringArray\(([^)]*)\)")
+_FEATURE_TOKEN_RE = re.compile(r'"(\d+\.\d+)"')
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    status: str
+    detail: str
+
+
+@dataclass
+class DoctorResult:
+    root: Path
+    platform_name: str
+    python_version: str
+    godot_path: Optional[str]
+    godot_source: Optional[str]
+    checks: List[Check] = field(default_factory=list)
+
+    @property
+    def failed(self) -> List[Check]:
+        return [c for c in self.checks if c.status == STATUS_FAIL]
+
+    @property
+    def warnings(self) -> List[Check]:
+        return [c for c in self.checks if c.status == STATUS_WARN]
+
+
+def _decode(data: bytes) -> str:
+    return data.decode("utf-8", errors="replace")
+
+
+def default_run_command(argv: Sequence[str], timeout: float) -> RunResult:
+    try:
+        proc = subprocess.run(
+            list(argv),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return None, "", "timed out after %gs" % timeout
+    except OSError as exc:
+        return None, "", str(exc)
+    return proc.returncode, _decode(proc.stdout), _decode(proc.stderr)
+
+
+def make_which(environ: Mapping[str, str]) -> WhichCommand:
+    path_value = environ.get("PATH") or None
+
+    def _which(cmd: str) -> Optional[str]:
+        return shutil.which(cmd, path=path_value)
+
+    return _which
+
+
+def _registry_user_godot_console() -> str:
+    """User-scope GODOT_CONSOLE on Windows (mirrors tests/run.ps1)."""
+    if sys.platform != "win32":
+        return ""
+    try:
+        import winreg
+    except ImportError:
+        return ""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+            value, _kind = winreg.QueryValueEx(key, "GODOT_CONSOLE")
+        return str(value or "")
+    except OSError:
+        return ""
+
+
+def _first_line(text: str) -> str:
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped
+    return ""
+
+
+def _parse_godot_version(text: str) -> Tuple[Optional[Tuple[int, int, int]], str]:
+    """First non-empty line and its x.y.z triple when it is a stable build."""
+    line = _first_line(text)
+    match = _VERSION_LINE_RE.match(line)
+    if not match:
+        return None, line
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3))), line
+
+
+def _read_magic(path: Path) -> bytes:
+    try:
+        with open(path, "rb") as handle:
+            return handle.read(4)
+    except OSError:
+        return b""
+
+
+def resolve_godot(
+    override: Optional[str],
+    environ: Mapping[str, str],
+    platform_name: str,
+    which: WhichCommand,
+    user_reader: Callable[[], str],
+) -> Tuple[str, str]:
+    """Mirror the engine resolution of tests/run.ps1 and AGENTS.md."""
+    if override:
+        return override, "--godot"
+    env_value = (environ.get("GODOT_CONSOLE") or "").strip()
+    if env_value:
+        return env_value, "GODOT_CONSOLE"
+    if platform_name == "win32":
+        user_value = (user_reader() or "").strip()
+        if user_value:
+            return user_value, "user GODOT_CONSOLE (Windows)"
+    for cmd in ("godot", "godot4"):
+        found = which(cmd)
+        if found:
+            return found, "PATH"
+    return "", ""
+
+
+def _godot_native_check(
+    godot_path: str, source: str, platform_name: str
+) -> Check:
+    """Path/native-binary check for the resolved Godot executable."""
+    is_linux = platform_name.startswith("linux")
+    is_windows = platform_name == "win32"
+    failures: List[str] = []
+    warnings: List[str] = []
+    lowered = godot_path.lower()
+    if is_linux and lowered.endswith((".exe", ".bat", ".cmd", ".com")):
+        failures.append(
+            "Windows executable %r cannot run natively on Linux; download the "
+            "Linux build (see docs/dev/linux-wsl.md) and point GODOT_CONSOLE at it"
+            % godot_path
+        )
+    if is_linux and godot_path.replace("\\", "/").startswith("/mnt/"):
+        failures.append(
+            "%r is on a Windows-mounted drive (/mnt/...); use a native Linux "
+            "Godot inside the Linux filesystem (see docs/dev/linux-wsl.md)"
+            % godot_path
+        )
+    path = Path(godot_path)
+    if not path.is_file():
+        failures.append(
+            "Godot executable not found: %s (via %s); pass --godot <path> or set "
+            "GODOT_CONSOLE to the native %s build"
+            % (godot_path, source, EXPECTED_GODOT_VERSION_STR)
+        )
+    else:
+        magic = _read_magic(path)
+        if is_linux and magic[:2] == b"MZ":
+            failures.append(
+                "%r is a Windows PE binary, not a native Linux build; download "
+                "the Linux archive (see docs/dev/linux-wsl.md)" % godot_path
+            )
+        elif is_windows and magic[:4] == b"\x7fELF":
+            failures.append(
+                "%r is a Linux ELF binary, not a native Windows build; use the "
+                "Windows Godot build" % godot_path
+            )
+        elif magic[:4] == b"\x7fELF" and is_linux:
+            pass  # Native ELF confirmed.
+        elif magic[:2] == b"MZ" and is_windows:
+            pass  # Native PE confirmed.
+        elif magic:
+            warnings.append("could not confirm the native binary format of %r" % godot_path)
+        if is_linux and not os.access(path, os.X_OK):
+            failures.append("%r is not executable; run: chmod +x %r" % (godot_path, godot_path))
+    if is_windows and not failures and "console" not in path.name.lower():
+        warnings.append(
+            "prefer the *_console.exe build for headless and test runs "
+            "(the editor exe can detach from the terminal)"
+        )
+    detail_parts = failures or warnings
+    if failures:
+        return Check("godot", STATUS_FAIL, "; ".join(detail_parts))
+    if warnings:
+        return Check("godot", STATUS_WARN, "; ".join(detail_parts))
+    return Check(
+        "godot",
+        STATUS_PASS,
+        "native Godot at %s (via %s)" % (godot_path, source),
+    )
+
+
+def _python_check(version_info: Sequence[int]) -> Check:
+    version = tuple(int(part) for part in version_info[:3])
+    text = ".".join(str(part) for part in version)
+    if version[:2] >= MIN_PYTHON:
+        return Check("python", STATUS_PASS, "Python %s" % text)
+    return Check(
+        "python",
+        STATUS_FAIL,
+        "Python %s is too old; doctor needs Python >= %d.%d "
+        "(install a current python3 and re-run)"
+        % (text, MIN_PYTHON[0], MIN_PYTHON[1]),
+    )
+
+
+def _git_checks(
+    root: Path, which: WhichCommand, run_cmd: RunCommand
+) -> Tuple[List[Check], bool]:
+    """Git binary, repository and worktree checks. Returns (checks, repo_ok)."""
+    git_path = which("git")
+    if not git_path:
+        return [
+            Check(
+                "git",
+                STATUS_FAIL,
+                "git not found in PATH; install Git (https://git-scm.com) "
+                "and re-run doctor",
+            )
+        ], False
+    code, out, err = run_cmd([git_path, "--version"], COMMAND_TIMEOUT_SECONDS)
+    if code != 0:
+        detail = _first_line(err) or ("exit %s" % code)
+        return [
+            Check("git", STATUS_FAIL, "git --version failed: %s" % detail)
+        ], False
+    checks = [Check("git", STATUS_PASS, _first_line(out) or "git available")]
+
+    code, out, err = run_cmd(
+        [git_path, "-C", str(root), "rev-parse", "--show-toplevel"],
+        COMMAND_TIMEOUT_SECONDS,
+    )
+    if code != 0:
+        detail = _first_line(err) or ("exit %s" % code)
+        checks.append(
+            Check(
+                "git-repo",
+                STATUS_FAIL,
+                "%s is not inside a git repository (%s); clone Vlacky or "
+                "pass --root <checkout>" % (root, detail),
+            )
+        )
+        return checks, False
+    toplevel = _first_line(out) or str(root)
+    code, out, err = run_cmd(
+        [git_path, "-C", str(root), "rev-parse", "HEAD"], COMMAND_TIMEOUT_SECONDS
+    )
+    head = _first_line(out)
+    if code != 0 or not re.fullmatch(r"[0-9a-fA-F]{40}", head):
+        detail = _first_line(err) or ("exit %s" % code)
+        checks.append(
+            Check(
+                "git-repo",
+                STATUS_FAIL,
+                "cannot resolve HEAD in %s (%s); the checkout has no commit yet"
+                % (toplevel, detail),
+            )
+        )
+        return checks, False
+    checks.append(
+        Check("git-repo", STATUS_PASS, "HEAD %s at %s" % (head[:12], toplevel))
+    )
+
+    code, out, err = run_cmd(
+        [git_path, "-C", str(root), "status", "--porcelain"],
+        COMMAND_TIMEOUT_SECONDS,
+    )
+    if code != 0:
+        detail = _first_line(err) or ("exit %s" % code)
+        checks.append(
+            Check("worktree", STATUS_FAIL, "git status failed: %s" % detail)
+        )
+        return checks, True
+    entries = [line for line in out.splitlines() if line.strip()]
+    if entries:
+        checks.append(
+            Check(
+                "worktree",
+                STATUS_WARN,
+                "dirty worktree: %d changed/untracked entr%s; doctor is "
+                "read-only, so checks continue, but test provenance will "
+                "be unverified"
+                % (len(entries), "y" if len(entries) == 1 else "ies"),
+            )
+        )
+    else:
+        checks.append(Check("worktree", STATUS_PASS, "clean worktree"))
+    return checks, True
+
+
+def _project_check(root: Path) -> Check:
+    project_file = root / "project.godot"
+    failures: List[str] = []
+    warnings: List[str] = []
+    expected_feature = "%d.%d" % EXPECTED_GODOT_VERSION[:2]
+    if not project_file.is_file():
+        failures.append(
+            "missing project.godot in %s; run doctor inside the Vlacky "
+            "clone or pass --root <checkout>" % root
+        )
+    else:
+        try:
+            text = project_file.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            failures.append("cannot read project.godot: %s" % exc)
+            text = ""
+        match = _FEATURES_RE.search(text)
+        if not match:
+            warnings.append("no config/features line found in project.godot")
+        else:
+            tokens = _FEATURE_TOKEN_RE.findall(match.group(1))
+            if expected_feature not in tokens:
+                warnings.append(
+                    "project.godot features %s do not include %s "
+                    "(expected Godot %s)"
+                    % (", ".join(tokens) or "none", expected_feature,
+                       EXPECTED_GODOT_VERSION_STR)
+                )
+    if not (root / "main.tscn").is_file():
+        failures.append(
+            "missing main.tscn in %s; the checkout is incomplete "
+            "(re-clone or git restore)" % root
+        )
+    if failures:
+        return Check("project", STATUS_FAIL, "; ".join(failures))
+    if warnings:
+        return Check("project", STATUS_WARN, "; ".join(warnings))
+    return Check(
+        "project",
+        STATUS_PASS,
+        "project.godot (features %s) and main.tscn present" % expected_feature,
+    )
+
+
+def _godot_version_check(godot_path: str, run_cmd: RunCommand) -> Check:
+    code, out, err = run_cmd([godot_path, "--version"], COMMAND_TIMEOUT_SECONDS)
+    text = out if _first_line(out) else err
+    version, raw_line = _parse_godot_version(text)
+    if code != 0:
+        detail = _first_line(err) or ("exit %s" % code)
+        return Check(
+            "godot-version",
+            STATUS_FAIL,
+            "Godot --version failed for %s: %s; check that the path is the "
+            "native Godot %s console build" % (godot_path, detail,
+                                              EXPECTED_GODOT_VERSION_STR),
+        )
+    if version is None:
+        return Check(
+            "godot-version",
+            STATUS_FAIL,
+            "cannot parse Godot version from %r (expected %s.stable...); "
+            "use the official stable build"
+            % (raw_line or "empty --version output", EXPECTED_GODOT_VERSION_STR),
+        )
+    if version != EXPECTED_GODOT_VERSION:
+        return Check(
+            "godot-version",
+            STATUS_FAIL,
+            "expected Godot %s (CI pin in .github/workflows/tests.yml and "
+            "build.yml), got %s from %s; install the pinned build and "
+            "update GODOT_CONSOLE"
+            % (EXPECTED_GODOT_VERSION_STR, raw_line, godot_path),
+        )
+    return Check("godot-version", STATUS_PASS, raw_line)
+
+
+def _display_check(environ: Mapping[str, str], platform_name: str) -> Check:
+    if platform_name == "win32":
+        return Check(
+            "display", STATUS_PASS, "Windows desktop session; no display check needed"
+        )
+    if platform_name.startswith("linux"):
+        if environ.get("DISPLAY") or environ.get("WAYLAND_DISPLAY"):
+            return Check("display", STATUS_PASS, "display session detected")
+        return Check(
+            "display",
+            STATUS_WARN,
+            "no DISPLAY or WAYLAND_DISPLAY set: headless tests still run, "
+            "windowed runs need a display or xvfb-run",
+        )
+    return Check("display", STATUS_WARN, "display is not checked on this platform")
+
+
+def _export_check(
+    root: Path, environ: Mapping[str, str], platform_name: str
+) -> Check:
+    """Optional export readiness: presets in the checkout plus templates."""
+    warnings: List[str] = []
+    if not (root / "export_presets.cfg").is_file():
+        warnings.append("export_presets.cfg is missing (exports unavailable)")
+    version_dir = "%s.stable" % EXPECTED_GODOT_VERSION_STR
+    if platform_name == "win32":
+        appdata = environ.get("APPDATA") or ""
+        if not appdata:
+            warnings.append(
+                "APPDATA is not set, so export templates cannot be located"
+            )
+        else:
+            templates = Path(appdata) / "Godot" / "export_templates" / version_dir
+            marker = templates / "windows_release_x86_64.exe"
+            if not (marker.is_file() and marker.stat().st_size > 0):
+                warnings.append(
+                    "export templates not found in %s; required only for "
+                    "exports, run tools/export-templates.ps1 once" % templates
+                )
+    elif platform_name.startswith("linux"):
+        xdg_data = environ.get("XDG_DATA_HOME") or str(
+            Path.home() / ".local" / "share"
+        )
+        templates = Path(xdg_data) / "godot" / "export_templates" / version_dir
+        marker = templates / "linux_release.x86_64"
+        if not (marker.is_file() and marker.stat().st_size > 0):
+            warnings.append(
+                "export templates not found in %s; required only for "
+                "exports, install the verified archive as described in "
+                "docs/dev/linux-wsl.md" % templates
+            )
+    else:
+        warnings.append("export templates are only checked on Windows and Linux")
+    if warnings:
+        return Check("export", STATUS_WARN, "; ".join(warnings))
+    return Check(
+        "export",
+        STATUS_PASS,
+        "export_presets.cfg and Godot %s export templates present"
+        % EXPECTED_GODOT_VERSION_STR,
+    )
+
+
+def _import_cache_check(root: Path) -> Check:
+    imported = root / ".godot" / "imported"
+    try:
+        present = imported.is_dir() and any(imported.iterdir())
+    except OSError:
+        present = False
+    if present:
+        return Check("import-cache", STATUS_PASS, ".godot/imported cache present")
+    return Check(
+        "import-cache",
+        STATUS_WARN,
+        ".godot/imported is missing or empty; the first import or test run "
+        "creates it (doctor itself never imports)",
+    )
+
+
+def run_doctor(
+    root: Path,
+    godot_override: Optional[str] = None,
+    environ: Optional[Mapping[str, str]] = None,
+    platform_name: Optional[str] = None,
+    which: Optional[WhichCommand] = None,
+    run_cmd: Optional[RunCommand] = None,
+    user_reader: Optional[Callable[[], str]] = None,
+    version_info: Optional[Sequence[int]] = None,
+) -> DoctorResult:
+    """Collect all doctor checks without mutating the machine or checkout."""
+    environ = os.environ if environ is None else environ
+    platform_name = sys.platform if platform_name is None else platform_name
+    which = make_which(environ) if which is None else which
+    run_cmd = default_run_command if run_cmd is None else run_cmd
+    if user_reader is None:
+        user_reader = _registry_user_godot_console if platform_name == "win32" else (lambda: "")
+    if version_info is None:
+        version_info = sys.version_info[:3]
+
+    result = DoctorResult(
+        root=root,
+        platform_name=platform_name,
+        python_version=platform.python_version(),
+        godot_path=None,
+        godot_source=None,
+    )
+    result.checks.append(_python_check(version_info))
+    git_checks, _repo_ok = _git_checks(root, which, run_cmd)
+    result.checks.extend(git_checks)
+    result.checks.append(_project_check(root))
+
+    godot_path, source = resolve_godot(
+        godot_override, environ, platform_name, which, user_reader
+    )
+    if not godot_path:
+        result.checks.append(
+            Check(
+                "godot",
+                STATUS_FAIL,
+                "Godot not found: no --godot argument, GODOT_CONSOLE is not "
+                "set and neither godot nor godot4 is in PATH; install the "
+                "native Godot %s build and set GODOT_CONSOLE to it "
+                "(see README / docs/dev/linux-wsl.md)"
+                % EXPECTED_GODOT_VERSION_STR,
+            )
+        )
+    else:
+        result.godot_path = godot_path
+        result.godot_source = source
+        godot_check = _godot_native_check(godot_path, source, platform_name)
+        result.checks.append(godot_check)
+        if godot_check.status != STATUS_FAIL:
+            result.checks.append(_godot_version_check(godot_path, run_cmd))
+
+    result.checks.append(_display_check(environ, platform_name))
+    if platform_name.startswith("linux"):
+        if which("xvfb-run"):
+            result.checks.append(
+                Check("xvfb", STATUS_PASS, "xvfb-run available for windowed smoke runs")
+            )
+        else:
+            result.checks.append(
+                Check(
+                    "xvfb",
+                    STATUS_WARN,
+                    "xvfb-run not found; needed only for windowed smoke runs "
+                    "without a display (install xvfb and xauth, see "
+                    "docs/dev/linux-wsl.md)",
+                )
+            )
+    result.checks.append(_export_check(root, environ, platform_name))
+    result.checks.append(_import_cache_check(root))
+    return result
+
+
+def exit_code(result: DoctorResult, strict: bool = False) -> int:
+    if result.failed:
+        return 1
+    if strict and result.warnings:
+        return 1
+    return 0
+
+
+def format_text(result: DoctorResult, strict: bool = False) -> str:
+    lines = ["Vlacky doctor (read-only) - root: %s" % result.root]
+    for check in result.checks:
+        lines.append("[%s] %s: %s" % (check.status, check.name, check.detail))
+    total = len(result.checks)
+    if result.failed:
+        lines.append(
+            "Doctor: FAIL (%d failed, %d warnings, %d checks). Fix the FAIL "
+            "items above and re-run: python tools/vlacky.py doctor"
+            % (len(result.failed), len(result.warnings), total)
+        )
+    elif strict and result.warnings:
+        lines.append(
+            "Doctor: FAIL with --strict (%d warnings treated as failures, "
+            "%d checks)" % (len(result.warnings), total)
+        )
+    else:
+        lines.append(
+            "Doctor: PASS (%d checks, %d warning(s))"
+            % (total, len(result.warnings))
+        )
+    return "\n".join(lines) + "\n"
+
+
+def format_json(result: DoctorResult, strict: bool = False) -> str:
+    data = {
+        "tool": "vlacky doctor",
+        "platform": result.platform_name,
+        "python": result.python_version,
+        "root": str(result.root),
+        "expected_godot": EXPECTED_GODOT_VERSION_STR,
+        "godot": result.godot_path,
+        "godot_source": result.godot_source,
+        "strict": bool(strict),
+        "result": "fail" if exit_code(result, strict) else "pass",
+        "checks": [
+            {"name": c.name, "status": c.status, "detail": c.detail}
+            for c in result.checks
+        ],
+    }
+    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="vlacky.py",
+        description="Vlacky developer tools. Currently provides the "
+        "read-only 'doctor' environment check.",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    doctor = subparsers.add_parser(
+        "doctor", help="check Git, project, native Godot and optional display/export"
+    )
+    doctor.add_argument(
+        "--root",
+        default=None,
+        help="project root (default: the repository containing tools/)",
+    )
+    doctor.add_argument(
+        "--godot",
+        default=None,
+        help="Godot executable path (overrides GODOT_CONSOLE and PATH)",
+    )
+    doctor.add_argument("--json", action="store_true", help="print JSON instead of text")
+    doctor.add_argument(
+        "--strict",
+        action="store_true",
+        help="treat warnings as failures (exit 1)",
+    )
+    return parser
+
+
+def main(
+    argv: Optional[Sequence[str]] = None,
+    *,
+    environ: Optional[Mapping[str, str]] = None,
+    platform_name: Optional[str] = None,
+    which: Optional[WhichCommand] = None,
+    run_cmd: Optional[RunCommand] = None,
+    user_reader: Optional[Callable[[], str]] = None,
+    version_info: Optional[Sequence[int]] = None,
+) -> int:
+    parser = build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    if args.command != "doctor":  # pragma: no cover - argparse enforces this
+        parser.error("unknown command %r" % args.command)
+    if args.root:
+        root = Path(args.root).expanduser().resolve()
+    else:
+        root = Path(__file__).resolve().parent.parent
+    result = run_doctor(
+        root,
+        godot_override=args.godot,
+        environ=environ,
+        platform_name=platform_name,
+        which=which,
+        run_cmd=run_cmd,
+        user_reader=user_reader,
+        version_info=version_info,
+    )
+    if args.json:
+        sys.stdout.write(format_json(result, strict=args.strict))
+    else:
+        sys.stdout.write(format_text(result, strict=args.strict))
+    return exit_code(result, strict=args.strict)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
