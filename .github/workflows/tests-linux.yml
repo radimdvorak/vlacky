@@ -2,8 +2,9 @@ name: Testy (Linux)
 
 # Linux counterpart of the Windows game job in tests.yml, through the Python
 # runner (Stage B); tests/run.ps1 stays the Windows default. Local parity
-# (e4177c6e): Windows PowerShell and Python Full agree except four
-# Windows-junction checks that cannot run on Linux. Quick runs on main
+# (e4177c6e): on Windows the PowerShell runner and the Python runner match
+# exactly (Full: 23 390 checks); the Linux Python run differs only by the
+# four Windows-junction checks (23 386) that cannot run on Linux. Quick runs on main
 # pushes and pull requests, Full nightly and on manual dispatch (chosen
 # profile). Release semantics are untouched: release.yml keeps calling
 # tests.yml only, so this workflow has no workflow_call trigger.
@@ -62,8 +63,6 @@ jobs:
       # The preinstalled Python 3.12 on ubuntu-latest meets the tools'
       # minimum (3.9, including pidfd process-tree support); nothing to set up.
       PYTHONDONTWRITEBYTECODE: '1'
-      # The runner's run directory (logs + results.json) lands here.
-      TMPDIR: ${{ runner.temp }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,30 +108,22 @@ jobs:
           test -x "$editor"
           printf 'GODOT_CONSOLE=%s\n' "$editor" >> "$GITHUB_ENV"
 
-      - name: Import projektu
-        shell: bash
-        timeout-minutes: 10
-        run: |
-          set -euo pipefail
-          log="$RUNNER_TEMP/godot-import"
-          "$GODOT_CONSOLE" --headless --path . --import >"$log.out" 2>"$log.err"
-          cat "$log.out" "$log.err"
-          # Godot exits with 0 even when an asset or a script fails to load, so read the log.
-          # As in tests.yml, only a missing root certificate store is tolerated.
-          if sed 's/\x1b\[[0-9;]*m//g' "$log.out" "$log.err" | grep -E '^[[:space:]]*(SCRIPT ERROR:|ERROR:)' | grep -v 'Failed to read the root certificate store\.'; then
-            echo "Import hlásí chyby (viz výše)." >&2
-            exit 1
-          fi
-          if [ -n "$(git status --porcelain)" ]; then git status --porcelain; echo 'Import doplnil zdrojová metadata; zkontrolujte je a commitněte.' >&2; exit 1; fi
-
-      # Headless suites need no display or Xvfb. Per-suite limits are tuned for a
-      # developer PC; a shared runner is slower, so override them as in tests.yml.
+      # No separate import step: the Python runner owns it. Its preflight stops
+      # on missing .uid/.import sidecars before any import can mask them, then
+      # accepts an import only with confirmed phases, clean logs and a complete,
+      # stable cache (and no new metadata in git status). Headless suites need
+      # no display or Xvfb. Per-suite limits are tuned for a developer PC; a
+      # shared runner is slower, so override them as in tests.yml.
       - name: Testy
         shell: bash
         timeout-minutes: 45
         run: |
           set -euo pipefail
           echo "Profil: $TEST_PROFILE"
+          # Isolated, specific results parent: the runner creates its
+          # vlacky-tests-<random> run directory (logs + results.json) inside it.
+          export TMPDIR="$RUNNER_TEMP/vlacky-ci-tests"
+          mkdir -p "$TMPDIR"
           python3 tools/vlacky.py test --profile "$TEST_PROFILE" --jobs 4 --timeout-seconds 600
 
       # The runner exits 0 even with unverified provenance, so require it here:
@@ -145,7 +136,7 @@ jobs:
           python3 - <<'PY'
           import glob, json, os, sys
           candidates = sorted(
-              glob.glob(os.path.join(os.environ["RUNNER_TEMP"], "vlacky-tests-*", "results.json")),
+              glob.glob(os.path.join(os.environ["RUNNER_TEMP"], "vlacky-ci-tests", "vlacky-tests-*", "results.json")),
               key=os.path.getmtime)
           if not candidates:
               print("results.json se nenašel; testovací běh neskončil řádně.", file=sys.stderr)
@@ -175,9 +166,9 @@ jobs:
         with:
           name: test-logs-linux
           path: |
-            ${{ runner.temp }}/vlacky-tests-*/results.json
-            ${{ runner.temp }}/vlacky-tests-*/*.log
-            ${{ runner.temp }}/vlacky-tests-*/*.out
-            ${{ runner.temp }}/vlacky-tests-*/*.err
+            ${{ runner.temp }}/vlacky-ci-tests/vlacky-tests-*/results.json
+            ${{ runner.temp }}/vlacky-ci-tests/vlacky-tests-*/*.log
+            ${{ runner.temp }}/vlacky-ci-tests/vlacky-tests-*/*.out
+            ${{ runner.temp }}/vlacky-ci-tests/vlacky-tests-*/*.err
           if-no-files-found: ignore
           retention-days: 7
