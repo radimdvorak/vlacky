@@ -841,7 +841,13 @@ function Invoke-GodotImportCache {
         [string]$LogDirectory,
         [ValidateRange(1, 600)][int]$TimeoutSeconds = 90,
         [ValidateRange(0, 5000)][int]$StabilityDelayMilliseconds = 250,
-        [string[]]$EngineArguments
+        [string[]]$EngineArguments,
+        # Optional cooperative cancellation (used by the Python runner's
+        # Windows supervisor): while the import runs, the appearance of
+        # this file stops the import tree through the same verified
+        # sweep as a timeout and marks the decision Cancelled. Default
+        # empty: existing callers (tests/run.ps1) are unchanged.
+        [string]$ControlPath = ''
     )
     $importOut = Join-Path $LogDirectory 'import.out'
     $importErr = Join-Path $LogDirectory 'import.err'
@@ -854,6 +860,7 @@ function Invoke-GodotImportCache {
     $importStartTime = $null
     $trackedEntries = @{}
     $timedOut = $false
+    $cancelled = $false
     $killed = $false
     $processTreeStopped = $true
     $exitCode = $null
@@ -873,6 +880,11 @@ function Invoke-GodotImportCache {
         $lastTrackTick = [Environment]::TickCount
         while ($true) {
             if ($importProcess.HasExited) { break }
+            if ($ControlPath -and (Test-Path -LiteralPath $ControlPath)) {
+                $cancelled = $true
+                $timedOut = $true
+                break
+            }
             $remaining = ([double]$TimeoutSeconds * 1000.0) - $waitWatch.Elapsed.TotalMilliseconds
             if ($remaining -le 0) {
                 $timedOut = $true
@@ -953,6 +965,7 @@ function Invoke-GodotImportCache {
         if ($missingAfter.Count -gt 0) { $missingCache = $missingAfter }
     }
     $decision = Get-GodotImportDecision -ExitCode $exitCode -TimedOut $timedOut -Output $importText -MissingCache $missingCache -CacheStable $cacheStable -ProcessTreeStopped $processTreeStopped
+    $decision | Add-Member -NotePropertyName Cancelled -NotePropertyValue $cancelled
     $decision | Add-Member -NotePropertyName Killed -NotePropertyValue $killed
     $decision | Add-Member -NotePropertyName LogDirectory -NotePropertyValue $LogDirectory
     $decision | Add-Member -NotePropertyName Output -NotePropertyValue $importText

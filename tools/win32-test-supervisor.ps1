@@ -59,11 +59,14 @@ if ($Mode -eq 'ProcessScan') {
 if ($Mode -eq 'Import') {
     try {
         $scan = Get-GodotProjectScan $ProjectRoot
-        $decision = Invoke-GodotImportCache -Godot $Godot -ProjectRoot $ProjectRoot -ImportPaths @($scan.ImportFiles) -LogDirectory $LogDirectory -TimeoutSeconds $TimeoutSeconds
+        $decision = Invoke-GodotImportCache -Godot $Godot -ProjectRoot $ProjectRoot -ImportPaths @($scan.ImportFiles) -LogDirectory $LogDirectory -TimeoutSeconds $TimeoutSeconds -ControlPath $ControlPath
         $outputLines = @(([string]$decision.Output) -split "`r?`n")
+        $wasCancelled = $false
+        try { $wasCancelled = [bool]$decision.Cancelled } catch { }
         $payload = [ordered]@{
-            Accepted = [bool]$decision.Accepted
-            Reason = [string]$decision.Reason
+            Accepted = ([bool]$decision.Accepted -and -not $wasCancelled)
+            Cancelled = $wasCancelled
+            Reason = $(if ($wasCancelled) { 'cancelled' } else { [string]$decision.Reason })
             TimedOut = [bool]$decision.TimedOut
             ExitCode = $decision.ExitCode
             ErrorLines = @($decision.ErrorLines)
@@ -82,7 +85,7 @@ if ($Mode -eq 'Import') {
             LogDirectory = [string]$LogDirectory
         }
         Write-SupervisorResult $payload
-        if ($decision.Accepted) { exit 0 }
+        if ($payload.Accepted) { exit 0 }
         exit 1
     } catch {
         Write-SupervisorResult ([ordered]@{ Accepted = $false; Reason = 'supervisor-error'; Error = $_.Exception.Message })
