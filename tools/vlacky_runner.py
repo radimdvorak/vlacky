@@ -1,0 +1,2087 @@
+#!/usr/bin/env python3
+"""Shared test runner (opt-in, standard library only; Stage B).
+
+This module is the cross-platform counterpart of ``tests/run.ps1``. The
+PowerShell runner stays the default and is untouched; this runner is
+available behind ``python tools/vlacky.py test ...`` and must preserve its
+observable contract: fixed preflight order, one-shot import with the same
+acceptance gate, profiles/timeouts, parallel queue, ``results.json``
+schema, check-manifest environment variables, process-tree cleanup and
+the ``user://world.json`` save guards.
+
+Platform process trees:
+
+- POSIX: every Godot process gets its own session
+  (``start_new_session=True``). Descendants are tracked by PID + start
+  time (``/proc/<pid>/stat`` field 22) while the root runs. Cleanup sends
+  SIGTERM to the process group, waits, then SIGKILL, and verifies the
+  group and tracked set are empty. An unverifiable cleanup is a failure,
+  never a success.
+- Windows: a narrow PowerShell supervisor
+  (``tools/win32-test-supervisor.ps1``) owns the existing Win32 job
+  object + CIM tracking helpers from ``tests/godot-import.ps1``. Python
+  only launches it and, on timeout/interruption, creates a control file
+  it polls. The supervisor performs the verified tree stop itself.
+
+Exit codes: 0 = all suites passed, 1 = a suite/preflight/import or
+environment failure, 2 = usage error (including the check-manifest
+single-suite file rule), 130 = interrupted (process trees cleaned up,
+no ``results.json``). See ``docs/dev/linux-wsl.md`` and
+``docs/dev/testing.md`` for usage and limitations.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+
+sys.dont_write_bytecode = True
+
+import vlacky  # noqa: E402  (sibling tool module: doctor + Godot resolution)
+
+# --- Runner tables: keep in sync with tests/run.ps1 -----------------------
+# tests/run.ps1 is the single source of truth until parity is proven; the
+# parity test in tools/test_vlacky_runner.py parses it and compares.
+# Profile lists are static LPT orders (see tests/run.ps1 comments).
+
+PROFILES: Dict[str, List[str]] = {
+    "Quick": ["world_store", "advanced_play", "continuous_erasing", "building", "world_input"],
+    "Full": ["play_traffic", "play_roads", "play_world", "view_models", "building",
+             "world_store", "advanced_play", "world_input", "view_core", "astronomy",
+             "view_ui", "view_cache", "zoom", "erasing", "track_connections",
+             "continuous_erasing", "loading", "station_placement"],
+    "Navigation": ["world_input", "zoom"],
+    "Railway": ["erasing", "track_connections", "continuous_erasing"],
+    "Cargo": ["loading", "station_placement"],
+    "Saving": ["world_store"],
+    "UI": ["view_models", "building", "world_input", "view_core", "astronomy",
+           "view_ui", "view_cache"],
+    "Play": ["play_traffic", "play_roads", "play_world", "advanced_play"],
+    "Astronomy": ["astronomy"],
+    "Performance": ["perf_timing"],
+    "Simulation": ["building_simulation"],
+    "Story": ["story_simulation"],
+}
+
+KNOWN_SUITES: Tuple[str, ...] = (
+    "world_input", "building", "loading", "station_placement", "track_connections",
+    "erasing", "zoom", "continuous_erasing", "world_store", "advanced_play",
+    "play_world", "play_roads", "play_traffic", "building_simulation",
+    "story_simulation", "view_core", "view_ui", "astronomy", "view_models",
+    "view_cache", "perf_timing",
+)
+
+DEFAULT_SUITE_TIMEOUT = 30
+SUITE_TIMEOUTS: Dict[str, int] = {
+    "play_traffic": 600,
+    "play_roads": 600,
+    "advanced_play": 150,
+    "play_world": 450,
+    "advanced_play:smoke": 30,
+    "world_store": 210,
+    "view_core": 180,
+    "view_ui": 150,
+    "astronomy": 150,
+    "view_models": 300,
+    "view_cache": 90,
+    "perf_timing": 60,
+    "building": 150,
+    "world_input": 180,
+    "building_simulation": 180,
+    "story_simulation": 180,
+}
+
+IMPORT_TIMEOUT_SECONDS = 90
+POLL_SECONDS = 0.02
+TRACK_INTERVAL_SECONDS = 0.1
+TERMINATE_GRACE_SECONDS = 2.0
+CLEANUP_VERIFY_SECONDS = 5.0
+MAX_TREE_KILL_ATTEMPTS = 3
+IMPORT_STABILITY_DELAY_SECONDS = 0.25
+GIT_TIMEOUT_SECONDS = 180
+
+EXIT_PASS = 0
+EXIT_FAIL = 1
+EXIT_USAGE = 2
+EXIT_INTERRUPTED = 130
+
+
+class RunnerError(Exception):
+    """Environment/configuration failure reported like a PowerShell throw."""
+
+    def __init__(self, message: str, exit_code: int = EXIT_FAIL) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
+
+
+class _Interrupted(Exception):
+    pass
+
+
+def get_suite_timeout(name: str, smoke: bool, override: int = 0) -> int:
+    if override > 0:
+        return override
+    key = "%s:smoke" % name if smoke else name
+    return SUITE_TIMEOUTS.get(key, DEFAULT_SUITE_TIMEOUT)
+
+
+def format_profile_list() -> str:
+    lines = []
+    for name, suites in PROFILES.items():
+        suffix = " (advanced_play: smoke)" if name == "Quick" else ""
+        lines.append("%s: %s%s" % (name, ", ".join(suites), suffix))
+    return "\n".join(lines) + "\n"
+
+
+# --- Source provenance (port of tools/provenance-common.ps1) --------------
+
+
+@dataclass
+class GitResult:
+    ok: bool
+    output: bytes = b""
+    detail: str = ""
+    code: Optional[int] = None
+    kind: str = ""
+
+
+GitRunner = Callable[[Sequence[str]], GitResult]
+
+
+def make_default_git_runner(root: Path, which: vlacky.WhichCommand) -> GitRunner:
+    git_path = which("git")
+
+    def run(args: Sequence[str]) -> GitResult:
+        if not git_path:
+            return GitResult(False, b"", "git executable not found on PATH", None,
+                             "git-unavailable")
+        try:
+            proc = subprocess.run(
+                [git_path, "-C", str(root)] + list(args),
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=GIT_TIMEOUT_SECONDS,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return GitResult(False, b"", str(exc), None, "git-failed")
+        if proc.returncode != 0:
+            combined = (proc.stdout + proc.stderr).decode("utf-8", errors="replace")
+            detail = " ".join(line.strip() for line in combined.splitlines()
+                              if line.strip())
+            return GitResult(False, proc.stdout, detail, proc.returncode, "git-failed")
+        return GitResult(True, proc.stdout, "", 0)
+
+    return run
+
+
+def _code_text(code: Optional[int]) -> str:
+    return "" if code is None else str(code)
+
+
+@dataclass
+class Provenance:
+    commit: Optional[str] = None
+    dirty: Optional[bool] = None
+    diff_hash: Optional[str] = None
+    status: str = "unverified"
+    reason: Optional[str] = None
+
+    def to_fields(self) -> Dict[str, object]:
+        return {"Commit": self.commit, "Dirty": self.dirty,
+                "DiffHash": self.diff_hash, "Status": self.status,
+                "Reason": self.reason}
+
+
+def get_source_provenance(root: Path, git_runner: GitRunner) -> Provenance:
+    """Port of Get-SourceProvenance with identical reasons and DiffHash."""
+    commit_result = git_runner(["rev-parse", "HEAD"])
+    if not commit_result.ok:
+        detail = ": %s" % commit_result.detail if commit_result.detail else ""
+        if commit_result.kind == "git-unavailable":
+            reason = "git unavailable%s" % detail
+        else:
+            reason = ("commit unavailable (git rev-parse HEAD failed, exit %s)%s"
+                      % (_code_text(commit_result.code), detail))
+        return Provenance(status="unverified", reason=reason)
+    commit = commit_result.output.decode("utf-8", errors="replace").strip()
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", commit):
+        return Provenance(status="unverified", reason=(
+            "commit unavailable (git rev-parse HEAD returned no full SHA)"))
+
+    status_result = git_runner(["-c", "core.quotepath=false", "status",
+                                 "--porcelain", "-uall"])
+    if not status_result.ok:
+        detail = ": %s" % status_result.detail if status_result.detail else ""
+        return Provenance(commit=commit, status="unverified", reason=(
+            "worktree status unavailable (git status failed, exit %s)%s"
+            % (_code_text(status_result.code), detail)))
+    status_text = "\n".join(
+        status_result.output.decode("utf-8", errors="replace").splitlines())
+    dirty = bool(status_text.strip())
+    if not dirty:
+        return Provenance(commit=commit, dirty=False, diff_hash=None,
+                          status="verified", reason=None)
+
+    diff_result = git_runner(["-c", "core.quotepath=false", "diff", "--binary",
+                              "--no-color", "--no-ext-diff", "HEAD"])
+    if not diff_result.ok:
+        detail = ": %s" % diff_result.detail if diff_result.detail else ""
+        return Provenance(commit=commit, dirty=True, status="unverified", reason=(
+            "diff hash unavailable (git diff --binary HEAD failed, exit %s)%s"
+            % (_code_text(diff_result.code), detail)))
+
+    digest = hashlib.sha256()
+    failure: Optional[str] = None
+    try:
+        digest.update((status_text + "\n--- diff --binary HEAD ---\n").encode("utf-8"))
+        digest.update(diff_result.output)
+        digest.update(b"\n--- untracked ---\n")
+        for line in status_text.split("\n"):
+            if not line.startswith("?? "):
+                continue
+            relative = line[3:].strip('"')
+            full = root / relative
+            if not full.is_file():
+                failure = ("diff hash unavailable: untracked file '%s' is missing "
+                           "or not a regular file" % relative)
+                break
+            try:
+                data = full.read_bytes()
+            except OSError as exc:
+                failure = ("diff hash unavailable: untracked file '%s' cannot be "
+                           "read (locked or unreadable): %s" % (relative, exc))
+                break
+            digest.update(relative.encode("utf-8") + b"\x00")
+            digest.update(data)
+            digest.update(b"\x00")
+    except OSError as exc:  # pragma: no cover - defensive
+        failure = "diff hash unavailable: %s" % exc
+    if failure:
+        return Provenance(commit=commit, dirty=True, status="unverified",
+                          reason=failure)
+    return Provenance(commit=commit, dirty=True,
+                      diff_hash=digest.hexdigest()[:12], status="verified",
+                      reason=None)
+
+
+def _bool_text(value: Optional[bool]) -> str:
+    return str(bool(value)) if value is not None else ""
+
+
+def compare_source_provenance(start: Optional[Provenance],
+                              end: Optional[Provenance]):
+    """Port of Compare-SourceProvenance. Returns (same, reason)."""
+    if start is None:
+        return False, "source provenance unavailable at start"
+    if end is None:
+        return False, "source provenance unavailable after run"
+    if start.status != "verified":
+        detail = start.reason or ("status " + start.status)
+        return False, "start provenance unverified: %s" % detail
+    if end.status != "verified":
+        detail = end.reason or ("status " + end.status)
+        return False, "end provenance unverified: %s" % detail
+    start_hash = start.diff_hash or "none"
+    end_hash = end.diff_hash or "none"
+    if (start.commit != end.commit or bool(start.dirty) != bool(end.dirty)
+            or start_hash != end_hash):
+        reason = ("tree changed during run: HEAD %s dirty %s diffhash %s -> "
+                  "HEAD %s dirty %s diffhash %s"
+                  % (start.commit, _bool_text(start.dirty), start_hash,
+                     end.commit, _bool_text(end.dirty), end_hash))
+        return False, reason
+    return True, None
+
+
+def get_source_provenance_after_run(start: Optional[Provenance], root: Path,
+                                    git_runner: GitRunner) -> Provenance:
+    end = get_source_provenance(root, git_runner)
+    same, reason = compare_source_provenance(start, end)
+    if same:
+        return end
+    if start is not None and start.commit:
+        commit, dirty, diff_hash = start.commit, start.dirty, start.diff_hash
+    else:
+        commit, dirty, diff_hash = end.commit, end.dirty, end.diff_hash
+    return Provenance(commit=commit, dirty=dirty, diff_hash=diff_hash,
+                      status="unverified", reason=reason)
+
+
+def git_status_entry_paths(git_runner: GitRunner) -> Optional[set]:
+    """Porcelain path set, or None when git status is unavailable."""
+    result = git_runner(["-c", "core.quotepath=false", "status",
+                         "--porcelain", "-uall"])
+    if not result.ok:
+        return None
+    text = result.output.decode("utf-8", errors="replace")
+    paths = set()
+    for line in text.splitlines():
+        if len(line) <= 3:
+            continue
+        path = line[3:]
+        if " -> " in path:
+            path = path.rsplit(" -> ", 1)[-1]
+        paths.add(path.strip('"'))
+    return paths
+
+
+# --- user://world.json save guards ----------------------------------------
+# Paths follow Get-ProjectUserWorldPath / Get-ProjectDevUserWorldPath.
+# Linux paths were confirmed with an isolated Godot probe using the
+# project settings (editor override for the development dir, base
+# settings for the release dir): dev is directly
+# $XDG_DATA_HOME/<custom_user_dir_name.editor>/world.json and the
+# release dir is $XDG_DATA_HOME/godot/app_userdata/<config/name>/.
+
+
+@dataclass
+class WorldState:
+    path: str = ""
+    exists: bool = False
+    sha256: Optional[str] = None
+    length: Optional[int] = None
+    error: Optional[str] = None
+
+
+def _project_godot_text(root: Path) -> str:
+    try:
+        return (root / "project.godot").read_text(encoding="utf-8",
+                                                   errors="replace")
+    except OSError:
+        return ""
+
+
+def xdg_data_home(environ: Mapping[str, str]) -> Path:
+    value = environ.get("XDG_DATA_HOME") or ""
+    if value and Path(value).is_absolute():
+        return Path(value)
+    home = environ.get("HOME") or str(Path.home())
+    return Path(home) / ".local" / "share"
+
+
+def _project_name(text: str) -> str:
+    match = re.search(r"(?m)^config/name=\"([^\"]+)\"", text)
+    return match.group(1) if match else ""
+
+
+def _dev_user_dir_name(text: str) -> Optional[str]:
+    enabled = re.search(r"(?m)^config/use_custom_user_dir\.editor=(\w+)", text)
+    named = re.search(r"(?m)^config/custom_user_dir_name\.editor=\"([^\"]+)\"", text)
+    if not enabled or enabled.group(1) != "true" or not named:
+        return None
+    name = named.group(1)
+    if not name or re.search(r"[\\/:]", name):
+        return None
+    return name
+
+
+def real_user_world_path(root: Path, environ: Mapping[str, str],
+                         platform_name: str) -> Optional[Path]:
+    name = _project_name(_project_godot_text(root))
+    if not name:
+        return None
+    if platform_name == "win32":
+        appdata = environ.get("APPDATA") or ""
+        if not appdata:
+            return None
+        return Path(appdata) / "Godot" / "app_userdata" / name / "world.json"
+    if platform_name.startswith("linux"):
+        return xdg_data_home(environ) / "godot" / "app_userdata" / name / "world.json"
+    return None
+
+
+def dev_user_world_path(root: Path, environ: Mapping[str, str],
+                        platform_name: str) -> Optional[Path]:
+    dev_name = _dev_user_dir_name(_project_godot_text(root))
+    if not dev_name:
+        return None
+    if platform_name == "win32":
+        appdata = environ.get("APPDATA") or ""
+        if not appdata:
+            return None
+        return Path(appdata) / dev_name / "world.json"
+    if platform_name.startswith("linux"):
+        return xdg_data_home(environ) / dev_name / "world.json"
+    return None
+
+
+def get_world_state(path: Optional[Path]) -> WorldState:
+    if not path:
+        return WorldState(path="", exists=False, error="user world path unavailable")
+    if not path.is_file():
+        return WorldState(path=str(path), exists=False)
+    try:
+        data = path.read_bytes()
+        return WorldState(path=str(path), exists=True,
+                          sha256=hashlib.sha256(data).hexdigest(),
+                          length=len(data))
+    except OSError as exc:
+        return WorldState(path=str(path), exists=True, error=str(exc))
+
+
+def compare_world_state(before: Optional[WorldState],
+                        after: Optional[WorldState]):
+    """Port of Compare-UserWorldState. Returns (changed, detail)."""
+    if before is None or after is None:
+        return True, "user world snapshot unavailable"
+    if before.error or after.error:
+        return True, ("user world snapshot failed: before '%s', after '%s'"
+                      % (before.error or "", after.error or ""))
+    if not before.exists and not after.exists:
+        return False, "user world absent before and after"
+    if before.exists != after.exists:
+        return True, ("user world existence changed: before %s, after %s"
+                      % (before.exists, after.exists))
+    if before.sha256 != after.sha256 or before.length != after.length:
+        return True, ("user world content changed: sha256 %s -> %s, length %s -> %s"
+                      % (before.sha256, after.sha256, before.length, after.length))
+    return False, "user world unchanged"
+
+
+# --- Worktree process conflicts (port of Find-ProjectProcessConflicts) ----
+# The PowerShell matcher accepts Godot processes and tests/tools *.ps1
+# scripts. The Python runner adds *.py scripts so a second Python runner
+# (or its Windows supervisor) on the same worktree is also a conflict.
+
+
+@dataclass
+class ProcInfo:
+    pid: int
+    parent_id: int = 0
+    name: str = ""
+    command_line: str = ""
+
+
+@dataclass
+class Conflict:
+    pid: int
+    name: str
+    command_line: str
+
+
+_SCRIPT_RE = re.compile(r"(?i)(?:tests|tools)[\\/][^\\/\s\"']+\.(?:ps1|py)\b")
+_GODOT_NAME_RE = re.compile(r"(?i)^godot")
+
+
+def _ancestor_ids(parent_by_pid: Mapping[int, int], pid: int) -> List[int]:
+    result: List[int] = []
+    seen = set()
+    cursor = pid
+    for _ in range(64):
+        parent = parent_by_pid.get(cursor)
+        if parent is None or parent <= 0 or parent in seen or parent == pid:
+            break
+        seen.add(parent)
+        result.append(parent)
+        cursor = parent
+    return result
+
+
+def find_project_process_conflicts(root: Path, processes: Sequence[ProcInfo],
+                                   current_pid: int = 0,
+                                   exclude_ids: Sequence[int] = ()) -> List[Conflict]:
+    if not processes:
+        return []
+    full = str(root).rstrip("/\\")
+    variants = {full.lower(), full.replace("\\", "/").lower()}
+    excluded = {int(pid) for pid in exclude_ids if pid}
+    if current_pid > 0:
+        excluded.add(current_pid)
+        parent_by_pid = {p.pid: p.parent_id for p in processes}
+        excluded.update(_ancestor_ids(parent_by_pid, current_pid))
+    conflicts: List[Conflict] = []
+    for proc in processes:
+        if proc.pid in excluded or not proc.command_line.strip():
+            continue
+        is_godot = bool(_GODOT_NAME_RE.match(proc.name or ""))
+        is_script = bool(_SCRIPT_RE.search(proc.command_line))
+        if not (is_godot or is_script):
+            continue
+        lowered = proc.command_line.lower()
+        if not any(variant in lowered for variant in variants if variant):
+            continue
+        conflicts.append(Conflict(proc.pid, proc.name, proc.command_line))
+    return conflicts
+
+
+@dataclass
+class ConflictScan:
+    verified: bool
+    reason: str = ""
+    conflicts: List[Conflict] = field(default_factory=list)
+
+
+ProcessScanner = Callable[[], Tuple[bool, str, List[ProcInfo]]]
+
+
+# --- Project scan (port of Get-GodotProjectScan) ---------------------------
+
+
+@dataclass
+class ProjectScan:
+    missing_metadata: List[str]
+    bom_files: List[str]
+    import_files: List[Path]
+
+
+_ASSET_EXTS = {".svg", ".png", ".jpg", ".ogg", ".wav", ".ttf", ".otf", ".glb", ".gltf"}
+_BOM_EXTS = {".gd", ".md", ".json"}
+_UTF8_BOM = b"\xef\xbb\xbf"
+
+
+def _has_bom(path: Path) -> bool:
+    with open(path, "rb") as handle:
+        return handle.read(3) == _UTF8_BOM
+
+
+def scan_project(root: Path) -> ProjectScan:
+    """One walk: missing .uid/.import, UTF-8 BOMs, and .import files.
+
+    Mirrors Get-GodotProjectScan: dot-directories are skipped (except the
+    root) and a directory containing ``.gdignore`` is not descended into
+    (except the root). Unreadable files/directories are a hard error.
+    """
+    missing: List[str] = []
+    bom: List[str] = []
+    import_files: List[Path] = []
+    visited_dirs = set()
+    queue: deque = deque([root])
+    while queue:
+        directory = queue.popleft()
+        try:
+            identity = directory.stat()
+            key = (identity.st_dev, identity.st_ino)
+        except OSError as exc:
+            raise RunnerError("cannot read directory %s: %s" % (directory, exc))
+        if key in visited_dirs:
+            continue
+        visited_dirs.add(key)
+        if directory != root and (directory / ".gdignore").is_file():
+            continue
+        try:
+            entries = sorted(os.scandir(directory), key=lambda e: e.name)
+        except OSError as exc:
+            raise RunnerError("cannot read directory %s: %s" % (directory, exc))
+        for entry in entries:
+            path = Path(entry.path)
+            try:
+                is_dir = entry.is_dir(follow_symlinks=True)
+            except OSError:
+                is_dir = False
+            if is_dir:
+                if not entry.name.startswith("."):
+                    queue.append(path)
+                continue
+            try:
+                if not entry.is_file(follow_symlinks=True):
+                    continue
+            except OSError:
+                continue
+            relative = path.relative_to(root).as_posix()
+            ext = path.suffix.lower()
+            meta: Optional[str] = None
+            if ext == ".gd":
+                meta = relative + ".uid"
+            elif ext in _ASSET_EXTS:
+                meta = relative + ".import"
+            if meta is not None and not (root / meta).is_file():
+                missing.append(meta)
+            if ext in _BOM_EXTS:
+                try:
+                    if _has_bom(path):
+                        bom.append(relative)
+                except OSError as exc:
+                    raise RunnerError("cannot read %s: %s" % (relative, exc))
+            if ext == ".import":
+                import_files.append(path)
+    missing.sort()
+    bom.sort()
+    import_files.sort(key=lambda p: str(p))
+    return ProjectScan(missing, bom, import_files)
+
+
+# --- Import cache (port of the godot-import.ps1 cache helpers) ------------
+
+_KEEP_IMPORTER_RE = re.compile(r"(?m)^importer=\"keep\"\r?$")
+_DEST_FILES_RE = re.compile(r"(?ms)^dest_files=\[(.*?)\]")
+_DEST_ENTRY_RE = re.compile(r'"res://([^"]+)"')
+
+
+def _relative_import(import_path: Path, root: Path) -> str:
+    return import_path.relative_to(root).as_posix()
+
+
+def get_missing_import_cache(import_paths: Sequence[Path], root: Path) -> List[str]:
+    missing: List[str] = []
+    for import_path in import_paths:
+        relative_import = _relative_import(import_path, root)
+        try:
+            text = import_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            missing.append(relative_import + " (no readable dest_files)")
+            continue
+        if _KEEP_IMPORTER_RE.search(text):
+            source = Path(str(import_path)[: -len(".import")])
+            if not source.is_file():
+                missing.append(relative_import + " (missing kept source)")
+            continue
+        dest_list = _DEST_FILES_RE.search(text)
+        if not dest_list:
+            missing.append(relative_import + " (no readable dest_files)")
+            continue
+        for dest in _DEST_ENTRY_RE.finditer(dest_list.group(1)):
+            relative = dest.group(1)
+            if not (root / relative).is_file():
+                missing.append(relative)
+    return missing
+
+
+def get_import_cache_fingerprint(import_paths: Sequence[Path], root: Path) -> str:
+    parts: List[str] = []
+    for import_path in import_paths:
+        relative_import = _relative_import(import_path, root)
+        try:
+            text = import_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            parts.append(relative_import + "|unreadable")
+            continue
+        if _KEEP_IMPORTER_RE.search(text):
+            continue
+        dest_list = _DEST_FILES_RE.search(text)
+        if not dest_list:
+            parts.append(relative_import + "|unreadable")
+            continue
+        for dest in _DEST_ENTRY_RE.finditer(dest_list.group(1)):
+            relative = dest.group(1)
+            full = root / relative
+            if full.is_file():
+                info = full.stat()
+                parts.append("%s|%s|%s" % (relative, info.st_size, info.st_mtime_ns))
+            else:
+                parts.append(relative + "|missing")
+    parts.sort()
+    return "\n".join(parts)
+
+
+def import_required(root: Path, import_paths: Sequence[Path]) -> bool:
+    if not (root / ".godot" / "imported").is_dir():
+        return True
+    return bool(get_missing_import_cache(import_paths, root))
+
+
+# --- Engine output handling (ports of the godot-import.ps1 helpers) -------
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+_ENGINE_ERROR_RE = re.compile(
+    r"^[ \t]*(?:SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))"
+    r".*$", re.MULTILINE)
+_ROOT_CERT_TEXT = "Failed to read the root certificate store."
+
+
+def remove_ansi_codes(text: str) -> str:
+    return _ANSI_RE.sub("", text or "")
+
+
+def get_engine_error_lines(text: str) -> List[str]:
+    clean = remove_ansi_codes(text)
+    return [line.rstrip() for line in clean.splitlines()
+            if _ENGINE_ERROR_RE.match(line)]
+
+
+@dataclass
+class ImportPhase:
+    complete: bool = False
+    layout_done: bool = False
+    reimport_done: bool = False
+    first_scan_done: bool = False
+    unfinished: List[str] = field(default_factory=list)
+    completed: List[str] = field(default_factory=list)
+
+    def to_fields(self) -> Dict[str, object]:
+        return {"Complete": self.complete, "LayoutDone": self.layout_done,
+                "ReimportDone": self.reimport_done,
+                "FirstScanDone": self.first_scan_done,
+                "Unfinished": list(self.unfinished),
+                "Completed": list(self.completed)}
+
+
+_DONE_RE = re.compile(r"^\[\s*DONE\s*\]\s+([A-Za-z0-9_]+)\s*$")
+_PROGRESS_RE = re.compile(r"^\[\s*\d+%\s*\]\s+([A-Za-z0-9_]+)\s*\|(.*)$")
+
+
+def get_import_phase_state(text: str) -> ImportPhase:
+    clean = remove_ansi_codes(text)
+    open_phases = set()
+    completed = set()
+    for line in clean.splitlines():
+        done = _DONE_RE.match(line)
+        if done:
+            open_phases.discard(done.group(1))
+            completed.add(done.group(1))
+            continue
+        progress = _PROGRESS_RE.match(line)
+        if progress and progress.group(2).strip().startswith("Started"):
+            open_phases.add(progress.group(1))
+    unfinished = sorted(open_phases)
+    return ImportPhase(
+        complete=("loading_editor_layout" in completed and not unfinished),
+        layout_done="loading_editor_layout" in completed,
+        reimport_done="reimport" in completed,
+        first_scan_done="first_scan_filesystem" in completed,
+        unfinished=unfinished,
+        completed=sorted(completed),
+    )
+
+
+@dataclass
+class ImportResult:
+    accepted: bool = False
+    reason: str = "completed"
+    timed_out: bool = False
+    exit_code: Optional[int] = None
+    error_lines: List[str] = field(default_factory=list)
+    missing_cache: List[str] = field(default_factory=list)
+    cache_stable: bool = False
+    process_tree_stopped: bool = False
+    phase: ImportPhase = field(default_factory=ImportPhase)
+    output: str = ""
+
+
+def decide_import(exit_code: Optional[int], timed_out: bool, output: str,
+                  missing_cache: Sequence[str], cache_stable: bool,
+                  process_tree_stopped: bool) -> ImportResult:
+    """Port of Get-GodotImportDecision (same precedence)."""
+    errors = get_engine_error_lines(output)
+    missing = list(missing_cache or [])
+    phase = get_import_phase_state(output)
+    if errors:
+        reason = "import-errors"
+    elif missing:
+        reason = "missing-cache"
+    elif not process_tree_stopped:
+        reason = "process-tree-alive"
+    elif not cache_stable:
+        reason = "unstable-cache"
+    elif not phase.complete:
+        reason = "incomplete-output"
+    elif not timed_out and exit_code != 0:
+        reason = "exit-code"
+    elif timed_out:
+        reason = "recovered-shutdown-hang"
+    else:
+        reason = "completed"
+    return ImportResult(
+        accepted=reason in ("completed", "recovered-shutdown-hang"),
+        reason=reason, timed_out=timed_out, exit_code=exit_code,
+        error_lines=errors, missing_cache=missing, cache_stable=cache_stable,
+        process_tree_stopped=process_tree_stopped, phase=phase, output=output)
+
+
+def read_log_text(path: Path, attempts: int = 20, delay: float = 0.05) -> str:
+    """Read a just-closed engine log, retrying briefly (Read-GodotLogText)."""
+    for attempt in range(attempts):
+        try:
+            return path.read_text(encoding="utf-8", errors="replace")
+        except (OSError, IOError):
+            if attempt + 1 >= attempts:
+                return ""
+            time.sleep(delay)
+    return ""
+
+
+def write_failure_summary(name: str, text: str) -> None:
+    """Port of Write-FailureSummary: up to 40 unique errors + last 25 lines."""
+    clean = remove_ansi_codes(text)
+    lines = re.split(r"\r?\n", clean)
+    shown: List[str] = []
+    seen = set()
+    for index, line in enumerate(lines):
+        if len(seen) >= 40:
+            break
+        if (not re.match(r"^[ \t]*(SCRIPT ERROR:|ERROR:)", line)
+                and not re.search(r"\bFAIL\b", line)):
+            continue
+        if _ROOT_CERT_TEXT in line:
+            continue
+        location = ""
+        if index + 1 < len(lines) and re.match(r"^\s+at:", lines[index + 1]):
+            location = lines[index + 1].rstrip()
+        key = line.rstrip() + "\n" + location
+        if key in seen:
+            continue
+        seen.add(key)
+        shown.append(line.rstrip())
+        if location:
+            shown.append(location)
+    print("--- %s: error lines (%d unique, at most 40 shown) ---" % (name, len(seen)))
+    if not shown:
+        print("  (no ERROR or FAIL lines captured; see the log tail below)")
+    for line in shown:
+        print("  " + line)
+    print("--- %s: last 25 lines ---" % name)
+    for line in lines[-25:]:
+        print("  " + line)
+
+
+# --- Owned process execution ----------------------------------------------
+# Backend protocol used by the shared orchestration:
+#   launch_suite(...)/launch_import(...) -> ExecHandle
+#   poll(handle) -> root exited, wait_exit(handle, timeout) -> exited
+#   exit_code(handle), update_tracking(handle, final=False) -> bool
+#   terminate(handle) -> verified stopped, cleanup_after_exit(handle) -> bool
+#   kill_hard(handle), close_files(handle), import_result(handle) -> Optional
+
+
+@dataclass
+class TrackedEntry:
+    pid: int
+    parent_id: int
+    starttime: int
+
+
+@dataclass
+class ExecHandle:
+    kind: str
+    popen: object = None
+    pid: int = 0
+    pgid: int = 0
+    godot_pid: Optional[int] = None
+    root_start: Optional[int] = None
+    root_exit_tick: Optional[int] = None
+    tracked: Dict[int, TrackedEntry] = field(default_factory=dict)
+    out_path: Optional[Path] = None
+    err_path: Optional[Path] = None
+    control_path: Optional[Path] = None
+    result_path: Optional[Path] = None
+    files: List[object] = field(default_factory=list)
+    supervisor_result: Optional[dict] = None
+    supervisor_result_loaded: bool = False
+    saw_group_members: bool = False
+    import_mode: bool = False
+
+
+@dataclass
+class ProcStat:
+    pid: int
+    parent_id: int
+    pgrp: int
+    starttime: int
+    state: str
+    comm: str
+
+
+def parse_proc_stat(text: str) -> ProcStat:
+    """Parse /proc/<pid>/stat; comm may contain spaces and parentheses."""
+    open_paren = text.index("(")
+    close_paren = text.rindex(")")
+    pid = int(text[:open_paren].strip())
+    comm = text[open_paren + 1:close_paren]
+    fields = text[close_paren + 2:].split()
+    # fields[0] is field 3 (state); field 22 (starttime) is index 19.
+    return ProcStat(pid=pid, parent_id=int(fields[1]), pgrp=int(fields[2]),
+                    starttime=int(fields[19]), state=fields[0], comm=comm)
+
+
+def _read_proc_stat(pid: int) -> Optional[ProcStat]:
+    try:
+        text = Path("/proc/%d/stat" % pid).read_text(encoding="utf-8",
+                                                     errors="replace")
+    except FileNotFoundError:
+        return None
+    return parse_proc_stat(text)
+
+
+def proc_snapshot() -> Tuple[Dict[int, ProcStat], int]:
+    """All processes from /proc; vanished entries are skipped.
+
+    Returns (entries, unreadable_count); permission errors count as
+    unreadable so cleanup stays unverified instead of silently empty.
+    """
+    entries: Dict[int, ProcStat] = {}
+    errors = 0
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return entries, 1
+    for name in names:
+        if not name.isdigit():
+            continue
+        pid = int(name)
+        try:
+            stat_entry = _read_proc_stat(pid)
+        except (PermissionError, OSError):
+            errors += 1
+            continue
+        if stat_entry is not None:
+            entries[pid] = stat_entry
+    return entries, errors
+
+
+def proc_cmdline(pid: int) -> str:
+    data = Path("/proc/%d/cmdline" % pid).read_bytes()
+    return data.replace(b"\x00", b" ").decode("utf-8", errors="replace").strip()
+
+
+def _proc_btime() -> int:
+    try:
+        for line in Path("/proc/stat").read_text(encoding="utf-8",
+                                                  errors="replace").splitlines():
+            if line.startswith("btime "):
+                return int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return 0
+
+
+class PosixBackend:
+    """Session/group based process trees (see module docstring)."""
+
+    def __init__(self, snapshotter: Optional[Callable[[], Tuple[Dict[int, ProcStat], int]]] = None,
+                 ticks_per_second: Optional[int] = None) -> None:
+        self._snapshotter = snapshotter or proc_snapshot
+        try:
+            self.hz = ticks_per_second or os.sysconf("SC_CLK_TCK")
+        except (ValueError, OSError, AttributeError):
+            self.hz = ticks_per_second or 100
+        self._btime: Optional[int] = None
+
+    def _tick_now(self) -> int:
+        if self._btime is None:
+            self._btime = _proc_btime()
+        return int((time.time() - self._btime) * self.hz)
+
+    # -- launch --
+    def _launch(self, argv: Sequence[str], cwd: Path, env: Mapping[str, str],
+                out_path: Path, err_path: Path, import_mode: bool) -> ExecHandle:
+        out_file = open(out_path, "wb")
+        err_file = open(err_path, "wb")
+        try:
+            proc = subprocess.Popen(list(argv), cwd=str(cwd), env=dict(env),
+                                    stdout=out_file, stderr=err_file,
+                                    start_new_session=True)
+        except OSError:
+            out_file.close()
+            err_file.close()
+            raise
+        handle = ExecHandle(kind="posix", popen=proc, pid=proc.pid,
+                            pgid=proc.pid, out_path=out_path, err_path=err_path,
+                            files=[out_file, err_file], import_mode=import_mode)
+        # Capture the root start time while it is alive (identity anchor).
+        deadline = time.monotonic() + 0.2
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                break
+            try:
+                stat_entry = _read_proc_stat(proc.pid)
+            except (PermissionError, OSError):
+                stat_entry = None
+            if stat_entry is not None:
+                handle.root_start = stat_entry.starttime
+                break
+            time.sleep(0.002)
+        return handle
+
+    def launch_suite(self, godot: str, root: Path, log_dir: Path, name: str,
+                     smoke: bool, env: Mapping[str, str],
+                     timeout_seconds: int) -> ExecHandle:
+        argv = [godot, "--headless", "--path", str(root), "--log-file",
+                str(log_dir / (name + ".log")), "--script",
+                "res://tests/%s_test.gd" % name]
+        if smoke:
+            argv += ["--", "--smoke"]
+        return self._launch(argv, root, env, log_dir / (name + ".out"),
+                            log_dir / (name + ".err"), import_mode=False)
+
+    def launch_import(self, godot: str, root: Path, log_dir: Path,
+                      env: Mapping[str, str], timeout_seconds: int) -> ExecHandle:
+        argv = [godot, "--headless", "--path", str(root), "--import", "--quit"]
+        return self._launch(argv, root, env, log_dir / "import.out",
+                            log_dir / "import.err", import_mode=True)
+
+    def import_result(self, handle: ExecHandle) -> Optional[ImportResult]:
+        return None  # POSIX decision is computed by the shared orchestration.
+
+    # -- status --
+    def poll(self, handle: ExecHandle) -> bool:
+        exited = handle.popen.poll() is not None
+        if exited and handle.root_exit_tick is None:
+            handle.root_exit_tick = self._tick_now()
+        return exited
+
+    def wait_exit(self, handle: ExecHandle, timeout: float) -> bool:
+        try:
+            handle.popen.wait(timeout=max(timeout, 0.0))
+        except subprocess.TimeoutExpired:
+            return False
+        if handle.root_exit_tick is None:
+            handle.root_exit_tick = self._tick_now()
+        return True
+
+    def exit_code(self, handle: ExecHandle) -> Optional[int]:
+        return handle.popen.returncode
+
+    def kill_hard(self, handle: ExecHandle) -> None:
+        self._signal_group(handle, signal.SIGKILL)
+        try:
+            handle.popen.kill()
+        except OSError:
+            pass
+
+    def close_files(self, handle: ExecHandle) -> None:
+        for stream in handle.files:
+            try:
+                stream.close()
+            except OSError:
+                pass
+        handle.files = []
+
+    # -- descendant tracking (port of Update-GodotProcessTreeTracking) --
+    def update_tracking(self, handle: ExecHandle, final: bool = False) -> bool:
+        if handle.root_start is None:
+            return False
+        snapshot, errors = self._snapshotter()
+        if errors:
+            return False
+        root_alive = handle.pid in snapshot
+        if root_alive:
+            if snapshot[handle.pid].starttime != handle.root_start:
+                return False
+            frontier = {handle.pid: handle.root_start}
+        else:
+            if final and handle.root_exit_tick is None:
+                handle.root_exit_tick = self._tick_now()
+            if handle.root_exit_tick is None:
+                return False
+            frontier = {handle.pid: handle.root_start}
+        for pid, entry in list(handle.tracked.items()):
+            live = snapshot.get(pid)
+            if live is None or live.starttime != entry.starttime:
+                continue  # gone, or PID reused: never link through it again
+            frontier[pid] = entry.starttime
+        tolerance = max(1, int(self.hz * 0.05))
+        added = True
+        while added:
+            added = False
+            for pid, entry in snapshot.items():
+                if pid == handle.pid or pid in handle.tracked:
+                    continue
+                if entry.parent_id not in frontier:
+                    continue
+                if entry.starttime < frontier[entry.parent_id]:
+                    continue  # started before its recorded parent (PID reuse)
+                if (not root_alive and entry.parent_id == handle.pid
+                        and entry.starttime > handle.root_exit_tick + tolerance):
+                    continue  # created after the root exited: foreign root
+                handle.tracked[pid] = TrackedEntry(pid, entry.parent_id,
+                                                   entry.starttime)
+                frontier[pid] = entry.starttime
+                added = True
+        return True
+
+    # -- signalling / verification --
+    def _signal_group(self, handle: ExecHandle, sig: int) -> None:
+        try:
+            os.killpg(handle.pgid, sig)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+
+    def _alive_entries(self, snapshot: Mapping[int, ProcStat],
+                       handle: ExecHandle) -> List[ProcStat]:
+        alive: List[ProcStat] = []
+        for entry in snapshot.values():
+            if entry.state == "Z":
+                continue
+            if entry.pgrp == handle.pgid:
+                if handle.root_start is None or entry.starttime >= handle.root_start:
+                    alive.append(entry)
+                    handle.saw_group_members = True
+            elif entry.pid in handle.tracked:
+                tracked = handle.tracked[entry.pid]
+                if entry.starttime == tracked.starttime:
+                    alive.append(entry)
+        return alive
+
+    def _signal_tracked(self, handle: ExecHandle, sig: int,
+                        snapshot: Mapping[int, ProcStat]) -> None:
+        for entry in self._alive_entries(snapshot, handle):
+            if entry.pgrp == handle.pgid:
+                continue  # covered by the group signal
+            try:
+                os.kill(entry.pid, sig)
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+
+    def _verified_empty(self, handle: ExecHandle) -> bool:
+        snapshot, errors = self._snapshotter()
+        if errors:
+            return False
+        return not self._alive_entries(snapshot, handle)
+
+    def _identity_ok(self, handle: ExecHandle) -> bool:
+        if handle.root_start is not None:
+            return True
+        # No identity anchor: an untouched, empty group matches the
+        # PowerShell fallback; anything we had to kill stays unverified.
+        return not handle.saw_group_members and not handle.tracked
+
+    def terminate(self, handle: ExecHandle,
+                  grace: float = TERMINATE_GRACE_SECONDS,
+                  verify: float = CLEANUP_VERIFY_SECONDS) -> bool:
+        self.update_tracking(handle)
+        snapshot, _errors = self._snapshotter()
+        if not self.poll(handle) or self._alive_entries(snapshot, handle):
+            self._signal_group(handle, signal.SIGTERM)
+            self._signal_tracked(handle, signal.SIGTERM, snapshot)
+            deadline = time.monotonic() + grace
+            while time.monotonic() < deadline:
+                if self.poll(handle) and self._verified_empty(handle):
+                    break
+                self.update_tracking(handle, final=self.poll(handle))
+                time.sleep(0.05)
+        snapshot, _errors = self._snapshotter()
+        if not self.poll(handle) or self._alive_entries(snapshot, handle):
+            self._signal_group(handle, signal.SIGKILL)
+            self._signal_tracked(handle, signal.SIGKILL, snapshot)
+        self.wait_exit(handle, verify)
+        deadline = time.monotonic() + verify
+        while True:
+            self.update_tracking(handle, final=self.poll(handle))
+            snapshot, errors = self._snapshotter()
+            alive = self._alive_entries(snapshot, handle)
+            if self.poll(handle) and not errors and not alive:
+                return self._identity_ok(handle)
+            if time.monotonic() >= deadline:
+                return False
+            if alive:
+                self._signal_group(handle, signal.SIGKILL)
+                self._signal_tracked(handle, signal.SIGKILL, snapshot)
+            time.sleep(0.1)
+
+    def cleanup_after_exit(self, handle: ExecHandle) -> bool:
+        self.update_tracking(handle, final=self.poll(handle))
+        if self.poll(handle) and self._verified_empty(handle):
+            return self._identity_ok(handle)
+        return self.terminate(handle)
+
+
+# --- Windows backend: narrow adapter over the PowerShell helpers ----------
+# One supervisor process per suite/import owns the Win32 job object and
+# the CIM descendant tracking from tests/godot-import.ps1. Python talks
+# to it through files in the run directory: a control file requests
+# termination, a result JSON reports the verified outcome. If the
+# supervisor is hard-killed, its job handle closes and the OS terminates
+# the tree (KILL_ON_JOB_CLOSE), but the cleanup then stays unverified.
+
+
+def default_supervisor_path() -> Path:
+    return Path(__file__).resolve().with_name("win32-test-supervisor.ps1")
+
+
+class WindowsBackend:
+    def __init__(self, powershell_cmd: Optional[Sequence[str]] = None,
+                 which: Optional[vlacky.WhichCommand] = None,
+                 supervisor_path: Optional[Path] = None) -> None:
+        self.supervisor_path = supervisor_path or default_supervisor_path()
+        if powershell_cmd is not None:
+            self.command_prefix: Optional[List[str]] = list(powershell_cmd)
+        else:
+            find = which or vlacky.make_which(os.environ)
+            exe = find("powershell") or find("pwsh")
+            self.command_prefix = (
+                [exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                 "Bypass", "-File", str(self.supervisor_path)] if exe else None)
+
+    @property
+    def available(self) -> bool:
+        return self.command_prefix is not None and self.supervisor_path.is_file()
+
+    def _launch_supervisor(self, args: Sequence[str], cwd: Path,
+                           env: Mapping[str, str], out_path: Path,
+                           err_path: Path, result_path: Path,
+                           control_path: Optional[Path],
+                           godot_out: Path, godot_err: Path,
+                           import_mode: bool) -> ExecHandle:
+        if self.command_prefix is None:
+            raise RunnerError(
+                "PowerShell not found: the Windows Python runner needs "
+                "powershell.exe (or pwsh) for the Win32 process-tree "
+                "supervisor (tools/win32-test-supervisor.ps1).")
+        out_file = open(out_path, "wb")
+        err_file = open(err_path, "wb")
+        try:
+            proc = subprocess.Popen(
+                list(self.command_prefix) + list(args), cwd=str(cwd),
+                env=dict(env), stdout=out_file, stderr=err_file)
+        except OSError:
+            out_file.close()
+            err_file.close()
+            raise
+        return ExecHandle(kind="windows", popen=proc, pid=proc.pid,
+                          out_path=godot_out, err_path=godot_err,
+                          control_path=control_path, result_path=result_path,
+                          files=[out_file, err_file], import_mode=import_mode)
+
+    def launch_suite(self, godot: str, root: Path, log_dir: Path, name: str,
+                     smoke: bool, env: Mapping[str, str],
+                     timeout_seconds: int) -> ExecHandle:
+        args = ["-Mode", "Suite", "-Godot", godot, "-ProjectRoot", str(root),
+                "-LogDirectory", str(log_dir), "-SuiteName", name,
+                "-ControlPath", str(log_dir / (name + ".ctl")),
+                "-ResultPath", str(log_dir / (name + ".supervisor.json")),
+                "-TimeoutSeconds", str(timeout_seconds)]
+        if smoke:
+            args.append("-Smoke")
+        return self._launch_supervisor(
+            args, root, env, log_dir / (name + ".supervisor.out"),
+            log_dir / (name + ".supervisor.err"),
+            log_dir / (name + ".supervisor.json"),
+            log_dir / (name + ".ctl"),
+            log_dir / (name + ".out"), log_dir / (name + ".err"),
+            import_mode=False)
+
+    def launch_import(self, godot: str, root: Path, log_dir: Path,
+                      env: Mapping[str, str], timeout_seconds: int) -> ExecHandle:
+        args = ["-Mode", "Import", "-Godot", godot, "-ProjectRoot", str(root),
+                "-LogDirectory", str(log_dir),
+                "-ResultPath", str(log_dir / "import.supervisor.json"),
+                "-TimeoutSeconds", str(timeout_seconds)]
+        return self._launch_supervisor(
+            args, root, env, log_dir / "import.supervisor.out",
+            log_dir / "import.supervisor.err",
+            log_dir / "import.supervisor.json", None,
+            log_dir / "import.out", log_dir / "import.err", import_mode=True)
+
+    def _load_result(self, handle: ExecHandle) -> Optional[dict]:
+        if handle.supervisor_result_loaded:
+            return handle.supervisor_result
+        handle.supervisor_result_loaded = True
+        handle.supervisor_result = None
+        if handle.result_path is not None:
+            try:
+                data = json.loads(handle.result_path.read_text(
+                    encoding="utf-8", errors="replace"))
+                if isinstance(data, dict):
+                    handle.supervisor_result = data
+            except (OSError, ValueError):
+                handle.supervisor_result = None
+        return handle.supervisor_result
+
+    def poll(self, handle: ExecHandle) -> bool:
+        return handle.popen.poll() is not None
+
+    def wait_exit(self, handle: ExecHandle, timeout: float) -> bool:
+        try:
+            handle.popen.wait(timeout=max(timeout, 0.0))
+        except subprocess.TimeoutExpired:
+            return False
+        return True
+
+    def exit_code(self, handle: ExecHandle) -> Optional[int]:
+        result = self._load_result(handle)
+        if result is not None and result.get("exit_code") is not None:
+            return int(result["exit_code"])
+        return None
+
+    def update_tracking(self, handle: ExecHandle, final: bool = False) -> bool:
+        return True  # tracking lives inside the supervisor
+
+    def terminate(self, handle: ExecHandle,
+                  grace: float = TERMINATE_GRACE_SECONDS,
+                  verify: float = CLEANUP_VERIFY_SECONDS) -> bool:
+        if self.poll(handle):
+            return self.cleanup_after_exit(handle)
+        if handle.control_path is not None:
+            try:
+                handle.control_path.touch()
+            except OSError:
+                pass
+        # The supervisor stops the tree itself (up to 5 s inside).
+        if self.wait_exit(handle, grace + verify + 5.0):
+            result = self._load_result(handle)
+            return bool(result and result.get("tree_stopped"))
+        self.kill_hard(handle)
+        self.wait_exit(handle, verify)
+        return False
+
+    def cleanup_after_exit(self, handle: ExecHandle) -> bool:
+        if not self.poll(handle):
+            return self.terminate(handle)
+        result = self._load_result(handle)
+        return bool(result and result.get("tree_stopped"))
+
+    def kill_hard(self, handle: ExecHandle) -> None:
+        try:
+            handle.popen.kill()
+        except OSError:
+            pass
+
+    def close_files(self, handle: ExecHandle) -> None:
+        for stream in handle.files:
+            try:
+                stream.close()
+            except OSError:
+                pass
+        handle.files = []
+
+    def import_result(self, handle: ExecHandle) -> Optional[ImportResult]:
+        result = self._load_result(handle)
+        if result is None:
+            return ImportResult(
+                accepted=False, reason="supervisor-error", timed_out=False,
+                exit_code=None,
+                output="Windows import supervisor produced no result file.")
+        phase_data = result.get("Phase") or {}
+        phase = ImportPhase(
+            complete=bool(phase_data.get("Complete")),
+            layout_done=bool(phase_data.get("LayoutDone")),
+            reimport_done=bool(phase_data.get("ReimportDone")),
+            first_scan_done=bool(phase_data.get("FirstScanDone")),
+            unfinished=list(phase_data.get("Unfinished") or []),
+            completed=list(phase_data.get("Completed") or []))
+        tail = result.get("OutputTail") or []
+        output = result.get("Output") or "\n".join(
+            str(line) for line in tail)
+        if result.get("Error") and not output:
+            output = str(result["Error"])
+        return ImportResult(
+            accepted=bool(result.get("Accepted")),
+            reason=str(result.get("Reason") or "supervisor-error"),
+            timed_out=bool(result.get("TimedOut")),
+            exit_code=result.get("ExitCode"),
+            error_lines=list(result.get("ErrorLines") or []),
+            missing_cache=list(result.get("MissingCache") or []),
+            cache_stable=bool(result.get("CacheStable")),
+            process_tree_stopped=bool(result.get("ProcessTreeStopped")),
+            phase=phase, output=str(output))
+
+    def scan_processes(self, root: Path, current_pid: int):
+        """Raw CIM/WMI process list via the supervisor (ProcessScan mode)."""
+        if self.command_prefix is None:
+            return False, "process scan unavailable: PowerShell not found", []
+        tmp_dir = Path(tempfile.mkdtemp(prefix="vlacky-scan-"))
+        result_path = tmp_dir / "processes.json"
+        try:
+            args = list(self.command_prefix) + [
+                "-Mode", "ProcessScan", "-ProjectRoot", str(root),
+                "-ResultPath", str(result_path)]
+            try:
+                subprocess.run(args, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, timeout=60)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                return False, "process scan unavailable: %s" % exc, []
+            try:
+                data = json.loads(result_path.read_text(
+                    encoding="utf-8", errors="replace"))
+            except (OSError, ValueError) as exc:
+                return False, "process scan unavailable: %s" % exc, []
+            if not data.get("Verified"):
+                return False, str(data.get("Reason") or
+                                  "process scan unavailable"), []
+            processes = []
+            for entry in data.get("Processes") or []:
+                try:
+                    processes.append(ProcInfo(
+                        pid=int(entry.get("ProcessId") or 0),
+                        parent_id=int(entry.get("ParentProcessId") or 0),
+                        name=str(entry.get("Name") or ""),
+                        command_line=str(entry.get("CommandLine") or "")))
+                except (TypeError, ValueError):
+                    continue
+            fn = find_project_process_conflicts
+            return True, "", fn(root, processes, current_pid)
+        finally:
+            try:
+                result_path.unlink()
+                tmp_dir.rmdir()
+            except OSError:
+                pass
+
+
+def posix_scan_processes(root: Path, current_pid: int):
+    """Process conflicts from /proc (unreadable entries stay unverified)."""
+    snapshot, errors = proc_snapshot()
+    processes: List[ProcInfo] = []
+    unreadable = errors
+    for pid, entry in snapshot.items():
+        if entry.state == "Z":
+            continue
+        try:
+            command_line = proc_cmdline(pid)
+        except FileNotFoundError:
+            continue
+        except (PermissionError, OSError):
+            unreadable += 1
+            continue
+        processes.append(ProcInfo(pid=pid, parent_id=entry.parent_id,
+                                  name=entry.comm,
+                                  command_line=command_line))
+    if unreadable:
+        return False, ("process scan unavailable: %d process entries could "
+                       "not be read" % unreadable), []
+    return True, "", find_project_process_conflicts(root, processes, current_pid)
+
+
+# --- Shared orchestration ---------------------------------------------------
+
+
+def _utc_now_iso() -> str:
+    now = datetime.now(timezone.utc)
+    return now.strftime("%Y-%m-%dT%H:%M:%S.") + ("%03dZ" % (now.microsecond // 1000))
+
+
+def resolve_runner_godot(override: Optional[str], environ: Mapping[str, str],
+                         platform_name: str, which: vlacky.WhichCommand,
+                         user_reader: Callable[[], str]) -> str:
+    raw, source = vlacky.resolve_godot(override, environ, platform_name,
+                                       which, user_reader)
+    if not raw:
+        raise RunnerError(
+            "Godot console not found. Set GODOT_CONSOLE, pass --godot, or "
+            "put godot/godot4 in PATH (see README / docs/dev/linux-wsl.md).")
+    candidate = raw
+    if "/" not in raw and "\\" not in raw:
+        found = which(raw)
+        if found:
+            candidate = found
+    try:
+        resolved = Path(candidate).expanduser().resolve()
+    except (OSError, RuntimeError) as exc:
+        raise RunnerError("cannot resolve Godot path %r: %s" % (raw, exc))
+    if not resolved.is_file():
+        raise RunnerError(
+            "Godot executable not found: %s (via %s); pass --godot <path> "
+            "or set GODOT_CONSOLE" % (resolved, source))
+    return str(resolved)
+
+
+def default_godot_version(godot: str) -> Optional[str]:
+    try:
+        proc = subprocess.run([godot, "--version"], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped
+    return None
+
+
+def make_default_backend(platform_name: str, which: vlacky.WhichCommand):
+    if platform_name == "win32":
+        return WindowsBackend(which=which)
+    if platform_name.startswith("linux"):
+        return PosixBackend()
+    raise RunnerError(
+        "the Python test runner supports Windows and Linux only (got %r)"
+        % platform_name, exit_code=EXIT_USAGE)
+
+
+def get_conflict_scan(root: Path, platform_name: str, backend,
+                      scanner: Optional[Callable[[Path, int], ConflictScan]],
+                      current_pid: int) -> ConflictScan:
+    if scanner is not None:
+        return scanner(root, current_pid)
+    if hasattr(backend, "scan_processes"):
+        verified, reason, conflicts = backend.scan_processes(root, current_pid)
+        return ConflictScan(verified, reason, list(conflicts))
+    if platform_name.startswith("linux"):
+        verified, reason, conflicts = posix_scan_processes(root, current_pid)
+        return ConflictScan(verified, reason, list(conflicts))
+    return ConflictScan(False, "process scan unavailable: unsupported platform", [])
+
+
+def run_import(backend, godot: str, root: Path, log_dir: Path,
+               import_paths: Sequence[Path], env: Mapping[str, str],
+               timeout_seconds: int = IMPORT_TIMEOUT_SECONDS) -> ImportResult:
+    """One --import attempt with the acceptance gate; never retried."""
+    handle = backend.launch_import(godot, root, log_dir, env, timeout_seconds)
+    timed_out = False
+    tree_stopped = True
+    try:
+        started = time.monotonic()
+        last_track = 0.0
+        while True:
+            if backend.poll(handle):
+                break
+            remaining = timeout_seconds - (time.monotonic() - started)
+            if remaining <= 0:
+                timed_out = True
+                break
+            if backend.wait_exit(handle, min(0.25, remaining)):
+                break
+            now = time.monotonic()
+            if now - last_track >= 0.15:
+                backend.update_tracking(handle)
+                last_track = now
+        if timed_out:
+            tree_stopped = False
+            for attempt in range(1, MAX_TREE_KILL_ATTEMPTS + 1):
+                if backend.terminate(handle):
+                    tree_stopped = True
+                    break
+                if attempt < MAX_TREE_KILL_ATTEMPTS and backend.poll(handle):
+                    break
+            backend.wait_exit(handle, CLEANUP_VERIFY_SECONDS)
+        else:
+            tree_stopped = backend.cleanup_after_exit(handle)
+    finally:
+        try:
+            if not backend.poll(handle):
+                backend.terminate(handle)
+            else:
+                backend.cleanup_after_exit(handle)
+        except Exception:
+            pass  # secondary cleanup failure; the main result stands
+        try:
+            backend.close_files(handle)
+        except Exception:
+            pass
+    delegated = backend.import_result(handle)
+    if delegated is not None:
+        return delegated
+    output = (read_log_text(handle.out_path) + "\n"
+              + read_log_text(handle.err_path))
+    missing = get_missing_import_cache(import_paths, root)
+    cache_stable = False
+    if tree_stopped and not missing:
+        before = get_import_cache_fingerprint(import_paths, root)
+        time.sleep(IMPORT_STABILITY_DELAY_SECONDS)
+        after = get_import_cache_fingerprint(import_paths, root)
+        missing_after = get_missing_import_cache(import_paths, root)
+        cache_stable = before == after and not missing_after
+        if missing_after:
+            missing = missing_after
+    return decide_import(backend.exit_code(handle), timed_out, output, missing,
+                         cache_stable, tree_stopped)
+
+
+def print_import_rejection(result: ImportResult, log_dir: Path,
+                           timeout_seconds: int) -> None:
+    if result.reason == "import-errors":
+        if result.timed_out:
+            print("Godot --import did not exit within %d seconds; its own "
+                  "process tree was stopped." % timeout_seconds)
+        label = "none" if result.exit_code is None else str(result.exit_code)
+        print("Godot --import failed (%d error lines, exit code %s)."
+              % (len(result.error_lines), label))
+        for line in result.error_lines[:40]:
+            print("  " + line)
+    elif result.reason == "missing-cache":
+        if result.timed_out:
+            print("Godot --import did not finish within %d seconds; its own "
+                  "process tree was stopped." % timeout_seconds)
+            print("The import is incomplete: %d cache files are still "
+                  "missing, for example:" % len(result.missing_cache))
+        else:
+            print("Godot --import finished, but %d import cache files are "
+                  "still missing, for example:" % len(result.missing_cache))
+        for line in result.missing_cache[:10]:
+            print("  " + line)
+    elif result.reason == "process-tree-alive":
+        print("Godot --import did not exit and its own process tree could "
+              "not be stopped; refusing to use a cache that may still be "
+              "changing.")
+    elif result.reason == "unstable-cache":
+        print("Godot --import cache changed after the import process "
+              "ended; refusing to use an unstable cache.")
+    elif result.reason == "incomplete-output":
+        if result.timed_out:
+            print("Godot --import did not finish within %d seconds; its own "
+                  "process tree was stopped." % timeout_seconds)
+        print("Godot --import did not confirm completion of the import and "
+              "editor-layout phases.")
+        if result.phase.unfinished:
+            print("  unfinished phases: " + ", ".join(result.phase.unfinished))
+        if not result.phase.layout_done:
+            print("  loading_editor_layout was not completed.")
+    elif result.reason == "exit-code":
+        print("Godot --import exited with code %s after a complete-looking "
+              "import; refusing to treat a crash or failed shutdown as "
+              "success." % result.exit_code)
+    else:
+        print("Godot --import was rejected (%s)." % result.reason)
+    print("Last 25 lines of the import output:")
+    for line in re.split(r"\r?\n", result.output)[-25:]:
+        print("  " + line)
+    print("Logs: " + str(log_dir))
+
+
+@dataclass
+class _SuiteTask:
+    name: str
+    smoke: bool
+    timeout: int
+    handle: object
+    worker: int
+    order: int
+    start_offset: float
+    started: float
+    last_track: float = 0.0
+    timed_out: bool = False
+    kill_attempts: int = 0
+    tree_stopped: bool = False
+    stop_failed: bool = False
+
+
+_SUMMARY_RE = re.compile(r"^.+: (\d+) checks, (\d+) failures\s*$", re.MULTILINE)
+
+
+def _install_signal_handlers():
+    """Raise _Interrupted on SIGINT/SIGTERM; returns a restore callable."""
+    if sys.platform == "win32":
+        # signal.signal still works for SIGINT/SIGTERM-less console events
+        # poorly; KeyboardInterrupt from the default handler is enough.
+        pass
+    try:
+        import threading
+        if threading.current_thread() is not threading.main_thread():
+            return lambda: None
+    except Exception:
+        return lambda: None
+
+    def handler(signum, frame):  # noqa: ARG001
+        raise _Interrupted()
+
+    previous = {}
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            previous[sig] = signal.getsignal(sig)
+            signal.signal(sig, handler)
+        except (OSError, ValueError):
+            pass
+
+    def restore() -> None:
+        for sig, old in previous.items():
+            try:
+                signal.signal(sig, old)
+            except (OSError, ValueError):
+                pass
+
+    return restore
+
+
+def run_tests(root: Path, *, profile: str = "Quick",
+              suites: Optional[Sequence[str]] = None, jobs: int = 3,
+              timeout_seconds: int = 0, godot_override: Optional[str] = None,
+              environ: Optional[Mapping[str, str]] = None,
+              platform_name: Optional[str] = None,
+              which: Optional[vlacky.WhichCommand] = None,
+              user_reader: Optional[Callable[[], str]] = None,
+              backend=None, git_runner: Optional[GitRunner] = None,
+              conflict_scanner: Optional[Callable[[Path, int], ConflictScan]] = None,
+              godot_version_func: Optional[Callable[[str], Optional[str]]] = None,
+              log_dir_parent: Optional[Path] = None) -> int:
+    """Run suites with the tests/run.ps1 contract. Returns an exit code."""
+    environ_map: Mapping[str, str] = os.environ if environ is None else environ
+    platform = sys.platform if platform_name is None else platform_name
+    which_cmd = vlacky.make_which(environ_map) if which is None else which
+    if user_reader is None:
+        user_reader = (vlacky._registry_user_godot_console
+                       if platform == "win32" else (lambda: ""))
+    restore = _install_signal_handlers()
+    try:
+        return _run_tests_inner(
+            root, profile=profile, suites=suites, jobs=jobs,
+            timeout_seconds=timeout_seconds, godot_override=godot_override,
+            environ=environ_map, platform_name=platform, which=which_cmd,
+            user_reader=user_reader, backend=backend, git_runner=git_runner,
+            conflict_scanner=conflict_scanner,
+            godot_version_func=godot_version_func,
+            log_dir_parent=log_dir_parent)
+    except (_Interrupted, KeyboardInterrupt):
+        print("Interrupted; running process trees were stopped.",
+              file=sys.stderr)
+        return EXIT_INTERRUPTED
+    except RunnerError as exc:
+        print(str(exc), file=sys.stderr)
+        return exc.exit_code
+    except OSError as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_FAIL
+    finally:
+        restore()
+
+
+def _run_tests_inner(root: Path, *, profile: str,
+                     suites: Optional[Sequence[str]], jobs: int,
+                     timeout_seconds: int, godot_override: Optional[str],
+                     environ: Mapping[str, str], platform_name: str,
+                     which: vlacky.WhichCommand,
+                     user_reader: Callable[[], str], backend,
+                     git_runner: Optional[GitRunner],
+                     conflict_scanner, godot_version_func,
+                     log_dir_parent: Optional[Path]) -> int:
+    root = Path(root)
+    if backend is None:
+        backend = make_default_backend(platform_name, which)
+    if isinstance(backend, WindowsBackend) and not backend.available:
+        raise RunnerError(
+            "Windows Python runner unavailable: PowerShell (powershell.exe "
+            "or pwsh) and tools/win32-test-supervisor.ps1 are required for "
+            "the Win32 process-tree supervisor.")
+    if git_runner is None:
+        git_runner = make_default_git_runner(root, which)
+    godot = resolve_runner_godot(godot_override, environ, platform_name,
+                                 which, user_reader)
+
+    provenance_start = get_source_provenance(root, git_runner)
+    real_world = real_user_world_path(root, environ, platform_name)
+    real_world_start = get_world_state(real_world)
+    dev_world = dev_user_world_path(root, environ, platform_name)
+    dev_world_start = get_world_state(dev_world)
+
+    scan_result = get_conflict_scan(root, platform_name, backend,
+                                    conflict_scanner, os.getpid())
+    if not scan_result.verified:
+        print("Preflight warning: " + scan_result.reason)
+    elif scan_result.conflicts:
+        listed = ", ".join("PID %d %s" % (c.pid, c.name)
+                           for c in scan_result.conflicts)
+        print("Preflight warning: other Godot/test/tool process(es) "
+              "reference this worktree: " + listed)
+
+    scan = scan_project(root)
+    if scan.missing_metadata:
+        print("Missing Godot import metadata (%d):" % len(scan.missing_metadata))
+        for entry in scan.missing_metadata:
+            print("  " + entry)
+        print("Run Godot headless import and commit the generated files: "
+              "--headless --path . --import")
+        return EXIT_FAIL
+    if scan.bom_files:
+        print("UTF-8 BOM found in Godot text sources (%d); save them as "
+              "UTF-8 without BOM:" % len(scan.bom_files))
+        for entry in scan.bom_files:
+            print("  " + entry)
+        return EXIT_FAIL
+
+    parent = str(log_dir_parent) if log_dir_parent else environ.get("TMPDIR") or None
+    log_dir = Path(tempfile.mkdtemp(prefix="vlacky-tests-", dir=parent))
+
+    # Child environment: original env, plus Linux XDG isolation. Suites
+    # run with persistence off (as under run.ps1); on Linux the runner
+    # additionally points XDG_DATA_HOME/CONFIG/CACHE at throwaway
+    # directories inside the run dir, mirroring the Stage A smoke recipe.
+    # Save-guard snapshots above still read the real user paths.
+    base_env = dict(environ)
+    if platform_name.startswith("linux"):
+        for var, sub in (("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"),
+                         ("XDG_CACHE_HOME", "cache")):
+            isolated = log_dir / "xdg" / sub
+            isolated.mkdir(parents=True, exist_ok=True)
+            base_env[var] = str(isolated)
+
+    if import_required(root, scan.import_files):
+        missing_cache = get_missing_import_cache(scan.import_files, root)
+        print("Godot import cache is incomplete (%d missing); running "
+              "--import once." % len(missing_cache))
+        status_before = git_status_entry_paths(git_runner)
+        import_result = run_import(backend, godot, root, log_dir,
+                                   scan.import_files, base_env,
+                                   IMPORT_TIMEOUT_SECONDS)
+        if not import_result.accepted:
+            print_import_rejection(import_result, log_dir,
+                                   IMPORT_TIMEOUT_SECONDS)
+            return EXIT_FAIL
+        if import_result.timed_out:
+            print("Godot --import completed the cache but did not exit "
+                  "within %d seconds; its own process tree was stopped "
+                  "and the completed import was accepted."
+                  % IMPORT_TIMEOUT_SECONDS)
+        status_after = git_status_entry_paths(git_runner)
+        if status_before is not None and status_after is not None:
+            new_metadata = sorted(
+                path for path in status_after - status_before
+                if path.endswith(".uid") or path.endswith(".import"))
+            if new_metadata:
+                print("Godot --import created new metadata files that are "
+                      "not committed yet:")
+                for entry in new_metadata:
+                    print("  " + entry)
+                print("Commit them (or fix the .gdignore/import setup) "
+                      "and re-run.")
+                print("Logs: " + str(log_dir))
+                return EXIT_FAIL
+
+    if suites:
+        selected: List[str] = []
+        for name in suites:
+            if name not in selected:
+                selected.append(name)
+        profile_label = "selected"
+    else:
+        selected = list(PROFILES[profile])
+        profile_label = profile
+
+    version_func = godot_version_func or default_godot_version
+    try:
+        godot_version = version_func(godot)
+    except Exception:
+        godot_version = None
+    started_at = _utc_now_iso()
+    provenance_status = provenance_start.status
+    provenance_reason = provenance_start.reason
+    if godot_version is None:
+        provenance_status = "unverified"
+        provenance_reason = ("%s; Godot version unavailable" % provenance_reason
+                             if provenance_reason else "Godot version unavailable")
+
+    child_env = dict(base_env)
+    child_env["VLACKY_CHECK_PROFILES"] = json.dumps(
+        PROFILES, separators=(",", ":"), ensure_ascii=False)
+    child_env["VLACKY_CHECK_COMMIT"] = provenance_start.commit or ""
+    manifest_target = environ.get("VLACKY_CHECK_MANIFEST") or ""
+    if (manifest_target.lower().endswith(".json") and len(selected) > 1):
+        print("VLACKY_CHECK_MANIFEST file path '%s' is allowed for a single "
+              "suite only; selected %d suites. Use a directory instead."
+              % (manifest_target, len(selected)))
+        return EXIT_USAGE
+
+    return _run_suite_loop(
+        root=root, godot=godot, backend=backend, git_runner=git_runner,
+        log_dir=log_dir, selected=selected, profile_label=profile_label,
+        jobs=jobs, timeout_seconds=timeout_seconds, child_env=child_env,
+        provenance_start=provenance_start,
+        provenance_status=provenance_status,
+        provenance_reason=provenance_reason, started_at=started_at,
+        godot_version=godot_version,
+        real_world=real_world, real_world_start=real_world_start,
+        dev_world=dev_world, dev_world_start=dev_world_start,
+        platform_name=platform_name)
+
+
+def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
+                    log_dir: Path, selected: List[str], profile_label: str,
+                    jobs: int, timeout_seconds: int,
+                    child_env: Mapping[str, str],
+                    provenance_start: Provenance, provenance_status: str,
+                    provenance_reason: Optional[str], started_at: str,
+                    godot_version: Optional[str],
+                    real_world: Optional[Path], real_world_start: WorldState,
+                    dev_world: Optional[Path], dev_world_start: WorldState,
+                    platform_name: str) -> int:
+    pending: deque = deque(selected)
+    running: List[_SuiteTask] = []
+    results: List[dict] = []
+    free_workers: List[int] = list(range(1, jobs + 1))
+    launch_order = 0
+    total_started = time.monotonic()
+    interrupted = False
+    print("Running %d suites (%s, %d workers)"
+          % (len(selected), profile_label, jobs))
+    try:
+        while pending or running:
+            while pending and len(running) < jobs:
+                name = pending.popleft()
+                smoke = (profile_label == "Quick" and name == "advanced_play")
+                timeout = get_suite_timeout(name, smoke, timeout_seconds)
+                env = dict(child_env)
+                env["VLACKY_CHECK_SUITE"] = name
+                env["VLACKY_CHECK_MODE"] = "smoke" if smoke else "full"
+                start_offset = round(time.monotonic() - total_started, 3)
+                worker = free_workers.pop(0)
+                launch_order += 1
+                handle = backend.launch_suite(godot, root, log_dir, name,
+                                              smoke, env, timeout)
+                backend.update_tracking(handle)
+                running.append(_SuiteTask(
+                    name=name, smoke=smoke, timeout=timeout, handle=handle,
+                    worker=worker, order=launch_order,
+                    start_offset=start_offset, started=time.monotonic(),
+                    last_track=time.monotonic()))
+            for task in list(running):
+                now = time.monotonic()
+                if now - task.last_track >= TRACK_INTERVAL_SECONDS:
+                    backend.update_tracking(task.handle)
+                    task.last_track = now
+                exited = backend.poll(task.handle)
+                if (not task.timed_out and not exited
+                        and now - task.started > task.timeout):
+                    task.timed_out = True
+                if (task.timed_out and not exited and not task.tree_stopped
+                        and not task.stop_failed):
+                    task.kill_attempts += 1
+                    backend.update_tracking(task.handle)
+                    if backend.terminate(task.handle):
+                        task.tree_stopped = True
+                    elif task.kill_attempts >= MAX_TREE_KILL_ATTEMPTS:
+                        task.stop_failed = True
+                        print("Warning: failed to stop process tree of "
+                              "suite '%s' after timeout (%d attempts); "
+                              "marking suite failed."
+                              % (task.name, task.kill_attempts))
+                    exited = backend.poll(task.handle)
+                if not exited and not task.stop_failed:
+                    continue
+                # Completion: always verify/sweep the tree once more.
+                exited = backend.poll(task.handle)
+                if exited:
+                    backend.wait_exit(task.handle, 0)
+                exit_code = backend.exit_code(task.handle) if exited else None
+                cleanup_ok = (backend.cleanup_after_exit(task.handle)
+                              if exited else False)
+                if not cleanup_ok:
+                    print("Warning: failed to stop or verify process tree "
+                          "of suite '%s' during cleanup." % task.name)
+                if not exited:
+                    # Last resort after verified attempts failed: hard
+                    # kill only this runner-owned handle. Still a FAIL.
+                    backend.kill_hard(task.handle)
+                backend.close_files(task.handle)
+                text = ""
+                if not task.timed_out and exited:
+                    text = (read_log_text(log_dir / (task.name + ".out"))
+                            + "\n"
+                            + read_log_text(log_dir / (task.name + ".err")))
+                summary = _SUMMARY_RE.search(text)
+                script_error = bool(get_engine_error_lines(text)) if text else False
+                elapsed = time.monotonic() - task.started
+                end_offset = round(time.monotonic() - total_started, 3)
+                checks = int(summary.group(1)) if summary else 0
+                failures = int(summary.group(2)) if summary else -1
+                passed = (not task.timed_out and exited
+                          and not task.stop_failed and cleanup_ok
+                          and exit_code == 0 and summary is not None
+                          and failures == 0 and not script_error)
+                results.append({
+                    "Name": task.name,
+                    "Mode": "smoke" if task.smoke else "full",
+                    "Passed": passed,
+                    "Checks": checks,
+                    "Seconds": elapsed,
+                    "TimedOut": task.timed_out,
+                    "ExitCode": exit_code,
+                    "ScriptErrors": script_error,
+                    "Timeout": task.timeout,
+                    "StartOffsetSeconds": task.start_offset,
+                    "EndOffsetSeconds": end_offset,
+                    "Worker": task.worker,
+                    "Order": task.order,
+                })
+                label = task.name + (" (smoke)" if task.smoke else "")
+                status_text = "PASS" if passed else "FAIL"
+                print("[%s] %-22s %3d checks %5.2fs"
+                      % (status_text, label, checks, elapsed))
+                if not passed:
+                    if task.timed_out:
+                        print("Timed out after %d seconds. If the suite "
+                              "only grew slower, raise its limit in "
+                              "$suiteTimeouts or pass --timeout-seconds."
+                              % task.timeout)
+                    if task.stop_failed:
+                        print("Process tree termination failed after "
+                              "timeout; suite remains FAIL (timeout).")
+                    print("Exit code: %s; script errors: %s; log: %s"
+                          % (exit_code, script_error,
+                             log_dir / (task.name + ".log")))
+                    if not task.timed_out and exited:
+                        write_failure_summary(label, text)
+                running.remove(task)
+                free_workers.append(task.worker)
+            if running:
+                time.sleep(POLL_SECONDS)
+    except (_Interrupted, KeyboardInterrupt):
+        interrupted = True
+    finally:
+        for task in list(running):
+            try:
+                if backend.poll(task.handle):
+                    stopped = backend.cleanup_after_exit(task.handle)
+                else:
+                    stopped = backend.terminate(task.handle)
+                if not stopped:
+                    print("Warning: failed to stop or verify process tree "
+                          "of suite '%s' during cleanup." % task.name)
+                if not backend.poll(task.handle):
+                    backend.kill_hard(task.handle)
+            except Exception:
+                pass
+            try:
+                backend.close_files(task.handle)
+            except Exception:
+                pass
+    if interrupted:
+        raise _Interrupted()
+
+    failed = sum(1 for entry in results if not entry["Passed"])
+    check_count = sum(int(entry["Checks"]) for entry in results)
+    provenance_end = get_source_provenance_after_run(provenance_start, root,
+                                                    git_runner)
+    tree_changed = bool(provenance_end.status != "verified"
+                        and provenance_end.reason
+                        and "tree changed during run" in provenance_end.reason)
+    if tree_changed:
+        print("Warning: " + str(provenance_end.reason))
+        provenance_status = "unverified"
+        provenance_reason = ("%s; %s" % (provenance_reason, provenance_end.reason)
+                             if provenance_reason else provenance_end.reason)
+    elif (provenance_end.status != "verified"
+          and provenance_status == "verified"):
+        provenance_status = "unverified"
+        provenance_reason = ("%s; %s" % (provenance_reason, provenance_end.reason)
+                             if provenance_reason else provenance_end.reason)
+
+    missing_hint = ("APPDATA or config/name missing" if platform_name == "win32"
+                    else "XDG_DATA_HOME or config/name missing")
+    for label, path, before in (
+            ("real", real_world, real_world_start),
+            ("development", dev_world, dev_world_start)):
+        if path is not None:
+            after = get_world_state(path)
+            changed, detail = compare_world_state(before, after)
+            if changed:
+                print("Warning: %s user://world.json guard: %s" % (label, detail))
+                provenance_status = "unverified"
+                guard_reason = ("%s user://world.json changed during run (%s)"
+                                % (label, detail))
+                provenance_reason = ("%s; %s" % (provenance_reason, guard_reason)
+                                     if provenance_reason else guard_reason)
+        else:
+            print("Warning: %s user://world.json guard unavailable (%s)"
+                  % (label, missing_hint))
+            provenance_status = "unverified"
+            guard_reason = "%s user://world.json guard unavailable" % label
+            provenance_reason = ("%s; %s" % (provenance_reason, guard_reason)
+                                 if provenance_reason else guard_reason)
+
+    total_seconds = time.monotonic() - total_started
+    report = {
+        "Profile": profile_label,
+        "Jobs": jobs,
+        "Seconds": total_seconds,
+        "Checks": check_count,
+        "FailedSuites": failed,
+        "Commit": provenance_start.commit,
+        "Dirty": provenance_start.dirty,
+        "DiffHash": provenance_start.diff_hash,
+        "TreeChangedDuringRun": tree_changed,
+        "ProvenanceStatus": provenance_status,
+        "ProvenanceReason": provenance_reason,
+        "StartedAt": started_at,
+        "GodotVersion": godot_version,
+        "TimeoutSeconds": timeout_seconds,
+        "Suites": results,
+    }
+    report_path = log_dir / "results.json"
+    report_path.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8")
+    print("Result: %d checks, %d failed suites, %.2fs total"
+          % (check_count, failed, total_seconds))
+    print("Report: " + str(report_path))
+    if failed:
+        print("Logs: " + str(log_dir))
+        return EXIT_FAIL
+    return EXIT_PASS

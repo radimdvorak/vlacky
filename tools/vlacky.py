@@ -14,6 +14,17 @@ export-template checks are optional warnings, never hard failures (unless
 Doctor never mutates anything: it runs no `git fetch`, no Godot --import
 and writes no files. Exit codes: 0 = no FAIL check (WARN allowed unless
 --strict), 1 = a FAIL check (or a WARN with --strict), 2 = usage error.
+
+Stage B adds an opt-in test runner (the PowerShell runner in
+tests/run.ps1 remains the default):
+
+    python tools/vlacky.py test [--profile NAME] [--suite NAME,...]
+                                [--jobs 1..4] [--timeout-seconds S] [--list]
+
+The shared orchestration lives in tools/vlacky_runner.py; on Windows a
+narrow PowerShell supervisor (tools/win32-test-supervisor.ps1) owns the
+Win32 process-tree helpers. See docs/dev/linux-wsl.md and
+docs/dev/testing.md.
 """
 from __future__ import annotations
 
@@ -690,11 +701,39 @@ def format_json(result: DoctorResult, strict: bool = False) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
 
 
+def _suite_list_type(value: str) -> List[str]:
+    import vlacky_runner
+
+    names = [part.strip() for part in value.split(",") if part.strip()]
+    if not names:
+        raise argparse.ArgumentTypeError(
+            "suite selection is empty (known: %s)"
+            % ", ".join(vlacky_runner.KNOWN_SUITES))
+    for name in names:
+        if name not in vlacky_runner.KNOWN_SUITES:
+            raise argparse.ArgumentTypeError(
+                "unknown suite %r (known: %s)"
+                % (name, ", ".join(vlacky_runner.KNOWN_SUITES)))
+    return names
+
+
+def _timeout_seconds_type(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("invalid integer: %r" % value)
+    if not 0 <= parsed <= 600:
+        raise argparse.ArgumentTypeError(
+            "timeout seconds must be between 0 and 600 (got %d)" % parsed)
+    return parsed
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="vlacky.py",
-        description="Vlacky developer tools. Currently provides the "
-        "read-only 'doctor' environment check.",
+        description="Vlacky developer tools: the read-only 'doctor' "
+        "environment check and the opt-in 'test' runner (Stage B; the "
+        "PowerShell runner in tests/run.ps1 remains the default).",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     doctor = subparsers.add_parser(
@@ -716,6 +755,56 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="treat warnings as failures (exit 1)",
     )
+    import vlacky_runner
+
+    test = subparsers.add_parser(
+        "test",
+        help="run Godot test suites (opt-in Stage B runner; tests/run.ps1 "
+        "remains the default)",
+    )
+    test.add_argument(
+        "--root",
+        default=None,
+        help="project root (default: the repository containing tools/)",
+    )
+    test.add_argument(
+        "--godot",
+        default=None,
+        help="Godot executable path (overrides GODOT_CONSOLE and PATH)",
+    )
+    test.add_argument(
+        "--profile",
+        default="Quick",
+        choices=list(vlacky_runner.PROFILES),
+        help="test profile (default: Quick)",
+    )
+    test.add_argument(
+        "--suite",
+        action="append",
+        type=_suite_list_type,
+        default=None,
+        metavar="NAME[,NAME...]",
+        help="custom suite selection instead of a profile (repeatable)",
+    )
+    test.add_argument(
+        "--jobs",
+        type=int,
+        choices=(1, 2, 3, 4),
+        default=3,
+        help="parallel workers, 1-4 (default: 3)",
+    )
+    test.add_argument(
+        "--timeout-seconds",
+        type=_timeout_seconds_type,
+        default=0,
+        metavar="S",
+        help="override all suite limits; 0 = per-suite defaults",
+    )
+    test.add_argument(
+        "--list",
+        action="store_true",
+        help="print profiles and their suites, then exit",
+    )
     return parser
 
 
@@ -728,15 +817,44 @@ def main(
     run_cmd: Optional[RunCommand] = None,
     user_reader: Optional[Callable[[], str]] = None,
     version_info: Optional[Sequence[int]] = None,
+    runner_backend=None,
+    runner_git_runner=None,
+    runner_conflict_scanner=None,
+    runner_godot_version_func=None,
 ) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
-    if args.command != "doctor":  # pragma: no cover - argparse enforces this
-        parser.error("unknown command %r" % args.command)
     if args.root:
         root = Path(args.root).expanduser().resolve()
     else:
         root = Path(__file__).resolve().parent.parent
+    if args.command == "test":
+        import vlacky_runner
+
+        if args.list:
+            sys.stdout.write(vlacky_runner.format_profile_list())
+            return 0
+        suites: Optional[List[str]] = None
+        if args.suite:
+            suites = [name for group in args.suite for name in group]
+        return vlacky_runner.run_tests(
+            root,
+            profile=args.profile,
+            suites=suites,
+            jobs=args.jobs,
+            timeout_seconds=args.timeout_seconds,
+            godot_override=args.godot,
+            environ=environ,
+            platform_name=platform_name,
+            which=which,
+            user_reader=user_reader,
+            backend=runner_backend,
+            git_runner=runner_git_runner,
+            conflict_scanner=runner_conflict_scanner,
+            godot_version_func=runner_godot_version_func,
+        )
+    if args.command != "doctor":  # pragma: no cover - argparse enforces this
+        parser.error("unknown command %r" % args.command)
     result = run_doctor(
         root,
         godot_override=args.godot,
