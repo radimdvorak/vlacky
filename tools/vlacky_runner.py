@@ -319,20 +319,31 @@ def get_source_provenance_after_run(start: Optional[Provenance], root: Path,
 
 
 def git_status_entry_paths(git_runner: GitRunner) -> Optional[set]:
-    """Porcelain path set, or None when git status is unavailable."""
+    """Porcelain path set, or None when git status is unavailable.
+
+    Uses ``-z`` (NUL-delimited records, no quoting): a rename/copy
+    record is ``XY new\\0old\\0`` — both paths are added, and a
+    filename containing `` -> `` is never mistaken for a rename.
+    """
     result = git_runner(["-c", "core.quotepath=false", "status",
-                         "--porcelain", "-uall"])
+                         "--porcelain", "-z", "-uall"])
     if not result.ok:
         return None
     text = result.output.decode("utf-8", errors="replace")
+    tokens = text.split("\x00")
     paths = set()
-    for line in text.splitlines():
-        if len(line) <= 3:
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        index += 1
+        if len(token) <= 3:
             continue
-        path = line[3:]
-        if " -> " in path:
-            path = path.rsplit(" -> ", 1)[-1]
-        paths.add(path.strip('"'))
+        paths.add(token[3:])
+        if "R" in token[:2] or "C" in token[:2]:
+            if index < len(tokens):
+                if tokens[index]:
+                    paths.add(tokens[index])
+                index += 1
     return paths
 
 
@@ -449,6 +460,38 @@ def compare_world_state(before: Optional[WorldState],
     return False, "user world unchanged"
 
 
+def check_world_guards(real_world: Optional[Path], real_start: WorldState,
+                       dev_world: Optional[Path], dev_start: WorldState,
+                       platform_name: str) -> List[dict]:
+    """Snapshot comparison for both guards (shared by the final report
+    and by early failure paths, so a rejected import cannot hide a
+    save change). Each entry carries a ready-made warning message."""
+    hint = ("APPDATA or config/name missing" if platform_name == "win32"
+            else "XDG_DATA_HOME or config/name missing")
+    entries: List[dict] = []
+    for label, path, before in (("real", real_world, real_start),
+                                ("development", dev_world, dev_start)):
+        if path is None:
+            entries.append({
+                "label": label, "path": None, "unavailable": True,
+                "changed": False, "detail": "",
+                "message": "%s user://world.json guard unavailable (%s)"
+                           % (label, hint)})
+            continue
+        changed, detail = compare_world_state(before, get_world_state(path))
+        entries.append({
+            "label": label, "path": path, "unavailable": False,
+            "changed": changed, "detail": detail,
+            "message": "%s user://world.json guard: %s" % (label, detail)})
+    return entries
+
+
+def print_changed_world_guards(guards: Sequence[dict]) -> None:
+    for entry in guards:
+        if entry["changed"]:
+            print("Warning: " + entry["message"])
+
+
 # --- Worktree process conflicts (port of Find-ProjectProcessConflicts) ----
 # The PowerShell matcher accepts Godot processes and tests/tools *.ps1
 # scripts. The Python runner adds *.py scripts so a second Python runner
@@ -461,6 +504,7 @@ class ProcInfo:
     parent_id: int = 0
     name: str = ""
     command_line: str = ""
+    cwd: Optional[str] = None
 
 
 @dataclass
@@ -501,6 +545,7 @@ def find_project_process_conflicts(root: Path, processes: Sequence[ProcInfo],
         parent_by_pid = {p.pid: p.parent_id for p in processes}
         excluded.update(_ancestor_ids(parent_by_pid, current_pid))
     conflicts: List[Conflict] = []
+    root_slash = full.replace("\\", "/").lower()
     for proc in processes:
         if proc.pid in excluded or not proc.command_line.strip():
             continue
@@ -509,10 +554,37 @@ def find_project_process_conflicts(root: Path, processes: Sequence[ProcInfo],
         if not (is_godot or is_script):
             continue
         lowered = proc.command_line.lower()
-        if not any(variant in lowered for variant in variants if variant):
+        same_root = any(variant in lowered for variant in variants if variant)
+        if not same_root and proc.cwd:
+            same_root = _relative_invocation_in_root(
+                root_slash, proc.cwd, proc.command_line)
+        if not same_root:
             continue
         conflicts.append(Conflict(proc.pid, proc.name, proc.command_line))
     return conflicts
+
+
+def _relative_invocation_in_root(root_slash: str, cwd: str,
+                                 command_line: str) -> bool:
+    """Match relative invocations (e.g. `python3 tools/vlacky.py test`
+    run from the checkout) by resolving tokens against the process
+    working directory. Only where a cwd is available (POSIX /proc)."""
+    import posixpath
+
+    cwd_slash = cwd.replace("\\", "/").rstrip("/").lower()
+    for raw_token in re.split(r"[\s\"']+", command_line):
+        token = raw_token.strip("(),;").replace("\\", "/")
+        if not token or "://" in token:
+            continue
+        if token.startswith("/") or re.match(r"^[a-z]:/", token.lower()):
+            continue  # absolute tokens were already checked as substrings
+        resolved = posixpath.normpath(posixpath.join(cwd_slash, token))
+        if resolved == root_slash or resolved.startswith(root_slash + "/"):
+            if (_SCRIPT_RE.search(resolved)
+                    or resolved.endswith((".ps1", ".py"))
+                    or token in (".", "./", "..", "../")):
+                return True
+    return False
 
 
 @dataclass
@@ -788,16 +860,27 @@ def decide_import(exit_code: Optional[int], timed_out: bool, output: str,
         process_tree_stopped=process_tree_stopped, phase=phase, output=output)
 
 
-def read_log_text(path: Path, attempts: int = 20, delay: float = 0.05) -> str:
-    """Read a just-closed engine log, retrying briefly (Read-GodotLogText)."""
+def read_log_text_strict(path: Path, attempts: int = 20, delay: float = 0.05):
+    """Read a just-closed engine log, retrying briefly.
+
+    Returns (text, ok). An exhaustively unreadable log is (\"\", False)
+    and must fail the suite/import — never silently become an empty
+    stream that hides errors. A readable empty stream is (\"\", True).
+    """
     for attempt in range(attempts):
         try:
-            return path.read_text(encoding="utf-8", errors="replace")
+            return path.read_text(encoding="utf-8", errors="replace"), True
         except (OSError, IOError):
             if attempt + 1 >= attempts:
-                return ""
+                return "", False
             time.sleep(delay)
-    return ""
+    return "", False
+
+
+def read_log_text(path: Path, attempts: int = 20, delay: float = 0.05) -> str:
+    """Read-GodotLogText-compatible wrapper (empty on failure)."""
+    text, _ok = read_log_text_strict(path, attempts, delay)
+    return text
 
 
 def write_failure_summary(name: str, text: str) -> None:
@@ -869,6 +952,22 @@ class ExecHandle:
     supervisor_result_loaded: bool = False
     saw_group_members: bool = False
     import_mode: bool = False
+    # POSIX identity anchoring (see PosixBackend): the root stays
+    # unreaped (waitid WNOWAIT) until cleanup is decided, so its PID and
+    # PGID cannot be recycled underneath the final sweep. pidfds bind
+    # individual tracked PIDs to the processes seen at tracking time.
+    root_pidfd: Optional[int] = None
+    tracked_pidfds: Dict[int, int] = field(default_factory=dict)
+    reaped: bool = False
+    exit_status: Optional[int] = None
+    tracking_gap: bool = False
+    identity_lost: bool = False
+
+
+# POSIX signal numbers (the signal module lacks SIGKILL on Windows,
+# where PosixBackend is only exercised with synthetic handles in tests).
+_SIGTERM = getattr(signal, "SIGTERM", 15)
+_SIGKILL = getattr(signal, "SIGKILL", 9)
 
 
 @dataclass
@@ -902,30 +1001,37 @@ def _read_proc_stat(pid: int) -> Optional[ProcStat]:
     return parse_proc_stat(text)
 
 
-def proc_snapshot() -> Tuple[Dict[int, ProcStat], int]:
-    """All processes from /proc; vanished entries are skipped.
+def proc_snapshot() -> Tuple[Dict[int, ProcStat], frozenset]:
+    """All processes from /proc, plus the set of unreadable PIDs.
 
-    Returns (entries, unreadable_count); permission errors count as
-    unreadable so cleanup stays unverified instead of silently empty.
+    A PID that vanishes between listdir and read (ENOENT: the process
+    exited, possibly an unrelated one) is skipped silently — that is a
+    normal race, not missing evidence. Other read errors are reported
+    per PID so callers can tell whether they affect processes they own
+    (root/descendants are same-user and readable; unrelated hidepid
+    entries must not fail tracking). A listdir failure reports the
+    sentinel PID -1.
     """
     entries: Dict[int, ProcStat] = {}
-    errors = 0
+    error_pids = set()
     try:
         names = os.listdir("/proc")
     except OSError:
-        return entries, 1
+        return entries, frozenset({-1})
     for name in names:
         if not name.isdigit():
             continue
         pid = int(name)
         try:
             stat_entry = _read_proc_stat(pid)
+        except FileNotFoundError:
+            continue
         except (PermissionError, OSError):
-            errors += 1
+            error_pids.add(pid)
             continue
         if stat_entry is not None:
             entries[pid] = stat_entry
-    return entries, errors
+    return entries, frozenset(error_pids)
 
 
 def proc_cmdline(pid: int) -> str:
@@ -945,9 +1051,27 @@ def _proc_btime() -> int:
 
 
 class PosixBackend:
-    """Session/group based process trees (see module docstring)."""
+    """Session/group based process trees (see module docstring).
 
-    def __init__(self, snapshotter: Optional[Callable[[], Tuple[Dict[int, ProcStat], int]]] = None,
+    Identity anchoring: where available the root is probed with
+    ``waitid(WEXITED|WNOHANG|WNOWAIT)`` and stays unreaped until the
+    cleanup verdict is taken, so neither its PID nor its PGID can be
+    recycled in between (a zombie keeps both allocated). Group
+    signals are refused once the root is reaped (`identity_lost`).
+    Individual tracked descendants are signalled through pidfds
+    opened when they were tracked (``pidfd_send_signal`` where the
+    syscall is known, otherwise a re-verified ``os.kill``), never by
+    a bare PID from a stale snapshot. Without waitid/pidfd support
+    the backend falls back to ``Popen.poll`` reaping and reports
+    cleanup unverified whenever the root was reaped before the sweep.
+    """
+
+    # pidfd_send_signal syscall numbers (x86_64 and generic/aarch64
+    # tables agree on 424; i386 is also 424).
+    _PIDFD_SEND_SIGNAL = {"x86_64": 424, "amd64": 424, "aarch64": 424,
+                          "arm64": 424, "i386": 424, "i686": 424}
+
+    def __init__(self, snapshotter=None,
                  ticks_per_second: Optional[int] = None) -> None:
         self._snapshotter = snapshotter or proc_snapshot
         try:
@@ -955,6 +1079,56 @@ class PosixBackend:
         except (ValueError, OSError, AttributeError):
             self.hz = ticks_per_second or 100
         self._btime: Optional[int] = None
+        self._can_waitid = (hasattr(os, "waitid") and hasattr(os, "WNOHANG")
+                            and hasattr(os, "WNOWAIT")
+                            and hasattr(os, "WEXITED"))
+        self._can_pidfd = hasattr(os, "pidfd_open")
+        self._pidfd_syscall = self._load_pidfd_syscall()
+
+    @staticmethod
+    def _load_pidfd_syscall():
+        if os.name != "posix":
+            return None
+        import platform as _platform
+        number = PosixBackend._PIDFD_SEND_SIGNAL.get(
+            _platform.machine().lower())
+        if number is None:
+            return None
+        try:
+            import ctypes
+            libc = ctypes.CDLL(None, use_errno=True)
+            func = libc.syscall
+            func.restype = ctypes.c_long
+            func.argtypes = [ctypes.c_long, ctypes.c_int, ctypes.c_int,
+                             ctypes.c_uint]
+        except Exception:
+            return None
+
+        def send(pidfd: int, sig: int) -> bool:
+            result = func(number, pidfd, sig, 0)
+            if result == 0:
+                return True
+            return ctypes.get_errno() == 3  # ESRCH: already gone
+
+        return send
+
+    def _open_pidfd(self, pid: int) -> Optional[int]:
+        if not self._can_pidfd:
+            return None
+        try:
+            return os.pidfd_open(pid)
+        except (OSError, AttributeError):
+            return None
+
+    @staticmethod
+    def _fd_exited(fd: int) -> bool:
+        """A pidfd becomes readable when its process exits."""
+        import select
+        try:
+            ready, _w, _x = select.select([fd], [], [], 0)
+        except (OSError, ValueError):
+            return True  # closed/invalid: treat as not alive, never signal
+        return bool(ready)
 
     def _tick_now(self) -> int:
         if self._btime is None:
@@ -977,11 +1151,12 @@ class PosixBackend:
         handle = ExecHandle(kind="posix", popen=proc, pid=proc.pid,
                             pgid=proc.pid, out_path=out_path, err_path=err_path,
                             files=[out_file, err_file], import_mode=import_mode)
+        handle.root_pidfd = self._open_pidfd(proc.pid)
         # Capture the root start time while it is alive (identity anchor).
+        # In waitid mode an already-exited root stays a readable zombie,
+        # so the stat capture still works after a very fast exit.
         deadline = time.monotonic() + 0.2
         while time.monotonic() < deadline:
-            if proc.poll() is not None:
-                break
             try:
                 stat_entry = _read_proc_stat(proc.pid)
             except (PermissionError, OSError):
@@ -989,7 +1164,11 @@ class PosixBackend:
             if stat_entry is not None:
                 handle.root_start = stat_entry.starttime
                 break
+            if self._poll_no_reap(handle) is not None:
+                break
             time.sleep(0.002)
+        if handle.root_start is None:
+            handle.tracking_gap = True
         return handle
 
     def launch_suite(self, godot: str, root: Path, log_dir: Path, name: str,
@@ -1012,31 +1191,110 @@ class PosixBackend:
     def import_result(self, handle: ExecHandle) -> Optional[ImportResult]:
         return None  # POSIX decision is computed by the shared orchestration.
 
-    # -- status --
-    def poll(self, handle: ExecHandle) -> bool:
-        exited = handle.popen.poll() is not None
-        if exited and handle.root_exit_tick is None:
+    # -- status (no-reap probing; reaping happens only in close_files) --
+    @staticmethod
+    def _decode_wait_status(info) -> int:
+        if info.si_code == getattr(os, "CLD_EXITED", 1):
+            return int(info.si_status)
+        return -int(info.si_status)
+
+    def _poll_no_reap(self, handle: ExecHandle) -> Optional[int]:
+        """Exit status once known, else None. Never reaps in waitid mode."""
+        if handle.exit_status is not None:
+            return handle.exit_status
+        if handle.popen is None:
+            return handle.exit_status
+        if self._can_waitid and not handle.reaped:
+            try:
+                info = os.waitid(os.P_PID, handle.pid,
+                                 os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            except ChildProcessError:
+                info = None
+                if handle.popen.returncode is not None:
+                    handle.exit_status = handle.popen.returncode
+                    handle.reaped = True
+                    return handle.exit_status
+            if info is not None:
+                handle.exit_status = self._decode_wait_status(info)
+        else:
+            code = handle.popen.poll()
+            if code is not None:
+                handle.exit_status = code
+                handle.reaped = True
+        if handle.exit_status is not None and handle.root_exit_tick is None:
             handle.root_exit_tick = self._tick_now()
-        return exited
+        return handle.exit_status
+
+    def _reap(self, handle: ExecHandle) -> None:
+        if handle.reaped or handle.popen is None:
+            self._close_pidfds(handle)
+            return
+        if self._can_waitid:
+            # Bounded: never hang in close_files on a still-running root
+            # (kill_hard already ran on the failure paths that end here).
+            if self.wait_exit(handle, CLEANUP_VERIFY_SECONDS):
+                try:
+                    info = os.waitid(os.P_PID, handle.pid, os.WEXITED)
+                    handle.exit_status = self._decode_wait_status(info)
+                except ChildProcessError:
+                    if handle.exit_status is None:
+                        handle.exit_status = handle.popen.returncode
+                handle.reaped = True
+                if handle.exit_status is not None:
+                    try:
+                        handle.popen.returncode = handle.exit_status
+                    except Exception:
+                        pass
+            else:
+                self._close_pidfds(handle)
+                return
+        else:
+            try:
+                handle.popen.wait(timeout=5)
+            except Exception:
+                pass
+            handle.reaped = True
+            if handle.exit_status is None:
+                handle.exit_status = handle.popen.returncode
+        self._close_pidfds(handle)
+
+    def _close_pidfds(self, handle: ExecHandle) -> None:
+        fds = list(handle.tracked_pidfds.values())
+        handle.tracked_pidfds = {}
+        if handle.root_pidfd is not None:
+            fds.append(handle.root_pidfd)
+            handle.root_pidfd = None
+        for fd in fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    def poll(self, handle: ExecHandle) -> bool:
+        return self._poll_no_reap(handle) is not None
 
     def wait_exit(self, handle: ExecHandle, timeout: float) -> bool:
-        try:
-            handle.popen.wait(timeout=max(timeout, 0.0))
-        except subprocess.TimeoutExpired:
-            return False
-        if handle.root_exit_tick is None:
-            handle.root_exit_tick = self._tick_now()
-        return True
+        deadline = time.monotonic() + max(timeout, 0.0)
+        while True:
+            if self._poll_no_reap(handle) is not None:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.01)
 
     def exit_code(self, handle: ExecHandle) -> Optional[int]:
-        return handle.popen.returncode
+        return self._poll_no_reap(handle)
+
+    def was_forced(self, handle: ExecHandle) -> bool:
+        return False
 
     def kill_hard(self, handle: ExecHandle) -> None:
-        self._signal_group(handle, signal.SIGKILL)
-        try:
-            handle.popen.kill()
-        except OSError:
-            pass
+        self._signal_group(handle, _SIGKILL)
+        if handle.popen is not None and self._poll_no_reap(handle) is None:
+            try:
+                handle.popen.kill()
+            except OSError:
+                pass
 
     def close_files(self, handle: ExecHandle) -> None:
         for stream in handle.files:
@@ -1045,23 +1303,55 @@ class PosixBackend:
             except OSError:
                 pass
         handle.files = []
+        self._reap(handle)
 
     # -- descendant tracking (port of Update-GodotProcessTreeTracking) --
+    def _root_exited(self, handle: ExecHandle, snapshot: Mapping[int, ProcStat]) -> bool:
+        if handle.popen is None:  # synthetic handle (unit tests)
+            return handle.exit_status is not None or (
+                handle.root_exit_tick is not None and handle.pid not in snapshot)
+        return self._poll_no_reap(handle) is not None
+
     def update_tracking(self, handle: ExecHandle, final: bool = False) -> bool:
+        """Extend the tracked descendant set. Failures stick as a gap.
+
+        A False return sets ``handle.tracking_gap`` so the cleanup
+        verdict later fails instead of silently succeeding on partial
+        evidence. Unrelated /proc entries vanishing (ENOENT) or being
+        unreadable (other users under hidepid) do not set a gap — only
+        root/tracked entries do.
+        """
         if handle.root_start is None:
+            handle.tracking_gap = True
             return False
-        snapshot, errors = self._snapshotter()
-        if errors:
+        snapshot, error_pids = self._snapshotter()
+        if -1 in error_pids:  # /proc itself unreadable
+            handle.tracking_gap = True
             return False
-        root_alive = handle.pid in snapshot
-        if root_alive:
-            if snapshot[handle.pid].starttime != handle.root_start:
-                return False
-            frontier = {handle.pid: handle.root_start}
-        else:
+        if handle.pid in error_pids or any(
+                pid in error_pids for pid in handle.tracked):
+            handle.tracking_gap = True
+            return False
+        root_exited = self._root_exited(handle, snapshot)
+        root_entry = snapshot.get(handle.pid)
+        if root_exited:
             if final and handle.root_exit_tick is None:
                 handle.root_exit_tick = self._tick_now()
             if handle.root_exit_tick is None:
+                handle.tracking_gap = True
+                return False
+            if root_entry is not None and root_entry.starttime != handle.root_start:
+                handle.tracking_gap = True
+                return False
+            frontier = {handle.pid: handle.root_start}
+        else:
+            if root_entry is None:
+                # Alive per waitid but absent from /proc: evidence gap.
+                # (An unrelated process vanishing is not this case.)
+                handle.tracking_gap = True
+                return False
+            if root_entry.starttime != handle.root_start:
+                handle.tracking_gap = True
                 return False
             frontier = {handle.pid: handle.root_start}
         for pid, entry in list(handle.tracked.items()):
@@ -1080,17 +1370,37 @@ class PosixBackend:
                     continue
                 if entry.starttime < frontier[entry.parent_id]:
                     continue  # started before its recorded parent (PID reuse)
-                if (not root_alive and entry.parent_id == handle.pid
+                if (root_exited and entry.parent_id == handle.pid
                         and entry.starttime > handle.root_exit_tick + tolerance):
                     continue  # created after the root exited: foreign root
                 handle.tracked[pid] = TrackedEntry(pid, entry.parent_id,
                                                    entry.starttime)
+                if pid not in handle.tracked_pidfds:
+                    fd = self._open_pidfd(pid)
+                    if fd is not None:
+                        handle.tracked_pidfds[pid] = fd
                 frontier[pid] = entry.starttime
                 added = True
         return True
 
     # -- signalling / verification --
+    def _group_anchored(self, handle: ExecHandle) -> bool:
+        """True while the PGID provably still belongs to our root.
+
+        With waitid anchoring the root (alive or zombie) is unreaped
+        until close_files, so its PID/PGID cannot have been recycled.
+        In the Popen.poll fallback the root must still be running.
+        """
+        if handle.reaped or handle.identity_lost:
+            return False
+        if self._can_waitid or handle.popen is None:
+            return True
+        return handle.exit_status is None
+
     def _signal_group(self, handle: ExecHandle, sig: int) -> None:
+        if not self._group_anchored(handle) or not hasattr(os, "killpg"):
+            handle.identity_lost = True
+            return
         try:
             os.killpg(handle.pgid, sig)
         except (ProcessLookupError, PermissionError, OSError):
@@ -1117,23 +1427,40 @@ class PosixBackend:
         for entry in self._alive_entries(snapshot, handle):
             if entry.pgrp == handle.pgid:
                 continue  # covered by the group signal
+            tracked = handle.tracked.get(entry.pid)
+            if tracked is None or entry.starttime != tracked.starttime:
+                continue
+            fd = handle.tracked_pidfds.get(entry.pid)
+            if fd is not None:
+                if self._fd_exited(fd):
+                    continue
+                if self._pidfd_syscall is not None and self._pidfd_syscall(fd, sig):
+                    continue
+                # Syscall unavailable/failed: fall through to the
+                # re-verified numeric kill below.
             try:
                 os.kill(entry.pid, sig)
             except (ProcessLookupError, PermissionError, OSError):
                 pass
 
     def _verified_empty(self, handle: ExecHandle) -> bool:
-        snapshot, errors = self._snapshotter()
-        if errors:
+        snapshot, error_pids = self._snapshotter()
+        if -1 in error_pids:
+            return False
+        if handle.pid in error_pids or any(
+                pid in error_pids for pid in handle.tracked):
             return False
         return not self._alive_entries(snapshot, handle)
 
+    def _verdict_ok(self, handle: ExecHandle, empty: bool) -> bool:
+        """Cleanup verdict: empty tree AND unbroken ownership evidence."""
+        return bool(empty and handle.root_start is not None
+                    and not handle.identity_lost
+                    and not handle.tracking_gap)
+
+    # Backwards-compatible name for the verdict helper.
     def _identity_ok(self, handle: ExecHandle) -> bool:
-        if handle.root_start is not None:
-            return True
-        # No identity anchor: an untouched, empty group matches the
-        # PowerShell fallback; anything we had to kill stays unverified.
-        return not handle.saw_group_members and not handle.tracked
+        return self._verdict_ok(handle, True)
 
     def terminate(self, handle: ExecHandle,
                   grace: float = TERMINATE_GRACE_SECONDS,
@@ -1141,8 +1468,8 @@ class PosixBackend:
         self.update_tracking(handle)
         snapshot, _errors = self._snapshotter()
         if not self.poll(handle) or self._alive_entries(snapshot, handle):
-            self._signal_group(handle, signal.SIGTERM)
-            self._signal_tracked(handle, signal.SIGTERM, snapshot)
+            self._signal_group(handle, _SIGTERM)
+            self._signal_tracked(handle, _SIGTERM, snapshot)
             deadline = time.monotonic() + grace
             while time.monotonic() < deadline:
                 if self.poll(handle) and self._verified_empty(handle):
@@ -1151,27 +1478,27 @@ class PosixBackend:
                 time.sleep(0.05)
         snapshot, _errors = self._snapshotter()
         if not self.poll(handle) or self._alive_entries(snapshot, handle):
-            self._signal_group(handle, signal.SIGKILL)
-            self._signal_tracked(handle, signal.SIGKILL, snapshot)
+            self._signal_group(handle, _SIGKILL)
+            self._signal_tracked(handle, _SIGKILL, snapshot)
         self.wait_exit(handle, verify)
         deadline = time.monotonic() + verify
         while True:
             self.update_tracking(handle, final=self.poll(handle))
-            snapshot, errors = self._snapshotter()
+            snapshot, _errors = self._snapshotter()
             alive = self._alive_entries(snapshot, handle)
-            if self.poll(handle) and not errors and not alive:
-                return self._identity_ok(handle)
+            if self.poll(handle) and not alive:
+                return self._verdict_ok(handle, self._verified_empty(handle))
             if time.monotonic() >= deadline:
                 return False
             if alive:
-                self._signal_group(handle, signal.SIGKILL)
-                self._signal_tracked(handle, signal.SIGKILL, snapshot)
+                self._signal_group(handle, _SIGKILL)
+                self._signal_tracked(handle, _SIGKILL, snapshot)
             time.sleep(0.1)
 
     def cleanup_after_exit(self, handle: ExecHandle) -> bool:
         self.update_tracking(handle, final=self.poll(handle))
         if self.poll(handle) and self._verified_empty(handle):
-            return self._identity_ok(handle)
+            return self._verdict_ok(handle, True)
         return self.terminate(handle)
 
 
@@ -1254,12 +1581,14 @@ class WindowsBackend:
                       env: Mapping[str, str], timeout_seconds: int) -> ExecHandle:
         args = ["-Mode", "Import", "-Godot", godot, "-ProjectRoot", str(root),
                 "-LogDirectory", str(log_dir),
+                "-ControlPath", str(log_dir / "import.ctl"),
                 "-ResultPath", str(log_dir / "import.supervisor.json"),
                 "-TimeoutSeconds", str(timeout_seconds)]
         return self._launch_supervisor(
             args, root, env, log_dir / "import.supervisor.out",
             log_dir / "import.supervisor.err",
-            log_dir / "import.supervisor.json", None,
+            log_dir / "import.supervisor.json",
+            log_dir / "import.ctl",
             log_dir / "import.out", log_dir / "import.err", import_mode=True)
 
     def _load_result(self, handle: ExecHandle) -> Optional[dict]:
@@ -1296,6 +1625,14 @@ class WindowsBackend:
     def update_tracking(self, handle: ExecHandle, final: bool = False) -> bool:
         return True  # tracking lives inside the supervisor
 
+    def was_forced(self, handle: ExecHandle) -> bool:
+        """True when the supervisor's own timeout/control disposition
+        stopped the suite (authoritative even if Godot exited 0)."""
+        if not self.poll(handle):
+            return False
+        result = self._load_result(handle)
+        return bool(result and result.get("forced"))
+
     def terminate(self, handle: ExecHandle,
                   grace: float = TERMINATE_GRACE_SECONDS,
                   verify: float = CLEANUP_VERIFY_SECONDS) -> bool:
@@ -1306,8 +1643,10 @@ class WindowsBackend:
                 handle.control_path.touch()
             except OSError:
                 pass
-        # The supervisor stops the tree itself (up to 5 s inside).
-        if self.wait_exit(handle, grace + verify + 5.0):
+        # The supervisor stops the tree itself (up to 5 s inside; the
+        # import path may need several verified attempts).
+        budget = grace + verify + (25.0 if handle.import_mode else 5.0)
+        if self.wait_exit(handle, budget):
             result = self._load_result(handle)
             return bool(result and result.get("tree_stopped"))
         self.kill_hard(handle)
@@ -1354,8 +1693,10 @@ class WindowsBackend:
             str(line) for line in tail)
         if result.get("Error") and not output:
             output = str(result["Error"])
+        cancelled = bool(result.get("Cancelled")) or \
+            str(result.get("Reason") or "") == "cancelled"
         return ImportResult(
-            accepted=bool(result.get("Accepted")),
+            accepted=bool(result.get("Accepted")) and not cancelled,
             reason=str(result.get("Reason") or "supervisor-error"),
             timed_out=bool(result.get("TimedOut")),
             exit_code=result.get("ExitCode"),
@@ -1410,9 +1751,9 @@ class WindowsBackend:
 
 def posix_scan_processes(root: Path, current_pid: int):
     """Process conflicts from /proc (unreadable entries stay unverified)."""
-    snapshot, errors = proc_snapshot()
+    snapshot, error_pids = proc_snapshot()
     processes: List[ProcInfo] = []
-    unreadable = errors
+    unreadable = len(error_pids)
     for pid, entry in snapshot.items():
         if entry.state == "Z":
             continue
@@ -1423,9 +1764,20 @@ def posix_scan_processes(root: Path, current_pid: int):
         except (PermissionError, OSError):
             unreadable += 1
             continue
+        cwd: Optional[str] = None
+        try:
+            cwd = os.readlink("/proc/%d/cwd" % pid)
+        except FileNotFoundError:
+            pass
+        except (PermissionError, OSError):
+            # A Godot/script process whose cwd cannot be read might be
+            # a relative invocation on this worktree: stay unverified.
+            if _GODOT_NAME_RE.match(entry.comm or "") or \
+                    _SCRIPT_RE.search(command_line):
+                unreadable += 1
         processes.append(ProcInfo(pid=pid, parent_id=entry.parent_id,
                                   name=entry.comm,
-                                  command_line=command_line))
+                                  command_line=command_line, cwd=cwd))
     if unreadable:
         return False, ("process scan unavailable: %d process entries could "
                        "not be read" % unreadable), []
@@ -1506,10 +1858,14 @@ def run_import(backend, godot: str, root: Path, log_dir: Path,
                import_paths: Sequence[Path], env: Mapping[str, str],
                timeout_seconds: int = IMPORT_TIMEOUT_SECONDS) -> ImportResult:
     """One --import attempt with the acceptance gate; never retried."""
-    handle = backend.launch_import(godot, root, log_dir, env, timeout_seconds)
+    handle = None
     timed_out = False
     tree_stopped = True
     try:
+        with _deferred_interruptions():
+            handle = backend.launch_import(godot, root, log_dir, env,
+                                           timeout_seconds)
+        _raise_if_interrupt_pending()
         started = time.monotonic()
         last_track = 0.0
         while True:
@@ -1537,22 +1893,34 @@ def run_import(backend, godot: str, root: Path, log_dir: Path,
         else:
             tree_stopped = backend.cleanup_after_exit(handle)
     finally:
-        try:
-            if not backend.poll(handle):
-                backend.terminate(handle)
-            else:
-                backend.cleanup_after_exit(handle)
-        except Exception:
-            pass  # secondary cleanup failure; the main result stands
-        try:
-            backend.close_files(handle)
-        except Exception:
-            pass
+        if handle is not None:
+            try:
+                if not backend.poll(handle):
+                    stopped = backend.terminate(handle)
+                else:
+                    stopped = backend.cleanup_after_exit(handle)
+                if not stopped:
+                    print("Warning: failed to stop or verify the Godot "
+                          "import process tree during cleanup.")
+            except Exception:
+                print("Warning: failed to stop or verify the Godot "
+                      "import process tree during cleanup.")
+            try:
+                backend.close_files(handle)
+            except Exception:
+                pass
     delegated = backend.import_result(handle)
     if delegated is not None:
         return delegated
-    output = (read_log_text(handle.out_path) + "\n"
-              + read_log_text(handle.err_path))
+    out_text, out_ok = read_log_text_strict(handle.out_path)
+    err_text, err_ok = read_log_text_strict(handle.err_path)
+    output = out_text + "\n" + err_text
+    if not (out_ok and err_ok):
+        return ImportResult(
+            accepted=False, reason="log-unreadable", timed_out=timed_out,
+            exit_code=backend.exit_code(handle),
+            process_tree_stopped=tree_stopped,
+            phase=get_import_phase_state(output), output=output)
     missing = get_missing_import_cache(import_paths, root)
     cache_stable = False
     if tree_stopped and not missing:
@@ -1610,6 +1978,12 @@ def print_import_rejection(result: ImportResult, log_dir: Path,
         print("Godot --import exited with code %s after a complete-looking "
               "import; refusing to treat a crash or failed shutdown as "
               "success." % result.exit_code)
+    elif result.reason == "log-unreadable":
+        print("Godot --import was rejected (log-unreadable): the import "
+              "output could not be read completely, so errors may be "
+              "hidden.")
+    elif result.reason == "cancelled":
+        print("Godot --import was cancelled before completion.")
     else:
         print("Godot --import was rejected (%s)." % result.reason)
     print("Last 25 lines of the import output:")
@@ -1638,12 +2012,44 @@ class _SuiteTask:
 _SUMMARY_RE = re.compile(r"^.+: (\d+) checks, (\d+) failures\s*$", re.MULTILINE)
 
 
+_INTERRUPT_STATE = {"depth": 0, "pending": False}
+
+
+def _signal_handler(signum, frame):  # noqa: ARG001
+    if _INTERRUPT_STATE["depth"] > 0:
+        # Inside a launch window: defer until the handle is registered
+        # with a cleanup owner, then raise (see _deferred_interruptions).
+        _INTERRUPT_STATE["pending"] = True
+        return
+    raise _Interrupted()
+
+
+class _deferred_interruptions:
+    """Defer SIGINT/SIGTERM delivery while a process is being launched.
+
+    The handler only records the interruption; the caller registers the
+    new handle with its cleanup loop first and then calls
+    _raise_if_interrupt_pending(), so a signal in the launch window
+    cannot orphan the just-started child.
+    """
+
+    def __enter__(self):
+        _INTERRUPT_STATE["depth"] += 1
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        _INTERRUPT_STATE["depth"] = max(0, _INTERRUPT_STATE["depth"] - 1)
+        return False
+
+
+def _raise_if_interrupt_pending() -> None:
+    if _INTERRUPT_STATE["pending"]:
+        _INTERRUPT_STATE["pending"] = False
+        raise _Interrupted()
+
+
 def _install_signal_handlers():
-    """Raise _Interrupted on SIGINT/SIGTERM; returns a restore callable."""
-    if sys.platform == "win32":
-        # signal.signal still works for SIGINT/SIGTERM-less console events
-        # poorly; KeyboardInterrupt from the default handler is enough.
-        pass
+    """Install _signal_handler for SIGINT/SIGTERM; returns a restore callable."""
     try:
         import threading
         if threading.current_thread() is not threading.main_thread():
@@ -1651,14 +2057,11 @@ def _install_signal_handlers():
     except Exception:
         return lambda: None
 
-    def handler(signum, frame):  # noqa: ARG001
-        raise _Interrupted()
-
     previous = {}
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
             previous[sig] = signal.getsignal(sig)
-            signal.signal(sig, handler)
+            signal.signal(sig, _signal_handler)
         except (OSError, ValueError):
             pass
 
@@ -1668,6 +2071,8 @@ def _install_signal_handlers():
                 signal.signal(sig, old)
             except (OSError, ValueError):
                 pass
+        _INTERRUPT_STATE["depth"] = 0
+        _INTERRUPT_STATE["pending"] = False
 
     return restore
 
@@ -1701,8 +2106,8 @@ def run_tests(root: Path, *, profile: str = "Quick",
             godot_version_func=godot_version_func,
             log_dir_parent=log_dir_parent)
     except (_Interrupted, KeyboardInterrupt):
-        print("Interrupted; running process trees were stopped.",
-              file=sys.stderr)
+        print("Interrupted; cleanup of running process trees was "
+              "attempted (see any warnings above).", file=sys.stderr)
         return EXIT_INTERRUPTED
     except RunnerError as exc:
         print(str(exc), file=sys.stderr)
@@ -1783,6 +2188,7 @@ def _run_tests_inner(root: Path, *, profile: str,
             isolated.mkdir(parents=True, exist_ok=True)
             base_env[var] = str(isolated)
 
+    import_gate_reason: Optional[str] = None
     if import_required(root, scan.import_files):
         missing_cache = get_missing_import_cache(scan.import_files, root)
         print("Godot import cache is incomplete (%d missing); running "
@@ -1794,6 +2200,11 @@ def _run_tests_inner(root: Path, *, profile: str,
         if not import_result.accepted:
             print_import_rejection(import_result, log_dir,
                                    IMPORT_TIMEOUT_SECONDS)
+            # The engine ran: a save change must not hide behind the
+            # rejection (the PowerShell flow skips this comparison).
+            print_changed_world_guards(check_world_guards(
+                real_world, real_world_start, dev_world, dev_world_start,
+                platform_name))
             return EXIT_FAIL
         if import_result.timed_out:
             print("Godot --import completed the cache but did not exit "
@@ -1813,7 +2224,17 @@ def _run_tests_inner(root: Path, *, profile: str,
                 print("Commit them (or fix the .gdignore/import setup) "
                       "and re-run.")
                 print("Logs: " + str(log_dir))
+                print_changed_world_guards(check_world_guards(
+                    real_world, real_world_start, dev_world, dev_world_start,
+                    platform_name))
                 return EXIT_FAIL
+        else:
+            # The advertised gate needs both snapshots; a failed read
+            # downgrades provenance instead of silently skipping.
+            import_gate_reason = (
+                "post-import metadata check unavailable (git status failed)")
+            print("Warning: " + import_gate_reason + "; the import "
+                  "metadata gate is unverified.")
 
     if suites:
         selected: List[str] = []
@@ -1837,6 +2258,16 @@ def _run_tests_inner(root: Path, *, profile: str,
         provenance_status = "unverified"
         provenance_reason = ("%s; Godot version unavailable" % provenance_reason
                              if provenance_reason else "Godot version unavailable")
+    if not scan_result.verified:
+        # Documented policy: an unavailable conflict scan is a warning
+        # AND unverified provenance, never a silent pass.
+        provenance_status = "unverified"
+        provenance_reason = ("%s; %s" % (provenance_reason, scan_result.reason)
+                             if provenance_reason else scan_result.reason)
+    if import_gate_reason:
+        provenance_status = "unverified"
+        provenance_reason = ("%s; %s" % (provenance_reason, import_gate_reason)
+                             if provenance_reason else import_gate_reason)
 
     child_env = dict(base_env)
     child_env["VLACKY_CHECK_PROFILES"] = json.dumps(
@@ -1847,6 +2278,9 @@ def _run_tests_inner(root: Path, *, profile: str,
         print("VLACKY_CHECK_MANIFEST file path '%s' is allowed for a single "
               "suite only; selected %d suites. Use a directory instead."
               % (manifest_target, len(selected)))
+        print_changed_world_guards(check_world_guards(
+            real_world, real_world_start, dev_world, dev_world_start,
+            platform_name))
         return EXIT_USAGE
 
     return _run_suite_loop(
@@ -1893,14 +2327,16 @@ def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
                 start_offset = round(time.monotonic() - total_started, 3)
                 worker = free_workers.pop(0)
                 launch_order += 1
-                handle = backend.launch_suite(godot, root, log_dir, name,
-                                              smoke, env, timeout)
-                backend.update_tracking(handle)
-                running.append(_SuiteTask(
-                    name=name, smoke=smoke, timeout=timeout, handle=handle,
-                    worker=worker, order=launch_order,
-                    start_offset=start_offset, started=time.monotonic(),
-                    last_track=time.monotonic()))
+                with _deferred_interruptions():
+                    handle = backend.launch_suite(godot, root, log_dir, name,
+                                                  smoke, env, timeout)
+                    backend.update_tracking(handle)
+                    running.append(_SuiteTask(
+                        name=name, smoke=smoke, timeout=timeout, handle=handle,
+                        worker=worker, order=launch_order,
+                        start_offset=start_offset, started=time.monotonic(),
+                        last_track=time.monotonic()))
+                _raise_if_interrupt_pending()
             for task in list(running):
                 now = time.monotonic()
                 if now - task.last_track >= TRACK_INTERVAL_SECONDS:
@@ -1935,16 +2371,32 @@ def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
                 if not cleanup_ok:
                     print("Warning: failed to stop or verify process tree "
                           "of suite '%s' during cleanup." % task.name)
+                if exited and not task.timed_out:
+                    was_forced = getattr(backend, "was_forced", None)
+                    if was_forced is not None and was_forced(task.handle):
+                        # The supervisor's forced disposition (its own
+                        # timeout or a control request) is authoritative
+                        # even when Godot exited 0 with a passing summary.
+                        task.timed_out = True
                 if not exited:
                     # Last resort after verified attempts failed: hard
                     # kill only this runner-owned handle. Still a FAIL.
                     backend.kill_hard(task.handle)
                 backend.close_files(task.handle)
                 text = ""
+                log_read_ok = True
+                log_read_failed = None
                 if not task.timed_out and exited:
-                    text = (read_log_text(log_dir / (task.name + ".out"))
-                            + "\n"
-                            + read_log_text(log_dir / (task.name + ".err")))
+                    out_text, out_ok = read_log_text_strict(
+                        log_dir / (task.name + ".out"))
+                    err_text, err_ok = read_log_text_strict(
+                        log_dir / (task.name + ".err"))
+                    text = out_text + "\n" + err_text
+                    log_read_ok = out_ok and err_ok
+                    if not out_ok:
+                        log_read_failed = log_dir / (task.name + ".out")
+                    elif not err_ok:
+                        log_read_failed = log_dir / (task.name + ".err")
                 summary = _SUMMARY_RE.search(text)
                 script_error = bool(get_engine_error_lines(text)) if text else False
                 elapsed = time.monotonic() - task.started
@@ -1953,6 +2405,7 @@ def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
                 failures = int(summary.group(2)) if summary else -1
                 passed = (not task.timed_out and exited
                           and not task.stop_failed and cleanup_ok
+                          and log_read_ok
                           and exit_code == 0 and summary is not None
                           and failures == 0 and not script_error)
                 results.append({
@@ -1986,6 +2439,9 @@ def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
                     print("Exit code: %s; script errors: %s; log: %s"
                           % (exit_code, script_error,
                              log_dir / (task.name + ".log")))
+                    if not log_read_ok:
+                        print("Warning: could not read suite log (%s); "
+                              "suite marked failed." % log_read_failed)
                     if not task.timed_out and exited:
                         write_failure_summary(label, text)
                 running.remove(task)
@@ -2033,26 +2489,21 @@ def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
         provenance_reason = ("%s; %s" % (provenance_reason, provenance_end.reason)
                              if provenance_reason else provenance_end.reason)
 
-    missing_hint = ("APPDATA or config/name missing" if platform_name == "win32"
-                    else "XDG_DATA_HOME or config/name missing")
-    for label, path, before in (
-            ("real", real_world, real_world_start),
-            ("development", dev_world, dev_world_start)):
-        if path is not None:
-            after = get_world_state(path)
-            changed, detail = compare_world_state(before, after)
-            if changed:
-                print("Warning: %s user://world.json guard: %s" % (label, detail))
-                provenance_status = "unverified"
-                guard_reason = ("%s user://world.json changed during run (%s)"
-                                % (label, detail))
-                provenance_reason = ("%s; %s" % (provenance_reason, guard_reason)
-                                     if provenance_reason else guard_reason)
-        else:
-            print("Warning: %s user://world.json guard unavailable (%s)"
-                  % (label, missing_hint))
+    for guard in check_world_guards(real_world, real_world_start,
+                                    dev_world, dev_world_start,
+                                    platform_name):
+        if guard["unavailable"]:
+            print("Warning: " + guard["message"])
             provenance_status = "unverified"
-            guard_reason = "%s user://world.json guard unavailable" % label
+            guard_reason = ("%s user://world.json guard unavailable"
+                            % guard["label"])
+            provenance_reason = ("%s; %s" % (provenance_reason, guard_reason)
+                                 if provenance_reason else guard_reason)
+        elif guard["changed"]:
+            print("Warning: " + guard["message"])
+            provenance_status = "unverified"
+            guard_reason = ("%s user://world.json changed during run (%s)"
+                            % (guard["label"], guard["detail"]))
             provenance_reason = ("%s; %s" % (provenance_reason, guard_reason)
                                  if provenance_reason else guard_reason)
 
