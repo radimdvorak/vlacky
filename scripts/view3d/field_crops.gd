@@ -144,8 +144,24 @@ static func layout(cells: Array, season: String, clear_at: Callable) -> Dictiona
 	var jitter: float = look.jitter
 	var turn: bool = look.turn
 	var wave_depth: float = look.wave
-	var lists: Array = []
-	for tier in TIERS: lists.append(PackedFloat32Array())
+	# The tier of every place in a cell, and one buffer with room for a full block: each
+	# tier fills its own stretch, and the stretches close up where clumps are missing.
+	var places := PackedInt32Array()
+	var room := PackedInt32Array()
+	room.resize(TIERS)
+	for row in ROWS:
+		for place in per_row:
+			var tier: int = THIN_ORDER[row % 2][place % 4]
+			places.append(tier)
+			room[tier] += cells.size()
+	var starts := PackedInt32Array()
+	var total := 0
+	for tier in TIERS:
+		starts.append(total)
+		total += room[tier] * STRIDE
+	var ends := starts.duplicate()
+	var filled := PackedFloat32Array()
+	filled.resize(total)
 	var owners: Array = []
 	for tier in TIERS: owners.append(PackedInt32Array())
 	for number in cells.size():
@@ -174,12 +190,21 @@ static func layout(cells: Array, season: String, clear_at: Callable) -> Dictiona
 					cosine = cos(d * TAU)
 					sine = sin(d * TAU)
 				elif d > 0.5: cosine = -1.0
-				var tier: int = THIN_ORDER[row % 2][place % 4]
-				lists[tier].append_array(PackedFloat32Array([
-					cosine, 0.0, sine, x * SCALE,
-					0.0, height, 0.0, 0.0,
-					-sine, 0.0, cosine, z * SCALE,
-					shade, shade, shade, 1.0]))
+				var tier := places[row * per_row + place]
+				var at := ends[tier]
+				ends[tier] = at + STRIDE
+				# A 3 x 4 transform by rows and a colour; what is not written stays zero.
+				filled[at] = cosine
+				filled[at + 2] = sine
+				filled[at + 3] = x * SCALE
+				filled[at + 5] = height
+				filled[at + 8] = -sine
+				filled[at + 10] = cosine
+				filled[at + 11] = z * SCALE
+				filled[at + 12] = shade
+				filled[at + 13] = shade
+				filled[at + 14] = shade
+				filled[at + 15] = 1.0
 				owners[tier].append(number)
 	var buffer := PackedFloat32Array()
 	var tiers := PackedInt32Array()
@@ -187,7 +212,7 @@ static func layout(cells: Array, season: String, clear_at: Callable) -> Dictiona
 	for number in cells.size(): by_cell.append(PackedInt32Array())
 	var index := 0
 	for tier in TIERS:
-		buffer.append_array(lists[tier])
+		buffer.append_array(filled.slice(starts[tier], ends[tier]))
 		for number in owners[tier]:
 			by_cell[number].append(index)
 			index += 1

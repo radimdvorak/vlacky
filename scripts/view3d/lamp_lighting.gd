@@ -73,13 +73,14 @@ func configure(renderer, poses: Array, limit: int) -> void:
 		regions[key].heads.append(Transform3D(Basis.IDENTITY, entry.head))
 		regions[key].pools.append(Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(entry.head.x, entry.height + 0.022, entry.head.z)))
 	for region in regions.values():
+		if view.has_method("yield_if_due"): await view.yield_if_due()
 		_batch(self, body_mesh, body_material, region.body)
 		_batch(_heads, head_mesh, _head_material, region.heads)
 		if not hybrid: _batch(_halos, patch, patch_material, region.pools)
 	if hybrid:
 		static_light = preload("res://scripts/view3d/static_lamp_light.gd").new()
 		add_child(static_light)
-		static_light.bake(view, entries)
+		await static_light.bake(view, entries)
 	_update_lit(is_instance_valid(static_light))
 
 ## The body of a lamp post in the current season, built once. Colours live in the

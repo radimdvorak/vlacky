@@ -55,7 +55,7 @@ func _run() -> void:
 		PackedVector2Array([Vector2(500, 560), Vector2(780, 700)]),
 		PackedVector2Array([Vector2(500, 700), Vector2(780, 560)]),
 	]
-	var pieces: Array = view.view._walkway_polygons(fake_geometry)
+	var pieces: Array = await view.view._walkway_polygons(fake_geometry)
 	var triangulated := not pieces.is_empty()
 	for polygon in pieces:
 		if Geometry2D.triangulate_polygon(polygon).is_empty(): triangulated = false
@@ -64,7 +64,7 @@ func _run() -> void:
 	_check(pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(640, 680), polygon)), "The footpath remains beside the road")
 	var loop_geometry := State.Geometry.new()
 	loop_geometry.walkways = [PackedVector2Array([Vector2(200, 300), Vector2(500, 300), Vector2(500, 500), Vector2(200, 500), Vector2(200, 300)])]
-	var loop_pieces: Array = view.view._walkway_polygons(loop_geometry)
+	var loop_pieces: Array = await view.view._walkway_polygons(loop_geometry)
 	var loop_triangulated := not loop_pieces.is_empty()
 	for polygon in loop_pieces:
 		if Geometry2D.triangulate_polygon(polygon).is_empty(): loop_triangulated = false
@@ -74,14 +74,14 @@ func _run() -> void:
 		PackedVector2Array([Vector2(300, 300), Vector2(450, 300), Vector2(450, 450), Vector2(300, 450), Vector2(300, 300)]),
 		PackedVector2Array([Vector2(450, 300), Vector2(600, 300), Vector2(600, 450), Vector2(450, 450), Vector2(450, 300)]),
 	]
-	var two_pieces: Array = view.view._walkway_polygons(two_loops)
+	var two_pieces: Array = await view.view._walkway_polygons(two_loops)
 	var two_triangulated := not two_pieces.is_empty()
 	for polygon in two_pieces:
 		if Geometry2D.triangulate_polygon(polygon).is_empty(): two_triangulated = false
 	_check(two_triangulated and not two_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(375, 375), polygon)) and not two_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(525, 375), polygon)) and two_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(375, 310), polygon)), "Two adjoining loops keep both grass holes and valid triangles")
 	var inside_loop := _world.world_state.read_geometry()
 	inside_loop.walkways = [PackedVector2Array([Vector2(500, 350), Vector2(780, 350)])]
-	var inside_pieces: Array = view.view._walkway_polygons(inside_loop)
+	var inside_pieces: Array = await view.view._walkway_polygons(inside_loop)
 	_check(inside_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(640, 350), polygon)), "A footpath inside a closed rail loop is not covered by the loop")
 	# Funkční části původních kombinovaných časových kontrol (čas měří perf_timing).
 	var multi_loop := State.Geometry.new()
@@ -92,7 +92,7 @@ func _run() -> void:
 			var a := PI + (TAU + PI) * float(step) / 149.0
 			dense_path.append(Vector2(cx + cos(a) * 80.0, 400.0 + sin(a) * 65.0))
 	multi_loop.walkways = [dense_path]
-	var multi_pieces: Array = view.view._walkway_polygons(multi_loop)
+	var multi_pieces: Array = await view.view._walkway_polygons(multi_loop)
 	var multi_triangulated := not multi_pieces.is_empty()
 	for polygon in multi_pieces:
 		if Geometry2D.triangulate_polygon(polygon).is_empty(): multi_triangulated = false
@@ -151,6 +151,9 @@ func _run() -> void:
 	_group_end()
 	_group_begin("_wish_cloud_checks")
 	await _wish_cloud_checks()
+	_group_end()
+	_group_begin("_sliced_build_checks")
+	await _sliced_build_checks()
 	_group_end()
 	await _finish()
 
@@ -1103,3 +1106,324 @@ func _a2_smoothness_checks() -> void:
 		_check(false, "Could not locate vehicle fixture for rebuild prewarm check")
 	view.queue_free()
 	await process_frame
+
+
+## The static world of a view as plain values: every node with its place, mesh arrays,
+## instance counts and shadows, and every batch with its poses and colours. Batches whose
+## instances the LOD chooses later are covered by their grove entries.
+func _static_digest(view: WorldView) -> Array:
+	var out: Array = [view.bounds, view.scenery.house_count, view.scenery.railside_count, view.scenery.chunk_count]
+	for counter in view.scenery.COUNTERS: out.append(view.scenery.get(counter))
+	var kinds: Array = view.scenery._batches.keys()
+	for kind in kinds:
+		for chunk in view.scenery._batches[kind]:
+			var batch: Dictionary = view.scenery._batches[kind][chunk]
+			out.append([kind, chunk, hash(batch.poses), hash(batch.colors), hash(batch.thin)])
+	for block in view.scenery._crop_blocks: out.append([hash(block.buffer), block.tiers, block.area])
+	for grove in view.model_lod.groves: out.append([grove.chunk, grove.bounds, hash(grove.entries)])
+	var stack: Array = [view.static_root]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		var entry: Array = [node.get_class()]
+		if node is Node3D: entry.append(node.transform)
+		if node is GeometryInstance3D: entry.append([node.cast_shadow, node.layers, node.visibility_range_end])
+		if node is MultiMeshInstance3D: entry.append([node.multimesh.instance_count, node.multimesh.custom_aabb])
+		elif node is MeshInstance3D and node.mesh != null:
+			for i in node.mesh.get_surface_count(): entry.append(hash(node.mesh.surface_get_arrays(i)))
+		# Emptied parents wait for their deletion only within one frame.
+		if entry.size() > 2 or node.get_child_count() > 0: out.append(entry)
+		stack.append_array(node.get_children())
+	return out
+
+
+## A view that counts where its build could hand the thread back, by the phase it was in.
+class CountingView extends WorldView:
+	var stops: Dictionary = {}
+	func yield_if_due(spent := slice_usec) -> void:
+		var phase: String = str(build_phases.keys().back()) if not build_phases.is_empty() else ""
+		stops[phase] = int(stops.get(phase, 0)) + 1
+		await super.yield_if_due(spent)
+
+
+## A view in which something happens at a chosen stop of its build, and which notes every
+## stop where the build no longer held its guard or a second one had begun.
+class InterruptedView extends WorldView:
+	var after := ""
+	var action := Callable()
+	var stops := 0
+	var unguarded := 0
+	func yield_if_due(spent := slice_usec) -> void:
+		stops += 1
+		if action.is_valid() and (after.is_empty() or build_phases.has(after)):
+			var run := action
+			action = Callable()
+			run.call()
+		unguarded += int(not build_running)
+		await super.yield_if_due(spent)
+
+
+## The build in slices: every long phase can be interrupted, the result is the one of a
+## build in one go, and a world replaced or left meanwhile ends in a whole 3D view.
+func _sliced_build_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	var empty: Dictionary = _world._capture_history_state()
+	preload("res://scripts/world_presets/world_presets.gd").build(_world, "village", 1, empty)
+	_world.process_mode = Node.PROCESS_MODE_DISABLED
+	var state: State = _world.world_state
+	# Hundreds of short waits need not follow the refresh of the screen.
+	var vsync := DisplayServer.window_get_vsync_mode()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var whole := WorldView.new()
+	whole.model_lod_enabled = true
+	root.add_child(whole)
+	whole.rebuild(state)
+	_check(not whole.build_running and whole.last_build_ms > 0.0, "A build that nobody awaits is complete at once")
+	await process_frame
+	var expected := _static_digest(whole)
+
+	# A budget of nothing stops at every possible place, whatever the speed of the computer.
+	var sliced := CountingView.new()
+	sliced.model_lod_enabled = true
+	root.add_child(sliced)
+	sliced.slice_usec = 0
+	sliced.incremental_build = true
+	var frames := Engine.get_process_frames()
+	await sliced.rebuild(state)
+	frames = Engine.get_process_frames() - frames
+	await process_frame
+	_check(not sliced.build_running and frames > 200, "A build in slices spreads over many frames (%d)" % frames)
+	# The key is the phase that ended last, so the stops belong to the one after it.
+	var short_of: Array = []
+	for step in [["read", 5, "configure"], ["rails", 20, "roads"], ["roads", 10, "walkways"], ["scenery_water", 40, "terrain"],
+			["scenery_terrain", 40, "meadow"], ["scenery_meadow", 10, "railside and houses"], ["merge", 20, "lamps"], ["character_templates", 3, "last sync"]]:
+		if int(sliced.stops.get(step[0], 0)) < step[1]: short_of.append([step[2], sliced.stops.get(step[0], 0)])
+	_check(short_of.is_empty(), "Every long phase of the build can hand the thread back (%s)" % str(short_of))
+	_check(_static_digest(sliced) == expected, "A build in slices gives the same static world as one in one go")
+
+	# Enough stops were counted; the next builds only need a few of them.
+	sliced.slice_usec = 4000
+
+	# One changed cell: the kept regions and the new ones match a view that never had a cache.
+	var cells: Dictionary = state.landscape_cells
+	var cell: Vector2i = cells.keys()[cells.size() / 2]
+	var kind: String = cells[cell]
+	cells[cell] = "field" if kind == "forest" else "forest"
+	state.notify_edited()
+	await sliced.rebuild(state)
+	_check(sliced.scenery.cache_hits > 0 and sliced.scenery.cache_misses > 0, "An edit rebuilds only the regions around it (%d kept, %d new)" % [sliced.scenery.cache_hits, sliced.scenery.cache_misses])
+	whole.rebuild(state, true)
+	await process_frame
+	var edited := _static_digest(whole)
+	_check(edited != expected and _static_digest(sliced) == edited, "After an edit the kept regions match a cold build")
+	cells[cell] = kind
+	state.notify_edited()
+	whole.rebuild(state)
+	await process_frame
+	_check(_static_digest(whole) == expected, "Taking the edit back gives the first world again")
+
+	# The world is replaced in the middle of a slice; a second request must not restart it.
+	sliced.rebuild(state)
+	for i in 5: await process_frame
+	var running: bool = sliced.build_running
+	state.generation += 1
+	var builds: int = sliced.geometry_builds
+	sliced.rebuild(state)
+	_check(running and sliced.geometry_builds == builds, "A build in slices is not started twice")
+	for i in 20000:
+		if not sliced.build_running: break
+		await process_frame
+	_check(sliced.needs_build(state), "A world replaced during the build asks for a new one")
+	await sliced.ensure_built(state, true)
+	await process_frame
+	_check(not sliced.needs_build(state) and _static_digest(sliced) == expected, "The next build after a replaced world is whole")
+	sliced.queue_free()
+	await _edit_during_build_checks(state, whole, expected)
+	whole.queue_free()
+	await _freed_node_checks()
+	_clearance_parity_checks(state.read_geometry())
+	_world.process_mode = Node.PROCESS_MODE_INHERIT
+
+	DisplayServer.window_set_vsync_mode(vsync)
+
+	# Back to the map in the middle of the preparation.
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	var controller = _world.view_mode
+	controller.view.slice_usec = 4000
+	for i in 10: await process_frame
+	var midway: bool = controller.preparing and controller.view.build_running
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
+	for i in 20000:
+		if not controller.preparing and not controller._notice.visible: break
+		await process_frame
+	_check(midway and not _world.in_3d() and not controller.preparing and not controller.view.build_running and not controller.view.incremental_build,
+		"Leaving for the map during the build ends on the map with nothing left running")
+
+	# A new season in the middle of the preparation: 3D opens once, with that season.
+	var opened: Array = []
+	var note := func(mode: int, _subject: int) -> void:
+		if mode != ViewMode.MAP: opened.append([controller.view.build_running, controller.view.needs_build(_world.world_state), controller.view.season])
+	controller.changed.connect(note)
+	_world._set_season("autumn")
+	var earlier: int = controller.view.geometry_builds
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	for i in 10: await process_frame
+	midway = controller.preparing and controller.view.build_running
+	_world._set_season("winter")
+	for i in 20000:
+		if not controller.preparing and not controller._notice.visible: break
+		await process_frame
+	controller.changed.disconnect(note)
+	_check(midway and _world.in_3d() and controller.view.geometry_builds == earlier + 2 and opened == [[false, false, "winter"]],
+		"A season changed during the preparation is built before 3D is shown (%s)" % str(opened))
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
+	await process_frame
+
+
+## A real season change or edit in the middle of a build in slices, early and right before
+## its last sync: one build holds the guard to its end and is whole, the change follows.
+func _edit_during_build_checks(state: State, whole: WorldView, expected: Array) -> void:
+	var before: String = state.read_geometry().season
+	var after := "winter" if before != "winter" else "summer"
+	for moment in ["scenery_water", "character_templates"]:
+		var view := InterruptedView.new()
+		view.model_lod_enabled = true
+		view.slice_usec = 4000
+		view.incremental_build = true
+		root.add_child(view)
+		view.after = moment
+		# The world of this test stands still, so it does not announce the season itself.
+		view.action = func() -> void:
+			_world._set_season(after)
+			state.notify_edited()
+		await view.rebuild(state)
+		var told: bool = view._geometry_dirty
+		var single: bool = view.geometry_builds == 1 and view.unguarded == 0 and not view.build_running
+		await process_frame
+		_check(told and single and view.needs_build(state) and _static_digest(view) == expected,
+			"A season change after %s leaves the running build alone and whole" % moment)
+		await view.ensure_built(state, true)
+		await process_frame
+		whole.rebuild(state)
+		await process_frame
+		_check(view.geometry_builds == 2 and view.unguarded == 0 and not view.needs_build(state) and _static_digest(view) == _static_digest(whole),
+			"The season changed after %s is built next, whole" % moment)
+		_check(view.last_build_ms > 0.0 and view.last_build_ms < view.last_build_wall_ms and absf(view.build_phases.values().reduce(func(sum, ms): return sum + ms, 0.0) - view.last_build_ms) < 5.0,
+			"The phases of a build in slices add up to its work without the waiting (%.1f of %.1f ms)" % [view.last_build_ms, view.last_build_wall_ms])
+		_world._set_season(before)
+		view.queue_free()
+		await process_frame
+
+
+## Nodes put away while a build waits for a frame: neither the merging nor the lamp light
+## touches them, and both go on with the rest. Many footpaths apart still give way.
+func _freed_node_checks() -> void:
+	for lamp_light in [false, true]:
+		var view := InterruptedView.new()
+		root.add_child(view)
+		view.build_running = true
+		view.slice_usec = 0
+		view.incremental_build = true
+		var parts: Array = []
+		for i in 4:
+			var part := Node3D.new()
+			view.static_root.add_child(part)
+			parts.append(part)
+			view.box(part, Vector3.ONE, Vector3(i, 0, 0), Color.WHITE)
+		# One is put away already, one while the walk holds it across a frame.
+		var kept: Array = [parts[0].get_child(0), parts[3].get_child(0)]
+		parts[1].queue_free()
+		view.action = func() -> void:
+			view.action = func() -> void: parts[2].queue_free()
+		if lamp_light:
+			var light = preload("res://scripts/view3d/static_lamp_light.gd").new()
+			light._view = view
+			await light._visit(view.static_root)
+			_check(kept.all(func(node): return node.layers == light.STATIC_LAYER) and not is_instance_valid(parts[2]), "The lamp light passes over nodes freed between its slices")
+			light.free()
+		else:
+			await view._merge_static()
+			var merged: Array = view.static_root.get_children().filter(func(node): return node is MeshInstance3D)
+			var corners := 0
+			for node in merged: corners += node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size()
+			_check(corners == 48 and not is_instance_valid(parts[2]), "The merging passes over nodes freed between its slices (%d corners)" % corners)
+		view.queue_free()
+
+	var apart := InterruptedView.new()
+	root.add_child(apart)
+	apart.build_running = true
+	var squares: Array = []
+	for i in 200: squares.append(PackedVector2Array([Vector2(i * 10, 0), Vector2(i * 10 + 5, 0), Vector2(i * 10 + 5, 5), Vector2(i * 10, 5)]))
+	var union: Array = await apart._union_polygons(squares)
+	var reversed := squares.duplicate()
+	reversed.reverse()
+	_check(union == reversed and apart.stops >= 200 * 199 / 2 / WorldView.UNION_PAIRS, "Two hundred footpaths apart stay as they are and give way %d times" % apart.stops)
+	apart.queue_free()
+	await process_frame
+
+
+## The spatial lookups give exactly the answers of a walk over everything.
+func _clearance_parity_checks(geometry: State.Geometry) -> void:
+	var layout := TreeLayout.new()
+	layout.prepare(geometry)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261230
+	var spots := PackedVector2Array()
+	for area in layout._area_bounds:
+		# Around every building, its edges and corners included.
+		for i in 12: spots.append(area.position + area.size * Vector2(rng.randf_range(-0.2, 1.2), rng.randf_range(-0.2, 1.2)))
+		spots.append(area.position)
+		spots.append(area.end)
+	for i in 400: spots.append(Vector2(rng.randf_range(-2000, 3000), rng.randf_range(-2000, 3000)))
+	var wrong := 0
+	var blocked := 0
+	for p in spots:
+		var free := true
+		for area in layout._areas: free = free and not area.rect.has_point(area.transform * p)
+		for segment in layout._segments.get(Vector2i((p / TreeLayout.BUCKET).floor()), []):
+			free = free and Geometry2D.get_closest_point_to_segment(p, segment[0], segment[1]).distance_squared_to(p) >= segment[2] * segment[2]
+		for i in geometry.lakes.size():
+			free = free and not Geometry2D.is_point_in_polygon(p, geometry.lakes[i]) and not Geometry2D.is_point_in_polygon(p, layout.lake_profiles[i].water)
+		if layout.clear_at(p) != free: wrong += 1
+		if not free: blocked += 1
+		var tile := Rect2((p / TreeLayout.CELL).floor() * TreeLayout.CELL, Vector2.ONE * TreeLayout.CELL)
+		if layout.is_open(tile) and layout._area_bounds.any(func(box): return box.intersects(tile, true)): wrong += 1
+	_check(wrong == 0 and blocked > 50 and blocked < spots.size(), "The lookup of clear ground matches a walk over every obstacle (%d wrong, %d of %d blocked)" % [wrong, blocked, spots.size()])
+
+	var RoadLift := preload("res://scripts/road_lift.gd")
+	var found := RoadLift.index(geometry.roads + [PackedVector2Array([Vector2(-900, -900), Vector2(-700, -900)]), PackedVector2Array([Vector2(-800, -899.95), Vector2(-800, -700)])])
+	var contacts := RoadLift.contacts(found.segments, found.buckets)
+	var scan := RoadLift.ContactScan.new(found.segments, found.buckets)
+	var steps := 1
+	while not scan.run(0): steps += 1
+	_check(steps == found.segments.size() and scan.pairs == contacts.pairs and scan.checks == contacts.checks, "Road contacts found in slices are the ones found in one go")
+	var plain := {}
+	for i in found.segments.size():
+		for j in range(i + 1, found.segments.size()):
+			var a: Dictionary = found.segments[i]
+			var b: Dictionary = found.segments[j]
+			if a.road != b.road and RoadLift.ContactScan._touch(a, b) != null: plain[mini(a.road, b.road) * 100000 + maxi(a.road, b.road)] = true
+	var pairs: Array = contacts.pairs.keys()
+	var wanted: Array = plain.keys()
+	pairs.sort()
+	wanted.sort()
+	_check(not wanted.is_empty() and pairs == wanted, "Road contacts match a comparison of every two pieces (%d pairs)" % wanted.size())
+
+	# A field with obstacles is the open field without the clumps they cover.
+	var Crops := preload("res://scripts/view3d/field_crops.gd")
+	var free_at := func(p: Vector2) -> bool: return p.x + p.y < 60.0
+	var matches := true
+	for season in Crops.LOOKS:
+		var open: Dictionary = Crops.layout([[Vector2i.ZERO, true], [Vector2i(1, 0), true]], season, free_at)
+		var partial: Dictionary = Crops.layout([[Vector2i.ZERO, false], [Vector2i(1, 0), true]], season, free_at)
+		var kept := PackedFloat32Array()
+		var tiers := PackedInt32Array()
+		var from := 0
+		for tier in Crops.TIERS:
+			for index in range(from, open.tiers[tier]):
+				var clump: PackedFloat32Array = open.buffer.slice(index * Crops.STRIDE, (index + 1) * Crops.STRIDE)
+				if index in open.cells[Vector2i.ZERO] and not free_at.call(Vector2(clump[3], clump[11]) / Crops.SCALE): continue
+				kept.append_array(clump)
+			tiers.append(kept.size() / Crops.STRIDE)
+			from = open.tiers[tier]
+		matches = matches and partial.buffer.size() < open.buffer.size() and partial.buffer == kept and partial.tiers == tiers
+	_check(matches, "Crops beside an obstacle keep the places and tiers of an open field in all four seasons")

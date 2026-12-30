@@ -110,7 +110,7 @@ func _run() -> void:
 			dense_path.append(Vector2(cx + cos(a) * 80.0, 400.0 + sin(a) * 65.0))
 	multi_loop.walkways = [dense_path]
 	var multi_started := Time.get_ticks_msec()
-	var _multi_pieces: Array = view.view._walkway_polygons(multi_loop)
+	var _multi_pieces: Array = await view.view._walkway_polygons(multi_loop)
 	var multi_ms := Time.get_ticks_msec() - multi_started
 	# Funkční podmínky (triangulovatelnost, otevřené otvory, limit buněk) jsou ve view_cache.
 	_check(multi_ms < 1000, "A dense multi-loop footpath splits all holes quickly (%d ms) into triangulable pieces" % multi_ms)

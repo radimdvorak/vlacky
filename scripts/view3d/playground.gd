@@ -47,6 +47,7 @@ static func build(view, feature, season: String) -> Dictionary:
 		child.visibility_range_end = view.detail_range
 		child.visibility_range_end_margin = 3
 		child.set_meta("distance_detail", true)
+	fine.get_parent().remove_child(fine)
 	fine.queue_free()
 	# Only the suspended ropes and seat move; the structure stays merged.
 	var pivot := Node3D.new()
