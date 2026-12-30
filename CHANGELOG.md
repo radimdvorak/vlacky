@@ -4,8 +4,12 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-- S Mřížkou se silnice čistě napojují v pravých úhlech, i kolmo na stávající silnici a na volném konci.
+## [0.58.2] – 2026-12-30
+
+Plynulejší 3D v husté dopravě na tabletu a čistší napojování silnic s Mřížkou.
+
 - 3D je plynulejší i v rušnějším světě: na tabletu méně škube, když jede hodně aut a vlaků.
+- S Mřížkou se silnice čistě napojují v pravých úhlech, i kolmo na stávající silnici a na volném konci.
 
 ## [0.58.1] – 2026-12-30
 
