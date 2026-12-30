@@ -1,6 +1,18 @@
 extends Node
 ## Synthetic, repeatable camera benchmark; never opens or changes the saved world.
 const Main := preload("res://scripts/main.gd")
+
+
+class ProbeSaveJob extends "res://scripts/world_save_job.gd":
+	## Records the result of every consumed save completion, so the
+	## probe verdict retains a failed measured sample even when a
+	## later save succeeds and resets world._last_save_error.
+	var errors: Array = []
+
+	func finish(wait := false) -> Dictionary:
+		var result: Dictionary = super.finish(wait)
+		if not result.is_empty(): errors.append(result.error)
+		return result
 @onready var root: Window = get_tree().root
 var world
 var samples := 32
@@ -80,6 +92,7 @@ func _run() -> void:
 		world.save_path = "user://performance-world.json" if OS.get_name() == "Android" else OS.get_environment("TEMP").path_join("vlacky-performance-world-%d.json" % OS.get_process_id())
 		world.persistence_enabled = true
 		world._persistence_ready = true
+		world._save_job = ProbeSaveJob.new()
 		await _measure("vehicles_save", 0.4, false, true)
 		await _await_probe_save()
 		world.persistence_enabled = false
@@ -125,15 +138,29 @@ func _build_play_fixture() -> void:
 func _await_probe_save() -> void:
 	# The autosave runs on a worker and the game reports its failure
 	# only as a warning (_save_completed), so the probe awaits the
-	# disposable save itself and requires a successful write before
-	# it may report completion.
+	# disposable save itself and requires every measured save to
+	# have succeeded before it may report completion. Checking only
+	# _last_save_error at the end is not enough: a later successful
+	# save resets it, so each consumed completion is latched in the
+	# recording save job instead (no waits inside measured frames).
 	for i in 1800:
 		world._poll_save_job()
 		if not world._save_job.active(): break
 		await get_tree().process_frame
 	world._poll_save_job()
-	if world._save_job.active() or world._last_save_error != OK or not FileAccess.file_exists(world.save_path):
+	if _probe_save_failed():
 		push_error("Probe disposable save did not complete successfully (active=%s error=%s path=%s)" % [world._save_job.active(), error_string(world._last_save_error), world.save_path])
+
+
+func _probe_save_failed() -> bool:
+	if world._save_job.active() or world._last_save_error != OK or not FileAccess.file_exists(world.save_path): return true
+	if world.has_method("_autosave_world") and world._save_job is ProbeSaveJob:
+		var errors: Array = world._save_job.errors
+		# _measure requests exactly two background saves.
+		if errors.size() < 2: return true
+		for error in errors:
+			if error != OK: return true
+	return false
 
 
 func _measure(label: String, zoom: float, pan: bool, save := false, center := Vector2.ZERO) -> void:
