@@ -1,0 +1,615 @@
+{
+    "title":  "CPU optimizations (view.payloads + traffic.advance) integrated: Galaxy Tab A7 paired A/B/B/A stress cab, probe attribution and finished-world gameplay; Full PC suite",
+    "date":  "2026-12-30",
+    "device":  "Galaxy Tab A7 (SM-T500), Android 12, Adreno 610, OpenGL ES, gl_compatibility",
+    "base_commit":  "f085282418066ba694c8ea4af1798e07d0dc8eb8",
+    "integrated_commits":  [
+                               "83e018a2afbde1f49640976dcc6861818164b6dc (view.payloads optimization)",
+                               "82ab255c4f5ded0afc54d272185d36b6003805fa (traffic.advance optimization)",
+                               "7626bbee merge: integrate view.payloads optimization",
+                               "eaf652caec250a41d0ed2c1027c8d4cbf151b842 merge: integrate traffic.advance optimization (integrated tip used for tests and APK)"
+                           ],
+    "method":  "tools/experiment-3d-android.ps1 -Fixture stress -Profile hitch_gameplay -HitchViews cab -MeasureSeconds 60 -HitchThreshold 40 -Device \u003cserial\u003e -KeepInstalled -NoScreenshots; A1 built the base APK in a detached temporary worktree of the base commit, B1 built the integrated APK in the merged worktree, B2/A2 reused the kept APKs via -Apk -ReuseInstalled (in-place install only when the installed SHA-256 differed, user data kept). The probe run repeats B1 with probes enabled (no -HitchNoProbes). Village and town gameplay reuse the integrated APK. Only 2 APKs were built. Every run required provenance verified, zero GL/shader/script error lines, and car/train distance \u003e 0.",
+    "findings":  [
+                     "A/B/B/A stress cab (no probes, 60 s): base A1 mean 46.883 ms / P95 60.339 ms and A2 mean 48.403 ms / P95 62.034 ms against integrated B1 mean 38.179 ms / P95 43.908 ms and B2 mean 37.653 ms / P95 43.610 ms. The integrated pair averages mean 37.92 ms / P95 43.76 ms against the base pair average 47.64 ms / P95 61.19 ms, that is 9.73 ms mean and 17.43 ms P95 faster, consistently in both orders; the base pair itself spreads 1.52 ms in mean, the integrated pair 0.53 ms.",
+                     "Probe attribution on the integrated tree (with probes; median traffic_substeps 1) against the d9d61856 probe medians: traffic.advance 8.631 ms (was 21.56 ms), traffic.process 10.707 ms (was 25.23 ms), view.payloads 4.079 ms (was 5.23 ms), view.sync 9.750 ms (was 10.56 ms), update_ms median 31.822 ms, render_before_ms 7.886 ms. The traffic step is the dominant saving; the payload/sync saving is about 1.9 ms combined at the medians.",
+                     "Double-step feedback nearly disappears on the integrated tree: frames of 40 ms or more carrying two or more traffic steps per 60 s are 416 in A1 and 537 in A2 (derived, no probes) against 25 in B1 and 12 in B2; the integrated probe run counts 38, against 390-442 at the bad level in the earlier bisect.",
+                     "Finished worlds on the integrated APK stay at the previous level (no regression, within single-run noise): village overview P95 36.571 ms (was 35.77 ms), village cab 49.101 ms (was 49.63 ms), town overview 37.201 ms (was 38.38 ms), town cab 39.059 ms (was 38.78 ms). The village cab stays over the 40 ms limit, as before."
+                 ],
+    "runs_noprobes":  [
+                          {
+                              "label":  "A1",
+                              "mode":  "cab",
+                              "frames":  1280,
+                              "measured_seconds":  60.01,
+                              "mean_ms":  46.883,
+                              "p50_ms":  43.841,
+                              "p95_ms":  60.339,
+                              "p99_ms":  66.408,
+                              "max_ms":  128.688,
+                              "mean_main_update_ms":  38.712,
+                              "mean_render_phase_ms":  5.993,
+                              "draw_calls_mean":  289.463,
+                              "primitives_mean":  155565.239,
+                              "guard":  [
+                                            2,
+                                            2
+                                        ],
+                              "viewport_3d":  [
+                                                  1120,
+                                                  672
+                                              ],
+                              "shadows":  true,
+                              "hlod_distance":  55.0,
+                              "car_distance_world":  97963.124,
+                              "train_distance_world":  18140.657,
+                              "log_errors":  0,
+                              "provenance":  {
+                                                 "status":  "verified",
+                                                 "apk_sha256":  "befe5fecdbb63e7805370b79d81e6b8d3e2db1fa58a1625479c988dc54a48203",
+                                                 "apk_source_commit":  "f085282418066ba694c8ea4af1798e07d0dc8eb8",
+                                                 "launcher_commit":  "f085282418066ba694c8ea4af1798e07d0dc8eb8"
+                                             },
+                              "hitch_summary":  {
+                                                    "dropped_events":  0,
+                                                    "frames":  1280,
+                                                    "max_ms":  128.69,
+                                                    "mean_ms":  46.88,
+                                                    "over_100":  2,
+                                                    "over_150":  0,
+                                                    "over_200":  0,
+                                                    "over_66":  12,
+                                                    "p50_ms":  43.84,
+                                                    "p95_ms":  60.34,
+                                                    "p99_ms":  66.41,
+                                                    "recorder_us_per_frame":  83.6,
+                                                    "slow_frames":  969
+                                                },
+                              "frames_ge_40_ms_with_two_or_more_traffic_steps":  416,
+                              "substeps_source":  "derived",
+                              "probe_medians":  {
+                                                    "controller.camera":  0.0,
+                                                    "controller.model_lod":  0.0,
+                                                    "frame_ms":  43.841,
+                                                    "nodes":  2184.0,
+                                                    "objects":  9663.0,
+                                                    "render_before_ms":  7.882,
+                                                    "rest_ms":  0.0,
+                                                    "traffic.advance":  0.0,
+                                                    "traffic.grid_build":  0.0,
+                                                    "traffic.process":  0.0,
+                                                    "traffic_delta_ms":  44.444,
+                                                    "traffic_substeps":  1.0,
+                                                    "train.process":  0.0,
+                                                    "update_ms":  36.093,
+                                                    "view.boats":  0.0,
+                                                    "view.depots":  0.0,
+                                                    "view.environment":  0.0,
+                                                    "view.gardens":  0.0,
+                                                    "view.gates":  0.0,
+                                                    "view.payloads":  0.0,
+                                                    "view.playgrounds":  0.0,
+                                                    "view.switches":  0.0,
+                                                    "view.sync":  0.0
+                                                }
+                          },
+                          {
+                              "label":  "B1",
+                              "mode":  "cab",
+                              "frames":  1572,
+                              "measured_seconds":  60.017,
+                              "mean_ms":  38.179,
+                              "p50_ms":  37.941,
+                              "p95_ms":  43.908,
+                              "p99_ms":  53.932,
+                              "max_ms":  111.862,
+                              "mean_main_update_ms":  30.194,
+                              "mean_render_phase_ms":  5.853,
+                              "draw_calls_mean":  276.35,
+                              "primitives_mean":  150491.165,
+                              "guard":  [
+                                            2,
+                                            2
+                                        ],
+                              "viewport_3d":  [
+                                                  1120,
+                                                  672
+                                              ],
+                              "shadows":  true,
+                              "hlod_distance":  55.0,
+                              "car_distance_world":  98551.112,
+                              "train_distance_world":  17882.116,
+                              "log_errors":  0,
+                              "provenance":  {
+                                                 "status":  "verified",
+                                                 "apk_sha256":  "32bffb0468e48297bcc2d61bd7247919553cc712ae4360b20592c679729b14df",
+                                                 "apk_source_commit":  "eaf652caec250a41d0ed2c1027c8d4cbf151b842",
+                                                 "launcher_commit":  "eaf652caec250a41d0ed2c1027c8d4cbf151b842"
+                                             },
+                              "hitch_summary":  {
+                                                    "dropped_events":  0,
+                                                    "frames":  1572,
+                                                    "max_ms":  111.86,
+                                                    "mean_ms":  38.18,
+                                                    "over_100":  1,
+                                                    "over_150":  0,
+                                                    "over_200":  0,
+                                                    "over_66":  8,
+                                                    "p50_ms":  37.94,
+                                                    "p95_ms":  43.91,
+                                                    "p99_ms":  53.93,
+                                                    "recorder_us_per_frame":  82.8,
+                                                    "slow_frames":  393
+                                                },
+                              "frames_ge_40_ms_with_two_or_more_traffic_steps":  25,
+                              "substeps_source":  "derived",
+                              "probe_medians":  {
+                                                    "controller.camera":  0.0,
+                                                    "controller.model_lod":  0.0,
+                                                    "frame_ms":  37.941,
+                                                    "nodes":  2184.0,
+                                                    "objects":  9744.0,
+                                                    "render_before_ms":  7.793,
+                                                    "rest_ms":  0.0,
+                                                    "traffic.advance":  0.0,
+                                                    "traffic.grid_build":  0.0,
+                                                    "traffic.process":  0.0,
+                                                    "traffic_delta_ms":  38.333,
+                                                    "traffic_substeps":  1.0,
+                                                    "train.process":  0.0,
+                                                    "update_ms":  30.308,
+                                                    "view.boats":  0.0,
+                                                    "view.depots":  0.0,
+                                                    "view.environment":  0.0,
+                                                    "view.gardens":  0.0,
+                                                    "view.gates":  0.0,
+                                                    "view.payloads":  0.0,
+                                                    "view.playgrounds":  0.0,
+                                                    "view.switches":  0.0,
+                                                    "view.sync":  0.0
+                                                }
+                          },
+                          {
+                              "label":  "B2",
+                              "mode":  "cab",
+                              "frames":  1594,
+                              "measured_seconds":  60.02,
+                              "mean_ms":  37.653,
+                              "p50_ms":  37.598,
+                              "p95_ms":  43.61,
+                              "p99_ms":  48.351,
+                              "max_ms":  112.533,
+                              "mean_main_update_ms":  29.618,
+                              "mean_render_phase_ms":  5.873,
+                              "draw_calls_mean":  283.52,
+                              "primitives_mean":  152958.919,
+                              "guard":  [
+                                            2,
+                                            2
+                                        ],
+                              "viewport_3d":  [
+                                                  1120,
+                                                  672
+                                              ],
+                              "shadows":  true,
+                              "hlod_distance":  55.0,
+                              "car_distance_world":  100268.75,
+                              "train_distance_world":  18441.651,
+                              "log_errors":  0,
+                              "provenance":  {
+                                                 "status":  "verified",
+                                                 "apk_sha256":  "32bffb0468e48297bcc2d61bd7247919553cc712ae4360b20592c679729b14df",
+                                                 "apk_source_commit":  "eaf652caec250a41d0ed2c1027c8d4cbf151b842",
+                                                 "launcher_commit":  "eaf652caec250a41d0ed2c1027c8d4cbf151b842"
+                                             },
+                              "hitch_summary":  {
+                                                    "dropped_events":  0,
+                                                    "frames":  1594,
+                                                    "max_ms":  112.53,
+                                                    "mean_ms":  37.65,
+                                                    "over_100":  1,
+                                                    "over_150":  0,
+                                                    "over_200":  0,
+                                                    "over_66":  5,
+                                                    "p50_ms":  37.6,
+                                                    "p95_ms":  43.61,
+                                                    "p99_ms":  48.35,
+                                                    "recorder_us_per_frame":  83.2,
+                                                    "slow_frames":  348
+                                                },
+                              "frames_ge_40_ms_with_two_or_more_traffic_steps":  12,
+                              "substeps_source":  "derived",
+                              "probe_medians":  {
+                                                    "controller.camera":  0.0,
+                                                    "controller.model_lod":  0.0,
+                                                    "frame_ms":  37.598,
+                                                    "nodes":  2184.0,
+                                                    "objects":  9744.0,
+                                                    "render_before_ms":  7.816,
+                                                    "rest_ms":  0.0,
+                                                    "traffic.advance":  0.0,
+                                                    "traffic.grid_build":  0.0,
+                                                    "traffic.process":  0.0,
+                                                    "traffic_delta_ms":  38.326,
+                                                    "traffic_substeps":  1.0,
+                                                    "train.process":  0.0,
+                                                    "update_ms":  29.926,
+                                                    "view.boats":  0.0,
+                                                    "view.depots":  0.0,
+                                                    "view.environment":  0.0,
+                                                    "view.gardens":  0.0,
+                                                    "view.gates":  0.0,
+                                                    "view.payloads":  0.0,
+                                                    "view.playgrounds":  0.0,
+                                                    "view.switches":  0.0,
+                                                    "view.sync":  0.0
+                                                }
+                          },
+                          {
+                              "label":  "A2",
+                              "mode":  "cab",
+                              "frames":  1240,
+                              "measured_seconds":  60.02,
+                              "mean_ms":  48.403,
+                              "p50_ms":  45.142,
+                              "p95_ms":  62.034,
+                              "p99_ms":  78.242,
+                              "max_ms":  97.93,
+                              "mean_main_update_ms":  40.25,
+                              "mean_render_phase_ms":  5.977,
+                              "draw_calls_mean":  285.102,
+                              "primitives_mean":  153627.222,
+                              "guard":  [
+                                            2,
+                                            2
+                                        ],
+                              "viewport_3d":  [
+                                                  1120,
+                                                  672
+                                              ],
+                              "shadows":  true,
+                              "hlod_distance":  55.0,
+                              "car_distance_world":  100628.577,
+                              "train_distance_world":  18441.251,
+                              "log_errors":  0,
+                              "provenance":  {
+                                                 "status":  "verified",
+                                                 "apk_sha256":  "befe5fecdbb63e7805370b79d81e6b8d3e2db1fa58a1625479c988dc54a48203",
+                                                 "apk_source_commit":  "f085282418066ba694c8ea4af1798e07d0dc8eb8",
+                                                 "launcher_commit":  "f085282418066ba694c8ea4af1798e07d0dc8eb8"
+                                             },
+                              "hitch_summary":  {
+                                                    "dropped_events":  0,
+                                                    "frames":  1240,
+                                                    "max_ms":  97.93,
+                                                    "mean_ms":  48.4,
+                                                    "over_100":  0,
+                                                    "over_150":  0,
+                                                    "over_200":  0,
+                                                    "over_66":  25,
+                                                    "p50_ms":  45.14,
+                                                    "p95_ms":  62.03,
+                                                    "p99_ms":  78.24,
+                                                    "recorder_us_per_frame":  85.8,
+                                                    "slow_frames":  967
+                                                },
+                              "frames_ge_40_ms_with_two_or_more_traffic_steps":  537,
+                              "substeps_source":  "derived",
+                              "probe_medians":  {
+                                                    "controller.camera":  0.0,
+                                                    "controller.model_lod":  0.0,
+                                                    "frame_ms":  45.142,
+                                                    "nodes":  2184.0,
+                                                    "objects":  9663.0,
+                                                    "render_before_ms":  7.958,
+                                                    "rest_ms":  0.0,
+                                                    "traffic.advance":  0.0,
+                                                    "traffic.grid_build":  0.0,
+                                                    "traffic.process":  0.0,
+                                                    "traffic_delta_ms":  45.0,
+                                                    "traffic_substeps":  1.0,
+                                                    "train.process":  0.0,
+                                                    "update_ms":  37.029,
+                                                    "view.boats":  0.0,
+                                                    "view.depots":  0.0,
+                                                    "view.environment":  0.0,
+                                                    "view.gardens":  0.0,
+                                                    "view.gates":  0.0,
+                                                    "view.payloads":  0.0,
+                                                    "view.playgrounds":  0.0,
+                                                    "view.switches":  0.0,
+                                                    "view.sync":  0.0
+                                                }
+                          }
+                      ],
+    "probe_run":  {
+                      "label":  "probe",
+                      "mode":  "cab",
+                      "frames":  1509,
+                      "measured_seconds":  60.008,
+                      "mean_ms":  39.766,
+                      "p50_ms":  39.477,
+                      "p95_ms":  46.265,
+                      "p99_ms":  56.222,
+                      "max_ms":  99.536,
+                      "mean_main_update_ms":  31.724,
+                      "mean_render_phase_ms":  5.844,
+                      "draw_calls_mean":  279.795,
+                      "primitives_mean":  151482.74,
+                      "guard":  [
+                                    2,
+                                    2
+                                ],
+                      "viewport_3d":  [
+                                          1120,
+                                          672
+                                      ],
+                      "shadows":  true,
+                      "hlod_distance":  55.0,
+                      "car_distance_world":  100828.783,
+                      "train_distance_world":  18023.789,
+                      "log_errors":  0,
+                      "provenance":  {
+                                         "status":  "verified",
+                                         "apk_sha256":  "32bffb0468e48297bcc2d61bd7247919553cc712ae4360b20592c679729b14df",
+                                         "apk_source_commit":  "eaf652caec250a41d0ed2c1027c8d4cbf151b842",
+                                         "launcher_commit":  "eaf652caec250a41d0ed2c1027c8d4cbf151b842"
+                                     },
+                      "hitch_summary":  {
+                                            "dropped_events":  0,
+                                            "frames":  1509,
+                                            "max_ms":  99.54,
+                                            "mean_ms":  39.77,
+                                            "over_100":  0,
+                                            "over_150":  0,
+                                            "over_200":  0,
+                                            "over_66":  6,
+                                            "p50_ms":  39.48,
+                                            "p95_ms":  46.26,
+                                            "p99_ms":  56.22,
+                                            "recorder_us_per_frame":  123.0,
+                                            "slow_frames":  655
+                                        },
+                      "frames_ge_40_ms_with_two_or_more_traffic_steps":  38,
+                      "substeps_source":  "counter",
+                      "probe_medians":  {
+                                            "controller.camera":  0.298,
+                                            "controller.model_lod":  0.033,
+                                            "frame_ms":  39.477,
+                                            "nodes":  2184.0,
+                                            "objects":  9744.0,
+                                            "render_before_ms":  7.886,
+                                            "rest_ms":  7.25,
+                                            "traffic.advance":  8.631,
+                                            "traffic.grid_build":  0.209,
+                                            "traffic.process":  10.707,
+                                            "traffic_delta_ms":  39.394,
+                                            "traffic_substeps":  1.0,
+                                            "train.process":  2.909,
+                                            "update_ms":  31.822,
+                                            "view.boats":  0.024,
+                                            "view.depots":  0.03,
+                                            "view.environment":  0.025,
+                                            "view.gardens":  0.006,
+                                            "view.gates":  0.089,
+                                            "view.payloads":  4.079,
+                                            "view.playgrounds":  0.006,
+                                            "view.switches":  0.108,
+                                            "view.sync":  9.75
+                                        }
+                  },
+    "probe_reference_d9d61856":  {
+                                     "traffic_advance_ms":  21.56,
+                                     "traffic_process_ms":  25.23,
+                                     "view_payloads_ms":  5.23,
+                                     "view_sync_ms":  10.56
+                                 },
+    "gameplay":  [
+                     {
+                         "fixture":  "village",
+                         "provenance_status":  "verified",
+                         "log_errors":  0,
+                         "cases":  [
+                                       {
+                                           "mode":  "map",
+                                           "p95_ms":  17.699,
+                                           "mean_ms":  16.914,
+                                           "p50_ms":  16.663,
+                                           "p99_ms":  24.639,
+                                           "max_ms":  196.781,
+                                           "frames":  1065,
+                                           "draw_calls_mean":  234.867,
+                                           "primitives_mean":  76499.594,
+                                           "viewport_3d":  [
+                                                               1280,
+                                                               768
+                                                           ],
+                                           "car_distance_world":  4977.298,
+                                           "train_distance_world":  726.992
+                                       },
+                                       {
+                                           "mode":  "overview",
+                                           "p95_ms":  36.571,
+                                           "mean_ms":  30.568,
+                                           "p50_ms":  30.585,
+                                           "p99_ms":  49.255,
+                                           "max_ms":  55.019,
+                                           "frames":  589,
+                                           "draw_calls_mean":  399.149,
+                                           "primitives_mean":  227230.282,
+                                           "viewport_3d":  [
+                                                               1280,
+                                                               768
+                                                           ],
+                                           "car_distance_world":  5073.77,
+                                           "train_distance_world":  726.992
+                                       },
+                                       {
+                                           "mode":  "near",
+                                           "p95_ms":  30.362,
+                                           "mean_ms":  26.049,
+                                           "p50_ms":  26.827,
+                                           "p99_ms":  33.303,
+                                           "max_ms":  44.936,
+                                           "frames":  691,
+                                           "draw_calls_mean":  260.292,
+                                           "primitives_mean":  187436.89,
+                                           "viewport_3d":  [
+                                                               1024,
+                                                               614
+                                                           ],
+                                           "car_distance_world":  5078.544,
+                                           "train_distance_world":  726.992
+                                       },
+                                       {
+                                           "mode":  "cab",
+                                           "p95_ms":  49.101,
+                                           "mean_ms":  33.807,
+                                           "p50_ms":  33.799,
+                                           "p99_ms":  51.977,
+                                           "max_ms":  58.108,
+                                           "frames":  533,
+                                           "draw_calls_mean":  315.169,
+                                           "primitives_mean":  234599.553,
+                                           "viewport_3d":  [
+                                                               1600,
+                                                               960
+                                                           ],
+                                           "car_distance_world":  4997.537,
+                                           "train_distance_world":  726.992
+                                       },
+                                       {
+                                           "mode":  "driver",
+                                           "p95_ms":  31.602,
+                                           "mean_ms":  25.155,
+                                           "p50_ms":  24.862,
+                                           "p99_ms":  36.272,
+                                           "max_ms":  99.939,
+                                           "frames":  716,
+                                           "draw_calls_mean":  317.284,
+                                           "primitives_mean":  175139.028,
+                                           "viewport_3d":  [
+                                                               1280,
+                                                               768
+                                                           ],
+                                           "car_distance_world":  5078.585,
+                                           "train_distance_world":  726.992
+                                       }
+                                   ]
+                     },
+                     {
+                         "fixture":  "town",
+                         "provenance_status":  "verified",
+                         "log_errors":  0,
+                         "cases":  [
+                                       {
+                                           "mode":  "map",
+                                           "p95_ms":  22.596,
+                                           "mean_ms":  18.64,
+                                           "p50_ms":  18.181,
+                                           "p99_ms":  30.218,
+                                           "max_ms":  188.416,
+                                           "frames":  966,
+                                           "draw_calls_mean":  291.51,
+                                           "primitives_mean":  123717.102,
+                                           "viewport_3d":  [
+                                                               1280,
+                                                               768
+                                                           ],
+                                           "car_distance_world":  7247.263,
+                                           "train_distance_world":  1101.223
+                                       },
+                                       {
+                                           "mode":  "overview",
+                                           "p95_ms":  37.201,
+                                           "mean_ms":  30.778,
+                                           "p50_ms":  30.37,
+                                           "p99_ms":  42.318,
+                                           "max_ms":  54.303,
+                                           "frames":  585,
+                                           "draw_calls_mean":  433.737,
+                                           "primitives_mean":  238575.868,
+                                           "viewport_3d":  [
+                                                               1280,
+                                                               768
+                                                           ],
+                                           "car_distance_world":  7276.143,
+                                           "train_distance_world":  1123.224
+                                       },
+                                       {
+                                           "mode":  "near",
+                                           "p95_ms":  32.304,
+                                           "mean_ms":  26.388,
+                                           "p50_ms":  26.573,
+                                           "p99_ms":  35.105,
+                                           "max_ms":  50.68,
+                                           "frames":  683,
+                                           "draw_calls_mean":  307.584,
+                                           "primitives_mean":  180666.488,
+                                           "viewport_3d":  [
+                                                               1024,
+                                                               614
+                                                           ],
+                                           "car_distance_world":  7298.077,
+                                           "train_distance_world":  1140.725
+                                       },
+                                       {
+                                           "mode":  "cab",
+                                           "p95_ms":  39.059,
+                                           "mean_ms":  31.09,
+                                           "p50_ms":  30.571,
+                                           "p99_ms":  43.001,
+                                           "max_ms":  60.548,
+                                           "frames":  579,
+                                           "draw_calls_mean":  291,
+                                           "primitives_mean":  195432.105,
+                                           "viewport_3d":  [
+                                                               1600,
+                                                               960
+                                                           ],
+                                           "car_distance_world":  7288.147,
+                                           "train_distance_world":  1127.567
+                                       },
+                                       {
+                                           "mode":  "driver",
+                                           "p95_ms":  30.844,
+                                           "mean_ms":  24.773,
+                                           "p50_ms":  24.226,
+                                           "p99_ms":  37.381,
+                                           "max_ms":  66.756,
+                                           "frames":  727,
+                                           "draw_calls_mean":  263.343,
+                                           "primitives_mean":  155814.795,
+                                           "viewport_3d":  [
+                                                               1280,
+                                                               768
+                                                           ],
+                                           "car_distance_world":  7297.416,
+                                           "train_distance_world":  1122.934
+                                       }
+                                   ]
+                     }
+                 ],
+    "gameplay_prior_reference":  {
+                                     "source":  "work/benchmarks/a7-3d-smoothness-2026-12-29.md (integrated verification)",
+                                     "village_overview_p95_ms":  35.77,
+                                     "village_cab_p95_ms":  49.63,
+                                     "town_overview_p95_ms":  38.38,
+                                     "town_cab_p95_ms":  38.78
+                                 },
+    "full_pc_tests":  {
+                          "profile":  "Full",
+                          "jobs":  4,
+                          "suites":  18,
+                          "failed_suites":  0,
+                          "checks":  23390,
+                          "seconds":  361.304,
+                          "provenance_status":  "verified",
+                          "commit":  "eaf652caec250a41d0ed2c1027c8d4cbf151b842",
+                          "dirty":  false
+                      },
+    "apk_sha256":  {
+                       "base":  "befe5fecdbb63e7805370b79d81e6b8d3e2db1fa58a1625479c988dc54a48203",
+                       "integrated":  "32bffb0468e48297bcc2d61bd7247919553cc712ae4360b20592c679729b14df"
+                   }
+}
