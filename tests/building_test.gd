@@ -3606,14 +3606,15 @@ func _grid_junction_regressions() -> void:
 	_world._features.append(crossing)
 	_world._select_tool(Action.ROAD)
 	await process_frame
-	_world._begin_interaction(0, Vector2(360, 120))
-	_world._update_road(Vector2(360, 320))
+	_mouse(true, _screen(Vector2(360, 120)))
+	_motion(_screen(Vector2(360, 298)))
+	_check(_world._road_points[-1].is_equal_approx(Vector2(360, 240)), "Crossing drag tip sits on the committed road at (360, 240) before release: %s" % [_world._road_points[-1]])
 	var crossing_preview: PackedVector2Array = _world._roads.preview[0] if not _world._roads.preview.is_empty() else PackedVector2Array()
 	var crossing_max_y := -INF
 	for point in crossing_preview: crossing_max_y = maxf(crossing_max_y, point.y)
 	var crossing_gap: float = _distance_to_polyline(Vector2(360, 320), crossing_preview) if not crossing_preview.is_empty() else INF
 	_check(not crossing_preview.is_empty() and crossing_max_y >= 320.0 and crossing_gap < 25.0, "Dragging to a railway-crossing snap keeps the crossing end in the preview: max y %.1f, crossing gap %.1f" % [crossing_max_y, crossing_gap])
-	_world._cancel_interaction()
+	_mouse(false, _screen(Vector2(360, 298)))
 	# A corner join converted from a pressed dead end shows a join mark without a free-end ring on top.
 	await _grid_mode_world(1)
 	_world._roads.replace([PackedVector2Array([Vector2(120, 240), Vector2(360, 240)])])
@@ -3659,8 +3660,8 @@ func _grid_junction_regressions() -> void:
 		if not piece.start.is_empty(): anchor_starts.append(piece.start.position)
 	var anchor_ok := false
 	for anchor_pos in anchor_starts:
-		if absf(anchor_pos.x - anchor_pos.y) < 2.0 and absf((anchor_pos.x - anchor_pos.y) + 86.0) > 30.0: anchor_ok = true
-	_check(anchor_ok, "A hybrid branch off a diagonal road stays anchored to that road: starts %s" % [anchor_starts])
+		if anchor_pos.is_equal_approx(Vector2(420, 420)): anchor_ok = true
+	_check(anchor_ok, "A hybrid branch off a diagonal road stays anchored to that road at (420, 420): starts %s" % [anchor_starts])
 	_world._cancel_interaction()
 	# A diagonal-to-cardinal turn onto a road lands on the exact corner vertex.
 	await _grid_mode_world(2)
@@ -3682,6 +3683,27 @@ func _grid_junction_regressions() -> void:
 		await process_frame
 		_trace([Vector2(240, 120), Vector2(360, 240), Vector2(600, 240)])
 		_check(_junction_exact(Vector2(360, 240), [0, 90, 180, 225, 270]) and _junction_angles_at(Vector2(358, 240)).is_empty(), "A turn at a multi-road node lands exactly there (order %d): %s" % [order, _junction_angles_at(Vector2(360, 240))])
+	# Riding a diagonal host through its T-junction and branching south keeps that one junction.
+	await _grid_mode_world(1, false, 2)
+	_world._roads.replace([PackedVector2Array([Vector2(240, 120), Vector2(600, 480)]), PackedVector2Array([Vector2(406, 286), Vector2(600, 286)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(300, 180), Vector2(406, 286), Vector2(406, 480)])
+	var t_angles: Array = _junction_angles_at(Vector2(406, 286))
+	_check(t_angles.size() == 4 and absf(float(t_angles[0])) < 1.0 and absf(float(t_angles[1]) - 45.0) < 1.0 and float(t_angles[2]) > 90.0 and float(t_angles[2]) < 120.0 and absf(float(t_angles[3]) - 225.0) < 1.0 and _junction_angles_at(Vector2(360, 240)).is_empty(), "Branching from a T on a diagonal host keeps a single 4-way junction at (406, 286): %s" % [t_angles])
+	# A start projected onto a road across a cell boundary puts the grid cursor in the start point's cell.
+	await _grid_mode_world(1)
+	_world._roads.replace([PackedVector2Array([Vector2(425, 120), Vector2(425, 480)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_mouse(true, _screen(Vector2(410, 240)))
+	_check(_world._road_points[0].is_equal_approx(Vector2(425, 240)) and _world._aid_grid_cursor.is_equal_approx(Vector2(480, 240)), "A cross-cell road projection starts at (425, 240) with the cursor in its cell (480, 240): start %s, cursor %s" % [_world._road_points[0], _world._aid_grid_cursor])
+	_motion(_screen(Vector2(410, 480)))
+	var stub_back := false
+	for p in _world._road_points:
+		if p.is_equal_approx(Vector2(360, 240)) or p.is_equal_approx(Vector2(360, 480)): stub_back = true
+	_check(_world._road_points.size() >= 2 and _world._road_points[0].is_equal_approx(Vector2(425, 240)) and _world._road_points[1].distance_to(Vector2(425, 480)) < 1.0 and not stub_back, "Dragging down from a cross-cell projection stays south with no stub back to x = 360: %s" % [_world._road_points])
+	_world._cancel_interaction()
 
 
 func _grid_diagonals() -> void:

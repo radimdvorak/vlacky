@@ -1641,13 +1641,15 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 				var junction := _committed_junction_near(world_pos, minf(press_radius, grid_step * 0.48), snapped_road)
 				if not junction.is_empty():
 					_road_points[0] = junction.position
-					_aid_grid_cursor = _grid_point(junction.position)
 				else:
 					var projected := _project_onto_road(_grid_point(world_pos), snapped_road)
 					if not projected.is_empty() and projected.position.distance_to(world_pos) <= grid_step * 0.55:
 						_road_points[0] = projected.position
 			elif _road_points[0].is_equal_approx(world_pos) and not _roads.network.near(world_pos, 0.5, -1, _roads.paths.size()) and _roads.crossing_snap(world_pos, 0.5).is_empty():
 				_road_points[0] = _grid_point(world_pos)
+		# The cursor belongs to the finalized start point's cell, whatever snapped it there (free end, junction,
+		# road projection or grid node), so the first grid step and the walk-back stub check see the same start.
+		if _aid_stroke_grid and not _road_points.is_empty(): _aid_grid_cursor = _grid_point(_road_points[0])
 		_roads.targeted_ends = [] if _road_start_end.is_empty() else [_road_start_end]
 		if _tool == Toolbar.Action.ROAD_ERASE: _update_road(world_pos)
 		# An empty preview is nothing to clear; a reset would rebuild the network and stop the cars on it.
@@ -2772,6 +2774,11 @@ func _grid_line_intersection(points: PackedVector2Array, raw_end: Vector2, radiu
 	return result
 
 
+## Whether `anchor` already sits on a committed junction node (on its host road when it carries one).
+func _anchor_at_junction(anchor: Dictionary) -> bool:
+	return not _committed_junction_near(anchor.position, 1.0, int(anchor.get("road", -1))).is_empty()
+
+
 ## A join anchor on a road, moved onto the grid line or node through it when one lies within reach on the same
 ## road: the nearest of the anchor's grid node projected on its host road and that road's crossings of the grid
 ## lines through the node (with the 45° diagonals too in 45° mode). The anchor itself wins when it already lies
@@ -2800,6 +2807,13 @@ func _grid_aligned_anchor(anchor: Dictionary) -> Vector2:
 		var extent := reach * 2.0
 		lines.append([node - Vector2(1, 1).normalized() * extent, node + Vector2(1, 1).normalized() * extent])
 		lines.append([node - Vector2(1, -1).normalized() * extent, node + Vector2(1, -1).normalized() * extent])
+		# The diagonals through the neighbouring grid nodes too: the anchor's own rounded node can miss a valid
+		# 45° line one cell over (e.g. x + y = 840 for an anchor at (418, 418) rounding to (360, 360)).
+		for shift in [-grid_step, grid_step]:
+			var down_right := node + Vector2(shift * 0.5, -shift * 0.5)
+			lines.append([down_right - Vector2(1, 1).normalized() * extent, down_right + Vector2(1, 1).normalized() * extent])
+			var up_right := node + Vector2(shift * 0.5, shift * 0.5)
+			lines.append([up_right - Vector2(1, -1).normalized() * extent, up_right + Vector2(1, -1).normalized() * extent])
 	for id in _roads.network.road_segments[host]:
 		var segment: Dictionary = _roads.network.segments[id]
 		for line in lines:
@@ -2934,11 +2948,13 @@ func _riding_stroke(grid: Dictionary) -> Dictionary:
 func _grid_piece(piece_in: Dictionary, is_last: bool) -> Array:
 	var piece := piece_in.duplicate()
 	piece.points = piece.points.duplicate()
-	if not piece.start.is_empty() and piece.start.get("kind") == "join":
+	# An anchor already snapped onto a committed junction stays there: aligning it to a grid line would fork a
+	# second junction beside the existing one instead of extending it.
+	if not piece.start.is_empty() and piece.start.get("kind") == "join" and not _anchor_at_junction(piece.start):
 		piece.start = piece.start.duplicate()
 		piece.start.position = _grid_aligned_anchor(piece.start)
 		piece.points[0] = piece.start.position
-	if not piece.end.is_empty() and piece.end.get("kind") == "join":
+	if not piece.end.is_empty() and piece.end.get("kind") == "join" and not _anchor_at_junction(piece.end):
 		piece.end = piece.end.duplicate()
 		piece.end.position = _grid_aligned_anchor(piece.end)
 		piece.points[-1] = piece.end.position
