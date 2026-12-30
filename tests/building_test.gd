@@ -720,6 +720,7 @@ func _run() -> void:
 	await _sidewalks_on_existing_roads()
 	await _ride_regressions()
 	await _grid_diagonals()
+	await _grid_junction_regressions()
 	await _tap_crossings()
 	await TestSupport.dispose_world(self, _world)
 	_manifest.finish()
@@ -3255,12 +3256,18 @@ func _routed(from: Vector2, to: Vector2) -> bool:
 
 ## Whether a footpath segment crosses a road axis.
 func _crosses_roads(walks: Array, roads: Array) -> bool:
+	return not _first_crossing(walks, roads).is_empty()
+
+
+## The first footpath segment crossing a road axis, as "walk a->b over road c->d", or empty.
+func _first_crossing(walks: Array, roads: Array) -> String:
 	for path in walks:
 		for i in path.size() - 1:
 			for road in roads:
 				for j in road.size() - 1:
-					if Geometry2D.segment_intersects_segment(path[i], path[i + 1], road[j], road[j + 1]) != null: return true
-	return false
+					if Geometry2D.segment_intersects_segment(path[i], path[i + 1], road[j], road[j + 1]) != null:
+						return "walk %s->%s over road %s->%s" % [path[i], path[i + 1], road[j], road[j + 1]]
+	return ""
 
 
 func _clear_network() -> void:
@@ -3355,6 +3362,213 @@ func _octagon(origin: Vector2) -> Array:
 	var step := 120.0
 	var offsets := [Vector2(0, 0), Vector2(1, 0), Vector2(2, 1), Vector2(2, 2), Vector2(1, 3), Vector2(0, 3), Vector2(-1, 2), Vector2(-1, 1), Vector2(0, 0)]
 	return offsets.map(func(offset): return origin + offset * step)
+
+
+## The sorted compass angles (degrees) of the committed arms leaving the junction node at `point`.
+func _junction_angles_at(point: Vector2) -> Array:
+	var angles: Array = []
+	for node in _world._roads.network.nodes:
+		var node_pos: Vector2 = node.position
+		if node_pos.distance_to(point) > 0.5: continue
+		var committed: Array = node.ports.filter(func(port): return _world._roads.network.edges[port.edge].road < _world._roads.paths.size())
+		for port in committed:
+			var edge: Dictionary = _world._roads.network.edges[port.edge]
+			var at: float = edge.start if port.direction > 0 else edge.end
+			var look: float = minf(48.0, edge.length * 0.5) * port.direction
+			var curve: Curve2D = _world._roads.network.curves[edge.road]
+			var axis: Vector2 = (curve.sample_baked(at + look) - node_pos).normalized()
+			angles.append(fposmod(rad_to_deg(axis.angle()), 360.0))
+	angles.sort()
+	return angles
+
+
+## Whether the junction at `point` sits within 0.5 px and its arms match `expected` angles within 1 degree.
+func _junction_exact(point: Vector2, expected: Array) -> bool:
+	var angles: Array = _junction_angles_at(point)
+	if angles.size() != expected.size(): return false
+	for i in expected.size():
+		var diff: float = absf(fposmod(float(angles[i]) - float(expected[i]) + 180.0, 360.0) - 180.0)
+		if diff > 1.0: return false
+	return true
+
+
+func _grid_junction_regressions() -> void:
+	var row := PackedVector2Array([Vector2(120, 240), Vector2(600, 240)])
+	# Starting on a grid road a little beside a grid node joins it at that node, at a right angle.
+	for dx in [15.0, 25.0, 40.0]:
+		await _grid_mode_world(1)
+		_world._roads.replace([row])
+		_world._select_tool(Action.ROAD)
+		await process_frame
+		_trace([Vector2(360 + dx, 245), Vector2(360, 480)])
+		_check(_junction_exact(Vector2(360, 240), [0, 90, 180]), "Grid start beside the node (dx %.0f) makes an exact 90° T at (360, 240): %s" % [dx, _junction_angles_at(Vector2(360, 240))])
+	# Ending on a grid road a little beside a grid node joins it at that node, at a right angle.
+	for dx in [15.0, 25.0, 40.0]:
+		await _grid_mode_world(1)
+		_world._roads.replace([row])
+		_world._select_tool(Action.ROAD)
+		await process_frame
+		_trace([Vector2(360, 120), Vector2(360 + dx, 240)])
+		_check(_junction_exact(Vector2(360, 240), [0, 180, 270]), "Grid end beside the node (dx %.0f) makes an exact 90° T at (360, 240): %s" % [dx, _junction_angles_at(Vector2(360, 240))])
+	# Extending a T to an X with an off-node press joins the node itself.
+	await _grid_mode_world(1)
+	_world._roads.replace([row, PackedVector2Array([Vector2(360, 240), Vector2(360, 480)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(380, 245), Vector2(360, 120)])
+	_check(_junction_exact(Vector2(360, 240), [0, 90, 180, 270]), "Extending a T to an X beside the node makes an exact 4-way junction at (360, 240): %s" % [_junction_angles_at(Vector2(360, 240))])
+	# On an off-grid road the start lands on its crossing with the grid line, at a right angle.
+	await _grid_mode_world(1)
+	_world._roads.replace([PackedVector2Array([Vector2(120, 250), Vector2(600, 250)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(380, 255), Vector2(360, 480)])
+	_check(_junction_exact(Vector2(360, 250), [0, 90, 180]), "Grid start on an off-grid road (y = 250) makes an exact 90° T at (360, 250): %s" % [_junction_angles_at(Vector2(360, 250))])
+	# A straight perpendicular crossing stays one through road.
+	await _grid_mode_world(1)
+	_world._roads.replace([row])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(360, 120), Vector2(360, 480)])
+	_check(_world._roads.paths.size() == 2 and _junction_exact(Vector2(360, 240), [0, 90, 180, 270]), "A straight grid crossing stays one through road with an exact X at (360, 240): %d roads, %s" % [_world._roads.paths.size(), _junction_angles_at(Vector2(360, 240))])
+	# Turning onto a road in one stroke branches at the corner itself.
+	await _grid_mode_world(1)
+	_world._roads.replace([PackedVector2Array([Vector2(120, 240), Vector2(720, 240)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(360, 120), Vector2(360, 240), Vector2(480, 240)])
+	_check(_junction_exact(Vector2(360, 240), [0, 180, 270]), "Turning onto a grid road in one stroke branches exactly at (360, 240): %s" % [_junction_angles_at(Vector2(360, 240))])
+	# Turning off a road in one stroke branches at the corner itself.
+	await _grid_mode_world(1)
+	_world._roads.replace([PackedVector2Array([Vector2(120, 240), Vector2(720, 240)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(240, 240), Vector2(360, 240), Vector2(360, 480)])
+	_check(_junction_exact(Vector2(360, 240), [0, 90, 180]), "Turning off a grid road in one stroke branches exactly at (360, 240): %s" % [_junction_angles_at(Vector2(360, 240))])
+	# A short nudge along the road before turning down still branches at the grid node (sidewalk aid on).
+	await _grid_mode_world(1, false, 2)
+	_world._roads.replace([PackedVector2Array([Vector2(120, 240), Vector2(720, 240)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(345, 240), Vector2(375, 242), Vector2(360, 480)])
+	_check(_junction_exact(Vector2(360, 240), [0, 90, 180]), "A sidewalk-aid nudge along a grid road then down branches exactly at (360, 240): %s" % [_junction_angles_at(Vector2(360, 240))])
+	# A perpendicular stroke starting at a free end makes a crisp corner, driven by car and bus alike.
+	await _grid_mode_world(1)
+	_world._roads.replace([PackedVector2Array([Vector2(120, 240), Vector2(360, 240)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(360, 240), Vector2(360, 480)])
+	var corner_max_x := -INF
+	for path in _world._roads.paths:
+		for point in path: corner_max_x = maxf(corner_max_x, point.x)
+	_check(_world._roads.paths.size() == 2 and corner_max_x <= 360.5 and _junction_exact(Vector2(360, 240), [90, 180]), "A perpendicular grid stroke at a free end makes a crisp 90° corner with no bulge: %d roads, max x %.1f, %s" % [_world._roads.paths.size(), corner_max_x, _junction_angles_at(Vector2(360, 240))])
+	var corner_ideal := PackedVector2Array([Vector2(120, 240), Vector2(360, 240), Vector2(360, 480)])
+	for kind in [Action.CAR, Action.BUS]:
+		_world._select_tool(kind)
+		_world._place_car(Vector2(240, 240))
+		var corner_vehicle = _world._cars[-1]
+		var corner_run: Dictionary = _drive(corner_vehicle, corner_ideal, 30.0)
+		_check(corner_run.travelled > 250.0 and corner_run.stray < 28.0 and corner_run.jump < 15.0, "A %s drives through the crisp grid corner without jumps or stalls: travelled %.0f, strayed %.1f, longest step %.1f" % [corner_vehicle.kind, corner_run.travelled, corner_run.stray, corner_run.jump])
+		_world._cars.erase(corner_vehicle)
+		corner_vehicle.queue_free()
+	# A third arm at that corner makes an exact T.
+	_world._select_tool(Action.ROAD)
+	_trace([Vector2(360, 240), Vector2(360, 120)])
+	_check(_junction_exact(Vector2(360, 240), [90, 180, 270]), "A third arm at the crisp corner makes an exact 90° T at (360, 240): %s" % [_junction_angles_at(Vector2(360, 240))])
+	# With automatic sidewalks the corner is crisp and no footpath crosses the asphalt.
+	await _grid_mode_world(1, false, 2)
+	_world._select_tool(Action.ROAD)
+	_trace([Vector2(120, 240), Vector2(360, 240)])
+	var walks_before: Array = _world._walkways.paths.duplicate(true)
+	_trace([Vector2(360, 240), Vector2(360, 480)])
+	var walk_max_x := -INF
+	for path in _world._roads.paths:
+		for point in path: walk_max_x = maxf(walk_max_x, point.x)
+	var new_walks: Array = []
+	for path in _world._walkways.paths:
+		if not walks_before.has(path): new_walks.append(path)
+	_check(_world._roads.paths.size() == 2 and walk_max_x <= 360.5 and _junction_exact(Vector2(360, 240), [90, 180]) and not new_walks.is_empty() and not _crosses_roads(new_walks, _world._roads.paths) and _covers(new_walks, Vector2(320, 360)) and _covers(new_walks, Vector2(400, 360)), "A perpendicular grid corner with sidewalks is crisp and its new footpaths stay off the asphalt: %d roads, max x %.1f, %s, crossing %s, %d new footpaths" % [_world._roads.paths.size(), walk_max_x, _junction_angles_at(Vector2(360, 240)), _first_crossing(new_walks, _world._roads.paths), new_walks.size()])
+	# A perpendicular stroke ending at a free end makes the same crisp corner.
+	await _grid_mode_world(1)
+	_world._roads.replace([PackedVector2Array([Vector2(120, 240), Vector2(360, 240)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(360, 480), Vector2(360, 240)])
+	var end_min_x := INF
+	var end_max_x := -INF
+	for path in _world._roads.paths:
+		if path[0].distance_to(Vector2(360, 480)) < 1.0 or path[-1].distance_to(Vector2(360, 480)) < 1.0:
+			for point in path:
+				end_min_x = minf(end_min_x, point.x)
+				end_max_x = maxf(end_max_x, point.x)
+	_check(_world._roads.paths.size() == 2 and end_min_x >= 359.5 and end_max_x <= 360.5 and _junction_exact(Vector2(360, 240), [90, 180]), "A perpendicular grid stroke ending at a free end makes a crisp corner with no bulge: x %.1f..%.1f, %s" % [end_min_x, end_max_x, _junction_angles_at(Vector2(360, 240))])
+	# Closing a block between two vertical free ends makes two crisp corners and no bulge.
+	await _grid_mode_world(1)
+	_world._roads.replace([PackedVector2Array([Vector2(360, 120), Vector2(360, 360)]), PackedVector2Array([Vector2(480, 360), Vector2(480, 600)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(360, 360), Vector2(480, 360)])
+	var closing_ok: bool = _world._roads.paths.size() == 3
+	for path in _world._roads.paths:
+		if (path[0].is_equal_approx(Vector2(360, 360)) and path[-1].is_equal_approx(Vector2(480, 360))) or (path[0].is_equal_approx(Vector2(480, 360)) and path[-1].is_equal_approx(Vector2(360, 360))):
+			for point in path:
+				if point.y < 359.5 or point.y > 360.5 or point.x < 359.5 or point.x > 480.5: closing_ok = false
+	_check(closing_ok and _junction_exact(Vector2(360, 360), [0, 270]) and _junction_exact(Vector2(480, 360), [90, 180]), "Closing a block between two free ends makes crisp corners with no bulge: %s and %s" % [_junction_angles_at(Vector2(360, 360)), _junction_angles_at(Vector2(480, 360))])
+	# Zoomed out, a free end does not steal the neighbouring grid node's start, and an early release joins on the grid line.
+	await _grid_mode_world(1)
+	_world._roads.replace([PackedVector2Array([Vector2(120, 240), Vector2(360, 240)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_world._zoom_at(Vector2(640, 360), 0.5)
+	await process_frame
+	_mouse(true, _screen(Vector2(440, 240)))
+	_check(_world._road_start_end.is_empty() and _world._road_points[0].is_equal_approx(Vector2(480, 240)), "Zoomed out, the neighbouring grid node starts its own stroke: start %s at %s" % [_world._road_start_end, _world._road_points[0]])
+	_world._cancel_interaction()
+	_world._roads.replace([row])
+	await process_frame
+	_trace([Vector2(360, 120), Vector2(378, 258)])
+	_check(_junction_exact(Vector2(360, 240), [0, 180, 270]), "Zoomed out, an early release beside the node joins exactly at (360, 240): %s" % [_junction_angles_at(Vector2(360, 240))])
+	_world._zoom_at(Vector2(640, 360), 1.0)
+	await process_frame
+	# 45° Grid: a diagonal continuation still merges smoothly into the free end.
+	await _grid_mode_world(1)
+	_world._select_tool(Action.ROAD)
+	_trace([Vector2(240, 360), Vector2(600, 360)])
+	_world._toolbar.grid_mode = 2
+	_trace([Vector2(600, 360), Vector2(780, 540)])
+	_check(_world._roads.paths.size() == 1 and _world._roads.paths[0][-1].distance_to(Vector2(720, 480)) < 1.0 and _has_diagonal(_world._roads.paths[0]), "A 45° Grid continuation still merges smoothly at a free end: %d roads to %s" % [_world._roads.paths.size(), _world._roads.paths[0][-1] if not _world._roads.paths.is_empty() else Vector2.ZERO])
+	# 45° Grid: a perpendicular stroke at a free end still makes a crisp corner.
+	await _grid_mode_world(2)
+	_world._select_tool(Action.ROAD)
+	_trace([Vector2(120, 240), Vector2(360, 240)])
+	_trace([Vector2(360, 240), Vector2(360, 480)])
+	var diag_max_x := -INF
+	for path in _world._roads.paths:
+		for point in path: diag_max_x = maxf(diag_max_x, point.x)
+	_check(_world._roads.paths.size() == 2 and diag_max_x <= 360.5 and _junction_exact(Vector2(360, 240), [90, 180]), "A perpendicular 45° Grid stroke at a free end makes a crisp corner: %d roads, max x %.1f" % [_world._roads.paths.size(), diag_max_x])
+	# 45° Grid: snapping onto a grid road beside the node is clean.
+	await _grid_mode_world(2)
+	_world._roads.replace([row])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(375, 245), Vector2(360, 480)])
+	_check(_junction_exact(Vector2(360, 240), [0, 90, 180]), "A 45° Grid start beside the node makes an exact 90° T at (360, 240): %s" % [_junction_angles_at(Vector2(360, 240))])
+	# Free mode is unchanged: a perpendicular stroke at a free end still blends smoothly into one road.
+	await _grid_mode_world(0)
+	_world._roads.replace([PackedVector2Array([Vector2(120, 240), Vector2(360, 240)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(360, 240), Vector2(360, 480)])
+	var free_max_x := -INF
+	for path in _world._roads.paths:
+		for point in path: free_max_x = maxf(free_max_x, point.x)
+	_check(_world._roads.paths.size() == 1 and free_max_x > 360.5, "Free mode still blends a perpendicular stroke at a free end into one road: %d roads, max x %.1f" % [_world._roads.paths.size(), free_max_x])
+	# A single-stroke grid L-bend stays smoothly curved, not a sharp kink.
+	await _grid_mode_world(1)
+	_world._select_tool(Action.ROAD)
+	_trace([Vector2(240, 240), Vector2(480, 240), Vector2(480, 480)])
+	var bend: PackedVector2Array = _world._roads.paths[0] if _world._roads.paths.size() == 1 else PackedVector2Array()
+	_check(_world._roads.paths.size() == 1 and _follows(bend, PackedVector2Array([Vector2(240, 240), Vector2(480, 240), Vector2(480, 480)]), 25.0) and _distance_to_polyline(Vector2(480, 240), bend) > 5.0 and _distance_to_polyline(Vector2(480, 240), bend) < 40.0, "A single-stroke grid L-bend stays one smoothly curved road: corner cut %.1f" % _distance_to_polyline(Vector2(480, 240), bend))
 
 
 func _grid_diagonals() -> void:

@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Při zapnuté Mřížce se silnice a lesní cesty snáze čistě napojují do pravých úhlů a křižovatek: tah vedený kolmo na stávající silnici už se při stisku ani puštění prstu nerozjíždí do šikma a na volném konci vznikne ostrý roh místo obloukového háku.
+
 ## [0.58.1] – 2026-12-30
 
 Plynulejší 3D v rušnějších světech na tabletu a rychlejší, plynulejší příprava při prvním vstupu do 3D.

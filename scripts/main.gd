@@ -1630,8 +1630,22 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		_road_points = PackedVector2Array([_road_start_end.position if not _road_start_end.is_empty() else _roads.snap(world_pos, maxf(34, _screen_radius(24)))])
 		# Kept at the real press point so a walk back to where the finger pressed unwinds to one point even when the start snapped to a free end.
 		_aid_raw_points = PackedVector2Array([world_pos])
-		if _aid_stroke_grid and _road_start_end.is_empty() and _road_points[0].is_equal_approx(world_pos) and not _roads.network.near(world_pos, 0.5, -1, _roads.paths.size()) and _roads.crossing_snap(world_pos, 0.5).is_empty():
-			_road_points[0] = _grid_point(world_pos)
+		if _aid_stroke_grid and _road_start_end.is_empty() and _tool != Toolbar.Action.ROAD_ERASE:
+			var press_radius := maxf(34, _screen_radius(24))
+			if _roads.network.near(_road_points[0], 0.5, -1, _roads.paths.size()):
+				# A press that snapped onto a road starts on the grid line (or junction) through it, never at the raw
+				# projection: a perpendicular drag then leaves the road at a right angle instead of doglegging.
+				var junction := _committed_junction_near(world_pos, minf(press_radius, grid_step * 0.48))
+				if not junction.is_empty():
+					_road_points[0] = junction.position
+					var junction_grid := _grid_point(junction.position)
+					if junction.position.distance_to(junction_grid) <= grid_step * 0.25: _aid_grid_cursor = junction_grid
+				else:
+					var snapped_grid: Vector2 = _roads.snap(_grid_point(world_pos), press_radius)
+					if _roads.network.near(snapped_grid, 0.5, -1, _roads.paths.size()) and snapped_grid.distance_to(world_pos) <= grid_step * 0.55:
+						_road_points[0] = snapped_grid
+			elif _road_points[0].is_equal_approx(world_pos) and not _roads.network.near(world_pos, 0.5, -1, _roads.paths.size()) and _roads.crossing_snap(world_pos, 0.5).is_empty():
+				_road_points[0] = _grid_point(world_pos)
 		_roads.targeted_ends = [] if _road_start_end.is_empty() else [_road_start_end]
 		if _tool == Toolbar.Action.ROAD_ERASE: _update_road(world_pos)
 		# An empty preview is nothing to clear; a reset would rebuild the network and stop the cars on it.
@@ -2611,6 +2625,149 @@ func _grid_step_toward(cursor: Vector2, point: Vector2, prev_dir := Vector2.ZERO
 	return BuildingAids.grid_step_toward(cursor, point, grid_step, _aid_stroke_grid_mode, prev_dir, trail_dir)
 
 
+## The nearest committed junction node within `radius` of `point`: a node with at least three committed ports, or a
+## bent two-port corner. Empty when there is none. A straight two-port seam is no junction to prefer.
+func _committed_junction_near(point: Vector2, radius: float) -> Dictionary:
+	var best := radius
+	var result: Dictionary = {}
+	for node in _roads.network.nodes:
+		var distance: float = node.position.distance_to(point)
+		if distance > best: continue
+		var committed: Array = node.ports.filter(func(port): return _roads.network.edges[port.edge].road < _roads.paths.size())
+		if committed.size() < 2: continue
+		if committed.size() == 2:
+			var axes := _junction_axes(node, committed)
+			if axes.size() == 2 and absf(axes[0].dot(axes[1])) >= 0.866: continue
+		best = distance
+		result = {"position": node.position}
+	return result
+
+
+## The directions the committed arms of `node` leave it by, one per port in `committed`.
+func _junction_axes(node: Dictionary, committed: Array) -> Array:
+	var axes: Array = []
+	for port in committed:
+		var edge: Dictionary = _roads.network.edges[port.edge]
+		var at: float = edge.start if port.direction > 0 else edge.end
+		var look: float = minf(48.0, edge.length * 0.5) * port.direction
+		var curve: Curve2D = _roads.network.curves[edge.road]
+		axes.append((curve.sample_baked(at + look) - node.position).normalized())
+	return axes
+
+
+## Whether `point` lies on a committed road, within `tolerance`.
+func _on_committed_road(point: Vector2, tolerance: float) -> bool:
+	return _roads.network.near(point, tolerance, -1, _roads.paths.size())
+
+
+## The perpendicular distance from `point` to the line through `a` and `b`.
+static func _line_distance(point: Vector2, a: Vector2, b: Vector2) -> float:
+	var delta := b - a
+	return absf(delta.normalized().cross(point - a)) if delta.length_squared() > 0.0001 else point.distance_to(a)
+
+
+## Where the grid stroke should end on the road: the clean grid intersection, never the raw finger projection.
+## `tied` is the plain snap of `raw_end`. A last point already on a road stays there; otherwise the last grid
+## segment is run on (or a step back) to meet the road it crosses, so off-grid roads and an early release
+## before the grid cursor steps still join at a right angle.
+func _grid_end_target(points: PackedVector2Array, raw_end: Vector2, radius: float, tied: Vector2) -> Vector2:
+	if points.size() >= 2 and _on_committed_road(points[-1], 1.0):
+		var raw_near_road: bool = _roads.network.near(raw_end, radius, -1, _roads.paths.size()) or not _roads.crossing_snap(raw_end, radius).is_empty()
+		if raw_near_road or raw_end.distance_to(points[-1]) <= grid_step * 0.6:
+			var junction := _committed_junction_near(raw_end, grid_step * 0.48)
+			if not junction.is_empty() and _line_distance(junction.position, points[-2], points[-1]) <= 1.0:
+				return junction.position
+			return points[-1]
+	if points.size() >= 2:
+		var crossing := _grid_line_intersection(points, raw_end, radius)
+		if not crossing.is_empty():
+			var at: Vector2 = crossing.position
+			var junction := _committed_junction_near(at, grid_step * 0.48)
+			if not junction.is_empty() and _line_distance(junction.position, points[-2], points[-1]) <= 1.0:
+				at = junction.position
+			return at
+	if points.size() == 1:
+		var snapped_grid: Vector2 = _roads.snap(_grid_point(raw_end), radius)
+		if _on_committed_road(snapped_grid, 0.5) and snapped_grid.distance_to(points[0]) > 1.0 and snapped_grid.distance_to(raw_end) <= grid_step * 0.55:
+			return snapped_grid
+		var junction := _committed_junction_near(raw_end, grid_step * 0.48)
+		if not junction.is_empty() and junction.position.distance_to(points[0]) > 1.0:
+			return junction.position
+	if not tied.is_equal_approx(raw_end) or _on_committed_road(tied, 0.5) or not _roads.crossing_snap(tied, 0.5).is_empty():
+		return tied
+	return points[-1]
+
+
+## The intersection of the last grid segment's line with a committed road, extended forward up to
+## `maxf(radius, grid_step * 0.75)` past the last point and back along the segment by up to a step.
+## The candidate nearest `raw_end` within that reach wins; empty when the line meets no road there.
+func _grid_line_intersection(points: PackedVector2Array, raw_end: Vector2, radius: float) -> Dictionary:
+	var a := points[-2]
+	var b := points[-1]
+	var delta := b - a
+	if delta.length_squared() < 0.0001: return {}
+	var direction := delta.normalized()
+	var last_len := delta.length()
+	var reach := maxf(radius, grid_step * 0.75)
+	var t_min := last_len - minf(last_len, grid_step)
+	var t_max := last_len + reach
+	var line_start := a + direction * t_min
+	var line_end := a + direction * t_max
+	var best := reach
+	var result: Dictionary = {}
+	var low := line_start.min(line_end).min(raw_end) - Vector2.ONE * reach
+	var high := line_start.max(line_end).max(raw_end) + Vector2.ONE * reach
+	for id in _roads.network.candidates(low, high):
+		var segment: Dictionary = _roads.network.segments[id]
+		if segment.road >= _roads.paths.size(): continue
+		var candidate := Vector2.ZERO
+		var at = Geometry2D.segment_intersects_segment(line_start, line_end, segment.a, segment.b)
+		if at != null:
+			candidate = at
+		else:
+			var segment_dir: Vector2 = (segment.b - segment.a).normalized()
+			if segment_dir.is_zero_approx() or absf(direction.dot(segment_dir)) < 0.999: continue
+			if _line_distance(segment.a, a, b) > 1.0: continue
+			candidate = a + direction * clampf((raw_end - a).dot(direction), t_min, t_max)
+			if Geometry2D.get_closest_point_to_segment(candidate, segment.a, segment.b).distance_to(candidate) > 0.5: continue
+		var distance := candidate.distance_to(raw_end)
+		if distance <= best:
+			best = distance
+			result = {"position": candidate}
+	return result
+
+
+## A join anchor on a road, moved onto the grid line or node through it when one lies within reach on the same
+## road: the nearest of the anchor's grid node projected on the road and the road's crossings of the grid lines
+## through that node. The anchor itself wins when it already lies on a grid line crossing.
+func _grid_aligned_anchor(anchor: Dictionary) -> Vector2:
+	var pos: Vector2 = anchor.position
+	var reach := grid_step * 0.55
+	var node := _grid_point(pos)
+	var best := pos
+	var best_distance := INF
+	var candidates: Array = []
+	if _on_committed_road(node, 1.0): candidates.append(node)
+	var snapped: Vector2 = _roads.snap(node, reach)
+	if _on_committed_road(snapped, 1.0): candidates.append(snapped)
+	var vertical := [Vector2(node.x, pos.y - reach), Vector2(node.x, pos.y + reach)]
+	var horizontal := [Vector2(pos.x - reach, node.y), Vector2(pos.x + reach, node.y)]
+	var low := pos - Vector2.ONE * reach
+	var high := pos + Vector2.ONE * reach
+	for id in _roads.network.candidates(low, high):
+		var segment: Dictionary = _roads.network.segments[id]
+		if segment.road >= _roads.paths.size(): continue
+		for line in [vertical, horizontal]:
+			var at = Geometry2D.segment_intersects_segment(line[0], line[1], segment.a, segment.b)
+			if at != null: candidates.append(at)
+	for candidate in candidates:
+		var distance: float = pos.distance_to(candidate)
+		if distance <= reach and distance < best_distance:
+			best = candidate
+			best_distance = distance
+	return best
+
+
 func _update_road(point: Vector2) -> void:
 	if _tool == Toolbar.Action.ROAD_ERASE:
 		_roads.erase(_road_last, point, maxf(64, _screen_radius(24)))
@@ -2644,7 +2801,10 @@ func _update_road(point: Vector2) -> void:
 
 
 func _road_end_radius() -> float:
-	return maxf(56, _screen_radius(44))
+	var radius := maxf(56, _screen_radius(44))
+	# On the grid a free end must not steal a stroke begun or ended at the neighbouring grid node when zoomed out.
+	if _aid_stroke_grid: radius = minf(radius, grid_step * 0.48)
+	return radius
 
 
 ## Same pieces for preview and release, as {"pieces", "ridden"}. Dead ends attract more than road sides;
@@ -2683,11 +2843,11 @@ func _plan_road_points(source: PackedVector2Array, on_grid: bool, raw_end: Vecto
 		end = _roads.free_end(raw_end, _road_end_radius(), start)
 		var tied: Vector2 = end.position if not end.is_empty() else _roads.snap(raw_end, radius)
 		if on_grid:
-			if not tied.is_equal_approx(raw_end) or _roads.network.near(tied, 0.5, -1, _roads.paths.size()) or not _roads.crossing_snap(tied, 0.5).is_empty(): _grid_connect_end(points, tied)
+			_grid_connect_end(points, tied if not end.is_empty() else _grid_end_target(points, raw_end, radius, tied))
 		else: points[-1] = tied
 	# Only a footpath aid makes a stroke ride an existing road; without it the road is split as it always was.
 	var riding := _tool == Toolbar.Action.ROAD and _toolbar.sidewalk_mode > 0
-	var stroke: Dictionary = _roads.plan_stroke(_roads.connect_crossings(points, radius), start, end, closed, riding)
+	var stroke: Dictionary = _roads.plan_stroke(_roads.connect_crossings(points, radius), start, end, closed, riding, on_grid)
 	stroke["closed"] = closed
 	return stroke
 
@@ -2716,10 +2876,20 @@ func _riding_stroke(grid: Dictionary) -> Dictionary:
 	return {"pieces": pieces, "ridden": raw.ridden, "closed": raw.get("closed", false)}
 
 
-## A new piece of the finger's path laid along the grid. Its anchors stay where they are: a start or end that joins a road is
-## the road's own point. A free end is put on the grid cell the finger is in (`is_last`, the stroke's end) or the one the
-## piece reached, never where the finger was released off the grid.
-func _grid_piece(piece: Dictionary, is_last: bool) -> Array:
+## A new piece of the finger's path laid along the grid. A start or end that joins a road is the road's own point,
+## aligned onto the grid line or node through it when one lies within reach on that road. A free end is put on the
+## grid cell the finger is in (`is_last`, the stroke's end) or the one the piece reached, never where the finger
+## was released off the grid.
+func _grid_piece(piece_in: Dictionary, is_last: bool) -> Array:
+	var piece := piece_in.duplicate()
+	if not piece.start.is_empty() and piece.start.get("kind") == "join":
+		piece.start = piece.start.duplicate()
+		piece.start.position = _grid_aligned_anchor(piece.start)
+		piece.points[0] = piece.start.position
+	if not piece.end.is_empty() and piece.end.get("kind") == "join":
+		piece.end = piece.end.duplicate()
+		piece.end.position = _grid_aligned_anchor(piece.end)
+		piece.points[-1] = piece.end.position
 	var cursor := _grid_point(piece.points[0])
 	var points := PackedVector2Array([piece.points[0] if not piece.start.is_empty() else cursor])
 	for k in range(1, piece.points.size() - 1):
@@ -2736,7 +2906,7 @@ func _grid_piece(piece: Dictionary, is_last: bool) -> Array:
 		_grid_connect_end(points, piece.points[-1])
 	else:
 		_grid_append(points, _aid_grid_cursor if is_last else cursor)
-	var planned: Array = _roads.plan(points, piece.start, piece.end, false)
+	var planned: Array = _roads.plan(points, piece.start, piece.end, false, true)
 	if not planned.is_empty(): return planned
 	# A free end too short to reach another grid node leaves no piece; an anchored one keeps its own path.
 	return [] if piece.end.is_empty() else [piece]

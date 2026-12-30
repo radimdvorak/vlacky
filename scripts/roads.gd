@@ -696,13 +696,13 @@ func free_end(point: Vector2, radius: float, exclude: Dictionary = {}) -> Dictio
 ## along a road only rides it; crossing it keeps an X; touching it joins there.
 ## Only the new pieces; `plan_stroke` also reports the stretches that ride a road.
 ## `riding_allowed` is off without a footpath aid: the split then stays exactly as it was, and no stretch is ridden.
-func plan(raw: PackedVector2Array, start_end: Dictionary, end_end: Dictionary, closed: bool) -> Array:
-	return plan_stroke(raw, start_end, end_end, closed, false).pieces
+func plan(raw: PackedVector2Array, start_end: Dictionary, end_end: Dictionary, closed: bool, grid_aligned := false) -> Array:
+	return plan_stroke(raw, start_end, end_end, closed, false, grid_aligned).pieces
 
 
 ## The same split as `plan`, from one walk: `pieces` are the new road pieces and `ridden` the stretches of committed roads that
 ## the stroke follows (see `_ridden_runs`), so their footpaths can be planned together.
-func plan_stroke(raw: PackedVector2Array, start_end: Dictionary, end_end: Dictionary, closed: bool, riding_allowed := true) -> Dictionary:
+func plan_stroke(raw: PackedVector2Array, start_end: Dictionary, end_end: Dictionary, closed: bool, riding_allowed := true, grid_aligned := false) -> Dictionary:
 	if raw.size() < 2: return {"pieces": [], "ridden": []}
 	var source := raw.duplicate()
 	if closed: source[-1] = source[0]
@@ -719,9 +719,26 @@ func plan_stroke(raw: PackedVector2Array, start_end: Dictionary, end_end: Dictio
 		# Proximity alone is not riding: a transverse stroke must reach the
 		# other side even when neighbouring dead ends fill the entire corridor.
 		var ride: Dictionary = _ride_hit(dense[index], heading) if riding_allowed else {}
-		rides.append(ride)
 		var riding: bool = not ride.is_empty() if riding_allowed else (not hit.is_empty() and hit.distance <= CORRIDOR and absf(heading.dot(hit.tangent)) >= 0.866)
-		cut.append(riding or pinned.has(index) or (index in [0, last] and not hit.is_empty() and hit.distance <= CORRIDOR))
+		# At an exact corner where the stroke turns onto or off a road, the central-difference heading bisects the
+		# turn and rides nothing, which would shift the junction one sample along the road. When either one-sided
+		# step rides the road this sample lies on, the corner itself is the junction. A straight crossing rides
+		# on neither side, so it is unaffected.
+		var corner := false
+		if grid_aligned and ride.is_empty() and not hit.is_empty() and hit.distance <= 2.0:
+			var steps: Array = []
+			if index > 0: steps.append((dense[index] - dense[index - 1]).normalized())
+			if index < last: steps.append((dense[index + 1] - dense[index]).normalized())
+			for step_dir in steps:
+				if step_dir.is_zero_approx() or absf(step_dir.dot(hit.tangent)) < 0.866: continue
+				if riding_allowed:
+					var stepped: Dictionary = _ride_hit(dense[index], step_dir)
+					if stepped.is_empty() or stepped.road != hit.road: continue
+					ride = stepped
+				corner = true
+				break
+		rides.append(ride)
+		cut.append(riding or corner or pinned.has(index) or (index in [0, last] and not hit.is_empty() and hit.distance <= CORRIDOR))
 	var result: Array = []
 	var consumed: Array = []
 	var joins: Array[Vector2] = []
@@ -747,6 +764,12 @@ func plan_stroke(raw: PackedVector2Array, start_end: Dictionary, end_end: Dictio
 		while points.size() > 2 and not start.is_empty() and _in_terminal_zone(points[0]): points = points.slice(1)
 		if not start.is_empty(): points.insert(0, start.position)
 		if not end.is_empty(): points.append(end.position)
+		# On the grid a stroke that leaves a dead end at a sharp angle (perpendicular, not a smooth continuation)
+		# meets it at a crisp corner join: blending along the old outward direction would bulge past the end
+		# and merging would hook the two roads into one bent road with no corner node.
+		if grid_aligned:
+			start = _sharp_end_join(start, points, true)
+			end = _sharp_end_join(end, points, false)
 		i = j + 1
 		var length := Streams.length(points)
 		if length < MIN_LENGTH and (start.is_empty() or end.is_empty() or start.position.distance_to(end.position) < 1): continue
@@ -768,8 +791,39 @@ func plan_stroke(raw: PackedVector2Array, start_end: Dictionary, end_end: Dictio
 		var outward_start: float = (source[1] - source[0]).normalized().dot(start_end.direction)
 		var outward_end: float = (source[-2] - source[-1]).normalized().dot(end_end.direction)
 		if start_end.position.distance_to(end_end.position) >= 1 and outward_start >= -0.25 and outward_end >= -0.25:
-			result.append({"points": blend_ends(shape(source), start_end, end_end), "start": start_end.duplicate(), "end": end_end.duplicate()})
+			var fallback_start: Dictionary = start_end.duplicate()
+			var fallback_end: Dictionary = end_end.duplicate()
+			if grid_aligned:
+				fallback_start = _sharp_end_join(fallback_start, source, true)
+				fallback_end = _sharp_end_join(fallback_end, source, false)
+				if fallback_start.get("kind") == "join": fallback_start.direction = _leaving_direction(source, true)
+				if fallback_end.get("kind") == "join": fallback_end.direction = _leaving_direction(source, false)
+			result.append({"points": blend_ends(shape(source), fallback_start, fallback_end), "start": fallback_start, "end": fallback_end})
 	return {"pieces": result, "ridden": _ridden_runs(dense, rides, pinned)}
+
+
+## The unit direction a piece `points` leaves its first point by (`at_start`) or, reversed, its last point by:
+## the first stretch of at least 16 units, else the whole piece. ZERO for a degenerate piece.
+static func _leaving_direction(points: PackedVector2Array, at_start: bool) -> Vector2:
+	if points.size() < 2: return Vector2.ZERO
+	if at_start:
+		for point in points:
+			if point.distance_to(points[0]) >= 16.0: return (point - points[0]).normalized()
+		return (points[-1] - points[0]).normalized()
+	for k in range(points.size() - 1, -1, -1):
+		if points[k].distance_to(points[-1]) >= 16.0: return (points[k] - points[-1]).normalized()
+	return (points[0] - points[-1]).normalized()
+
+
+## A dead-end anchor the piece leaves sharply (the outward direction and the way the piece leaves the anchor agree
+## by less than cos 60°), as a plain join at the same point; any other anchor unchanged. A smooth continuation,
+## straight or by a 45° diagonal, keeps its dead-end anchor and merges.
+static func _sharp_end_join(anchor: Dictionary, points: PackedVector2Array, at_start: bool) -> Dictionary:
+	if anchor.get("kind") != "end": return anchor
+	var outward: Vector2 = anchor.get("direction", Vector2.ZERO)
+	var leaving := _leaving_direction(points, at_start)
+	if outward.is_zero_approx() or leaving.is_zero_approx() or outward.dot(leaving) >= 0.5: return anchor
+	return {"kind": "join", "position": anchor.position, "tangent": outward}
 
 
 ## The committed road under `point` that a stroke with heading `heading` rides: the nearest segment within CORRIDOR whose

@@ -244,7 +244,9 @@ func _grid_road_preview() -> void:
 	var first: Array = _world._roads.join_marks.duplicate()
 	_world._update_road(Vector2(700, 280))
 	var second: Array = _world._roads.join_marks.duplicate()
-	_check(not first.is_empty() and not second.is_empty() and not first[0].is_equal_approx(second[0]), "Raw motion along a road updates the exact join inside a grid cell")
+	# Inside a grid cell the join stays on the clean grid node where the grid line meets the road, instead of
+	# sliding along the road to the finger's raw projection.
+	_check(not first.is_empty() and not second.is_empty() and first[0].is_equal_approx(Vector2(720, 240)) and second[0].is_equal_approx(Vector2(720, 240)), "Raw motion along a road keeps the exact grid-node join inside a grid cell: %s then %s" % [first, second])
 	_world._cancel_interaction()
 
 
