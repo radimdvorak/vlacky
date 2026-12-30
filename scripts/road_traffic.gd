@@ -1480,6 +1480,8 @@ func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float,
 	var is_new := not listed
 	var check_oncoming: bool = ignore_oncoming and listed and car.turn.is_empty() and car.edge >= 0 and car.lane_mix > 0.9
 	Stats.car_queries += 1
+	# The cells are read in place, never gathered in a shared list: _spacing_blocks may look along the
+	# lane as far as a crossing's exit and ask this very question again there, before the loop goes on.
 	for y in range(low.y, high.y + 1):
 		for x in range(low.x, high.x + 1):
 			var cell = _spacing_grid.get(Vector2i(x, y))
@@ -3256,17 +3258,9 @@ func _arms(node: int) -> Dictionary:
 	var network = world._roads.network
 	var data: Dictionary = network.nodes[node]
 	var cached = _arm_cache.get(node)
-	# Ports change only when the network is built again.
-	if opt_static_memo and cached != null and cached.serial == network.serial: return cached
-	if cached != null and cached.position == data.position and cached.keys.size() == data.ports.size():
-		# The same lanes as now: a rebuilt network may reuse the node number.
-		var same := true
-		for i in data.ports.size():
-			var port: Dictionary = data.ports[i]
-			same = same and cached.keys[i] == port.edge * 2 + (1 if port.direction < 0 else 0)
-		if same:
-			cached.serial = network.serial
-			return cached
+	# Only of this very network: a rebuilt one may keep the node, its place and its lanes, and
+	# still have an arm that leaves in another direction.
+	if cached != null and cached.serial == network.serial: return cached
 	var keys := PackedInt32Array()
 	var axes := PackedVector2Array()
 	for port in data.ports:
