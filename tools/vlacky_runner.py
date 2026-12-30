@@ -2504,10 +2504,15 @@ def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
                 if exited and not task.timed_out:
                     was_forced = getattr(backend, "was_forced", None)
                     if was_forced is not None and was_forced(task.handle):
-                        # The supervisor's forced disposition (its own
-                        # timeout or a control request) is authoritative
-                        # even when Godot exited 0 with a passing summary.
-                        task.timed_out = True
+                        # The supervisor's timeout/control disposition
+                        # is authoritative even when Godot exited 0
+                        # with a passing summary. Other stop reasons
+                        # (engine-error, supervisor-error) keep their
+                        # label and fail through exit/summary checks.
+                        reason = _supervisor_forced_reason(
+                            backend, task.handle)
+                        if reason in ("", "timeout", "control"):
+                            task.timed_out = True
                 if not exited:
                     # Last resort after verified attempts failed: hard
                     # kill only this runner-owned handle. Still a FAIL.
@@ -2746,6 +2751,22 @@ def _stream_engine_errors(out_path: Path, err_path: Path) -> bool:
     return bool(get_engine_error_lines("\n".join(parts)))
 
 
+def _supervisor_forced_reason(backend, handle) -> str:
+    """The supervisor's own stop reason ('' for legacy/other backends).
+
+    Reasons are timeout/control/engine-error/supervisor-error: only
+    timeout (and a Python-requested control stop, which the Python
+    side requested because its own deadline fired) may be reported
+    as a timeout; the others keep their actual reason.
+    """
+    loader = getattr(backend, "_load_result", None)
+    result = loader(handle) if loader is not None else getattr(
+        handle, "supervisor_result", None)
+    if isinstance(result, dict) and result.get("forced_reason"):
+        return str(result["forced_reason"])
+    return ""
+
+
 def _run_godot_job(backend, argv: Sequence[str], cwd: Path,
                    env: Mapping[str, str], log_dir: Path,
                    timeout_seconds: int) -> JobOutcome:
@@ -2843,12 +2864,14 @@ def _run_godot_job(backend, argv: Sequence[str], cwd: Path,
         was_forced = getattr(backend, "was_forced", None)
         if was_forced is not None and was_forced(handle):
             outcome.forced = True
-            outcome.timed_out = True
-            loader = getattr(backend, "_load_result", None)
-            result = loader(handle) if loader is not None else getattr(
-                handle, "supervisor_result", None)
-            if isinstance(result, dict) and result.get("forced_reason"):
-                outcome.forced_reason = str(result["forced_reason"])
+            reason = _supervisor_forced_reason(backend, handle)
+            # Only the supervisor's own timeout is a timeout; an
+            # engine-error or supervisor-error stop keeps its reason
+            # (a Python-side deadline already set timed_out above).
+            if reason == "timeout":
+                outcome.timed_out = True
+            if reason and not outcome.forced_reason:
+                outcome.forced_reason = reason
     out_text, out_ok = read_log_text_strict(out_path)
     err_text, err_ok = read_log_text_strict(err_path)
     outcome.out_text = out_text

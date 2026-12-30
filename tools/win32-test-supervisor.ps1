@@ -105,6 +105,7 @@ if ($Mode -eq 'Script') {
             } catch { }
             $null = $tracked.Process.WaitForExit(50)
         }
+        $jobAssigned = [bool]$tracked.JobAssigned
         $treeStopped = Stop-TrackedProcess $tracked 5000
         $exitCode = $null
         try {
@@ -112,7 +113,7 @@ if ($Mode -eq 'Script') {
         } catch { }
         Write-SupervisorResult ([ordered]@{
             pid = $tracked.Process.Id
-            job_assigned = [bool]$tracked.JobAssigned
+            job_assigned = $jobAssigned
             tree_stopped = [bool]$treeStopped
             forced = [bool]$forced
             forced_reason = $forcedReason
@@ -182,13 +183,15 @@ try {
     [Console]::Out.Flush()
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $forced = $false
+    $forcedReason = ''
     while ($true) {
         Update-TrackedProcess $tracked
         if ($tracked.Process.HasExited) { break }
-        if ($ControlPath -and (Test-Path -LiteralPath $ControlPath)) { $forced = $true; break }
-        if ($watch.Elapsed.TotalSeconds -gt $TimeoutSeconds) { $forced = $true; break }
+        if ($ControlPath -and (Test-Path -LiteralPath $ControlPath)) { $forced = $true; $forcedReason = 'control'; break }
+        if ($watch.Elapsed.TotalSeconds -gt $TimeoutSeconds) { $forced = $true; $forcedReason = 'timeout'; break }
         $null = $tracked.Process.WaitForExit(50)
     }
+    $jobAssigned = [bool]$tracked.JobAssigned
     $treeStopped = Stop-TrackedProcess $tracked 5000
     $exitCode = $null
     try {
@@ -196,9 +199,10 @@ try {
     } catch { }
     Write-SupervisorResult ([ordered]@{
         pid = $tracked.Process.Id
-        job_assigned = [bool]$tracked.JobAssigned
+        job_assigned = $jobAssigned
         tree_stopped = [bool]$treeStopped
         forced = [bool]$forced
+        forced_reason = $forcedReason
         exit_code = $exitCode
     })
     try { $tracked.Process.Dispose() } catch { }
@@ -206,6 +210,6 @@ try {
     if ($null -eq $exitCode) { exit 1 }
     exit $exitCode
 } catch {
-    Write-SupervisorResult ([ordered]@{ tree_stopped = $false; forced = $true; exit_code = $null; error = $_.Exception.Message })
+    Write-SupervisorResult ([ordered]@{ tree_stopped = $false; forced = $true; forced_reason = 'supervisor-error'; exit_code = $null; error = $_.Exception.Message })
     exit 1
 }

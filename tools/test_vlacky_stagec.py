@@ -707,6 +707,33 @@ class WindowAndGuardTests(StageCFixture):
             self.assertEqual(value, Path(log_dir) / "tmp", var)
             self.assertTrue(value.is_dir(), var)
 
+    def test_engine_error_stop_is_not_labelled_timeout(self):
+        class ForcedBackend(FakeBackend):
+            def __init__(self, reason, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.reason = reason
+
+            def was_forced(self, handle):
+                return True
+
+            def _load_result(self, handle):
+                return {"forced": True, "forced_reason": self.reason,
+                        "tree_stopped": True}
+
+        engine_backend = ForcedBackend(
+            "engine-error", {"summary": "building", "checks": 1})
+        code, out, _err, result, _log = self.run_building(engine_backend)
+        self.assertEqual(code, 1)
+        self.assertTrue(result["forced"])
+        self.assertFalse(result["timed_out"])
+        self.assertEqual(result["forced_reason"], "engine-error")
+        timeout_backend = ForcedBackend(
+            "timeout", {"summary": "building", "checks": 1})
+        code, out, _err, result, _log = self.run_building(timeout_backend)
+        self.assertEqual(code, 1)
+        self.assertTrue(result["timed_out"])
+        self.assertEqual(result["forced_reason"], "timeout")
+
     def test_world_guard_change_fails(self):
         def mutate(argv, env):
             (self.dev_dir / "world.json").write_text('{"dev": "changed"}',
@@ -804,6 +831,54 @@ class WindowsSpecTests(StageCFixture):
         self.assertEqual(backend.exit_code(handle), 0)
         self.assertFalse(backend.was_forced(handle))
         self.assertTrue(backend.cleanup_after_exit(handle))
+        backend.close_files(handle)
+
+    def test_supervisor_records_assignment_before_stop_statically(self):
+        # Stop-TrackedProcess clears JobAssigned, so both result
+        # payloads (Script and Suite) must snapshot it beforehand and
+        # carry the actual forced_reason, never a bare forced flag.
+        text = runner.default_supervisor_path().read_text(
+            encoding="utf-8")
+        self.assertEqual(
+            text.count("$jobAssigned = [bool]$tracked.JobAssigned"), 2)
+        self.assertEqual(text.count("job_assigned = $jobAssigned"), 2)
+        self.assertEqual(text.count("forced_reason = $forcedReason"), 2)
+        self.assertEqual(
+            text.count("forced_reason = 'supervisor-error'"), 2)
+
+    def test_forced_reason_read_from_supervisor_result(self):
+        fake_ps = self.base / "fake_supervisor_forced.py"
+        fake_ps.write_text(
+            "import json, sys\n"
+            "args = sys.argv[1:]\n"
+            "def val(flag):\n"
+            "    return args[args.index(flag) + 1] if flag in args else ''\n"
+            "spec = json.loads(open(val('-SpecPath'), "
+            "encoding='utf-8').read())\n"
+            "open(spec['RedirectStandardOutput'], 'w').close()\n"
+            "open(spec['RedirectStandardError'], 'w').close()\n"
+            "result = {'pid': 4242, 'job_assigned': True,\n"
+            "          'tree_stopped': True, 'forced': True,\n"
+            "          'forced_reason': 'engine-error',\n"
+            "          'exit_code': 0}\n"
+            "open(val('-ResultPath'), 'w', encoding='utf-8')"
+            ".write(json.dumps(result))\n"
+            "raise SystemExit(124)\n",
+            encoding="utf-8")
+        backend = runner.WindowsBackend(
+            powershell_cmd=[sys.executable, str(fake_ps)])
+        run_dir = self.base / "run-forced"
+        run_dir.mkdir()
+        handle = backend.launch_command(
+            [str(self.godot), "--path", str(self.root)],
+            self.root, dict(os.environ), run_dir / "stdout.log",
+            run_dir / "stderr.log", timeout_seconds=5, spec_dir=run_dir,
+            base_name="run")
+        self.assertTrue(backend.wait_exit(handle, 10))
+        self.assertTrue(backend.was_forced(handle))
+        self.assertEqual(
+            runner._supervisor_forced_reason(backend, handle),
+            "engine-error")
         backend.close_files(handle)
 
 
