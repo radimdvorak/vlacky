@@ -16,9 +16,11 @@ import io
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -73,18 +75,26 @@ IMPORT_DONE_LINES = [
 
 class FakeGitRunner:
     def __init__(self, status_text="", diff_bytes=b"", status_sequence=None,
-                 head=HEAD_SHA, head_result=None, status_result=None):
+                 head=HEAD_SHA, head_result=None, status_result=None,
+                 z_status_bytes=b"", fail_z_status=False):
         self.status_text = status_text
         self.diff_bytes = diff_bytes
         self.status_sequence = list(status_sequence or [])
         self.head = head
         self.head_result = head_result
         self.status_result = status_result
+        self.z_status_bytes = z_status_bytes
+        self.fail_z_status = fail_z_status
         self.calls = []
 
     def __call__(self, args):
         args = list(args)
         self.calls.append(args)
+        if "-z" in args:
+            if self.fail_z_status:
+                return runner.GitResult(False, b"", "status failed", 1,
+                                        "git-failed")
+            return runner.GitResult(True, self.z_status_bytes)
         if args == ["rev-parse", "HEAD"]:
             if self.head_result is not None:
                 return self.head_result
@@ -104,47 +114,76 @@ class FakeBackend:
     """Real subprocesses running python fakes; no Godot, no supervisor."""
 
     def __init__(self, behaviors=None, cleanup_ok=True, terminate_ok=True,
-                 on_launch=None, import_behavior=None, import_hook=None):
+                 on_launch=None, import_behavior=None, import_hook=None,
+                 forced_names=(), unreadable_logs=(),
+                 interrupt_on_launch=None, interrupt_on_import=False):
         self.behaviors = behaviors or {}
         self.cleanup_ok = cleanup_ok
         self.terminate_ok = terminate_ok
         self.on_launch = on_launch
         self.import_behavior = import_behavior or {"lines": IMPORT_DONE_LINES}
         self.import_hook = import_hook
+        self.forced_names = set(forced_names)
+        self.unreadable_logs = set(unreadable_logs)
+        self.interrupt_on_launch = interrupt_on_launch
+        self.interrupt_on_import = interrupt_on_import
         self.launches = []
         self.import_launches = 0
+        self.terminated = False
 
-    def _spawn(self, code, env, out_path, err_path):
+    def _spawn(self, code, env, out_path, err_path, label=None):
         out_file = open(out_path, "wb")
         err_file = open(err_path, "wb")
         proc = subprocess.Popen([sys.executable, "-c", code], env=env,
                                 stdout=out_file, stderr=err_file)
-        return runner.ExecHandle(kind="fake", popen=proc, pid=proc.pid,
-                                 out_path=out_path, err_path=err_path,
-                                 files=[out_file, err_file])
+        handle = runner.ExecHandle(kind="fake", popen=proc, pid=proc.pid,
+                                   out_path=out_path, err_path=err_path,
+                                   files=[out_file, err_file])
+        handle.fake_name = label
+        return handle
 
     def launch_suite(self, godot, root, log_dir, name, smoke, env, timeout):
         self.launches.append({"name": name, "smoke": smoke,
                               "timeout": timeout, "env": dict(env)})
         if self.on_launch is not None:
             self.on_launch(name, root, env)
+        if self.interrupt_on_launch == name:
+            self._deliver_interrupt()
         behavior = dict(self.behaviors.get(name, {}))
         child_env = dict(env)
         child_env["FAKE_BEHAVIOR"] = json.dumps(behavior)
         child_env["FAKE_SUITE_NAME"] = name
         return self._spawn(_FAKE_SUITE_CODE, child_env,
-                           log_dir / (name + ".out"), log_dir / (name + ".err"))
+                           log_dir / (name + ".out"), log_dir / (name + ".err"),
+                           label=name)
 
     def launch_import(self, godot, root, log_dir, env, timeout):
         self.import_launches += 1
         if self.import_hook is not None:
             self.import_hook(root)
+        if self.interrupt_on_import:
+            self._deliver_interrupt()
         child_env = dict(env)
         child_env["FAKE_IMPORT"] = json.dumps(self.import_behavior)
         handle = self._spawn(_FAKE_IMPORT_CODE, child_env,
-                             log_dir / "import.out", log_dir / "import.err")
+                             log_dir / "import.out", log_dir / "import.err",
+                             label="import")
         handle.import_mode = True
         return handle
+
+    @staticmethod
+    def _deliver_interrupt():
+        # Real signal delivery on POSIX. On Windows os.kill(SIGINT) to
+        # self kills the process even with a Python handler installed
+        # (console Ctrl+C is the real delivery path there), so invoke
+        # the installed handler directly to simulate delivery.
+        if os.name == "posix":
+            os.kill(os.getpid(), signal.SIGINT)
+        else:
+            runner._signal_handler(signal.SIGINT, None)
+
+    def was_forced(self, handle):
+        return getattr(handle, "fake_name", None) in self.forced_names
 
     def poll(self, handle):
         return handle.popen.poll() is not None
@@ -163,6 +202,7 @@ class FakeBackend:
         return True
 
     def terminate(self, handle, grace=2.0, verify=5.0):
+        self.terminated = True
         if not self.terminate_ok:
             return False
         try:
@@ -191,6 +231,11 @@ class FakeBackend:
         if handle.popen.poll() is None:  # hygiene for failed-stop fakes
             handle.popen.kill()
             handle.popen.wait()
+        if getattr(handle, "fake_name", None) in self.unreadable_logs:
+            try:
+                handle.err_path.unlink()
+            except OSError:
+                pass
 
     def import_result(self, handle):
         return None
@@ -642,11 +687,48 @@ class ConflictMatcherTests(RunnerFixture):
         self.assertEqual(
             runner.find_project_process_conflicts(self.root, [], 100), [])
 
+    def test_relative_invocations_resolved_against_cwd(self):
+        root_text = str(self.root)
+        processes = [
+            runner.ProcInfo(300, 999, "python3",
+                            "python3 tools/vlacky.py test --jobs 2",
+                            cwd=root_text),
+            runner.ProcInfo(301, 999, "godot",
+                            "godot --headless --path . "
+                            "--script res://tests/zoom_test.gd",
+                            cwd=root_text),
+            runner.ProcInfo(302, 999, "python3",
+                            "python3 tools/vlacky.py test",
+                            cwd=str(self.base / "elsewhere")),
+            runner.ProcInfo(303, 999, "python3",
+                            "python3 ../tools/vlacky.py test",
+                            cwd=str(self.root / "tests")),
+        ]
+        conflicts = runner.find_project_process_conflicts(
+            self.root, processes, current_pid=100)
+        self.assertEqual([c.pid for c in conflicts], [300, 301, 303])
+
+
+class GitStatusZTests(unittest.TestCase):
+    def test_nul_records_renames_and_arrow_filenames(self):
+        git = FakeGitRunner(z_status_bytes=(
+            b"R  new.gd.uid\x00old -> name.gd.uid\x00"
+            b"?? spaced -> name.txt\x00"
+            b" M plain.txt\x00"))
+        paths = runner.git_status_entry_paths(git)
+        self.assertEqual(paths, {"new.gd.uid", "old -> name.gd.uid",
+                                 "spaced -> name.txt", "plain.txt"})
+
+    def test_z_status_failure_returns_none(self):
+        git = FakeGitRunner(fail_z_status=True)
+        self.assertIsNone(runner.git_status_entry_paths(git))
+
 
 class PosixTrackingTests(unittest.TestCase):
     def make_backend(self, holder):
         return runner.PosixBackend(
-            snapshotter=lambda: (holder["snap"], holder.get("errors", 0)),
+            snapshotter=lambda: (holder["snap"],
+                                 frozenset(holder.get("errors", ()))),
             ticks_per_second=100)
 
     def stat_entry(self, pid, ppid, start, pgrp=1000):
@@ -706,6 +788,61 @@ class PosixTrackingTests(unittest.TestCase):
                                    root_start=5000)
         self.assertFalse(backend.update_tracking(handle))
         self.assertEqual(handle.tracked, {})
+        self.assertTrue(handle.tracking_gap)
+
+    def test_unrelated_vanished_entries_are_not_a_gap(self):
+        # Entries absent from the snapshot (the /proc ENOENT race) and
+        # unreadable unrelated PIDs must not fail tracking.
+        holder = {"snap": {
+            1000: self.stat_entry(1000, 1, 5000),
+            1001: self.stat_entry(1001, 1000, 5010),
+        }, "errors": {5555, 6666}}
+        backend = self.make_backend(holder)
+        handle = runner.ExecHandle(kind="posix", pid=1000, pgid=1000,
+                                   root_start=5000)
+        self.assertTrue(backend.update_tracking(handle))
+        self.assertFalse(handle.tracking_gap)
+        self.assertEqual(sorted(handle.tracked), [1001])
+
+    def test_root_read_error_sets_gap_and_fails_cleanup_verdict(self):
+        holder = {"snap": {}, "errors": {1000}}
+        backend = self.make_backend(holder)
+        handle = runner.ExecHandle(kind="posix", pid=1000, pgid=1000,
+                                   root_start=5000, root_exit_tick=6000,
+                                   exit_status=0)
+        self.assertFalse(backend.cleanup_after_exit(handle))
+        self.assertTrue(handle.tracking_gap)
+
+    def test_transient_gap_sticks_even_when_tree_later_looks_empty(self):
+        holder = {"snap": {}, "errors": {1001}}
+        backend = self.make_backend(holder)
+        handle = runner.ExecHandle(kind="posix", pid=1000, pgid=1000,
+                                   root_start=5000, root_exit_tick=6000,
+                                   exit_status=0)
+        handle.tracked[1001] = runner.TrackedEntry(1001, 1000, 5010)
+        self.assertFalse(backend.update_tracking(handle, final=True))
+        self.assertTrue(handle.tracking_gap)
+        holder["snap"] = {}
+        holder["errors"] = set()
+        self.assertFalse(backend.cleanup_after_exit(handle))
+
+    def test_reaped_root_refuses_group_signal(self):
+        holder = {"snap": {1001: self.stat_entry(1001, 1000, 5010)}}
+        backend = self.make_backend(holder)
+        handle = runner.ExecHandle(kind="posix", pid=1000, pgid=1000,
+                                   root_start=5000, root_exit_tick=6000,
+                                   exit_status=0, reaped=True)
+        handle.tracked[1001] = runner.TrackedEntry(1001, 1000, 5010)
+        self.assertFalse(backend.terminate(handle, grace=0.05, verify=0.2))
+        self.assertTrue(handle.identity_lost)
+
+    def test_missing_root_identity_fails_verdict(self):
+        holder = {"snap": {}}
+        backend = self.make_backend(holder)
+        handle = runner.ExecHandle(kind="posix", pid=1000, pgid=1000,
+                                   root_start=None, root_exit_tick=6000,
+                                   exit_status=0)
+        self.assertFalse(backend.cleanup_after_exit(handle))
 
 
 _FAKE_SUPERVISOR_CODE = """
@@ -789,7 +926,28 @@ class WindowsBackendFakeTests(RunnerFixture):
         self.assertTrue(self.backend.terminate(handle))
         self.assertTrue(self.backend.poll(handle))
         self.assertIsNone(self.backend.exit_code(handle))
+        # The supervisor's forced disposition is authoritative.
+        self.assertTrue(self.backend.was_forced(handle))
         self.backend.close_files(handle)
+
+    def test_import_cancelled_result_is_rejected(self):
+        handle = self.backend.launch_import(
+            "godot", self.root, self.log_dir, dict(os.environ), 90)
+        self.assertTrue(self.backend.wait_exit(handle, 15))
+        handle.supervisor_result_loaded = True
+        handle.supervisor_result = {
+            "Accepted": True, "Cancelled": True, "Reason": "cancelled",
+            "TimedOut": True, "ExitCode": None, "ErrorLines": [],
+            "MissingCache": [], "CacheStable": True,
+            "ProcessTreeStopped": True,
+            "Phase": {"Complete": True, "LayoutDone": True,
+                      "ReimportDone": True, "FirstScanDone": True,
+                      "Unfinished": [], "Completed": []},
+            "OutputTail": []}
+        self.backend.close_files(handle)
+        result = self.backend.import_result(handle)
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.reason, "cancelled")
 
     def test_import_result_from_supervisor(self):
         handle = self.backend.launch_import(
@@ -921,6 +1079,33 @@ class RunnerIntegrationTests(RunnerFixture):
         self.assertTrue(report["Suites"][0]["TimedOut"])
         self.assertFalse(report["Suites"][0]["Passed"])
 
+    def test_supervisor_forced_disposition_fails_passing_suite(self):
+        # Godot exits 0 with a passing summary, but the supervisor
+        # reports it forced the stop: TimedOut must win.
+        backend = FakeBackend(forced_names={"zoom"})
+        code, out, _err, _backend, report = self.run_runner(backend=backend)
+        self.assertEqual(code, 1)
+        self.assertTrue(report["Suites"][0]["TimedOut"])
+        self.assertFalse(report["Suites"][0]["Passed"])
+        self.assertIn("Timed out after 30 seconds", out)
+
+    def test_unreadable_stderr_fails_passing_suite(self):
+        backend = FakeBackend(unreadable_logs={"zoom"})
+        code, out, _err, _backend, report = self.run_runner(backend=backend)
+        self.assertEqual(code, 1)
+        self.assertFalse(report["Suites"][0]["Passed"])
+        self.assertIn("could not read suite log", out)
+
+    def test_interrupt_during_suite_launch_still_cleans_up(self):
+        backend = FakeBackend(behaviors={"zoom": {"sleep": 30}},
+                              interrupt_on_launch="zoom")
+        code, out, err, backend, report = self.run_runner(backend=backend)
+        self.assertEqual(code, 130)
+        self.assertTrue(backend.terminated)
+        self.assertIsNone(report)
+        self.assertIn("cleanup of running process trees was attempted",
+                      err)
+
 
 class RunnerGuardTests(RunnerFixture):
     def test_manifest_file_with_multiple_suites_is_usage_error(self):
@@ -1000,9 +1185,13 @@ class RunnerGuardTests(RunnerFixture):
     def test_unverified_process_scan_is_warning_only(self):
         scanner = lambda root, pid: runner.ConflictScan(  # noqa: E731
             False, "process scan unavailable: CIM denied", [])
-        code, out, _err, _backend, _report = self.run_runner(scanner=scanner)
+        code, out, _err, _backend, report = self.run_runner(scanner=scanner)
         self.assertEqual(code, 0, out)
         self.assertIn("Preflight warning: process scan unavailable", out)
+        # Documented policy: warning AND unverified provenance.
+        self.assertEqual(report["ProvenanceStatus"], "unverified")
+        self.assertIn("process scan unavailable: CIM denied",
+                      report["ProvenanceReason"])
 
 
 class RunnerImportTests(RunnerFixture):
@@ -1035,6 +1224,59 @@ class RunnerImportTests(RunnerFixture):
         self.assertIn("ERROR: import exploded", out)
         self.assertEqual(backend.launches, [])
         self.assertIsNone(report)
+
+    def test_import_unreadable_stderr_rejected(self):
+        dest = self.break_cache()
+
+        def recreate(root):
+            dest.write_bytes(b"cache")
+
+        backend = FakeBackend(import_hook=recreate,
+                              unreadable_logs={"import"})
+        code, out, _err, backend, _report = self.run_runner(backend=backend)
+        self.assertEqual(code, 1)
+        self.assertIn("log-unreadable", out)
+        self.assertEqual(backend.launches, [])
+
+    def test_import_gate_unavailable_marks_provenance_unverified(self):
+        dest = self.break_cache()
+
+        def recreate(root):
+            dest.write_bytes(b"cache")
+
+        backend = FakeBackend(import_hook=recreate)
+        git = FakeGitRunner(fail_z_status=True)
+        code, out, _err, _backend, report = self.run_runner(
+            backend=backend, git=git)
+        self.assertEqual(code, 0, out)
+        self.assertIn("post-import metadata check unavailable", out)
+        self.assertEqual(report["ProvenanceStatus"], "unverified")
+        self.assertIn("post-import metadata check unavailable",
+                      report["ProvenanceReason"])
+
+    def test_rejected_import_still_reports_save_guard(self):
+        self.break_cache()
+        dev_world = (self.appdata / "Vl\u00e1\u010dky-dev" / "world.json")
+
+        def tamper(root):
+            dev_world.write_text('{"tampered": true}', encoding="utf-8")
+
+        backend = FakeBackend(
+            import_behavior={"lines": IMPORT_DONE_LINES + ["ERROR: nope"],
+                             "exit_code": 1},
+            import_hook=tamper)
+        code, out, _err, _backend, _report = self.run_runner(backend=backend)
+        self.assertEqual(code, 1)
+        self.assertIn("Godot --import failed", out)
+        self.assertIn("development user://world.json guard:", out)
+
+    def test_interrupt_during_import_launch_still_cleans_up(self):
+        self.break_cache()
+        backend = FakeBackend(interrupt_on_import=True)
+        code, _out, err, backend, report = self.run_runner(backend=backend)
+        self.assertEqual(code, 130)
+        self.assertTrue(backend.terminated)
+        self.assertEqual(backend.launches, [])
 
     def test_import_timeout_with_complete_cache_is_accepted(self):
         dest = self.break_cache()
@@ -1114,6 +1356,111 @@ class CliTests(RunnerFixture):
         # format; what matters here is that dispatch still reaches doctor.
         self.assertIn("Vlacky doctor", out)
         self.assertIn(code, (0, 1))
+
+
+@unittest.skipUnless(os.name == "posix" and hasattr(os, "waitid"),
+                     "real POSIX process-tree tests (run on Linux/WSL)")
+class PosixRealBackendTests(RunnerFixture):
+    """Real owned-process checks for the Linux backend.
+
+    Skipped on Windows; the lead runs these natively on Linux. The
+    fake Godot spawns a sleeping child (in the group, or escaped into
+    its own session) and records its PID.
+    """
+
+    FAKE_GODOT = """#!/usr/bin/env python3
+import os, subprocess, sys, time
+mode = os.environ.get("FAKE_CHILD_MODE", "group")
+child = subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep(60)"],
+    start_new_session=(mode == "escaped"))
+with open(os.environ["CHILD_PID_FILE"], "w") as handle:
+    handle.write(str(child.pid))
+print(child.pid, flush=True)
+time.sleep(60)
+"""
+
+    def make_fake_godot(self):
+        script = self.base / "fake_godot.py"
+        script.write_text(self.FAKE_GODOT, encoding="utf-8")
+        script.chmod(0o755)
+        return script
+
+    @staticmethod
+    def pid_dead(pid):
+        try:
+            text = Path("/proc/%d/stat" % pid).read_text(
+                encoding="utf-8", errors="replace")
+        except (FileNotFoundError, OSError):
+            return True
+        state = text[text.rindex(")") + 2:].split()[0]
+        return state == "Z"
+
+    def wait_child_pid(self, pid_file):
+        for _ in range(100):
+            if pid_file.is_file() and pid_file.read_text().strip():
+                return int(pid_file.read_text().strip())
+            time.sleep(0.05)
+        self.fail("fake Godot did not report its child pid")
+
+    def launch(self, backend, mode):
+        pid_file = self.base / ("child-%s.pid" % mode)
+        env = dict(os.environ)
+        env["CHILD_PID_FILE"] = str(pid_file)
+        env["FAKE_CHILD_MODE"] = mode
+        log_dir = self.base / ("logs-" + mode)
+        log_dir.mkdir(exist_ok=True)
+        handle = backend.launch_suite(str(self.make_fake_godot()), self.root,
+                                      log_dir, "zoom", False, env, 60)
+        return handle, self.wait_child_pid(pid_file)
+
+    def test_terminate_kills_group_child_and_keeps_root_anchored(self):
+        backend = runner.PosixBackend()
+        handle, child_pid = self.launch(backend, "group")
+        backend.update_tracking(handle)
+        self.assertIn(child_pid, handle.tracked)
+        self.assertTrue(backend.terminate(handle, grace=1.0, verify=5.0))
+        self.assertTrue(self.pid_dead(child_pid))
+        self.assertFalse(handle.reaped)  # unreaped anchor until close
+        backend.close_files(handle)
+        self.assertTrue(handle.reaped)
+
+    def test_terminate_kills_escaped_child_via_tracking(self):
+        backend = runner.PosixBackend()
+        handle, child_pid = self.launch(backend, "escaped")
+        backend.update_tracking(handle)
+        self.assertIn(child_pid, handle.tracked)
+        self.assertTrue(backend.terminate(handle, grace=1.0, verify=5.0))
+        self.assertTrue(self.pid_dead(child_pid))
+        backend.close_files(handle)
+
+    def test_run_tests_timeout_kills_escaped_child(self):
+        pid_file = self.base / "child-runner.pid"
+        env = {"PATH": os.environ.get("PATH", ""),
+               "HOME": str(self.base / "home"),
+               "CHILD_PID_FILE": str(pid_file),
+               "FAKE_CHILD_MODE": "escaped"}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = runner.run_tests(
+                self.root, suites=["zoom"], jobs=1, timeout_seconds=2,
+                godot_override=str(self.make_fake_godot()), environ=env,
+                platform_name="linux",
+                which=lambda cmd: "git" if cmd == "git" else None,
+                user_reader=lambda: "", backend=runner.PosixBackend(),
+                git_runner=FakeGitRunner(),
+                conflict_scanner=lambda root, pid: runner.ConflictScan(
+                    True, "", []),
+                godot_version_func=lambda godot: "4.7.2.test",
+                log_dir_parent=self.logs_parent)
+        self.assertEqual(code, 1)
+        self.assertIn("Timed out after 2 seconds", out.getvalue())
+        child_pid = self.wait_child_pid(pid_file)
+        for _ in range(100):
+            if self.pid_dead(child_pid):
+                break
+            time.sleep(0.05)
+        self.assertTrue(self.pid_dead(child_pid))
 
 
 if __name__ == "__main__":
