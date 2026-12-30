@@ -2339,6 +2339,8 @@ static func signature(geometry: State.Geometry, crossings: Array, render_options
 
 
 ## The pose a vehicle or figure had in the last sync, without reading the state again.
+## For payload figures/crates, the returned PayloadPose is borrowed from the view's
+## pool and is valid only until the next sync; copy fields if keeping them across syncs.
 func pose_for(id: int):
 	var pose = _live_poses.get(id)
 	return pose if pose != null else _live_payload_poses.get(id)
@@ -3529,7 +3531,19 @@ func _sync_payloads() -> void:
 	if lod_on:
 		var lod_id: int = model_lod.get_instance_id()
 		var variant_serial: int = PersonLookAssign.variant_serial
-		if _person_shapes_dirty or current_dress != _shapes_settled_dress or current_dress != _dress_settled or variant_serial != _shapes_settled_variant or lod_id != _shapes_model_lod_id:
+		var needs_prepare: bool = _person_shapes_dirty or current_dress != _shapes_settled_dress or current_dress != _dress_settled or variant_serial != _shapes_settled_variant or lod_id != _shapes_model_lod_id
+		if not needs_prepare:
+			# Detect a newly added or look-changed person before the loop calls
+			# ModelLOD.character(), so its shapes are prepared first.
+			for pose in poses:
+				if pose.kind != "person":
+					continue
+				var prec: PayloadRecord = _payload_records.get(pose.id)
+				var plook: PayloadLook = prec.look if prec != null else null
+				if plook == null or plook.kind != "person" or plook.look != pose.look:
+					needs_prepare = true
+					break
+		if needs_prepare:
 			model_lod.prepare_person_shapes(poses, current_dress)
 			_shapes_model_lod_id = lod_id
 			_shapes_settled_variant = variant_serial

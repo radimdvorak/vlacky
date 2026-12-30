@@ -438,7 +438,7 @@ By function names (line ranges go stale quickly). `Main` is the composition root
 ## Invariants
 
 - `WorldView` reads geometry and entities through DTOs from `WorldState` (the environment directly from `WorldState`, UI/camera are handled by `view_mode.gd` over `Main`); live state (doors, barriers, pressed crops) is outside the 3D rebuild signature.
-- DTOs and records are `RefCounted` without references to nodes; returned data are copies and changing them must not change the game.
+- DTOs and records are `RefCounted` without references to nodes; returned data from `read_payloads()` / `read_payloads_run()` are detached copies and changing them must not change the game. The view-sync fast path `read_payloads_into(target, pool)` (and `WorldView.pose_for()` / `_live_payload_poses` for payloads) reuses pooled `PayloadPose` instances that are borrowed only until the next sync with the same pool.
 - `PayloadPose.height` for a support carries the height of its surface in meters. The model and the camera share the anchor on the support or seat in `WorldView`. The scale and tilt of a seated animal are carried into the camera, the hop is animated by the model.
 - `ModelLOD` shares the animal mesh and material by species and LOD level. Without distance LOD an animal uses the same LOD 0 template. A change of `WorldState.generation` releases the templates. 2D portraits are drawn by `character_art.gd`.
 - Views change the game only through `Main.request_*` commands; an invalid command returns `false`.

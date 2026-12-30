@@ -959,7 +959,8 @@ func _fill_payloads(result: Array[PayloadPose], pool: Dictionary, use_pool: bool
 		pose.moving = moving
 		pose.heading = item.walk_heading() if is_char else NAN
 		if is_char:
-			var needs_motion := is_fresh or moving or prev_moving or prev_walk_bob > 0.0
+			var stop_bob_active: bool = item._walk_stop_bob > 0.0
+			var needs_motion := is_fresh or moving or prev_moving or prev_walk_bob > 0.0 or stop_bob_active
 			var walk_bob := 0.0
 			if needs_motion and (is_person or _ANIMAL_KIND_SET.has(kind)):
 				walk_bob = item.walk_bob_height()
@@ -974,7 +975,7 @@ func _fill_payloads(result: Array[PayloadPose], pool: Dictionary, use_pool: bool
 				pose.walk_distance = item.walk_distance_now()
 		else:
 			pose.walk_bob = 0.0
-			pose.hop = 0.0
+			pose.hop = item.hop_height() if (prev_hop > 0.0 or item.hop_left > 0.0 or item.wave_left > 0.0) else 0.0
 			pose.walking = false
 			pose.walk_phase = 0.0
 			pose.walk_distance = 0.0
