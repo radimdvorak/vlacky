@@ -2,9 +2,12 @@
 
 How to work on Vlacky from a native Linux environment (including WSL2 on
 Windows). Stage A covers the environment check and selected headless test
-suites only: the test runner is still PowerShell (`tests/run.ps1`, see
-[testing.md](testing.md) and [AGENTS.md](../../AGENTS.md)). Stage B will
-port the runner; its outline is at the end of this document.
+suites only. Stage B adds an opt-in shared Python test runner
+(`python3 tools/vlacky.py test ...`, implementation in
+`tools/vlacky_runner.py`); the PowerShell runner (`tests/run.ps1`, see
+[testing.md](testing.md) and [AGENTS.md](../../AGENTS.md)) remains the
+default and is untouched. The Python runner is documented at the end of
+this document.
 
 ## Principles
 
@@ -125,8 +128,19 @@ than the tolerated root-certificate-store message (the same rule as CI).
 
 ## Isolated smoke and selected test suites
 
-Until Stage B lands there is no Linux test runner, so run individual
-suites with Godot directly. The invocation mirrors `tests/run.ps1`
+The opt-in Python runner (Stage B, below) runs profiles and selected
+suites on Linux and Windows with the same preflight, import gate, logs
+and `results.json` as `tests/run.ps1`:
+
+```bash
+python3 tools/vlacky.py test --list
+python3 tools/vlacky.py test --suite zoom,track_connections,loading --jobs 1
+python3 tools/vlacky.py test --profile Quick --jobs 3
+```
+
+The manual recipe below stays useful as a fallback and for single-suite
+diagnostics without runner preflight. It invokes Godot directly; the
+invocation mirrors `tests/run.ps1`
 (`--headless --path . --log-file <log> --script res://tests/<suite>_test.gd`).
 Always isolate `XDG_DATA_HOME`/`XDG_CONFIG_HOME`/`XDG_CACHE_HOME` in a
 throwaway directory: suites run with persistence off, but the editor
@@ -230,83 +244,147 @@ above (`vlacky-godot-*` and `vlacky-godot-templates-*` under
 
 | Group | Runs today | Blocker on Linux | Stage B plan |
 |---|---|---|---|
-| `tools/vlacky.py doctor` | Windows + Linux | none (stdlib) | stays, gains subcommands |
+| `tools/vlacky.py doctor` | Windows + Linux | none (stdlib) | stays |
+| `tools/vlacky.py test` (Stage B) | Windows + Linux | Windows needs `powershell.exe`/`pwsh` supervisor; POSIX needs `/proc` | opt-in; `tests/run.ps1` stays default |
 | `tools/audit/*.py`, `tools/agent-metrics/*.py` | both (CI job on Ubuntu) | none known | keep |
 | `tools/check-bench-docs.py`, `check-probe-pairing.py` | both (read-only) | none known | keep |
 | `tools/linux.sh` | Linux (CI build job) | needs Godot, templates, Xvfb | keep; doctor checks prerequisites |
 | `server/upload-worker` (Node) | both (CI job on Ubuntu) | none | unchanged |
-| `tests/run.ps1`, `tests/godot-import.ps1` | Windows only | Win32 job objects, CIM/WMI, `%TEMP%` | port core to Python |
-| `tools/preflight.ps1`, `provenance-common.ps1` | Windows only | CIM process scan, User env scope | port with `/proc` scan |
+| `tests/run.ps1`, `tests/godot-import.ps1` | Windows only | Win32 job objects, CIM/WMI, `%TEMP%` | default stays; core ported to the Python runner |
+| `tools/preflight.ps1`, `provenance-common.ps1` | Windows only | CIM process scan, User env scope | provenance + conflict scan ported into the Python runner; the scripts themselves stay for benchmarks |
 | `tools/*_probe.ps1`, `simulate_*.ps1`, captures | Windows only | shared tracked-process helpers | follow the runner port |
 | `tools/android*.ps1`, `install-android.ps1`, `performance_android.ps1`, `adb-lock-common.ps1` | Windows only | `adb.exe` paths, `%LOCALAPPDATA%` config/signing | later; lock semantics preserved |
 | `tools/windows*.ps1`, `release*.ps1` | Windows only | MSI, `makecab`, Windows Installer | stay Windows-hosted |
 | `tools/export-templates.ps1` | Windows only | `%APPDATA%` destination | Linux steps already in CI; doctor checks presence |
 
-## Stage B outline (planned, not implemented in Stage A)
+## Stage B: shared Python test runner (implemented, opt-in)
 
-Port the test runner core from `tests/run.ps1` + `tests/godot-import.ps1`
-to a Python subcommand in `tools/vlacky.py`, keeping PowerShell as the
-default until parity is proven. The port must preserve, without
-weakening: process trees; import and sidecar checks; logs, `results.json`
-and parallelism; save protection; and device/source locks.
+`python3 tools/vlacky.py test` (implementation:
+`tools/vlacky_runner.py`) is the cross-platform port of the
+`tests/run.ps1` core. `tests/run.ps1` stays the default and is
+untouched; until parity is proven `tests/run.ps1` remains the single
+source of truth for profile order and suite timeouts (a parity test in
+`tools/test_vlacky_runner.py` parses `run.ps1` and fails on drift —
+trust `run.ps1` over stale prose numbers elsewhere). Rollback at any
+point is simply not using the Python runner.
 
-- **Process trees.** Each suite/import runs in its own session
-  (`start_new_session=True`); on timeout or interruption the group gets
-  `SIGTERM`, a grace period, then `SIGKILL` to the process group
-  (`os.killpg`), and the group is verified empty before continuing —
-  the Linux counterpart of the Win32 job object with
-  `KILL_ON_JOB_CLOSE`. Mirror the current identity rules: track
-  descendants by PID + start time (from `/proc/<pid>/stat` field 22)
-  while the root runs, never kill by a bare recycled PID, and treat an
-  unverifiable cleanup or tree as `FAIL`/`unverified`, never as success.
-  Known limit to document: after the root exits, only the tracked set
-  can be verified (orphans are reparented), so polling while running is
-  load-bearing, as with the Windows fallback path today.
+```bash
+python3 tools/vlacky.py test --list
+python3 tools/vlacky.py test --profile Quick --jobs 3
+python3 tools/vlacky.py test --suite zoom,track_connections --jobs 1
+python3 tools/vlacky.py test --profile Full --jobs 4 --timeout-seconds 0
+python3 tools/vlacky.py test --godot /path/to/godot --root ~/git/vlacky
+```
+
+Options mirror `tests/run.ps1`: `--profile` (default `Quick`),
+`--suite NAME[,NAME...]` (repeatable, deduplicated), `--jobs 1..4`
+(default 3), `--timeout-seconds 0..600` (`0` = per-suite defaults),
+`--godot`, `--root`, `--list`. `--list` prints profiles and exits
+without preflight, exactly like `-List`. Godot resolution is shared
+with doctor (`--godot`, then `GODOT_CONSOLE` including the Windows
+User-scope value, then `godot`/`godot4` in PATH). Exit codes: `0` all
+suites passed, `1` a suite/preflight/import/environment failure, `2`
+usage error (bad flags, the check-manifest single-suite file rule),
+`130` interrupted (process trees cleaned up, no `results.json`).
+
+- **Process trees.** POSIX: each suite/import runs in its own session
+  (`start_new_session=True`); on timeout or interruption the group
+  gets `SIGTERM`, a 2 s grace period, then `SIGKILL` to the process
+  group (`os.killpg`), and the group plus tracked descendants are
+  verified empty before continuing — the counterpart of the Win32 job
+  object with `KILL_ON_JOB_CLOSE`. Descendants are tracked by PID +
+  start time (from `/proc/<pid>/stat` field 22) while the root runs;
+  the runner never kills by a bare recycled PID, and an unverifiable
+  cleanup or tree is `FAIL`/`unverified`, never success. Known limit:
+  after the root exits, only the tracked set can be verified (orphans
+  are reparented), so polling while running is load-bearing, as with
+  the Windows fallback path.
+  Windows: one narrow PowerShell supervisor per suite/import
+  (`tools/win32-test-supervisor.ps1`) owns the existing job-object and
+  CIM tracking helpers from `tests/godot-import.ps1`; Python launches
+  it and requests termination through a control file in the run
+  directory. The Windows runner therefore needs `powershell.exe`
+  (or `pwsh`) in PATH; without it the runner refuses to start. If the
+  supervisor itself is hard-killed, the job handle closes and the OS
+  still terminates the tree, but the cleanup is reported unverified.
 - **Imports and sidecars.** Same fixed preflight order as
   `tests/run.ps1`: missing `.uid`/`.import` metadata stops the run
   before any import; UTF-8-without-BOM check for `.gd`/`.md`/`.json`;
   import-cache completeness (`dest_files` vs `.godot/imported/`); a
-  single `--import` accepted only with confirmed phases, no error lines
-  (tolerating only the root-certificate message) and a complete, stable
-  cache. `git status` after import must show no new metadata, as in CI.
+  single `--import` accepted only with confirmed phases, no error
+  lines (tolerating only the root-certificate message) and a complete,
+  stable cache. After an accepted import, `git status` must show no
+  new `.uid`/`.import` metadata, as in CI.
 - **Logs, results, parallelism.** One isolated run directory under
   `${TMPDIR:-/tmp}` (`vlacky-tests-<random>/`) with per-suite
   `.out`/`.err`/`.log`; a schema-compatible `results.json` (profile,
   jobs, seconds, checks, per-suite timeout/offset/worker/order, plus
   provenance); the same static LPT profile order and per-suite timeout
-  table as `tests/run.ps1` (single source of truth moves with the port,
-  guarded by a parity check); `-Jobs 1..4` queue semantics; `Quick`
-  runs `advanced_play` in smoke mode; failure summary with up to 40
-  unique error lines and the last 25 log lines; exit codes `0`/`1`/`2`
-  with the same meanings, including the check-manifest environment
-  contract (`VLACKY_CHECK_MANIFEST` single-suite file rule and the
+  table as `tests/run.ps1`, guarded by the parity test; `--jobs 1..4`
+  queue semantics; `Quick` runs `advanced_play` in smoke mode;
+  failure summary with up to 40 unique error lines and the last 25 log
+  lines; the check-manifest environment contract
+  (`VLACKY_CHECK_MANIFEST` single-suite file rule and the
   `VLACKY_CHECK_*` variables passed to suites).
-- **Save protection.** Suites already run with persistence off; the
-  runner additionally snapshots the real and development
-  `user://world.json` before/after (resolved on Linux via the XDG user
-  data dir — verify the exact development path with a Godot probe such
-  as `OS.get_user_data_dir()` before trusting the guard) and marks
-  provenance `unverified` on any change. Provenance itself (HEAD,
-  dirty state, `DiffHash` including untracked content, tree-changed
-  detection) ports from `tools/provenance-common.ps1` unchanged in
-  meaning.
-- **Device and source locks.** Keep the single-writer rule: the
-  worktree process-conflict scan ports from CIM to `/proc/<pid>/cmdline`
-  (unavailable reads stay `WARN`/`unverified`, never a silent pass).
-  The ADB device lock (`tools/adb-lock-common.ps1`: JSON
-  pid/start-time/token, atomic publication, stale takeover, re-entrant
-  token for child processes) ports to an `flock`-based equivalent with
-  identical token/stale rules; `-KeepInstalled` and explicit `-Device`
-  behavior are unchanged.
-- **Rollout.** (1) Python runner lands behind its own subcommand;
-  `tests/run.ps1` stays default and untouched. (2) Parity: same profile
-  on both runners on Windows — suite set, check counts, timeouts and
-  provenance fields must match; then native Linux/WSL runs of selected
-  suites, `Quick`, and finally `Full` (with `-Jobs 1` A/B for any
-  failure, per [testing.md](testing.md)). (3) Only after parity, add a
-  Linux CI job next to the existing Windows job and switch the commands
-  in `AGENTS.md`/`README.md`. Rollback at every step is simply not
-  using the Python runner; nothing is removed until parity is proven.
+- **Save protection and isolation.** Suites run with persistence off,
+  as under `tests/run.ps1`; the runner additionally snapshots the real
+  and development `user://world.json` before/after and marks
+  provenance `unverified` on any change. The Linux paths were
+  confirmed with an isolated Godot probe using the project settings
+  (`OS.get_user_data_dir()` with the editor override for the
+  development dir, and without it for the release dir):
+  development is `$XDG_DATA_HOME/<custom_user_dir_name.editor>/`
+  (here `Vláčky-dev/`) and release is
+  `$XDG_DATA_HOME/godot/app_userdata/<config/name>/` (here
+  `Vláčky/`), directly under the XDG data home — with
+  `$XDG_DATA_HOME` unset or relative, `~/.local/share` is used.
+  On Linux the runner also isolates the Godot children themselves:
+  `XDG_DATA_HOME`/`XDG_CONFIG_HOME`/`XDG_CACHE_HOME` passed to Godot
+  point at throwaway directories inside the run directory (the Stage
+  A smoke recipe, automated), so a development run cannot write the
+  real user dir at all; the snapshots above still read the real
+  paths. Windows keeps the `tests/run.ps1` behaviour (real
+  development user dir + snapshot guard), for parity.
+  Provenance (HEAD, dirty state, `DiffHash` including untracked
+  content, tree-changed detection) is ported from
+  `tools/provenance-common.ps1` with identical reasons and hash
+  inputs; an unavailable guard or git read stays `unverified`.
+- **Source locks.** The single-writer rule is preserved: the
+  worktree process-conflict scan ports from CIM to `/proc/<pid>/stat`
+  + `/proc/<pid>/cmdline` on Linux (the Windows scan reuses CIM via
+  the supervisor) and unavailable reads stay a warning
+  (`WARN`/`unverified` in provenance), never a silent pass. The
+  matcher also treats `tools/*.py` runners as scripts, so two Python
+  runners on one worktree conflict. The ADB device lock is out of
+  scope for Stage B: neither test runner ever held it (it belongs to
+  the Android measurement scripts, which stay PowerShell), so
+  importing the runner changes nothing about device locking.
+- **Known limitations.** (1) The POSIX group kill assumes suite
+  descendants stay in the runner-created session; a descendant that
+  calls `setsid` itself is covered only if it was tracked while the
+  root was alive (the same class of limit as the Windows job
+  assignment window). (2) Root-exit times on POSIX are detection
+  times (within one 20 ms poll), used only for the post-exit
+  attribution bound. (3) On Windows the supervisor is launched with
+  `-ExecutionPolicy Bypass` for that process only. (4) Symlinked
+  project directories are walked with cycle protection; exotic
+  setups may resolve relative paths differently from PowerShell.
+- **Rollout status.** Step 1 (runner behind its own subcommand,
+  `tests/run.ps1` untouched) is what landed here. Still open, handled
+  by the lead: Windows parity runs (same profile on both runners —
+  suite set, check counts, timeouts, provenance fields), native
+  Linux/WSL runs of selected suites, `Quick` and `Full` (with
+  `--jobs 1` A/B for any failure, per [testing.md](testing.md)), and
+  XDG verification. Only after parity: a Linux CI job next to the
+  existing Windows job and switching the commands in
+  `AGENTS.md`/`README.md`.
+
+Unit tests (offline; fake suites/supervisor/git, no real Godot):
+
+```bash
+python3 tools/test_vlacky_runner.py
+python3 tools/test_vlacky_doctor.py
+```
 
 ## Troubleshooting
 
@@ -317,3 +395,4 @@ and parallelism; save protection; and device/source locks.
 | `display`/`xvfb WARN` | headless session | fine for tests; use `xvfb-run` for windows |
 | `export WARN` | no templates or presets | templates only needed for exports |
 | `worktree WARN` | uncommitted changes | commit or stash for a clean tree; the runner records dirty state with a diff hash |
+| Python runner refuses to start on Windows | `powershell.exe`/`pwsh` or the supervisor script is missing | install PowerShell in PATH (the Win32 supervisor needs it); the PowerShell runner itself is unaffected |
