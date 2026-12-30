@@ -424,19 +424,22 @@ usage error (bad flags, the check-manifest single-suite file rule),
   project directories are walked with cycle protection; exotic
   setups may resolve relative paths differently from PowerShell.
 - **Rollout status.** Step 1 (runner behind its own subcommand,
-  `tests/run.ps1` untouched) is what landed here. Still open, handled
-  by the lead: Windows parity runs (same profile on both runners —
-  suite set, check counts, timeouts, provenance fields), native
-  Linux/WSL runs of selected suites, `Quick` and `Full` (with
-  `--jobs 1` A/B for any failure, per [testing.md](testing.md)), and
-  XDG verification. Only after parity: the commands in
-  `AGENTS.md`/`README.md` switch, and Linux gets a **separate CI job**
-  next to the existing Windows job — `Quick` on push and pull
-  requests, `Full` in the nightly run, with a manual profile choice
-  on workflow dispatch for targeted reproduction. That job has not
-  been added or run on GitHub yet (no workflow changes in Stage
-  B/C); until parity is proven the PowerShell runner stays the
-  default everywhere, and the Python runner remains opt-in.
+  `tests/run.ps1` untouched) is what landed here. Parity at
+  `e4177c6e` is lead-validated: on Windows the PowerShell runner and
+  the Python runner match exactly (`Full`: 23 390 checks, same suite
+  counts and provenance fields); the Linux Python run differs only
+  by the four Windows-junction checks (23 386) that cannot run on
+  Linux. A **separate Linux CI job** next to the Windows job has
+  since been added locally (`.github/workflows/tests-linux.yml`,
+  `d18b2dc4`): `Quick` on push and pull requests, `Full` in the
+  nightly run, a manual profile choice on workflow dispatch, and
+  the offline Python unit tests in a `python-tools` job outside the
+  release call chain. Its hosted GitHub run is **unverified yet**.
+  Still open, handled by the lead: the hosted run, any failure A/B
+  with `--jobs 1` (per [testing.md](testing.md)), XDG verification,
+  and only then switching the commands in `AGENTS.md`/`README.md`.
+  Until then the PowerShell runner stays the default on Windows and
+  the Python runner remains opt-in there.
 
 Unit tests (offline; fake suites/supervisor/git, no real Godot — plus
 real owned-process POSIX tests that run only on Linux/WSL and are
