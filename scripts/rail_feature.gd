@@ -191,8 +191,13 @@ func crossing_branches() -> Array[Dictionary]:
 
 
 func train_occupies(train: Node2D, window: float) -> bool:
+	return occupied_at(train.car_locations(), window)
+
+
+## The same for wagons at `locations` (Train.car_locations), so one list serves several crossings.
+func occupied_at(locations: Array, window: float) -> bool:
 	var branches := crossing_branches()
-	for at in train.car_locations():
+	for at in locations:
 		if at.track == attached_track:
 			var distance := absf(at.offset - _rail_contact())
 			if attached_track.closed: distance = minf(distance, attached_track.length() - distance)

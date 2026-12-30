@@ -173,11 +173,26 @@ var _presence: Dictionary = {}
 # Crossing closure by feature for one substep; trains and barriers hold still
 # while cars move, so every car may reuse the answer. Null outside step().
 var _closed_memo = null
+# Likewise the trains over a crossing by feature, and where the wagons of each train are.
+var _spans_memo = null
+var _train_places: Array = []
+var _train_tracks: Dictionary = {}
+# Nearest offsets by curve and point asked for in this step and in the one before (a car starts where
+# it ended). A laid curve is replaced by another object, never edited, so an answer cannot go stale.
+var _step_memo_live := false
+var _closest_memo: Dictionary = {}
+var _closest_before: Dictionary = {}
+# The car list itself, the bridges among the features, whether any forest track is laid and whether the crossing index
+# holds; only inside step().
+var _step_bridges: Array = []
+var _step_cars: Array = []
+var _step_forest := false
+var _step_index_ok := false
 const SPACING_CELL := 96.0
 const GRID_FROM_CARS := 12
 var _using_spacing_grid := false
 var _spacing_grid: Dictionary = {}
-var _spacing_cells: Dictionary = {}
+const NO_CELL := Vector2i.MAX
 var _turning_cars: Dictionary = {}
 ## Search structures. Each replaces a scan of every car or every crossing by a
 ## lookup of the few that can matter, and gives the same answers as the scan;
@@ -195,6 +210,9 @@ var opt_free_fast_path := true
 ## Geometry that depends only on the road network is looked up before it is worked out (see
 ## _trim); same answers either way.
 var opt_static_memo := true
+## Answers that hold for the whole step, as only cars move in it, are worked out once: nearest points
+## of a curve, trains over a crossing and the bridges (see _closest); same answers either way.
+var opt_step_memo := true
 ## Edges that carry a link of a pedestrian signal, collected once per step() (the
 ## layout cannot change inside one); only valid while _ped_link_edges_ready.
 var _ped_link_edges: Dictionary = {}
@@ -202,6 +220,14 @@ var _ped_link_edges_ready := false
 const _EMPTY: Array = []
 var _blocks_by_road: Dictionary = {}
 var _crossings_by_road: Dictionary = {}
+## Start and end of every block of a road, in the order of _blocks_by_road (see _crossing_limit).
+var _spans_by_road: Dictionary = {}
+## Per crossing its rail's curve and the cells of RAIL_CELL units looked at so far: whether every
+## point of the cell is too far from the rail to stand on it (see _off_rail).
+const RAIL_CELL := 24.0
+## The longest vehicle reaches this far (_rail_body_reach), plus half a cell's diagonal and a margin.
+const RAIL_CLEAR := TRAIN_BODY_HALF + Car.BUS_HALF_LENGTH + 9.0 + RAIL_CELL * 0.7072 + 2.0
+var _rail_cells: Array = []
 var _union_cache: Dictionary = {}
 var _roads_scratch := PackedInt32Array()
 var _index_serial := -1
@@ -215,15 +241,15 @@ var _index_crossings := -1
 ## radius is missing, which switches the cells off.
 const CROSSING_CELL_INV := 1.0 / 128.0
 const CROSSING_CELL_ROW := 65536
+## Each marked cell lists by road what lies in it, in the order of the full lists:
+## _zone_cells[cell][road] is [blocks, crossings], _disk_cells[cell][road] the crossings.
 var _zone_cells: Dictionary = {}
 var _disk_cells: Dictionary = {}
 var _zone_ok := false
 var _lead_buckets: Dictionary = {}
-var _lead_keys: Dictionary = {}
 var _lead_active := false
 ## Reused by _leader: _advance consumes the answer before asking again.
 var _leader_result: Dictionary = {}
-var _candidates: Array = []
 ## The crossing presence is reused while the frame, the layout and every car's
 ## signature (see _presence_signature_same) match.
 var _presence_frame := -1
@@ -249,6 +275,12 @@ var _round_serial := -1
 var _way_cache: Dictionary = {}
 var _way_serial := -1
 var _trim_serial := -1
+## Per road, how much the drawn line has turned so far (see _straight_within), for the network
+## serial in _turns_serial.
+var _road_turns: Array = []
+## Edges on which that holds from end to end, so no place there slows a vehicle.
+var _calm_edges := PackedByteArray()
+var _turns_serial := -1
 ## Road time driven so far (never saved). A vehicle giving way remembers when it
 ## started, so all drivers compare the same waits within a step.
 var _sim_time := 0.0
@@ -298,12 +330,15 @@ func step(delta: float, max_step := FINE_STEP) -> void:
 	var steps := maxi(1, ceili(minf(delta, 0.25) * 60)) if max_step == FINE_STEP else maxi(1, ceili(minf(delta, 0.25) / max_step - 0.0001))
 	Probe.count("traffic.frames_with_steps")
 	_collect_ped_link_edges()
+	_begin_step_memo()
 	for _substep in steps:
 		Probe.count("traffic.substeps")
 		var dt := minf(delta, 0.25) / steps
 		_sim_time += dt
 		_substep_serial += 1
 		_closed_memo = {}
+		_spans_memo = {} if opt_step_memo else null
+		_train_places.clear()
 		_prepare_pedestrian_blocks()
 		if not _passers.is_empty(): _forget_passers()
 		if world._cars.size() >= GRID_FROM_CARS and (_substep == 0 or not idx_grid_once):
@@ -347,10 +382,36 @@ func step(delta: float, max_step := FINE_STEP) -> void:
 				Probe.end()
 			if _lead_active: _index_lead_car(car)
 	_closed_memo = null
+	_end_step_memo()
 	_snapshot = null
 	_ped_link_edges_ready = false
 	_clear_spacing_grid()
 	_clear_lead_index()
+
+
+func _begin_step_memo() -> void:
+	var spare := _closest_before
+	_closest_before = _closest_memo
+	_closest_memo = spare
+	_closest_memo.clear()
+	_step_bridges.clear()
+	_step_memo_live = false
+	if not opt_step_memo: return
+	_step_cars = world._cars
+	_step_forest = not world._roads.forest.is_empty()
+	_step_index_ok = _index_ok()
+	_step_memo_live = true
+	for feature in world._features:
+		if feature.kind == "bridge": _step_bridges.append(feature)
+
+
+func _end_step_memo() -> void:
+	_step_memo_live = false
+	_step_cars = _EMPTY
+	_spans_memo = null
+	_train_places.clear()
+	_train_tracks.clear()
+	_step_bridges.clear()
 
 
 func _collect_ped_link_edges() -> void:
@@ -401,6 +462,7 @@ func _advance(car: Node2D, delta: float) -> void:
 	var clearing := on_crossing(car)
 	# Patience that ran out is on trial until the car has got somewhere.
 	if car.trying: car.impatient = true
+	# Holds until the car moves below: a car that backs up out of its turn returns at once.
 	var had_turn: bool = not car.turn.is_empty()
 	# Impatient, or getting off the rails: it passes what other vehicles claim.
 	var passing: bool = car.impatient or clearing
@@ -435,27 +497,33 @@ func _advance(car: Node2D, delta: float) -> void:
 		_forget_right_of_way(car)
 		return
 	# A passer far out in the oncoming lane no longer follows the car it overtakes.
-	var lead: Dictionary = _leader(car) if car.turn.is_empty() and car.lane_mix > -0.6 else {}
+	var lead: Dictionary = (_leader_indexed(car) if _lead_active else _leader(car)) if not had_turn and car.lane_mix > -0.6 else {}
 	# An impatient car ignores what it already overlaps (also a body that became
 	# solid mid-overlap), so it finishes leaving it, and on the rails every vehicle
 	# that is not solid.
 	if car.impatient and not lead.is_empty() and (clearing or _car_gap(car.position, car.rotation, lead.car, car) < GAP):
 		lead = _leader(car, world._cars.filter(func(other): return other != car and ((clearing and not _is_hard_body(other)) or _car_gap(car.position, car.rotation, other, car) < GAP)))
-	if not car.impatient and car.kind == "car" and car.turn.is_empty() and car.pass_phase == 0 and not lead.is_empty(): _try_pass(car, delta, lead)
+	if not car.impatient and car.kind == "car" and not had_turn and car.pass_phase == 0 and not lead.is_empty(): _try_pass(car, delta, lead)
 	var maximum: float = _cruise_speed(car, lead)
 	if car.impatient: maximum *= PATIENCE_SPEED_SCALE
-	if not passing and lead.is_empty() and car.turn.is_empty() and car.lane_mix > -0.6 and car.edge >= 0:
+	if not passing and lead.is_empty() and not had_turn and car.lane_mix > -0.6 and car.edge >= 0:
 		var approach: Dictionary = network.edges[car.edge]
 		var ahead_node: int = approach.to if car.direction > 0 else approach.from
 		var turning_owner = _owners.get(ahead_node)
 		if is_instance_valid(turning_owner) and turning_owner != car and not turning_owner.turn.is_empty() and turning_owner.edge == car.edge and turning_owner.direction == car.direction and turning_owner.turn.distance < 48.0:
 			maximum = minf(maximum, _follow_speed(car, {"car": turning_owner, "distance": car.position.distance_to(turning_owner.position)}))
 	var hold := HOLD_NONE
-	if car.turn.is_empty():
+	# The junction ahead and the car's trim there, for a car on a lane (nothing below moves it off
+	# its edge before they are used again).
+	var node := -1
+	var full_trim := 0.0
+	if not had_turn:
 		var hold_edge: Dictionary = network.edges[car.edge]
+		node = hold_edge.to if car.direction > 0 else hold_edge.from
+		full_trim = _trim(car.edge, node)
 		# Far from the junction ahead _junction_state answers HOLD_NONE before it looks at anything,
 		# and _junction_hold then only clears the car's right-of-way state.
-		if opt_free_fast_path and hold_edge.length - car.progress > maxf(PRIORITY_REACH, _trim(car.edge, hold_edge.to if car.direction > 0 else hold_edge.from) + 50.0):
+		if opt_free_fast_path and hold_edge.length - car.progress > maxf(PRIORITY_REACH, full_trim + 50.0):
 			car.junction_held = false
 			car.priority_since = -1.0
 			car.won_since = -1.0
@@ -465,7 +533,7 @@ func _advance(car: Node2D, delta: float) -> void:
 	if passing and hold != HOLD_RULE: hold = HOLD_NONE
 	if hold >= HOLD_OWNED: maximum = minf(maximum, _hold_speed(car))
 	var pedestrian_limit := -1.0
-	if not _pedestrian_by_road.is_empty() and car.turn.is_empty() and car.edge >= 0:
+	if not _pedestrian_by_road.is_empty() and not had_turn and car.edge >= 0:
 		pedestrian_limit = _pedestrian_limit(car, 180.0)
 		if pedestrian_limit >= 0.0:
 			if pedestrian_limit <= 0.5: maximum = 0.0
@@ -475,7 +543,7 @@ func _advance(car: Node2D, delta: float) -> void:
 	# crossing (see _ped_signal_limit).
 	var ped_signal_limit := -1.0
 	# An edge without a pedestrian signal link has nothing to ask (_ped_signal_limit answers -1).
-	if car.turn.is_empty() and car.edge >= 0 and not world._roads.ped_signal_by_node.is_empty() and not (_ped_link_edges_ready and not _ped_link_edges.has(car.edge)):
+	if not had_turn and car.edge >= 0 and not world._roads.ped_signal_by_node.is_empty() and not (_ped_link_edges_ready and not _ped_link_edges.has(car.edge)):
 		ped_signal_limit = _ped_signal_limit(car, lead.is_empty())
 		if ped_signal_limit >= 0.0:
 			if ped_signal_limit <= 0.5: maximum = 0.0
@@ -484,7 +552,7 @@ func _advance(car: Node2D, delta: float) -> void:
 	var distance: float = car.speed * delta
 	if pedestrian_limit >= 0.0: distance = minf(distance, pedestrian_limit)
 	if ped_signal_limit >= 0.0: distance = minf(distance, ped_signal_limit)
-	var bus_stop: Dictionary = _next_bus_stop(car) if car.kind == "bus" and car.turn.is_empty() else (_next_warehouse(car) if car.kind == RoadKind.TRUCK and car.turn.is_empty() else {})
+	var bus_stop: Dictionary = _next_bus_stop(car) if car.kind == "bus" and not had_turn else (_next_warehouse(car) if car.kind == RoadKind.TRUCK and not had_turn else {})
 	if not bus_stop.is_empty():
 		car.speed = minf(car.speed, sqrt(2 * Car.ACCEL * bus_stop.distance) + 8)
 		distance = minf(distance, bus_stop.distance)
@@ -526,8 +594,7 @@ func _advance(car: Node2D, delta: float) -> void:
 			car.pose()
 	else:
 		var edge: Dictionary = network.edges[car.edge]
-		var node: int = edge.to if car.direction > 0 else edge.from
-		var trim := minf(_trim(car.edge, node), maxf(0, edge.length - car.progress))
+		var trim := minf(full_trim, maxf(0, edge.length - car.progress))
 		var stop: float = edge.length - trim
 		# The limit only shortens this move or gates the junction against 8 and
 		# trim, so closed groups beyond all three cannot change this step.
@@ -582,7 +649,7 @@ func _advance(car: Node2D, delta: float) -> void:
 		if car.turn.is_empty():
 			var previous: float = car.progress
 			car.progress = minf(stop, car.progress + distance)
-			_update_lane(car, delta, edge)
+			if car.pass_phase != 0: _update_lane(car, delta, edge)
 			car.pose()
 			var pose_ok := clear_pose(car, car.position, car.rotation, old, old_angle, car.progress > previous, true)
 			if not pose_ok:
@@ -641,12 +708,12 @@ func _advance(car: Node2D, delta: float) -> void:
 func _cruise_speed(car: Node2D, lead: Dictionary) -> float:
 	var maximum := _own_pace(car)
 	if car.pass_phase >= 1 and car.pass_phase <= 3: maximum *= PASS_BOOST
-	if world._roads.rough_at(car.position): maximum *= ForestRoad.PACE
+	if (_step_forest or not _step_memo_live) and world._roads.rough_at(car.position): maximum *= ForestRoad.PACE
 	if not car.turn.is_empty():
 		maximum *= 0.75
 		if not car.turn.get("terminal", false): maximum = minf(maximum, _turn_speed(car))
 	elif car.edge >= 0:
-		maximum = minf(maximum, _bend_speed(car))
+		if not (opt_static_memo and _calm_edge(car.edge)): maximum = minf(maximum, _bend_speed(car))
 		if not car.plan.is_empty(): maximum = minf(maximum, _plan_speed(car))
 	if not lead.is_empty(): maximum = minf(maximum, _follow_speed(car, lead))
 	return maximum
@@ -671,9 +738,67 @@ func _bend_speed(car: Node2D) -> float:
 	var from_at: float = car.progress + 6.0
 	var to_at: float = minf(length, car.progress + 56.0)
 	if to_at - from_at < 20.0 or (car.direction != 1 and car.direction != -1): return INF
+	if opt_static_memo and _straight_within(car.edge, car.direction, from_at, to_at): return INF
 	var first: Transform2D = network.lane_frame(car.edge, car.direction, from_at)
 	var second: Transform2D = network.lane_frame(car.edge, car.direction, to_at)
 	return _corner_speed(absf(angle_difference(first.x.angle(), second.x.angle())), to_at - from_at)
+
+
+## Whether the drawn road turns so little, all bends together, that the headings of its lane between
+## these two places cannot differ by the 0.02 rad from which _corner_speed slows a car: a heading is
+## the direction of a chord, so it lies among the directions of the pieces under that chord.
+func _straight_within(edge_id: int, direction: int, from_at: float, to_at: float) -> bool:
+	var network = world._roads.network
+	if _turns_serial != network.serial: _measure_road_turns()
+	return _turns_little(network.edges[edge_id], direction, from_at, to_at)
+
+
+## Whether _bend_speed has nothing to say anywhere on this edge, in either direction.
+func _calm_edge(edge_id: int) -> bool:
+	if _turns_serial != world._roads.network.serial: _measure_road_turns()
+	return edge_id < _calm_edges.size() and _calm_edges[edge_id] == 1
+
+
+func _turns_little(edge: Dictionary, direction: int, from_at: float, to_at: float) -> bool:
+	var network = world._roads.network
+	var turns: Array = _road_turns[edge.road]
+	if turns.is_empty(): return false
+	var reach: float = network.HEADING_REACH + 2.0
+	var low: float = (edge.start + from_at if direction > 0 else edge.end - to_at) - reach
+	var high: float = (edge.start + to_at if direction > 0 else edge.end - from_at) + reach
+	# The heading runs on over the seam of a closed road, whose own turn is not measured.
+	if turns[2] and (low < 0.0 or high > turns[3]): return false
+	var places: PackedFloat32Array = turns[0]
+	if places.is_empty(): return true
+	var sums: PackedFloat32Array = turns[1]
+	return sums[places.bsearch(high, false)] - sums[places.bsearch(low)] < 0.015
+
+
+## Per road [places of its corners, turning before each of them and in all, closed, length], or []
+## where the baked curve does not keep the offsets of the drawn line.
+func _measure_road_turns() -> void:
+	var network = world._roads.network
+	_turns_serial = network.serial
+	_road_turns.clear()
+	for road in network.curves.size():
+		if absf(network.curves[road].get_baked_length() - network.road_lengths[road]) > 0.5:
+			_road_turns.append([])
+			continue
+		var places := PackedFloat32Array()
+		var sums := PackedFloat32Array([0.0])
+		var before := Vector2.ZERO
+		for id in network.road_segments[road]:
+			var segment: Dictionary = network.segments[id]
+			var way: Vector2 = segment.b - segment.a
+			if before != Vector2.ZERO:
+				var turn := absf(before.angle_to(way))
+				if turn > 0.0:
+					places.append(segment.start)
+					sums.append(sums[-1] + turn)
+			before = way
+		_road_turns.append([places, sums, network.closed_roads[road] == 1, network.road_lengths[road]])
+	_calm_edges.resize(network.edges.size())
+	for id in network.edges.size(): _calm_edges[id] = 1 if _turns_little(network.edges[id], 1, 0.0, network.edges[id].length) else 0
 
 
 ## The turn the car is driving through, by its sharpness as a whole and by the
@@ -831,24 +956,23 @@ func _leader(car: Node2D, ignore: Array = _EMPTY) -> Dictionary:
 ## turning, not out in the oncoming lane. Kept up to date after every car update.
 func _build_lead_index() -> void:
 	_lead_buckets.clear()
-	_lead_keys.clear()
 	_lead_active = true
 	for i in world._cars.size():
 		var car = world._cars[i]
 		car.sim_slot = i
+		car.lead_key = -1
 		_index_lead_car(car)
 
 
 func _clear_lead_index() -> void:
 	_lead_active = false
 	_lead_buckets.clear()
-	_lead_keys.clear()
 
 
 func _index_lead_car(car: Node2D) -> void:
 	var key := -1
 	if car.road >= 0 and car.edge >= 0 and car.turn.is_empty() and car.lane_mix > -0.6: key = car.edge * 2 + (1 if car.direction > 0 else 0)
-	var old: int = _lead_keys.get(car, -1)
+	var old: int = car.lead_key
 	if old == key: return
 	if old >= 0:
 		var bucket: Array = _lead_buckets[old]
@@ -857,7 +981,7 @@ func _index_lead_car(car: Node2D) -> void:
 	if key >= 0:
 		if not _lead_buckets.has(key): _lead_buckets[key] = []
 		_lead_buckets[key].append(car)
-	_lead_keys[car] = key
+	car.lead_key = key
 
 
 ## Same car as the scan of every car picks: the nearest in front, and on an exact
@@ -1216,7 +1340,16 @@ func clear_pose(car: Node2D, point: Vector2, angle: float, previous := Vector2(I
 	if not previous.is_finite(): previous = car.position if car != null else point
 	if not is_finite(previous_angle): previous_angle = car.rotation if car != null else angle
 	var gap := TURN_GAP if car != null and not car.turn.is_empty() else GAP
-	return clear_cars(car, point, angle, gap, previous, previous_angle, true, allow_lane_pass, allow_close_escape) and _crossing_clear(point, angle, car, previous, previous_angle)
+	if car != null and idx_candidates and _using_spacing_grid:
+		# What clear_cars does with a grid, one call less for the pose every moving car asks about.
+		var listed := _listed(car)
+		var own_half: float = car.body_half_length() - 8
+		if not _clear_cars_grid(car, point, angle, gap, previous, previous_angle, true, listed, own_half, pow(own_half + Car.BUS_HALF_LENGTH - 8 + gap, 2), allow_lane_pass, allow_close_escape, Vector2(INF, INF), INF, car.impatient and listed): return false
+	elif not clear_cars(car, point, angle, gap, previous, previous_angle, true, allow_lane_pass, allow_close_escape): return false
+	# What _crossing_clear answers far from every crossing.
+	if opt_crossing_queries and _zone_ok and car != null and not car.impatient and _index_ok() and not _disk_cells.has(floori(point.x * CROSSING_CELL_INV) * CROSSING_CELL_ROW + floori(point.y * CROSSING_CELL_INV)): return true
+	if car != null and not car.impatient: return _crossing_obstacle(point, angle, car, previous, previous_angle) == null
+	return _crossing_clear(point, angle, car, previous, previous_angle)
 
 
 func terminal_for(road: int, direction: int):
@@ -1285,7 +1418,7 @@ func _capsule_gap(point: Vector2, angle: float, other_point: Vector2, other_angl
 
 
 func clear_cars(car: Node2D, point: Vector2, angle: float, spacing: float, previous: Vector2, previous_angle: float, ignore_oncoming := true, allow_lane_pass := false, allow_close_escape := false, close_previous := Vector2(INF, INF), close_previous_angle := INF) -> bool:
-	var is_new: bool = car == null or car not in world._cars
+	var is_new: bool = car == null or not _listed(car)
 	# An impatient car sees only what it may not drive through.
 	var skip_bodies: bool = car != null and car.impatient and not is_new
 	# Each capsule axis reaches eight units from its centre. Far bodies
@@ -1316,6 +1449,13 @@ func clear_cars(car: Node2D, point: Vector2, angle: float, spacing: float, previ
 	return true
 
 
+## Whether the car is in the car list, looked for first at the place it had there in the last step.
+func _listed(car: Node2D) -> bool:
+	var cars: Array = _step_cars if _step_memo_live else world._cars
+	var slot: int = car.sim_slot
+	return (slot < cars.size() and cars[slot] == car) or car in cars
+
+
 ## Whether an impatient car may ignore `other`: a vehicle that is neither solid
 ## nor held by the child's stop, or one it already overlaps (it may always leave).
 func _drives_through(car: Node2D, other: Node2D, spacing: float, previous: Vector2, previous_angle: float) -> bool:
@@ -1330,44 +1470,48 @@ func _clear_cars(car: Node2D, point: Vector2, angle: float, spacing: float, prev
 	return clear_cars(car, point, angle, spacing, previous, previous_angle, ignore_oncoming, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle)
 
 
-## The same test as the loop in _clear_cars, over the cells around the point and
-## the turning cars outside them, without building a set of candidates and
+## The same test as the loop in _clear_cars: first the bodies in the cells around the
+## point, then what the turning cars reserve, without building a set of candidates and
 ## without asking the list of cars again for every candidate.
 func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float, previous: Vector2, previous_angle: float, ignore_oncoming: bool, listed: bool, own_half: float, near_sq: float, allow_lane_pass := false, allow_close_escape := false, close_previous := Vector2(INF, INF), close_previous_angle := INF, skip_bodies := false) -> bool:
 	var radius := sqrt(near_sq)
 	var low := Vector2i(((point - Vector2.ONE * radius) / SPACING_CELL).floor())
 	var high := Vector2i(((point + Vector2.ONE * radius) / SPACING_CELL).floor())
-	var candidates := _candidates
-	candidates.clear()
+	var is_new := not listed
+	var check_oncoming: bool = ignore_oncoming and listed and car.turn.is_empty() and car.edge >= 0 and car.lane_mix > 0.9
+	Stats.car_queries += 1
 	for y in range(low.y, high.y + 1):
 		for x in range(low.x, high.x + 1):
 			var cell = _spacing_grid.get(Vector2i(x, y))
-			if cell != null: candidates.append_array(cell)
-	for turning in _turning_cars:
-		var cell: Vector2i = _spacing_cells[turning]
-		if cell.x < low.x or cell.x > high.x or cell.y < low.y or cell.y > high.y: candidates.append(turning)
-	Stats.car_queries += 1
-	Stats.car_candidates += candidates.size()
-	var is_new := not listed
-	var check_oncoming: bool = ignore_oncoming and listed and car.turn.is_empty() and car.edge >= 0 and car.lane_mix > 0.9
-	var moved: bool = is_new or point.distance_squared_to(previous) > 0.000001 or absf(angle_difference(angle, previous_angle)) > 0.0001
-	for other in candidates:
-		# _detached(other), inline: a car a road erase left off the road is no obstacle.
-		if other == car or other.free_drive or (other.road < 0 and other.parked_lot == null): continue
-		var other_turning: bool = not other.turn.is_empty()
-		if check_oncoming and not other_turning and car.road == other.road and absf(car.offset - other.offset) < ONCOMING_REACH and car.direction != other.direction and other.lane_mix > 0.9: continue
+			if cell == null: continue
+			Stats.car_candidates += cell.size()
+			for other in cell:
+				if other == car: continue
+				var distance_sq := point.distance_squared_to(other.position)
+				# near_sq bounds the spacing test, so nothing more is asked about a far body.
+				if distance_sq >= near_sq: continue
+				# _detached(other), inline: a car a road erase left off the road is no obstacle.
+				if other.free_drive or (other.road < 0 and other.parked_lot == null): continue
+				var other_turning: bool = not other.turn.is_empty()
+				if check_oncoming and not other_turning and car.road == other.road and absf(car.offset - other.offset) < ONCOMING_REACH and car.direction != other.direction and other.lane_mix > 0.9: continue
+				if skip_bodies and _drives_through(car, other, spacing, previous, previous_angle): continue
+				var same_lane: bool = car != null and car.turn.is_empty() and car.edge >= 0 and other.edge == car.edge and other.direction == car.direction
+				var required := minf(spacing, TURN_GAP) if other_turning and not same_lane else spacing
+				if distance_sq < pow(own_half + other.body_half_length() - 8 + required, 2):
+					Stats.car_exact += 1
+					var gap := _car_gap(point, angle, other, car)
+					if gap < required and not (not is_new and _leaving_turn_exit(car, other, point, previous)) and _spacing_blocks(car, other, gap, required, previous, previous_angle, is_new, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle): return false
+	if _turning_cars.is_empty() or not (is_new or point.distance_squared_to(previous) > 0.000001 or absf(angle_difference(angle, previous_angle)) > 0.0001): return true
+	# A turning car reserves the rest of its curve as well, however far its body is.
+	for other in _turning_cars:
+		if other == car: continue
+		# Beyond that reach _remaining_gap answers INF: nothing to block. (Its slack leaves a
+		# distance at the very edge to the full test.)
+		var reach: float = _turning_cars[other] + own_half
+		if point.distance_squared_to(other.position) > reach * reach: continue
+		if other.turn.is_empty() or _detached(other): continue
 		if skip_bodies and _drives_through(car, other, spacing, previous, previous_angle): continue
-		var distance_sq := point.distance_squared_to(other.position)
-		# near_sq bounds the spacing test, so the lane and the spacing of a far body are never worked out.
-		if distance_sq < near_sq:
-			var same_lane: bool = car != null and car.turn.is_empty() and car.edge >= 0 and other.edge == car.edge and other.direction == car.direction
-			var required := minf(spacing, TURN_GAP) if other_turning and not same_lane else spacing
-			if distance_sq < pow(own_half + other.body_half_length() - 8 + required, 2):
-				Stats.car_exact += 1
-				var gap := _car_gap(point, angle, other, car)
-				if gap < required and not (not is_new and _leaving_turn_exit(car, other, point, previous)) and _spacing_blocks(car, other, gap, required, previous, previous_angle, is_new, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle): return false
-		if other_turning and moved:
-			if _turn_reservation_blocks(car, other, point, angle, previous, previous_angle, own_half, is_new, allow_lane_pass): return false
+		if _turn_reservation_blocks(car, other, point, angle, previous, previous_angle, own_half, is_new, allow_lane_pass): return false
 	return true
 
 
@@ -1568,14 +1712,19 @@ func _build_spacing_grid() -> void:
 	_clear_spacing_grid()
 	_using_spacing_grid = true
 	for car in world._cars:
+		car.grid_cell = NO_CELL
 		if _detached(car): continue
-		_index_spacing_car(car)
+		var cell := Vector2i((car.position / SPACING_CELL).floor())
+		var bucket = _spacing_grid.get(cell)
+		if bucket == null: _spacing_grid[cell] = [car]
+		else: bucket.append(car)
+		car.grid_cell = cell
+		if not car.turn.is_empty(): _turning_cars[car] = _turn_reach(car)
 
 
 func _clear_spacing_grid() -> void:
 	_using_spacing_grid = false
 	_spacing_grid.clear()
-	_spacing_cells.clear()
 	_turning_cars.clear()
 
 
@@ -1588,16 +1737,22 @@ static func _detached(other: Node2D) -> bool:
 
 func _index_spacing_car(car: Node2D) -> void:
 	var cell := Vector2i((car.position / SPACING_CELL).floor())
-	if _spacing_cells.get(car) != cell:
-		if _spacing_cells.has(car):
-			var old: Vector2i = _spacing_cells[car]
+	var old: Vector2i = car.grid_cell
+	if old != cell:
+		if old != NO_CELL:
 			_spacing_grid[old].erase(car)
 			if _spacing_grid[old].is_empty(): _spacing_grid.erase(old)
 		if not _spacing_grid.has(cell): _spacing_grid[cell] = []
 		_spacing_grid[cell].append(car)
-		_spacing_cells[car] = cell
+		car.grid_cell = cell
 	if car.turn.is_empty(): _turning_cars.erase(car)
-	else: _turning_cars[car] = true
+	else: _turning_cars[car] = _turn_reach(car)
+
+
+## How far from a turning car the rest of its turn can still matter, a little rounded up (see
+## _remaining_gap), without the half length of the car that asks.
+func _turn_reach(car: Node2D) -> float:
+	return car.turn_curve.get_baked_length() - car.turn.distance + car.body_half_length() - 8 + TURN_GAP + 2 + 0.01
 
 
 func _spacing_candidates(point: Vector2, radius: float) -> Array:
@@ -3101,13 +3256,17 @@ func _arms(node: int) -> Dictionary:
 	var network = world._roads.network
 	var data: Dictionary = network.nodes[node]
 	var cached = _arm_cache.get(node)
+	# Ports change only when the network is built again.
+	if opt_static_memo and cached != null and cached.serial == network.serial: return cached
 	if cached != null and cached.position == data.position and cached.keys.size() == data.ports.size():
 		# The same lanes as now: a rebuilt network may reuse the node number.
 		var same := true
 		for i in data.ports.size():
 			var port: Dictionary = data.ports[i]
 			same = same and cached.keys[i] == port.edge * 2 + (1 if port.direction < 0 else 0)
-		if same: return cached
+		if same:
+			cached.serial = network.serial
+			return cached
 	var keys := PackedInt32Array()
 	var axes := PackedVector2Array()
 	for port in data.ports:
@@ -3125,7 +3284,7 @@ func _arms(node: int) -> Dictionary:
 		ranks[order[i]] = i
 		for j in i:
 			if axes[order[i]].dot(axes[order[j]]) > 0.999: degenerate = true
-	cached = {"keys": keys, "axes": axes, "ranks": ranks, "degenerate": degenerate, "position": data.position}
+	cached = {"keys": keys, "axes": axes, "ranks": ranks, "degenerate": degenerate, "position": data.position, "serial": network.serial}
 	_arm_cache[node] = cached
 	return cached
 
@@ -3186,21 +3345,27 @@ func _crossing_obstacle(point: Vector2, angle: float, car: Node2D, previous: Vec
 	var visit: Array = world._roads.rail_crossings
 	if _index_ok():
 		if car == null: return null
-		if opt_crossing_queries and _zone_ok and not _disk_cells.has(floori(point.x * CROSSING_CELL_INV) * CROSSING_CELL_ROW + floori(point.y * CROSSING_CELL_INV)): return null
+		var by_road: Dictionary = _crossings_by_road
+		if opt_crossing_queries and _zone_ok:
+			var cell = _disk_cells.get(floori(point.x * CROSSING_CELL_INV) * CROSSING_CELL_ROW + floori(point.y * CROSSING_CELL_INV))
+			if cell == null: return null
+			by_road = cell
 		var turn_road: int = car.turn.get("road", -1) if not car.turn.is_empty() else target_road
-		visit = _crossings_by_road.get(car.road, _EMPTY) if turn_road < 0 or turn_road == car.road else _crossings_for(car.road, turn_road, -1)
+		visit = by_road.get(car.road, _EMPTY) if turn_road < 0 or turn_road == car.road else _crossings_for(car.road, turn_road, -1)
 	Stats.crossing_visits += visit.size()
 	for crossing in visit:
 		if point.distance_squared_to(crossing.position) > crossing.get("radius_sq", INF): continue
+		# Usually no train is there, which decides without the geometry below.
+		var spanning := _trains_over(crossing)
+		if spanning.is_empty(): continue
 		if not _uses_crossing(car, crossing, point, target_road): continue
 		var track = crossing.track
 		var at: float = _closest(track.curve, track.to_local(point))
 		var gap: float = track.to_global(track.curve.sample_baked(at)).distance_to(point)
 		var reach: float = 37 + car.body_half_length() - Car.HALF_LENGTH
 		if gap >= reach: continue
-		if world._streams.near_water(point, 19) or world._features.any(func(feature): return feature.bridge_covers(point)): continue
-		for train in world._trains:
-			if not _train_spans(train, crossing): continue
+		if world._streams.near_water(point, 19) or _bridges().any(func(feature): return feature.bridge_covers(point)): continue
+		for train in spanning:
 			# Do not enter an occupied crossing. A car already inside may escape,
 			# but must wait for this crossing's wagons before moving through them.
 			# The wider angle window stays with the gate and the train limit
@@ -3624,6 +3789,8 @@ func adopt_network() -> void:
 		_body_half = max_half
 		rebuild_crossing_blocks()
 	_paths = world._roads.paths.duplicate()
+	_closest_memo.clear()
+	_closest_before.clear()
 	_owners.clear()
 	_passers.clear()
 	# Junction node ids may change with the network: pedestrian demand
@@ -3724,16 +3891,29 @@ func crossing_reach(crossing: Dictionary, port: Dictionary, candidate_half := 0.
 func on_crossing(car: Node2D) -> bool:
 	if _index_ok():
 		var at: Vector2 = car.position
-		if opt_crossing_queries and _zone_ok and not _zone_cells.has(floori(at.x * CROSSING_CELL_INV) * CROSSING_CELL_ROW + floori(at.y * CROSSING_CELL_INV)): return false
+		var cell := floori(at.x * CROSSING_CELL_INV) * CROSSING_CELL_ROW + floori(at.y * CROSSING_CELL_INV)
+		if opt_crossing_queries and _zone_ok and not _zone_cells.has(cell): return false
 		var turn_road: int = car.turn.get("road", -1) if not car.turn.is_empty() else -1
-		var near_blocks: Array = _blocks_by_road.get(car.road, _EMPTY) if turn_road < 0 or turn_road == car.road else _blocks_for(car.road, turn_road, -1)
-		var near_crossings: Array = _crossings_by_road.get(car.road, _EMPTY) if turn_road < 0 or turn_road == car.road else _crossings_for(car.road, turn_road, -1)
+		var near_blocks: Array
+		var near_crossings: Array
+		if turn_road >= 0 and turn_road != car.road:
+			near_blocks = _blocks_for(car.road, turn_road, -1)
+			near_crossings = _crossings_for(car.road, turn_road, -1)
+		elif opt_crossing_queries and _zone_ok:
+			var here = _zone_cells[cell].get(car.road)
+			if here == null: return false
+			near_blocks = here[0]
+			near_crossings = here[1]
+		else:
+			near_blocks = _blocks_by_road.get(car.road, _EMPTY)
+			near_crossings = _crossings_by_road.get(car.road, _EMPTY)
 		Stats.crossing_visits += near_blocks.size() + near_crossings.size()
 		for block in near_blocks:
 			if block.has("bounds") and not block.bounds.has_point(car.position): continue
 			if _in_block(car, block): return true
 		for crossing in near_crossings:
 			if car.position.distance_squared_to(crossing.position) > crossing.get("radius_sq", INF): continue
+			if opt_crossing_queries and _off_rail(crossing, at): continue
 			if _occupies(car, crossing): return true
 		return false
 	Stats.crossing_visits += _blocks.size() + world._roads.rail_crossings.size()
@@ -3744,6 +3924,23 @@ func on_crossing(car: Node2D) -> bool:
 		if car.position.distance_squared_to(crossing.position) > crossing.get("radius_sq", INF): continue
 		if _occupies(car, crossing): return true
 	return false
+
+
+## Whether the point is in a cell so far from the crossing's rail that no vehicle there can stand on
+## it. Each cell is measured once per layout (the crossing index is built again with every edit).
+func _off_rail(crossing: Dictionary, point: Vector2) -> bool:
+	var known: Array = _rail_cells[crossing.order]
+	var track = crossing.track
+	if known[0] != track.curve:
+		known[0] = track.curve
+		known[1].clear()
+	var cell := Vector2i((point / RAIL_CELL).floor())
+	var far = known[1].get(cell)
+	if far == null:
+		var middle: Vector2 = (Vector2(cell) + Vector2(0.5, 0.5)) * RAIL_CELL
+		far = track.to_global(track.curve.get_closest_point(track.to_local(middle))).distance_to(middle) > RAIL_CLEAR
+		known[1][cell] = far
+	return far
 
 
 ## Compatibility alias for tests/tools.
@@ -3760,9 +3957,41 @@ func _occupies_at(car: Node2D, crossing: Dictionary, position: Vector2, angle: f
 	var track = crossing.track
 	var at: float = _closest(track.curve, track.to_local(position))
 	var point: Vector2 = track.to_global(track.curve.sample_baked(at))
+	if point.distance_to(position) >= _rail_body_reach(car, track, at, angle): return false
 	if world._streams.near_water(point, 19): return false
-	if world._features.any(func(feature): return feature.kind == "bridge" and feature.attached_track == track and absf(feature.dock_offset - at) <= feature.half_length): return false
-	return point.distance_to(position) < _rail_body_reach(car, track, at, angle)
+	for feature in _bridges():
+		if feature.kind == "bridge" and feature.attached_track == track and absf(feature.dock_offset - at) <= feature.half_length: return false
+	return true
+
+
+## The features a bridge can be among: only the bridges inside step(), else all of them.
+func _bridges() -> Array:
+	return _step_bridges if _step_memo_live else world._features
+
+
+## The trains over a crossing (see _train_spans), in the order of the train list.
+func _trains_over(crossing: Dictionary) -> Array:
+	if _spans_memo != null:
+		var known = _spans_memo.get(crossing.feature)
+		if known != null: return known
+	var result: Array = []
+	if _spans_memo == null:
+		for train in world._trains:
+			if _train_spans(train, crossing): result.append(train)
+		return result
+	if _train_places.is_empty():
+		_train_tracks.clear()
+		for train in world._trains:
+			var locations: Array = train.car_locations()
+			_train_places.append([train, locations])
+			for at in locations: _train_tracks[at.track] = true
+	var feature = crossing.feature
+	# No wagon on its rail and no branch from a switch in the road: nothing to measure.
+	if _train_tracks.has(feature.attached_track) or not feature.crossing_branches().is_empty():
+		for entry in _train_places:
+			if feature.occupied_at(entry[1], TRAIN_CROSSING_WINDOW): result.append(entry[0])
+	_spans_memo[feature] = result
+	return result
 
 
 func _rail_body_reach(car: Node2D, track: Node2D, offset: float, angle: float) -> float:
@@ -3793,9 +4022,20 @@ func _uses_crossing(car: Node2D, crossing: Dictionary, point: Vector2, target_ro
 
 func _crossing_limit(car: Node2D, horizon := INF, vehicles := true) -> float:
 	var nearest := INF
-	var visit: Array = _blocks_by_road.get(car.road, _EMPTY) if _index_ok() else _blocks
+	var indexed := _index_ok()
+	var visit: Array = _blocks_by_road.get(car.road, _EMPTY) if indexed else _blocks
 	Stats.crossing_visits += visit.size()
-	for block in visit:
+	if visit.is_empty(): return -1.0
+	var spans = _spans_by_road.get(car.road) if opt_crossing_queries and indexed else null
+	var offset: float = car.offset
+	var forward: bool = car.direction > 0
+	var behind: float = -maxf(0.01, _body_half - car.body_half_length() + 8.0)
+	for i in visit.size():
+		if spans != null:
+			# Blocks beyond the horizon or wholly behind the car, without asking _block_entry_gap.
+			var plain: float = spans[i * 2] - offset if forward else offset - spans[i * 2 + 1]
+			if plain < behind or (plain > horizon and plain >= 0.0): continue
+		var block: Dictionary = visit[i]
 		if block.road != car.road: continue
 		var ahead := _block_entry_gap(car, block)
 		if block.closed and ahead < -0.01: ahead = fposmod(ahead, block.length)
@@ -3868,13 +4108,23 @@ func _build_crossing_index() -> void:
 	_blocks_by_road.clear()
 	_crossings_by_road.clear()
 	_union_cache.clear()
+	_spans_by_road.clear()
 	for i in _blocks.size():
 		var block: Dictionary = _blocks[i]
 		block.order = i
 		if not _blocks_by_road.has(block.road): _blocks_by_road[block.road] = []
 		_blocks_by_road[block.road].append(block)
+	for road in _blocks_by_road:
+		# A closed road counts offsets round its seam, and a block with gaps for short cars is not
+		# behind a car standing in one: those are always asked in full.
+		if _blocks_by_road[road].any(func(block): return block.closed or not block.car_gaps.is_empty()): continue
+		var spans := PackedFloat64Array()
+		for block in _blocks_by_road[road]: spans.append_array([block.start, block.end])
+		_spans_by_road[road] = spans
 	var crossings: Array = world._roads.rail_crossings
+	_rail_cells.clear()
 	for i in crossings.size():
+		_rail_cells.append([null, {}])
 		var crossing: Dictionary = crossings[i]
 		crossing.order = i
 		var seen: Dictionary = {}
@@ -3897,7 +4147,7 @@ func _build_zone_cells() -> void:
 		if not block.has("bounds"):
 			_zone_ok = false
 			return
-		_mark_cells(_zone_cells, block.bounds)
+		for cell in _cells_of(block.bounds): _zone_entry(cell, block.road)[0].append(block)
 	for crossing in world._roads.rail_crossings:
 		var radius_sq: float = crossing.get("radius_sq", INF)
 		if not is_finite(radius_sq):
@@ -3905,19 +4155,34 @@ func _build_zone_cells() -> void:
 			return
 		var radius := sqrt(radius_sq) + 1.0
 		var box := Rect2(crossing.position - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
-		_mark_cells(_zone_cells, box)
-		_mark_cells(_disk_cells, box)
+		var roads: Dictionary = {}
+		for port in crossing.roads: roads[port.road] = true
+		for cell in _cells_of(box):
+			if not _disk_cells.has(cell): _disk_cells[cell] = {}
+			for road in roads:
+				_zone_entry(cell, road)[1].append(crossing)
+				if not _disk_cells[cell].has(road): _disk_cells[cell][road] = []
+				_disk_cells[cell][road].append(crossing)
 
 
-func _mark_cells(cells: Dictionary, box: Rect2) -> void:
+func _zone_entry(cell: int, road: int) -> Array:
+	if not _zone_cells.has(cell): _zone_cells[cell] = {}
+	if not _zone_cells[cell].has(road): _zone_cells[cell][road] = [[], []]
+	return _zone_cells[cell][road]
+
+
+func _cells_of(box: Rect2) -> PackedInt64Array:
+	var cells := PackedInt64Array()
 	box = box.grow(1.0)
 	for column in range(floori(box.position.x * CROSSING_CELL_INV), floori(box.end.x * CROSSING_CELL_INV) + 1):
 		for row in range(floori(box.position.y * CROSSING_CELL_INV), floori(box.end.y * CROSSING_CELL_INV) + 1):
-			cells[column * CROSSING_CELL_ROW + row] = true
+			cells.append(column * CROSSING_CELL_ROW + row)
+	return cells
 
 
 ## The index describes the lists as they are now (and was not switched off).
 func _index_ok() -> bool:
+	if _step_memo_live: return _step_index_ok
 	return idx_crossings and _index_serial == _blocks_serial and _index_blocks == _blocks.size() and _index_crossings == world._roads.rail_crossings.size()
 
 
@@ -4396,6 +4661,7 @@ func _crossing_presence_indexed() -> Dictionary:
 			if block.bounds.has_point(car.position) and _in_block(car, block): held[block.order] = true
 		for crossing in near_crossings:
 			if car.position.distance_squared_to(crossing.position) > crossing.get("radius_sq", INF): continue
+			if opt_crossing_queries and _off_rail(crossing, car.position): continue
 			if not _occupies(car, crossing): continue
 			found.append([crossing.order, i, crossing, _closest(crossing.track.curve, crossing.track.to_local(car.position))])
 	found.sort_custom(func(a, b): return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
@@ -4438,6 +4704,22 @@ func _train_distance_on(route: Array, train: Node2D, target: Node2D, offset: flo
 	return RailNetwork.distance_on_route(route, target, offset, budget)
 
 
+## The offset of `curve` nearest to the point, a search of the whole curve. Inside step() an answer is
+## kept: the same car asks again for its place in several rules, and no curve changes there.
 func _closest(curve: Curve2D, point: Vector2) -> float:
+	if _step_memo_live:
+		var known = _closest_memo.get(curve)
+		if known == null:
+			known = {}
+			_closest_memo[curve] = known
+		var offset = known.get(point)
+		if offset == null:
+			var before = _closest_before.get(curve)
+			if before != null: offset = before.get(point)
+			if offset == null:
+				Stats.closest_offset += 1
+				offset = curve.get_closest_offset(point)
+			known[point] = offset
+		return offset
 	Stats.closest_offset += 1
 	return curve.get_closest_offset(point)

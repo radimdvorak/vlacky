@@ -4824,6 +4824,7 @@ func _traffic_index_equivalence() -> void:
 		_world._traffic.opt_crossing_queries = indexed
 		_world._traffic.opt_free_fast_path = indexed
 		_world._traffic.opt_static_memo = indexed
+		_world._traffic.opt_step_memo = indexed
 		for y in [300, 520]: _stroke([Vector2(150, y), Vector2(1150, y)])
 		_world._roads.replace([PackedVector2Array([Vector2(300, 100), Vector2(300, 620)]), PackedVector2Array([Vector2(650, 100), Vector2(650, 620)]), PackedVector2Array([Vector2(1000, 100), Vector2(1000, 620)]), PackedVector2Array([Vector2(150, 420), Vector2(1150, 420)])])
 		seed(77)
@@ -5012,7 +5013,7 @@ func _crossing_query_shortcuts() -> void:
 	var train = _world._trains[0]
 	train.set_process(false)
 	var car = _world._cars[0]
-	var seen := {"mismatches": 0, "on": 0, "obstacles": 0, "probes": 0}
+	var seen := {"mismatches": 0, "step_mismatches": 0, "on": 0, "obstacles": 0, "probes": 0}
 	var probe := func(label: String, columns: Array) -> void:
 		var network = _world._roads.network
 		for x in columns:
@@ -5022,7 +5023,7 @@ func _crossing_query_shortcuts() -> void:
 				if network.curves[road].get_closest_point(Vector2(x, 300)).distance_to(Vector2(x, 300)) < 2.0: car.road = road
 			if car.road < 0: continue
 			car.rotation = PI * 0.5
-			for y in range(110, 580, 24):
+			for y in range(110, 580, 10):
 				car.position = Vector2(x, y)
 				for offset in [320.0, 450.0, 560.0, 700.0]:
 					train.park_at(offset)
@@ -5032,6 +5033,15 @@ func _crossing_query_shortcuts() -> void:
 						answers.append([traffic.on_crossing(car), traffic._crossing_obstacle(car.position, car.rotation, car, car.position)])
 					traffic.opt_crossing_queries = true
 					seen.probes += 1
+					# As inside step(), twice: the second round finds the nearest points of the first.
+					for round in 2:
+						traffic._begin_step_memo()
+						traffic._spans_memo = {}
+						var remembered := [traffic.on_crossing(car), traffic._crossing_obstacle(car.position, car.rotation, car, car.position)]
+						traffic._end_step_memo()
+						if remembered != answers[1]:
+							seen.step_mismatches += 1
+							push_error("Step memos differ after %s at %s, train %s: %s" % [label, car.position, offset, remembered])
 					if answers[0] != answers[1]:
 						seen.mismatches += 1
 						push_error("Crossing shortcuts differ after %s at %s, train %s: %s" % [label, car.position, offset, answers])
@@ -5058,6 +5068,16 @@ func _crossing_query_shortcuts() -> void:
 	var before_restore: int = seen.on
 	probe.call("restoring a saved world", [650, 900])
 	_check(seen.on - before_restore == after_second - first_on, "The restored second crossing is occupied again (%d positions, as with both crossings before)" % (seen.on - before_restore))
+	# A rail bent away under the same crossing records: the cells far from the rail follow its curve.
+	var laid: Curve2D = _world._tracks[0].curve
+	var bent := Curve2D.new()
+	for point in [Vector2(200, 350), Vector2(500, 350), Vector2(650, 400), Vector2(800, 350), Vector2(1100, 350)]: bent.add_point(point)
+	_world._tracks[0].curve = bent
+	var before_bend: int = seen.on
+	probe.call("bending the rail", [650, 900])
+	_check(seen.on > before_bend, "The bent rail is still crossed (%d positions)" % (seen.on - before_bend))
+	_world._tracks[0].curve = laid
+	_check(seen.step_mismatches == 0, "What a step remembers answers as the full searches after every edit (%d differences in %d probes)" % [seen.step_mismatches, seen.probes])
 	_check(seen.mismatches == 0, "Crossing shortcuts answer as the full searches after every edit (%d differences in %d probes)" % [seen.mismatches, seen.probes])
 
 
@@ -5070,7 +5090,7 @@ func _static_geometry_memo() -> void:
 	traffic.set_process(false)
 	var probe_car = Main.RoadCar.new()
 	probe_car.world = _world
-	var seen := {"straight": 0, "bent": 0, "probes": 0, "mismatches": 0, "trims": 0}
+	var seen := {"straight": 0, "bent": 0, "probes": 0, "mismatches": 0, "trims": 0, "calm": 0}
 	var compare := func(label: String, steps := 40) -> void:
 		var network = _world._roads.network
 		for edge in network.edges.size():
@@ -5085,7 +5105,10 @@ func _static_geometry_memo() -> void:
 					traffic.opt_static_memo = false
 					var plain: float = traffic._bend_speed(probe_car)
 					seen.probes += 1
-					if memo != plain:
+					# An edge marked as calm is not asked about its bends at all.
+					var calm: bool = traffic._calm_edge(edge)
+					seen.calm += int(calm)
+					if memo != plain or (calm and not is_inf(plain)):
 						seen.mismatches += 1
 						push_error("Bend speed differs after %s on edge %d (%s), progress %.1f: %s against %s" % [label, edge, direction, probe_car.progress, memo, plain])
 					if is_inf(plain): seen.straight += 1
@@ -5187,6 +5210,7 @@ func _static_geometry_memo() -> void:
 	_check(lit, "Static memo test layout takes a traffic light")
 	traffic.adopt_network()
 	compare.call("a traffic light")
+	_check(seen.calm > 100 and seen.calm < seen.straight, "Static memo test covers edges with no bend at all and straight stretches of bent ones (%d of %d)" % [seen.calm, seen.straight])
 	_check(seen.straight > 100 and seen.bent > 20 and seen.trims > 20, "Static memo test covers straight and bent lanes and junction trims (%d, %d, %d)" % [seen.straight, seen.bent, seen.trims])
 	probe_car.free()
 	_check(seen.mismatches == 0, "Remembered trims and bend speeds equal the ones worked out afresh after every edit (%d differences in %d probes)" % [seen.mismatches, seen.probes])
