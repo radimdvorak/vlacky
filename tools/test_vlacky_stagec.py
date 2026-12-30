@@ -531,7 +531,11 @@ class ProbeTests(StageCFixture):
 
 class CaptureTests(StageCFixture):
     def test_pass_writes_pngs_and_gallery(self):
-        backend = FakeBackend({})
+        backend = FakeBackend({"stdout_lines": [
+            'village 1: 12 ms, variant 0, failed [], discarded []'
+            ', refused []',
+            'village 2: 12 ms, variant 0, failed [], discarded []'
+            ', refused []']})
         code, out, _err, result, log_dir = self.run_capture(
             backend, kinds=("village",), seeds=(1, 2), shots=("map", "over"))
         self.assertEqual(code, 0, out)
@@ -549,7 +553,11 @@ class CaptureTests(StageCFixture):
             self.assertTrue((Path(log_dir) / "shots" / name).is_file())
 
     def test_missing_png_fails_but_gallery_lists_it(self):
-        backend = FakeBackend({"missing_pngs": ["village-1-over.png"]})
+        backend = FakeBackend({
+            "missing_pngs": ["village-1-over.png"],
+            "stdout_lines": [
+                'village 1: 12 ms, variant 0, failed [], discarded []'
+                ', refused []']})
         code, out, _err, result, _log = self.run_capture(
             backend, kinds=("village",), seeds=(1,), shots=("map", "over"))
         self.assertEqual(code, 1)
@@ -563,6 +571,8 @@ class CaptureTests(StageCFixture):
 
     def test_season_phase_tag_live_args(self):
         backend = FakeBackend({"stdout_lines": [
+            'town 3: 12 ms, variant 0, failed [], discarded []'
+            ', refused []',
             '  live 2 s: longest wait 1.0, longest walk 2, issues {  }, '
             'walks []']})
         code, out, _err, result, _log = self.run_capture(
@@ -627,6 +637,40 @@ class CaptureTests(StageCFixture):
             self.assertTrue(any("missing live-watch output" in r
                                 for r in result["reasons"]), lines)
 
+    def test_missing_build_result_for_a_world_fails(self):
+        backend = FakeBackend({"stdout_lines": [
+            'village 1: 12 ms, variant 0, failed [], discarded []'
+            ', refused []']})
+        code, out, _err, result, _log = self.run_capture(
+            backend, kinds=("village", "town"), seeds=(1,),
+            shots=("map",))
+        self.assertEqual(code, 1)
+        self.assertTrue(any("missing capture build result(s): town 1"
+                            in r for r in result["reasons"]))
+
+    def test_live_result_count_must_cover_every_world(self):
+        backend = FakeBackend({"stdout_lines": [
+            'village 1: 12 ms, variant 0, failed [], discarded []'
+            ', refused []',
+            'town 1: 12 ms, variant 0, failed [], discarded []'
+            ', refused []',
+            '  live 5 s: longest wait 1.0, longest walk 2, '
+            'issues {  }, walks []']})
+        code, out, _err, result, _log = self.run_capture(
+            backend, kinds=("village", "town"), seeds=(1,),
+            shots=("map",), live=5)
+        self.assertEqual(code, 1)
+        self.assertTrue(any("missing live-watch output for 1 of 2 worlds"
+                            in r for r in result["reasons"]))
+
+    def test_sub_tick_live_is_usage_error_without_launch(self):
+        backend = FakeBackend({})
+        code, out, err, _result, _log = self.run_capture(
+            backend, kinds=("village",), shots=("map",), live=0.01)
+        self.assertEqual(code, 2)
+        self.assertIn("below one simulation tick", err)
+        self.assertEqual(backend.command_launches, [])
+
     def test_bad_tag_is_usage_error_without_launch(self):
         backend = FakeBackend({})
         code, out, err, _result, _log = self.run_capture(
@@ -638,7 +682,9 @@ class CaptureTests(StageCFixture):
 
 class WindowAndGuardTests(StageCFixture):
     def test_xvfb_prefix_without_display_on_linux(self):
-        backend = FakeBackend({})
+        backend = FakeBackend({"stdout_lines": [
+            'village 1: 12 ms, variant 0, failed [], discarded []'
+            ', refused []']})
         code, out, _err, _result, _log = self.run_capture(
             backend, kinds=("village",), shots=("map",),
             platform_name="linux", environ=self.environ_linux())
@@ -659,7 +705,9 @@ class WindowAndGuardTests(StageCFixture):
         self.assertEqual(backend.command_launches, [])
 
     def test_display_session_runs_directly_on_linux(self):
-        backend = FakeBackend({})
+        backend = FakeBackend({"stdout_lines": [
+            'village 1: 12 ms, variant 0, failed [], discarded []'
+            ', refused []']})
         env = self.environ_linux(DISPLAY=":0")
         code, out, _err, _result, _log = self.run_capture(
             backend, kinds=("village",), shots=("map",),

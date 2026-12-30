@@ -3673,6 +3673,12 @@ def run_capture(
         if not 0.0 <= float(live) <= 3600.0:
             raise _usage_error("live seconds must be between 0 and 3600 "
                                "(got %s)" % live)
+        if 0.0 < float(live) < 1.0 / 30.0:
+            # The capture script steps at 1/30 s; below one tick it
+            # runs zero steps and its travel report is meaningless.
+            raise _usage_error(
+                "live seconds %.6g is below one simulation tick "
+                "(1/30 s); use 0 or at least 0.034" % float(live))
         _validate_range("timeout-seconds", timeout_seconds, 1, 1800)
         ctx, failure = _prepare_stage_c_run(
             root, log_prefix="vlacky-capture-",
@@ -3718,20 +3724,37 @@ def run_capture(
         # The capture script exits 0 even when a preset build was
         # refused in part or the live watch found something; those
         # printed findings are failures here (images are retained).
+        # Every requested world must also have printed its build
+        # result (and, with --live, its live result): a missing or
+        # malformed line for any kind/seed is never a pass.
         combined = outcome.out_text + "\n" + outcome.err_text
-        for build_match in _CAPTURE_BUILD_RE.finditer(combined):
+        build_matches = list(_CAPTURE_BUILD_RE.finditer(combined))
+        found_builds = {(match.group(1), int(match.group(2)))
+                        for match in build_matches}
+        missing_builds = ["%s %d" % (kind, seed)
+                          for kind in kind_values for seed in seed_values
+                          if (kind, seed) not in found_builds]
+        if missing_builds:
+            shown = ", ".join(missing_builds[:10])
+            extra = "" if len(missing_builds) <= 10 \
+                else " (+%d more)" % (len(missing_builds) - 10)
+            reasons.append("missing capture build result(s): %s%s"
+                           % (shown, extra))
+        for build_match in build_matches:
             if build_match.group(3).strip() != "[]":
                 reasons.append(
                     "preset build failed for %s seed %s: %s"
                     % (build_match.group(1), build_match.group(2),
                        build_match.group(3)))
         live_matches = list(_CAPTURE_LIVE_RE.finditer(combined))
-        if float(live) > 0 and not live_matches:
-            # Requested live output must be present and parseable;
-            # a missing or malformed live line is never a pass.
-            reasons.append(
-                "missing live-watch output for requested --live %.6g"
-                % float(live))
+        if float(live) > 0:
+            expected_live = len(kind_values) * len(seed_values)
+            if len(live_matches) < expected_live:
+                reasons.append(
+                    "missing live-watch output for %d of %d worlds "
+                    "(got %d)"
+                    % (expected_live - len(live_matches), expected_live,
+                       len(live_matches)))
         for live_match in live_matches:
             # GDScript prints an empty dictionary as "{  }".
             if "".join(live_match.group(1).split()) != "{}":
