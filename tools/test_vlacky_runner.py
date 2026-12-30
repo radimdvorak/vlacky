@@ -1182,6 +1182,62 @@ class RunnerIntegrationTests(RunnerFixture):
             self.assertEqual(Path(value).name, "tmp", var)
         self.assertEqual(child_env["TEMP"], child_env["TMPDIR"])
 
+    def test_relative_tmpdir_log_dir_resolved_absolute_with_different_root(self):
+        # Python 3.9-11 mkdtemp returns a relative path for a relative
+        # TMPDIR; children run with cwd=root, so the run dir must be
+        # resolved absolute before the child env is built from it.
+        # Simulate the old mkdtemp by returning a relative path, with
+        # the process cwd outside the project root (--root elsewhere).
+        rel_parent = self.base / "rel-tmp"
+        rel_parent.mkdir()
+        captured = {}
+
+        class CapturingBackend(FakeBackend):
+            def launch_suite(self, godot, root, log_dir, name, smoke, env,
+                             timeout):
+                captured["log_dir"] = log_dir
+                captured["env"] = dict(env)
+                return super().launch_suite(godot, root, log_dir, name,
+                                            smoke, env, timeout)
+
+        real_mkdtemp = tempfile.mkdtemp
+
+        def relative_mkdtemp(*args, **kwargs):
+            return os.path.relpath(real_mkdtemp(*args, **kwargs))
+
+        env = self.environ(TMPDIR="rel-tmp")
+        out = io.StringIO()
+        err = io.StringIO()
+        previous_cwd = os.getcwd()
+        os.chdir(self.base)
+        try:
+            with mock.patch("tempfile.mkdtemp", side_effect=relative_mkdtemp):
+                with contextlib.redirect_stdout(out), \
+                        contextlib.redirect_stderr(err):
+                    code = runner.run_tests(
+                        self.root, profile="Quick", suites=["zoom"], jobs=1,
+                        timeout_seconds=0, environ=env, platform_name="linux",
+                        which=lambda cmd: "git" if cmd == "git" else None,
+                        user_reader=lambda: "",
+                        backend=CapturingBackend(),
+                        git_runner=FakeGitRunner(),
+                        conflict_scanner=(
+                            lambda root, pid: runner.ConflictScan(True, "", [])),
+                        godot_version_func=(
+                            lambda godot: "4.7.2.stable.official.test"),
+                        log_dir_parent=None)
+        finally:
+            os.chdir(previous_cwd)
+        self.assertEqual(code, 0, out.getvalue() + err.getvalue())
+        log_dir = Path(captured["log_dir"])
+        self.assertTrue(log_dir.is_absolute(), str(log_dir))
+        self.assertEqual(log_dir.parent, rel_parent.resolve())
+        self.assertTrue(log_dir.is_dir())
+        # Linux child env temp/xdg paths derive from log_dir: absolute too.
+        for var in ("TEMP", "TMP", "TMPDIR", "XDG_DATA_HOME"):
+            self.assertTrue(Path(captured["env"][var]).is_absolute(), var)
+        self.assertTrue((log_dir / "results.json").is_file())
+
     def test_interrupt_during_suite_launch_still_cleans_up(self):
         backend = FakeBackend(behaviors={"zoom": {"sleep": 30}},
                               interrupt_on_launch="zoom")

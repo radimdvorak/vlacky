@@ -2214,7 +2214,11 @@ def _run_tests_inner(root: Path, *, profile: str,
         return EXIT_FAIL
 
     parent = str(log_dir_parent) if log_dir_parent else environ.get("TMPDIR") or None
-    log_dir = Path(tempfile.mkdtemp(prefix="vlacky-tests-", dir=parent))
+    # Resolve now, before the child environment is built from log_dir:
+    # on Python 3.9-11 mkdtemp returns a relative path when TMPDIR (or
+    # the parent) is relative, and children run with cwd=root, so a
+    # relative log_dir would silently point into the checkout.
+    log_dir = Path(tempfile.mkdtemp(prefix="vlacky-tests-", dir=parent)).resolve()
 
     # Child environment: original env, plus Linux XDG isolation. Suites
     # run with persistence off (as under run.ps1); on Linux the runner
