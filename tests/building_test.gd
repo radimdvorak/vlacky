@@ -3469,6 +3469,7 @@ func _grid_junction_regressions() -> void:
 		var corner_vehicle = _world._cars[-1]
 		var corner_run: Dictionary = _drive(corner_vehicle, corner_ideal, 30.0)
 		_check(corner_run.travelled > 250.0 and corner_run.stray < 28.0 and corner_run.jump < 15.0, "A %s drives through the crisp grid corner without jumps or stalls: travelled %.0f, strayed %.1f, longest step %.1f" % [corner_vehicle.kind, corner_run.travelled, corner_run.stray, corner_run.jump])
+		_check(corner_run.visited.any(func(p): return p.y > 280.0), "A %s passes beyond the corner onto the south arm" % corner_vehicle.kind)
 		_world._cars.erase(corner_vehicle)
 		corner_vehicle.queue_free()
 	# A third arm at that corner makes an exact T.
@@ -3569,6 +3570,118 @@ func _grid_junction_regressions() -> void:
 	_trace([Vector2(240, 240), Vector2(480, 240), Vector2(480, 480)])
 	var bend: PackedVector2Array = _world._roads.paths[0] if _world._roads.paths.size() == 1 else PackedVector2Array()
 	_check(_world._roads.paths.size() == 1 and _follows(bend, PackedVector2Array([Vector2(240, 240), Vector2(480, 240), Vector2(480, 480)]), 25.0) and _distance_to_polyline(Vector2(480, 240), bend) > 5.0 and _distance_to_polyline(Vector2(480, 240), bend) < 40.0, "A single-stroke grid L-bend stays one smoothly curved road: corner cut %.1f" % _distance_to_polyline(Vector2(480, 240), bend))
+	# Dragging across a road and releasing past where the grid cursor advanced keeps the through road.
+	await _grid_mode_world(1)
+	_world._roads.replace([row])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(360, 120), Vector2(360, 326)])
+	var through_ok := false
+	for path in _world._roads.paths:
+		if (path[0].is_equal_approx(Vector2(360, 120)) and path[-1].is_equal_approx(Vector2(360, 360))) or (path[0].is_equal_approx(Vector2(360, 360)) and path[-1].is_equal_approx(Vector2(360, 120))): through_ok = true
+	_check(_world._roads.paths.size() == 2 and through_ok and _junction_exact(Vector2(360, 240), [0, 90, 180, 270]), "Releasing past the advanced grid cursor keeps the through road and its exact X at (360, 240): %s" % [_junction_angles_at(Vector2(360, 240))])
+	# Releasing before the cursor advances still joins the crossed road at the clean node.
+	await _grid_mode_world(1)
+	_world._roads.replace([row])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(360, 120), Vector2(360, 290)])
+	_check(_junction_exact(Vector2(360, 240), [0, 180, 270]), "Releasing before the grid cursor advances makes an exact T at (360, 240): %s" % [_junction_angles_at(Vector2(360, 240))])
+	# A railway-crossing snap at the finger is never overridden by a road the grid tip happens to sit on.
+	await _grid_mode_world(1)
+	_world._roads.replace([row])
+	var rail_track := Main.Track.new()
+	rail_track.add_point(Vector2(360, 60))
+	rail_track.add_point(Vector2(360, 600))
+	rail_track.finalize()
+	_world._track_layer.add_child(rail_track)
+	_world._tracks.append(rail_track)
+	var crossing := Main.RailFeature.new()
+	crossing.world = _world
+	crossing.kind = "crossing"
+	crossing.attached_track = rail_track
+	crossing.dock_offset = 260.0
+	crossing.transform = rail_track.global_transform * rail_track.curve.sample_baked_with_rotation(260.0)
+	_world.add_child(crossing)
+	_world._features.append(crossing)
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_world._begin_interaction(0, Vector2(360, 120))
+	_world._update_road(Vector2(360, 320))
+	var crossing_preview: PackedVector2Array = _world._roads.preview[0] if not _world._roads.preview.is_empty() else PackedVector2Array()
+	var crossing_max_y := -INF
+	for point in crossing_preview: crossing_max_y = maxf(crossing_max_y, point.y)
+	var crossing_gap: float = _distance_to_polyline(Vector2(360, 320), crossing_preview) if not crossing_preview.is_empty() else INF
+	_check(not crossing_preview.is_empty() and crossing_max_y >= 320.0 and crossing_gap < 25.0, "Dragging to a railway-crossing snap keeps the crossing end in the preview: max y %.1f, crossing gap %.1f" % [crossing_max_y, crossing_gap])
+	_world._cancel_interaction()
+	# A corner join converted from a pressed dead end shows a join mark without a free-end ring on top.
+	await _grid_mode_world(1)
+	_world._roads.replace([PackedVector2Array([Vector2(120, 240), Vector2(360, 240)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_mouse(true, _screen(Vector2(360, 240)))
+	_motion(_screen(Vector2(360, 360)))
+	var has_mark: bool = _world._roads.join_marks.any(func(m): return m.is_equal_approx(Vector2(360, 240)))
+	var has_ring: bool = _world._roads.targeted_ends.any(func(e): return e.position.is_equal_approx(Vector2(360, 240)))
+	_check(has_mark and not has_ring, "A converted corner join previews only its join mark: marks %s, targeted %s" % [_world._roads.join_marks, _world._roads.targeted_ends])
+	_world._cancel_interaction()
+	# Pressing between parallel roads stays on the road actually hit.
+	await _grid_mode_world(1)
+	_world._roads.replace([row, PackedVector2Array([Vector2(120, 310), Vector2(600, 310)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_mouse(true, _screen(Vector2(360, 279)))
+	_check(_world._road_points[0].is_equal_approx(Vector2(360, 310)), "Pressing between parallel roads starts on the nearer road y = 310: %s" % [_world._road_points[0]])
+	_world._cancel_interaction()
+	_trace([Vector2(360, 279), Vector2(360, 480)])
+	_check(_junction_exact(Vector2(360, 310), [0, 90, 180]), "A branch from between parallel roads makes an exact T on y = 310: %s" % [_junction_angles_at(Vector2(360, 310))])
+	# Snapping to an off-grid junction keeps the grid cursor in that junction's cell.
+	await _grid_mode_world(1)
+	_world._roads.replace([PackedVector2Array([Vector2(120, 240), Vector2(425, 240)]), PackedVector2Array([Vector2(425, 240), Vector2(425, 480)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_mouse(true, _screen(Vector2(410, 240)))
+	_check(_world._road_points[0].is_equal_approx(Vector2(425, 240)) and _world._aid_grid_cursor.is_equal_approx(Vector2(480, 240)), "Pressing near an off-grid junction starts there with the cursor in its cell: start %s, cursor %s" % [_world._road_points[0], _world._aid_grid_cursor])
+	_world._cancel_interaction()
+	_trace([Vector2(410, 240), Vector2(425, 120)])
+	_check(_junction_exact(Vector2(425, 240), [90, 180, 270]), "Dragging from an off-grid junction makes an exact T there: %s" % [_junction_angles_at(Vector2(425, 240))])
+	# Riding one diagonal road and branching off never anchors the branch to the neighbouring parallel road.
+	await _grid_mode_world(2, false, 2)
+	_world._roads.replace([PackedVector2Array([Vector2(240, 240), Vector2(720, 720)]), PackedVector2Array([Vector2(240, 326), Vector2(720, 806)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_mouse(true, _screen(Vector2(300, 300)))
+	for k in range(1, 9): _motion(_screen(Vector2(300, 300).lerp(Vector2(418, 418), float(k) / 8.0)))
+	for k in range(1, 9): _motion(_screen(Vector2(418, 418).lerp(Vector2(540, 300), float(k) / 8.0)))
+	var hybrid_plan: Dictionary = _world._road_plan(false)
+	var anchor_starts: Array = []
+	for piece in hybrid_plan.pieces:
+		if not piece.start.is_empty(): anchor_starts.append(piece.start.position)
+	var anchor_ok := false
+	for anchor_pos in anchor_starts:
+		if absf(anchor_pos.x - anchor_pos.y) < 2.0 and absf((anchor_pos.x - anchor_pos.y) + 86.0) > 30.0: anchor_ok = true
+	_check(anchor_ok, "A hybrid branch off a diagonal road stays anchored to that road: starts %s" % [anchor_starts])
+	_world._cancel_interaction()
+	# A diagonal-to-cardinal turn onto a road lands on the exact corner vertex.
+	await _grid_mode_world(2)
+	_world._roads.replace([PackedVector2Array([Vector2(120, 240), Vector2(720, 240)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(240, 120), Vector2(360, 240), Vector2(600, 240)])
+	var diagonal_ends_ok := false
+	for path in _world._roads.paths:
+		if (path[0].is_equal_approx(Vector2(240, 120)) and path[-1].is_equal_approx(Vector2(360, 240))) or (path[0].is_equal_approx(Vector2(360, 240)) and path[-1].is_equal_approx(Vector2(240, 120))): diagonal_ends_ok = true
+	_check(diagonal_ends_ok and _junction_exact(Vector2(360, 240), [0, 180, 225]), "A diagonal-to-cardinal turn lands exactly at (360, 240): %s" % [_junction_angles_at(Vector2(360, 240))])
+	# The same turn at an existing multi-road node lands exactly there in either road order.
+	for order in [0, 1]:
+		await _grid_mode_world(2)
+		var horiz_cross := PackedVector2Array([Vector2(120, 240), Vector2(720, 240)])
+		var vert_cross := PackedVector2Array([Vector2(360, 120), Vector2(360, 480)])
+		_world._roads.replace([horiz_cross, vert_cross] if order == 0 else [vert_cross, horiz_cross])
+		_world._select_tool(Action.ROAD)
+		await process_frame
+		_trace([Vector2(240, 120), Vector2(360, 240), Vector2(600, 240)])
+		_check(_junction_exact(Vector2(360, 240), [0, 90, 180, 225, 270]) and _junction_angles_at(Vector2(358, 240)).is_empty(), "A turn at a multi-road node lands exactly there (order %d): %s" % [order, _junction_angles_at(Vector2(360, 240))])
 
 
 func _grid_diagonals() -> void:

@@ -247,6 +247,8 @@ func _grid_road_preview() -> void:
 	# Inside a grid cell the join stays on the clean grid node where the grid line meets the road, instead of
 	# sliding along the road to the finger's raw projection.
 	_check(not first.is_empty() and not second.is_empty() and first[0].is_equal_approx(Vector2(720, 240)) and second[0].is_equal_approx(Vector2(720, 240)), "Raw motion along a road keeps the exact grid-node join inside a grid cell: %s then %s" % [first, second])
+	var preview_end: Vector2 = _world._roads.preview[0][-1] if not _world._roads.preview.is_empty() else Vector2.ZERO
+	_check(not _world._roads.preview.is_empty() and preview_end.is_equal_approx(Vector2(720, 240)), "Raw motion along a road keeps the preview endpoint on the grid node: %s" % [preview_end])
 	_world._cancel_interaction()
 
 

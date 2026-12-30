@@ -655,6 +655,22 @@ func snap(point: Vector2, radius: float) -> Vector2:
 	return crossing.get("position", point)
 
 
+## The nearest committed road segment within `radius` of `point`: {"position", "distance", "road", "tangent"}, or
+## empty when no committed road lies that close. Unlike `snap`, it names the road hit.
+func snap_hit(point: Vector2, radius: float) -> Dictionary:
+	var best := radius
+	var result: Dictionary = {}
+	for id in network.candidates(point - Vector2.ONE * radius, point + Vector2.ONE * radius):
+		var segment: Dictionary = network.segments[id]
+		if segment.road >= paths.size(): continue
+		var at := Geometry2D.get_closest_point_to_segment(point, segment.a, segment.b)
+		var distance := at.distance_to(point)
+		if distance < best:
+			best = distance
+			result = {"position": at, "distance": distance, "road": segment.road, "tangent": (segment.b - segment.a).normalized()}
+	return result
+
+
 func _collect_free_ends() -> void:
 	free_ends.clear()
 	for node in network.nodes:
@@ -706,7 +722,15 @@ func plan_stroke(raw: PackedVector2Array, start_end: Dictionary, end_end: Dictio
 	if raw.size() < 2: return {"pieces": [], "ridden": []}
 	var source := raw.duplicate()
 	if closed: source[-1] = source[0]
+	# A grid stroke is resampled segment by segment so every drawn vertex stays in `dense` verbatim: resampling
+	# the whole walk by arc length can skip a vertex (a diagonal-to-cardinal corner at arc 169.71 is sampled at
+	# 168) and shift the junction it should cut at.
 	var dense := Track._resample(source, 8)
+	if grid_aligned and source.size() >= 2:
+		dense = PackedVector2Array()
+		for k in source.size() - 1:
+			for point in Track._resample(PackedVector2Array([source[k], source[k + 1]]), 8):
+				if dense.is_empty() or not point.is_equal_approx(dense[-1]): dense.append(point)
 	var last := dense.size() - 1
 	var pinned := _pin_junctions(dense)
 	var hits: Array = []
@@ -730,11 +754,14 @@ func plan_stroke(raw: PackedVector2Array, start_end: Dictionary, end_end: Dictio
 			if index > 0: steps.append((dense[index] - dense[index - 1]).normalized())
 			if index < last: steps.append((dense[index + 1] - dense[index]).normalized())
 			for step_dir in steps:
-				if step_dir.is_zero_approx() or absf(step_dir.dot(hit.tangent)) < 0.866: continue
+				if step_dir.is_zero_approx(): continue
+				# At a multi-road node the nearest hit and the ridden road can tie-break to different roads, so
+				# no road identity is required: the step's own ride (or any aligned segment here) is enough.
 				if riding_allowed:
 					var stepped: Dictionary = _ride_hit(dense[index], step_dir)
-					if stepped.is_empty() or stepped.road != hit.road: continue
+					if stepped.is_empty() or stepped.distance > 2.0: continue
 					ride = stepped
+				elif not _segment_aligned_near(dense[index], step_dir, 2.0): continue
 				corner = true
 				break
 		rides.append(ride)
@@ -824,6 +851,16 @@ static func _sharp_end_join(anchor: Dictionary, points: PackedVector2Array, at_s
 	var leaving := _leaving_direction(points, at_start)
 	if outward.is_zero_approx() or leaving.is_zero_approx() or outward.dot(leaving) >= 0.5: return anchor
 	return {"kind": "join", "position": anchor.position, "tangent": outward}
+
+
+## Whether any committed segment within `reach` of `point` runs along `direction` (|cos| >= 0.866).
+func _segment_aligned_near(point: Vector2, direction: Vector2, reach: float) -> bool:
+	for id in network.candidates(point - Vector2.ONE * reach, point + Vector2.ONE * reach):
+		var segment: Dictionary = network.segments[id]
+		if segment.road >= paths.size(): continue
+		if Geometry2D.get_closest_point_to_segment(point, segment.a, segment.b).distance_to(point) > reach: continue
+		if absf(direction.dot((segment.b - segment.a).normalized())) >= 0.866: return true
+	return false
 
 
 ## The committed road under `point` that a stroke with heading `heading` rides: the nearest segment within CORRIDOR whose
@@ -1029,17 +1066,7 @@ func _pin_junctions(points: PackedVector2Array) -> Dictionary:
 
 
 func _road_hit(point: Vector2) -> Dictionary:
-	var best := CORRIDOR + 16
-	var result: Dictionary = {}
-	for id in network.candidates(point - Vector2.ONE * best, point + Vector2.ONE * best):
-		var segment: Dictionary = network.segments[id]
-		if segment.road >= paths.size(): continue
-		var at := Geometry2D.get_closest_point_to_segment(point, segment.a, segment.b)
-		var distance := at.distance_to(point)
-		if distance < best:
-			best = distance
-			result = {"position": at, "distance": distance, "road": segment.road, "tangent": (segment.b - segment.a).normalized()}
-	return result
+	return snap_hit(point, CORRIDOR + 16)
 
 
 func _node_near(point: Vector2, radius: float, road := -1) -> Dictionary:
@@ -1124,7 +1151,7 @@ func _attach(hit_in: Dictionary, pressed_end: Dictionary, consumed: Array, joins
 		var near := _road_hit(at)
 		if not near.is_empty(): tangent = near.tangent
 	joins.append(at)
-	return {"kind": "join", "position": at, "tangent": tangent}
+	return {"kind": "join", "position": at, "tangent": tangent, "road": int(hit.get("road", -1))}
 
 
 ## Leaves a road at least at 45 degrees, otherwise in the drawn direction.
