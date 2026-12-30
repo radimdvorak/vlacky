@@ -42,8 +42,11 @@ on:
 permissions:
   contents: read
 
+# Groups are split by trigger so a Quick push can never supersede a queued
+# nightly or manual Full run on main; manual runs get a group per run id.
+# Only pull requests cancel their own superseded runs.
 concurrency:
-  group: tests-linux-${{ github.ref }}
+  group: tests-linux-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -68,43 +71,26 @@ jobs:
         with:
           persist-credentials: false
 
-      # Only the extracted binary is cached. The key binds the entry to the runner
-      # platform and the archive checksum, so a new version never reuses an old entry.
-      # No restore-keys: a near-match could hand the job different Godot binaries.
-      - name: Obnovit Godot z cache
-        id: godot-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/godot/bin
-          # Bump the layout suffix to invalidate every entry (also after a damaged cache).
-          key: godot-bin-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.GODOT_VERSION }}-${{ env.GODOT_SHA512 }}
-
+      # No cache: every run downloads the archive into a fresh directory under
+      # runner.temp and verifies its SHA-512 before extracting anything, so the
+      # binary's bytes are checked on every use.
       - name: Připravit Godot
         shell: bash
         timeout-minutes: 5
-        env:
-          GODOT_CACHE_HIT: ${{ steps.godot-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           directory="$RUNNER_TEMP/godot"
           bin="$directory/bin"
           name="Godot_v$GODOT_VERSION-stable_linux.x86_64"
           editor="$bin/$name"
-          # The cache is reused only on an exact key match with the binary in place
-          # and executable. Anything else (a miss or an incomplete entry) starts
-          # from an empty directory: download, SHA-512 against the pinned
-          # checksum, extract and check the binary again.
-          if [ "$GODOT_CACHE_HIT" != "true" ] || [ ! -x "$editor" ]; then
-            if [ "$GODOT_CACHE_HIT" = "true" ]; then echo "::warning::Cache Godotu je neúplná; stahuji znovu."; fi
-            rm -rf "$bin"
-            mkdir -p "$bin"
-            archive="$directory/$name.zip"
-            curl --fail --silent --show-error --location --retry 3 --output "$archive" "https://github.com/godotengine/godot/releases/download/$GODOT_VERSION-stable/$name.zip"
-            printf '%s  %s\n' "$GODOT_SHA512" "$archive" | sha512sum --check
-            unzip -q "$archive" -d "$bin"
-            rm -f "$archive"
-            chmod +x "$editor"
-          fi
+          rm -rf "$bin"
+          mkdir -p "$bin"
+          archive="$directory/$name.zip"
+          curl --fail --silent --show-error --location --retry 3 --output "$archive" "https://github.com/godotengine/godot/releases/download/$GODOT_VERSION-stable/$name.zip"
+          printf '%s  %s\n' "$GODOT_SHA512" "$archive" | sha512sum --check
+          unzip -q "$archive" -d "$bin"
+          rm -f "$archive"
+          chmod +x "$editor"
           test -x "$editor"
           printf 'GODOT_CONSOLE=%s\n' "$editor" >> "$GITHUB_ENV"
 
@@ -172,3 +158,26 @@ jobs:
             ${{ runner.temp }}/vlacky-ci-tests/vlacky-tests-*/*.err
           if-no-files-found: ignore
           retention-days: 7
+
+  # Standalone Python checks, deliberately outside tests.yml: that workflow is
+  # called by release.yml, and a failure here must not block a release.
+  # Offline unit tests (Stage B runner, doctor, Stage C); they configure their
+  # own throwaway git identity where needed, so no runner git identity is required.
+  python-tools:
+    name: Python nástroje (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Standard library only; the runner's preinstalled Python is enough.
+      - name: Testy doctoru
+        run: python3 tools/test_vlacky_doctor.py
+      - name: Testy runneru
+        run: python3 tools/test_vlacky_runner.py
+      - name: Testy Stage C
+        run: python3 tools/test_vlacky_stagec.py

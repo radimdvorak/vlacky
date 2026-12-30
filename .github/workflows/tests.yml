@@ -132,7 +132,7 @@ jobs:
   python-tools:
     name: Python nástroje (Ubuntu)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     env:
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
@@ -145,15 +145,6 @@ jobs:
         run: python3 -m unittest discover -s tools/audit -p 'test_*.py' -v
       - name: Testy sběrače metrik agentů
         run: python3 -m unittest discover -s tools/agent-metrics -p 'test_*.py' -v
-      # Offline unit tests of the Python tools (Stage B runner, doctor, Stage C).
-      # They configure their own throwaway git identity where needed, so the job
-      # needs no preconfigured Git identity on the runner.
-      - name: Testy doctoru
-        run: python3 tools/test_vlacky_doctor.py
-      - name: Testy runneru
-        run: python3 tools/test_vlacky_runner.py
-      - name: Testy Stage C
-        run: python3 tools/test_vlacky_stagec.py
 
   upload-worker:
     name: Upload worker (Ubuntu)
