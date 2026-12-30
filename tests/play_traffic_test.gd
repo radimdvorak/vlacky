@@ -5778,6 +5778,8 @@ func _car_editing() -> void:
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_mouse(false, _screen(Vector2(750, 300)))
 	_check(car.capture_motion() == before and _world._dragged_car == null, "Cancelled car drag restores exact lane, motion intent and position")
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
 	_stroke([car.position, Vector2(750, 443)])
 	_check(car.road == 0 and car.stopped and car.position.distance_to(Vector2(750, 443)) < 0.1, "Dragging car repositions it on free lane and parks it")
 	_world._undo_last_track()
