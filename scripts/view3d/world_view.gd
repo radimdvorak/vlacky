@@ -391,7 +391,9 @@ const _PHASE_PROGRESS := {
 	"rail_strips": 0.25,
 	"rail_ties": 0.27,
 	"rails": 0.30,
-	"roads_stations": 0.40,
+	"roads": 0.35,
+	"walkways": 0.39,
+	"stations": 0.40,
 	"scenery_index": 0.48,
 	"scenery_water": 0.52,
 	"scenery_terrain": 0.58,
@@ -782,13 +784,15 @@ func rebuild(state: State, cold := false) -> void:
 	_refresh_person_dress()
 	_built_signature = signature(geometry, crossings, options)
 	forest_index = ForestRoad.Index.new(geometry.road_forest)
+	# The worker pool then has the window panes ready long before their batch is made.
+	if incremental_build: _start_window_bake()
 	await _phase("read")
 	# A cold build (explicitly or by an external region-cache clear) must recompute
 	# the shared heights too. A world that never caches a region stays warm.
 	if cold or (_scenery_cache_warm and scenery._chunk_cache.is_empty()):
 		scenery._chunk_cache.clear()
 		infrastructure.clear_cache()
-	infrastructure.configure(self, geometry, crossings)
+	await infrastructure.configure(self, geometry, crossings)
 	await _phase("configure")
 	geometry_builds += 1
 	if is_instance_valid(lamp_lighting): lamp_lighting.free()
@@ -891,6 +895,7 @@ func rebuild(state: State, cold := false) -> void:
 		var shoulders := SurfaceTool.new()
 		shoulders.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for id in infrastructure.road_curves.size():
+			await yield_if_due()
 			var curve: Curve2D = infrastructure.road_curves[id]
 			var length := curve.get_baked_length()
 			var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
@@ -907,11 +912,14 @@ func rebuild(state: State, cold := false) -> void:
 		if options.road_style > 0:
 			var winter := geometry.season == "winter"
 			_surface(shoulders, _ground_color.lerp(Color("c9d0cf") if winter else Color("bfae82"), 0.5).darkened(0.03))
-		_forest_roads(geometry)
-	if not geometry.walkways.is_empty(): _walkway_surface(geometry)
+		await _forest_roads(geometry)
+	await _phase("roads")
+	if not geometry.walkways.is_empty(): await _walkway_surface(geometry)
 	if not geometry.walkway_road_crossings.is_empty() or not geometry.walkway_rail_crossings.is_empty() or not geometry.walkway_footbridges.is_empty():
 		_walkway_crossing_surfaces(geometry)
+	await _phase("walkways")
 	for station in geometry.stations:
+		await yield_if_due()
 		var building := Node3D.new()
 		static_root.add_child(building)
 		building.position = point(station.transform.origin)
@@ -933,14 +941,16 @@ func rebuild(state: State, cold := false) -> void:
 			var spruce_at := Vector3(-width * 0.5 - 0.7, 0, -1.9) if not station.small else Vector3(width * 0.5 + 0.6, 0, -1.6)
 			var spruce_height := 1.16 if not station.small else 0.9
 			add_christmas_decor(ChristmasModels.spruce(spruce_height, 21 + station.flag, geometry.evening), building.transform * Transform3D(Basis.IDENTITY, spruce_at))
-	await _phase("roads_stations")
+	await _phase("stations")
 	await scenery.build(self, geometry)
 	_scenery_cache_warm = not scenery._chunk_cache.is_empty()
 	await _phase("scenery")
 	await infrastructure.build()
 	await _phase("infrastructure")
-	_road_markings(geometry)
+	await _road_markings(geometry)
+	await yield_if_due()
 	if not geometry.road_sign_marks.is_empty(): SignModels.build(static_root, geometry.road_sign_marks, geometry.season == "winter", vertex_material(), _sign_meshes, infrastructure)
+	await yield_if_due()
 	if not geometry.traffic_light_marks.is_empty():
 		_traffic_light_rig = TrafficLightModels.build(static_root, geometry.traffic_light_marks, geometry.season == "winter", vertex_material(), _traffic_light_meshes, model_lod_enabled, infrastructure)
 		_sync_traffic_lights(true)
@@ -952,10 +962,14 @@ func rebuild(state: State, cold := false) -> void:
 	for junction in geometry.switches:
 		_build_switch_route(junction)
 	_flush_surfaces()
-	_merge_static()
+	await yield_if_due()
+	await _merge_static()
 	await _phase("merge")
+	if incremental_build: _poll_window_bake()
 	_build_window_batch()
+	await yield_if_due()
 	_build_glint_mesh()
+	await yield_if_due()
 	var lamps: Array = []
 	for feature in geometry.features:
 		if feature.kind == "lamp": lamps.append({"position": feature.transform.origin, "outward": -feature.transform.x.normalized(), "height": 0.0})
@@ -963,7 +977,7 @@ func rebuild(state: State, cold := false) -> void:
 		lamp_lighting = preload("res://scripts/view3d/lamp_lighting.gd").new()
 		add_child(lamp_lighting)
 		lamp_lighting.hybrid = true
-		lamp_lighting.configure(self, lamps, 4)
+		await lamp_lighting.configure(self, lamps, 4)
 		await _phase("lamps")
 	if model_lod_enabled:
 		for pose in source.read_vehicles():
@@ -984,16 +998,22 @@ func rebuild(state: State, cold := false) -> void:
 				model_lod.mesh(pose.kind, pose.color, lod, pose.look if pose.kind == "person" else 0)
 				await yield_if_due()
 		await _phase("character_templates")
+	await yield_if_due(LONG_STEP_USEC)
 	build_running = false
 	if ground_shadows_deferred:
 		ground_shadows_deferred = false
 		ground_shadows.build_later(self)
 	sync()
+	# A sync between the warm-ups would put away what they have just shown.
+	build_running = true
+	await yield_if_due()
 	if source.drive_tracks != null: drive_ribbon.warm_up(season)
 	if source.drive_piles != null: drive_piles.warm_up(season, vertex_material())
+	await yield_if_due()
 	lift_guide.warm_up()
 	wash_foam.warm_up(self, vehicle_mud.material(1, false, season == "winter", 0.4, false, source.day_phase if source != null else "day"))
 	_warm_wish_cloud()
+	build_running = false
 	await _phase("sync")
 	# Waiting for frames is not build time; a build in slices reports its own work.
 	var worked := 0.0
@@ -1018,7 +1038,8 @@ func _phase(name: String) -> void:
 ## Set while the first build runs under the "preparing" notice: the build then
 ## hands the thread back to the next frame whenever its slice has used up
 ## slice_usec, instead of blocking the picture for the whole build. A caller that
-## does not await still gets a complete, synchronous build.
+## does not await still gets a complete, synchronous build. Every helper that awaits
+## yield_if_due() keeps that promise, also when a test calls it on its own.
 var incremental_build := false
 ## True from the start of a rebuild until its static world is complete.
 var build_running := false
@@ -1026,12 +1047,16 @@ var build_running := false
 var longest_slice_ms := 0.0
 var _slice_started := 0
 var slice_usec := 14000
+## A slice this far gone does not take on a long indivisible step any more.
+const LONG_STEP_USEC := 3000
 
 
-func yield_if_due() -> void:
+## `spent` is how much of the slice must be used up; a smaller one than the whole slice
+## gives a longer step that cannot be divided (nearly) a frame of its own.
+func yield_if_due(spent := slice_usec) -> void:
 	if not incremental_build: return
 	var now := Time.get_ticks_usec()
-	if now - _slice_started < slice_usec: return
+	if now - _slice_started < spent: return
 	longest_slice_ms = maxf(longest_slice_ms, (now - _slice_started) / 1000.0)
 	await get_tree().process_frame
 	_slice_started = Time.get_ticks_usec()
@@ -1044,11 +1069,12 @@ func yield_if_due() -> void:
 ## z-fight; lamps, shadows, wheels, the terminal, the depot and the ties keep
 ## their original heights.
 func _walkway_surface(geometry: State.Geometry) -> void:
-	var polygons := _walkway_polygons(geometry)
+	var polygons: Array = await _walkway_polygons(geometry)
 	if polygons.is_empty(): return
 	var footpaths := SurfaceTool.new()
 	footpaths.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for polygon in polygons:
+		await yield_if_due()
 		var indices := Geometry2D.triangulate_polygon(polygon)
 		for index in indices:
 			footpaths.set_normal(Vector3.UP)
@@ -1250,12 +1276,15 @@ func _walkway_polygons(geometry: State.Geometry) -> Array:
 		for part in Geometry2D.offset_polyline(path, Walkways.WIDTH * 0.5, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND):
 			if part is PackedVector2Array and part.size() >= 3: ribbons.append(part)
 	if ribbons.is_empty(): return []
-	var polygons := _union_polygons(_filled_polygons(ribbons))
-	var covers := _walkway_covers(geometry)
+	await yield_if_due()
+	var polygons: Array = await _union_polygons(_filled_polygons(ribbons))
+	await yield_if_due()
+	var covers: Array = await _walkway_covers(geometry)
 	var cut: Array = []
 	for polygon in polygons:
 		var pieces: Array = [polygon]
 		for cover in covers:
+			await yield_if_due()
 			var next: Array = []
 			for piece in pieces:
 				if not _bounds_overlap(piece, cover):
@@ -1274,6 +1303,7 @@ func _walkway_covers(geometry: State.Geometry) -> Array:
 	var covers: Array = []
 	var cover_width := WALKWAY_ROAD_COVER if options.road_style > 0 else 28.0
 	for id in infrastructure.road_curves.size():
+		await yield_if_due()
 		var curve: Curve2D = infrastructure.road_curves[id]
 		var length := curve.get_baked_length()
 		if length < 0.01: continue
@@ -1292,6 +1322,7 @@ func _walkway_covers(geometry: State.Geometry) -> Array:
 			if run.is_empty() or run[-1].distance_to(end) > 0.01: run.append(end)
 		_add_walkway_cover(covers, run, cover_width, false)
 	for track in geometry.tracks:
+		await yield_if_due()
 		var curve: Curve2D = track.curve
 		var length := curve.get_baked_length()
 		if length < 0.01: continue
@@ -1363,7 +1394,9 @@ func _union_polygons(polygons: Array) -> Array:
 			joined = false
 			for i in range(pending.size() - 1, -1, -1):
 				var other: PackedVector2Array = pending[i]
-				if not _bounds_overlap(base, other) or not _polygons_overlap(base, other): continue
+				if not _bounds_overlap(base, other): continue
+				await yield_if_due()
+				if not _polygons_overlap(base, other): continue
 				var pieces := _filled_polygons(Geometry2D.merge_polygons(base, other))
 				pending.remove_at(i)
 				if pieces.is_empty(): continue
@@ -1523,8 +1556,8 @@ static func _bounds_overlap(a: PackedVector2Array, b: PackedVector2Array) -> boo
 ## height function the vehicles ride on; three columns let it ripple across too.
 func _forest_roads(geometry: State.Geometry) -> void:
 	if geometry.road_forest.is_empty(): return
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
 	var half := 29.0
 	# The dirt rides the road: its height there (ramps up to a bridge) is the base.
 	var bounds_of: Array[Rect2] = []
@@ -1532,6 +1565,15 @@ func _forest_roads(geometry: State.Geometry) -> void:
 		var box := Rect2(curve.get_point_position(0), Vector2.ZERO)
 		for point in curve.get_baked_points(): box = box.expand(point)
 		bounds_of.append(box.grow(64.0))
+	# Roads flat along their whole length have no step to follow anywhere.
+	var flat_roads: Array[bool] = []
+	for id in infrastructure.road_curves.size():
+		var raised := false
+		for height in infrastructure.road_polyline(id).heights:
+			if height > 0.0001:
+				raised = true
+				break
+		flat_roads.append(not raised)
 	for stroke in geometry.road_forest:
 		var points: PackedVector2Array = stroke
 		if points.size() < 2: continue
@@ -1546,6 +1588,7 @@ func _forest_roads(geometry: State.Geometry) -> void:
 			var side := direction.orthogonal()
 			var at := carried
 			while at < length:
+				if rows.size() % 16 == 0: await yield_if_due()
 				var center := a + direction * at
 				rows.append([center, side, _road_under(center, side * half, bounds_of)])
 				at += 8.0
@@ -1554,11 +1597,15 @@ func _forest_roads(geometry: State.Geometry) -> void:
 		var tail: Vector2 = (last - points[-2]).normalized().orthogonal()
 		rows.append([last, tail, _road_under(last, tail * half, bounds_of)])
 		for i in range(1, rows.size()):
+			if i % 16 == 0: await yield_if_due()
 			# The whole step rides one road; on flat ones there is nothing to follow.
 			var road: int = rows[i][2] if rows[i][2] >= 0 else rows[i - 1][2]
 			var steps: Array[int] = []
-			if road >= 0: steps = _raised_steps(road, (rows[i - 1][0] + rows[i][0]) * 0.5)
+			if road >= 0 and not flat_roads[road]: steps = _raised_steps(road, (rows[i - 1][0] + rows[i][0]) * 0.5)
 			var facets: Array = [] if steps.is_empty() else _facets(road, steps)
+			if steps.is_empty():
+				_flat_dirt(vertices, normals, rows[i - 1], rows[i], half)
+				continue
 			for column in 2:
 				var offsets := [-half, 0.0, half]
 				var corners: Array[Vector2] = []
@@ -1566,27 +1613,50 @@ func _forest_roads(geometry: State.Geometry) -> void:
 					for offset in [offsets[column], offsets[column + 1]]: corners.append(row[0] + row[1] * offset)
 				for triangle in [[0, 1, 2], [1, 3, 2]]:
 					var flat := PackedVector2Array([corners[triangle[0]], corners[triangle[1]], corners[triangle[2]]])
-					var pieces: Array = [[flat, [], -1]] if steps.is_empty() else _on_decks(flat, road, steps, facets)
-					for entry in pieces:
-						var vertices := PackedVector3Array()
+					for entry in _on_decks(flat, road, steps, facets):
+						var corner := PackedVector3Array()
 						for p: Vector2 in entry[0]:
 							var lift := 0.0
 							if not entry[1].is_empty(): lift = _plane_height(entry[1], p)
 							elif entry[2] >= 0: lift = _deck_height(road, entry[2], p)
 							# Bumps fade out where the road is raised on a bridge.
-							vertices.append(point(p, FOREST_ROAD_HEIGHT + lift + forest_index.bump(p) * (1.0 - smoothstep(0.0, 0.05, lift))))
-						for k in range(1, vertices.size() - 1):
-							var face := [vertices[0], vertices[k], vertices[k + 1]]
-							# Godot's front faces run clockwise seen from above, where this cross product points down.
-							var normal: Vector3 = (face[1] - face[0]).cross(face[2] - face[0])
-							if normal.length_squared() < 1e-14: continue
-							normal = normal.normalized()
-							if normal.y > 0.0: face = [face[0], face[2], face[1]]
-							else: normal = -normal
-							for vertex in face:
-								surface.set_normal(normal)
-								surface.add_vertex(vertex)
-	_surface(surface, Color("e3dfd3") if geometry.season == "winter" else Color("9b8461"))
+							corner.append(point(p, FOREST_ROAD_HEIGHT + lift + forest_index.bump(p) * (1.0 - smoothstep(0.0, 0.05, lift))))
+						for k in range(1, corner.size() - 1): _dirt_face(vertices, normals, corner[0], corner[k], corner[k + 1])
+	_surface_arrays(vertices, normals, Color("e3dfd3") if geometry.season == "winter" else Color("9b8461"))
+
+
+## One step of dirt on flat ground: the six corners it shares with its four triangles
+## are lifted only once. A row is [middle, side, road] and gains its lifted corners here.
+func _flat_dirt(vertices: PackedVector3Array, normals: PackedVector3Array, before: Array, after: Array, half: float) -> void:
+	var corners := PackedVector3Array()
+	for row in [before, after]:
+		# The next step starts where this one ends, so a row keeps its lifted corners.
+		if row.size() == 3:
+			var lifted := PackedVector3Array()
+			for offset in [-half, 0.0, half]:
+				var p: Vector2 = row[0] + row[1] * offset
+				lifted.append(point(p, FOREST_ROAD_HEIGHT + forest_index.bump(p)))
+			row.append(lifted)
+		corners.append_array(row[3])
+	for column in 2:
+		_dirt_face(vertices, normals, corners[column], corners[column + 1], corners[column + 3])
+		_dirt_face(vertices, normals, corners[column + 1], corners[column + 4], corners[column + 3])
+
+
+static func _dirt_face(vertices: PackedVector3Array, normals: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3) -> void:
+	# Godot's front faces run clockwise seen from above, where this cross product points down.
+	var normal := (b - a).cross(c - a)
+	if normal.length_squared() < 1e-14: return
+	normal = normal.normalized()
+	vertices.append(a)
+	if normal.y > 0.0:
+		vertices.append(c)
+		vertices.append(b)
+	else:
+		vertices.append(b)
+		vertices.append(c)
+		normal = -normal
+	for i in 3: normals.append(normal)
 
 
 ## Map position (x, y) and height (z) at a road offset, on the asphalt's chord there.
@@ -1905,13 +1975,18 @@ func _surface(surface: SurfaceTool, color: Color) -> void:
 		mesh.material_override = material(color)
 		static_root.add_child(mesh)
 		return
-	_surface_vertices.append_array(vertices)
-	if arrays[Mesh.ARRAY_NORMAL] != null: _surface_normals.append_array(arrays[Mesh.ARRAY_NORMAL])
+	var normals := PackedVector3Array()
+	if arrays[Mesh.ARRAY_NORMAL] != null: normals = arrays[Mesh.ARRAY_NORMAL]
 	else:
-		var up := PackedVector3Array()
-		up.resize(vertices.size())
-		up.fill(Vector3.UP)
-		_surface_normals.append_array(up)
+		normals.resize(vertices.size())
+		normals.fill(Vector3.UP)
+	_surface_arrays(vertices, normals, color)
+
+
+## The same for triangles that were packed without a SurfaceTool.
+func _surface_arrays(vertices: PackedVector3Array, normals: PackedVector3Array, color: Color) -> void:
+	_surface_vertices.append_array(vertices)
+	_surface_normals.append_array(normals)
 	var colors := PackedColorArray()
 	colors.resize(vertices.size())
 	colors.fill(color)
@@ -4260,6 +4335,7 @@ func _road_markings(geometry: State.Geometry) -> void:
 		var offsets: PackedFloat32Array = line.offsets
 		var at := 10.0
 		while at + 16 < curve.get_baked_length():
+			await yield_if_due()
 			var center := curve.sample_baked(at + 8)
 			var junction := false
 			for other in infrastructure.road_curves.size():
@@ -4904,6 +4980,7 @@ func _merge_static() -> void:
 	var stack: Array = [[static_root, Transform3D.IDENTITY]]
 	while not stack.is_empty():
 		var entry: Array = stack.pop_back()
+		await yield_if_due()
 		for child in entry[0].get_children():
 			if child.has_meta("animated") or child.has_meta("merged") or child.has_meta("unmerged"): continue
 			var transform: Transform3D = entry[1] * child.transform if child is Node3D else entry[1]
@@ -4921,6 +4998,7 @@ func _merge_static() -> void:
 					child.queue_free()
 			elif child is Node3D and not child is GeometryInstance3D:
 				stack.append([child, transform])
+	await yield_if_due()
 	for cell in regions:
 		var node: MeshInstance3D = regions[cell].instance(vertex_material())
 		node.cast_shadow = cell.z
@@ -4968,15 +5046,18 @@ class _Merge:
 			var arrays: Array = mesh.surface_get_arrays(i)
 			var source: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var base := vertices.size()
-			for v in source: vertices.append(transform * v)
+			vertices.append_array(transform * source)
 			if arrays[Mesh.ARRAY_NORMAL] != null:
-				for n in arrays[Mesh.ARRAY_NORMAL]: normals.append((normal_basis * n).normalized())
+				for n in Transform3D(normal_basis, Vector3.ZERO) * (arrays[Mesh.ARRAY_NORMAL] as PackedVector3Array): normals.append(n.normalized())
 			else:
 				for v in source: normals.append(Vector3.UP)
 			var first_color := colors.size()
 			if (mat == view.vertex_material() or (atlas != null and mat == atlas)) and arrays[Mesh.ARRAY_COLOR] != null: colors.append_array(arrays[Mesh.ARRAY_COLOR])
 			else:
-				for v in source: colors.append(mat.albedo_color)
+				var plain := PackedColorArray()
+				plain.resize(source.size())
+				plain.fill(mat.albedo_color)
+				colors.append_array(plain)
 			if node.has_meta("bake_ao"): _bake_ao(first_color, source, mesh.get_aabb(), node.get_meta("bake_ao"))
 			if atlas != null: uvs.append_array(arrays[Mesh.ARRAY_TEX_UV])
 			if arrays[Mesh.ARRAY_INDEX] != null:

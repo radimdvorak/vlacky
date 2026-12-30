@@ -108,6 +108,7 @@ func bake(view, entries: Array) -> void:
 		values.resize(size.x * size.y)
 		var touched := PackedInt32Array()
 		for entry in entries:
+			await _rest()
 			var p: Vector3 = entry.head
 			var center := (Vector2(p.x, p.z) - bounds.position) / pitch
 			var radius := ceili(1.9 / pitch)
@@ -137,7 +138,7 @@ func bake(view, entries: Array) -> void:
 		field = ImageTexture.create_from_image(Image.create_from_data(size.x, image_height, false, Image.FORMAT_RGB8, bytes))
 		_field_cache = {"heads": heads, "plate": plate, "scale": view.SCALE, "field": field,
 			"bounds": bounds, "pitch": pitch, "size": size, "image_height": image_height}
-	_visit(view.static_root)
+	await _visit(view.static_root)
 	view.camera.cull_mask |= STATIC_LAYER
 	build_ms = (Time.get_ticks_usec() - start) / 1000.0
 	set_lit(view.source.evening, str(view.source.get("day_phase")) == "night")
@@ -278,6 +279,7 @@ func _mesh_material_for(source_material: StandardMaterial3D) -> StandardMaterial
 
 func _visit(node: Node) -> void:
 	if node.has_meta("animated"): return
+	await _rest()
 	if node is VisualInstance3D:
 		layer_originals.append({"node": node, "layers": node.layers})
 		node.layers = STATIC_LAYER
@@ -313,9 +315,12 @@ func _visit(node: Node) -> void:
 			var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 			var uv := PackedVector2Array()
 			uv.resize(points.size())
+			points = transform * points
+			normals = Transform3D(normal_basis, Vector3.ZERO) * normals
 			for i in points.size():
-				var p: Vector3 = transform * points[i]
-				var n: Vector3 = (normal_basis * normals[i]).normalized()
+				if i & 1023 == 1023: await _rest()
+				var p := points[i]
+				var n := normals[i].normalized()
 				if n.y > 0.95 and p.y < 0.3:
 					var pixel := (Vector2(p.x, p.z) - bounds.position) / pitch
 					uv[i] = pixel / field_size
@@ -333,7 +338,12 @@ func _visit(node: Node) -> void:
 			node.mesh = mesh
 			node.material_override = null
 			node.layers = STATIC_LAYER
-	for child in node.get_children(): _visit(child)
+	for child in node.get_children(): await _visit(child)
+
+
+## Hands the thread back during a build in slices; the views of tests may not know it.
+func _rest() -> void:
+	if _view != null and _view.has_method("yield_if_due"): await _view.yield_if_due()
 
 ## II-D3D: the baked lamp field burns a step brighter at night; evening
 ## and day keep the legacy 1.0 (the night key is the phase, so a future

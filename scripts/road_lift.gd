@@ -51,55 +51,81 @@ static func index(paths: Array) -> Dictionary:
 
 ## Where two different roads cross or touch: {"pairs": {key: [points]}, "checks"}.
 static func contacts(segments: Array, buckets: Dictionary) -> Dictionary:
+	var scan := ContactScan.new(segments, buckets)
+	scan.run()
+	return {"pairs": scan.pairs, "checks": scan.checks}
+
+
+## The search behind contacts(), which a build in slices can spread over several frames;
+## the result does not depend on how it was sliced.
+class ContactScan:
+	var pairs: Dictionary = {}
 	var checks := 0
-	var by_pair: Dictionary = {}
-	var seen_pairs := {}
-	var count := 0
-	var exhausted := false
-	for id in segments.size():
-		if exhausted: break
-		var first: Dictionary = segments[id]
+	var _segments: Array
+	var _buckets: Dictionary
+	# Plain typed columns: almost every pair of a bucket is one road or far apart, and
+	# must be turned down without touching the records.
+	var _roads := PackedInt32Array()
+	var _boxes: Array[Rect2] = []
+	var _seen_pairs := {}
+	var _count := 0
+	var _next := 0
+
+	func _init(segments: Array, buckets: Dictionary) -> void:
+		_segments = segments
+		_buckets = buckets
+		for segment in segments:
+			_roads.append(int(segment.road))
+			# Wider than CONTACT_GAP on both sides, so a skipped pair cannot be in contact.
+			_boxes.append(Rect2(segment.a, Vector2.ZERO).expand(segment.b).grow(1.0))
+
+	## Searches until the budget in microseconds is used (negative: to the end).
+	## Returns true when the search is complete.
+	func run(budget_usec := -1) -> bool:
+		var deadline := Time.get_ticks_usec() + budget_usec
+		while _next < _segments.size():
+			if not _search(_next):
+				_next = _segments.size()
+				break
+			_next += 1
+			if budget_usec >= 0 and Time.get_ticks_usec() >= deadline: break
+		return _next >= _segments.size()
+
+	## Contacts of one segment; false once a limit is spent.
+	func _search(id: int) -> bool:
+		var first: Dictionary = _segments[id]
+		var road := _roads[id]
+		var box := _boxes[id]
 		for cell in Network.cells(first.a, first.b):
-			if exhausted: break
-			for other_id in buckets.get(cell, []):
+			for other_id: int in _buckets.get(cell, []):
 				checks += 1
-				if checks > MAX_CONTACT_CHECKS:
-					exhausted = true
-					break
-				if other_id == id: continue
-				var second: Dictionary = segments[other_id]
-				if int(first.road) == int(second.road): continue
-				var low := mini(id, other_id)
-				var high := maxi(id, other_id)
-				var pair_key := low * 100000 + high
-				if seen_pairs.has(pair_key): continue
-				seen_pairs[pair_key] = true
-				var hit = Geometry2D.segment_intersects_segment(first.a, first.b, second.a, second.b)
-				if hit == null:
-					for end in [first.a, first.b]:
-						if Geometry2D.get_closest_point_to_segment(end, second.a, second.b).distance_to(end) < CONTACT_GAP:
-							hit = end
-							break
-				if hit == null:
-					# The pair is deduplicated, so test the second segment's ends
-					# as well; otherwise a 0.05 gap at a T junction is lost.
-					for end in [second.a, second.b]:
-						if Geometry2D.get_closest_point_to_segment(end, first.a, first.b).distance_to(end) < CONTACT_GAP:
-							hit = end
-							break
+				if checks > MAX_CONTACT_CHECKS: return false
+				if _roads[other_id] == road or not box.intersects(_boxes[other_id]): continue
+				var pair_key := mini(id, other_id) * 100000 + maxi(id, other_id)
+				if _seen_pairs.has(pair_key): continue
+				_seen_pairs[pair_key] = true
+				var second: Dictionary = _segments[other_id]
+				var hit = _touch(first, second)
 				if hit == null: continue
-				if count >= MAX_CONTACTS:
-					exhausted = true
-					break
-				var road_low := mini(int(first.road), int(second.road))
-				var road_high := maxi(int(first.road), int(second.road))
-				var key := road_low * 100000 + road_high
-				if not by_pair.has(key): by_pair[key] = []
-				var pair_contacts: Array = by_pair[key]
+				if _count >= MAX_CONTACTS: return false
+				var key := mini(road, _roads[other_id]) * 100000 + maxi(road, _roads[other_id])
+				if not pairs.has(key): pairs[key] = []
+				var pair_contacts: Array = pairs[key]
 				if not pair_contacts.any(func(p): return p.distance_to(hit) < 1):
 					pair_contacts.append(hit)
-					count += 1
-	return {"pairs": by_pair, "checks": checks}
+					_count += 1
+		return true
+
+	## Where two segments meet, or null. A pair is tested only once, so the ends of both
+	## count; otherwise a 0.05 gap at a T junction is lost.
+	static func _touch(first: Dictionary, second: Dictionary) -> Variant:
+		var hit = Geometry2D.segment_intersects_segment(first.a, first.b, second.a, second.b)
+		if hit != null: return hit
+		for end in [first.a, first.b]:
+			if Geometry2D.get_closest_point_to_segment(end, second.a, second.b).distance_to(end) < CONTACT_GAP: return end
+		for end in [second.a, second.b]:
+			if Geometry2D.get_closest_point_to_segment(end, first.a, first.b).distance_to(end) < CONTACT_GAP: return end
+		return null
 
 
 ## The contacts as [road, offset, road, offset] links.

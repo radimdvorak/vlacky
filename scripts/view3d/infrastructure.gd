@@ -29,6 +29,8 @@ const RAIL_INDEX_STEP := 24.0
 ## spacing gives other chords, which cross at the foot and crest of a steep ramp.
 const SURFACE_STEP := 10.0
 const ROAD_INDEX_STEP := RoadLift.INDEX_STEP
+## Longest stretch of the search for road contacts in one go during a build in slices, in us.
+const CONTACT_SLICE := 2000
 ## Path indexes stay bounded on huge saved worlds. When an index is truncated,
 ## no pier is placed and an uncertain bridge keeps the conservative height.
 const MAX_INDEX_SEGMENTS := 20000
@@ -176,9 +178,13 @@ func configure(renderer, data, active_crossings: Array) -> void:
 		var curve := Curve2D.new()
 		for p in path: curve.add_point(p)
 		road_curves.append(curve)
+	# Tracks and curves are complete from here on, so a height asked for between two
+	# slices is at worst flat, never an error.
 	_index_rails()
 	_index_mid_joins()
+	await _rest()
 	_index_roads()
+	await _rest()
 	_index_walkways()
 	_surfaces = BridgeProfile.surfaces()
 	_pond_footings.clear()
@@ -219,13 +225,21 @@ func configure(renderer, data, active_crossings: Array) -> void:
 		if not road_levels.get(id, []).is_empty(): _road_exact[id] = true
 	# Road supports and junctions settle first, then the rail decks can clear an
 	# already raised road. Rail-over-rail bases get three bounded iterations.
-	_connect_roads()
+	await _rest()
+	await _connect_roads()
+	await _rest()
 	for iteration in 3:
 		_build_rail_spans()
 		supports.clear()
 		_connect_ends()
 	_build_road_calc()
 	_configure_signature = sig
+
+## Hands the thread back during a build in slices; without a view, or outside such a
+## build, configure() stays synchronous.
+func _rest() -> void:
+	if view is Node and view.has_method("yield_if_due"): await view.yield_if_due()
+
 
 func _build_rail_spans() -> void:
 	var next: Dictionary = {}
@@ -935,6 +949,7 @@ func build() -> void:
 	for crossing in crossings: _gate(crossing)
 	await view._phase("infra_gates")
 	for color in _boxes:
+		await view.yield_if_due()
 		var mesh := BoxMesh.new()
 		mesh.size = Vector3.ONE
 		mesh.material = view.material(Color(color))
@@ -1810,9 +1825,12 @@ func road_guard_clear(id: int, offset: float) -> bool:
 
 
 func _connect_roads() -> void:
-	var found := RoadLift.contacts(_road_segments, _road_buckets)
-	road_contact_checks = found.checks
-	var links := RoadLift.links(found.pairs, road_curves)
+	var scan := RoadLift.ContactScan.new(_road_segments, _road_buckets)
+	if view is Node and view.get("incremental_build") == true:
+		while not scan.run(CONTACT_SLICE): await _rest()
+	else: scan.run()
+	road_contact_checks = scan.checks
+	var links := RoadLift.links(scan.pairs, road_curves)
 	for link in links:
 		var angle := absf(road_curves[link[0]].sample_baked_with_rotation(link[1]).x.normalized().cross(road_curves[link[2]].sample_baked_with_rotation(link[3]).x.normalized()))
 		if angle < 0.15: continue

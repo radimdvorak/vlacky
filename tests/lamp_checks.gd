@@ -527,7 +527,7 @@ static func scenery_ground_checks(tree, check: Callable) -> void:
 	var far: MultiMeshInstance3D = scenery._flush_batch("flatdisc", {
 		"poses": [Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, 0.002, 1.0)), Vector3(0.5, -0.006, 0.5))],
 		"colors": PackedColorArray([Color("80ae65")]), "thin": PackedByteArray([0]), "chunk": Vector2i.ZERO})
-	light.bake(matte, [{"head": Vector3(18.57, 1.4, 0.5)}])
+	await light.bake(matte, [{"head": Vector3(18.57, 1.4, 0.5)}])
 	var wash_box: AABB = wash.get_meta("ground_aabb", AABB())
 	var far_box: AABB = far.get_meta("ground_aabb", AABB())
 	var tile_material: StandardMaterial3D = tile.material_override as StandardMaterial3D
@@ -593,7 +593,7 @@ static func scenery_ground_checks(tree, check: Callable) -> void:
 	var tile2: MultiMeshInstance3D = scenery2._flush_batch("groundtile", {
 		"poses": [Transform3D(Basis.IDENTITY, Vector3(0.5, -0.014, 0.5))],
 		"colors": PackedColorArray([Color("6f8a55")]), "thin": PackedByteArray([0]), "chunk": Vector2i.ZERO})
-	light2.bake(glossy, [{"head": Vector3(0.0, 1.4, 0.0)}])
+	await light2.bake(glossy, [{"head": Vector3(0.0, 1.4, 0.0)}])
 	var wash2_material: StandardMaterial3D = wash2.material_override as StandardMaterial3D
 	var wash2_source: StandardMaterial3D = wash2.multimesh.mesh.surface_get_material(0) as StandardMaterial3D
 	var tile2_material: StandardMaterial3D = tile2.material_override as StandardMaterial3D
@@ -735,7 +735,7 @@ static func static_light_checks(tree, check: Callable) -> void:
 	sample_reference_checks(check)
 	halo_checks(check)
 	ground_bounds_checks(tree, check)
-	scenery_ground_checks(tree, check)
+	await scenery_ground_checks(tree, check)
 	await terrain_ground_checks(tree, check)
 	alpha_scissor_checks(tree, check)
 	var view := LampView.new()

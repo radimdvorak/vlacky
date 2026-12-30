@@ -10,6 +10,8 @@ extends RefCounted
 const Railside := preload("res://scripts/railside.gd")
 const Blockers := preload("res://scripts/railside_blockers.gd")
 
+const NOTHING := []
+
 ## The decorations so far; complete once `run` has returned true.
 var items: Array = []
 var _lines: Array = []
@@ -43,7 +45,7 @@ static func for_geometry(geometry, season: String):
 	var lines: Array = []
 	for track in geometry.tracks:
 		var points := PackedVector2Array()
-		for point in track.curve.get_baked_points(): points.append(track.transform * point)
+		points.append_array(track.transform * track.curve.get_baked_points())
 		if points.size() >= 2: lines.append({"points": points, "id": track.id, "closed": track.closed, "skips": blockers.skips(track.id)})
 	# A fixed order, whatever order the tracks were made in.
 	lines.sort_custom(func(a, b): return a.points[0].x < b.points[0].x or (a.points[0].x == b.points[0].x and a.points[0].y < b.points[0].y))
@@ -188,7 +190,7 @@ func _fits(spot: Vector2, kind: int, gap: float) -> bool:
 	var cell := Vector2i((spot / 8.0).floor())
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
-			for other in _taken.get(cell + Vector2i(dx, dy), []):
+			for other in _taken.get(cell + Vector2i(dx, dy), NOTHING):
 				if other[0] == kind and other[1].distance_squared_to(spot) < gap * gap: return false
 	return true
 

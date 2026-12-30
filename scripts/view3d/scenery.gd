@@ -17,9 +17,12 @@ const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const FieldCrops := preload("res://scripts/view3d/field_crops.gd")
 ## Procedural scenery from detached WorldState data; no simulation access.
 const TreeLayout := preload("res://scripts/tree_layout.gd")
+const WorldScale := preload("res://scripts/world_scale.gd")
 const CELL := TreeLayout.CELL
 ## Meadow decoration cell of the 2D map, in world units.
 const MEADOW_CELL := 256.0
+## Longest stretch of placing the railside in one go during a build in slices, in us.
+const RAILSIDE_SLICE := 2000
 ## Share of meadow cells that carry a large painted wash of colour.
 const WASH_CHANCE := 0.45
 var _fallback_options: RenderOptions = RenderOptions.gameplay()
@@ -30,6 +33,10 @@ var _opts: RenderOptions = _fallback_options
 var _thin_now := false
 var _inner_now := false
 var _rep_now := false
+## Read once per entry point, like `_opts`: every one of them is asked for each instance.
+var _snowy := false
+var _wide_details := false
+var _no_contacts := false
 ## Kept for diagnostic compatibility: crop strips always batch as "crop" now
 ## (with a distance cutoff); the flag no longer changes the kind.
 var probe_crop_batches := false
@@ -110,12 +117,15 @@ func extend_bounds(area: Rect2, data) -> Rect2:
 func _refresh_options() -> void:
 	var opts = view.get("options") if view != null else null
 	_opts = opts if opts != null else _fallback_options
+	_wide_details = view != null and bool(view.get("distance_details"))
+	_no_contacts = view != null and bool(view.get("painted_shadows"))
 
 
 func build(renderer, data) -> void:
 	view = renderer
 	_refresh_options()
 	geometry = data
+	_snowy = data.season == "winter"
 	tree_count = 0
 	cache_hits = 0
 	cache_misses = 0
@@ -196,14 +206,15 @@ func clear_at(at: Vector2) -> bool:
 
 func _terrain() -> void:
 	var winter: bool = geometry.season == "winter"
+	_snowy = winter
 	var forest: Color = view.Palette.forest(geometry.season)
 	var field: Color = view.Palette.field(geometry.season)
 	var shade := forest.darkened(0.2)
 	var crop_color := Color("f0f2e8") if winter else Color("e0ca82")
 	# Every tree, crop and tile is one append to its chunk's pose list; colour
 	# is per instance, so each kind of mesh is one draw call per chunk.
-	var tile := Basis.IDENTITY.scaled(Vector3(CELL * view.SCALE, 0.008, CELL * view.SCALE))
-	var crop := Basis.IDENTITY.scaled(Vector3(0.026, 0.02 if winter else 0.08, 0.21))
+	var tile := Basis.from_scale(Vector3(CELL * view.SCALE, 0.008, CELL * view.SCALE))
+	var crop := Basis.from_scale(Vector3(0.026, 0.02 if winter else 0.08, 0.21))
 	# Cells grouped by their 16-cell chunk (few draw calls, still culled outside the
 	# cab view); each chunk is generated once and then reused while its key holds.
 	var groups: Dictionary = {}
@@ -243,9 +254,9 @@ func _terrain() -> void:
 				_ground_skirt(chunk, cell, tile, at, tile_color)
 			var open := _tree_layout.is_open(Rect2(center - Vector2.ONE * CELL * 0.5, Vector2.ONE * CELL))
 			if kind == "forest":
-				var trees_far := _hlod_trees()
-				var inner: bool = opts.far_thin > 0.0 and _forest_inside(cell)
-				var inside_far: bool = trees_far and (inner or _forest_inside(cell, opts.hlod_neighbors))
+				var around := _forest_around(cell)
+				var inner: bool = opts.far_thin > 0.0 and around >= opts.inner_neighbors
+				var inside_far: bool = _hlod_trees() and (inner or around >= opts.hlod_neighbors)
 				for plant in _tree_layout.forest_cell(cell, center, open, look):
 					var tree_roll := float(posmod(hash(Vector3i(cell.x, cell.y, plant.index + 4099)), 1000)) / 1000.0
 					_thin_now = inner and tree_roll < opts.far_thin
@@ -316,7 +327,7 @@ func _crop_part(chunk: Vector2i, cell: Vector2i, row: int, part: int, at: Vector
 		scale.y *= 1.0 + (c - 0.5) * 0.5
 		scale.z *= 0.85 + b * 0.3
 		shift = Vector2((a - 0.5) * 3.0, (b - 0.5) * 4.0)
-	_add("crop", chunk, Transform3D(Basis.IDENTITY.scaled(scale), view.point(at + shift, 0.025)), color)
+	_add("crop", chunk, Transform3D(Basis.from_scale(scale), view.point(at + shift, 0.025)), color)
 
 
 ## Unit top quad for a ground tile: two triangles instead of the box's twelve. The tile is a
@@ -413,7 +424,7 @@ func _fence(chunk: Vector2i, a: Vector2, b: Vector2, look: RandomNumberGenerator
 	for height in [0.06, 0.12]:
 		_add("slab", chunk, Transform3D(turn.scaled_local(Vector3(length, 0.02, 0.016)), view.point((a + b) * 0.5, height)), wood)
 	for point in [a, (a + b) * 0.5, b]:
-		_add("slab", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(0.035, 0.16, 0.035)), view.point(point, 0.08)), wood.darkened(0.12))
+		_add("slab", chunk, Transform3D(Basis.from_scale(Vector3(0.035, 0.16, 0.035)), view.point(point, 0.08)), wood.darkened(0.12))
 
 func _hedge(chunk: Vector2i, a: Vector2, b: Vector2, look: RandomNumberGenerator) -> void:
 	var count: int = maxi(1, roundi((b - a).length() * view.SCALE / 0.3))
@@ -421,7 +432,7 @@ func _hedge(chunk: Vector2i, a: Vector2, b: Vector2, look: RandomNumberGenerator
 		var at := a.lerp(b, (i + 0.5) / count)
 		var width := look.randf_range(0.3, 0.4)
 		var height := look.randf_range(0.2, 0.3)
-		_add("shrub", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width, height, width)), view.point(at, height * 0.4)), _foliage(look, true).darkened(0.1))
+		_add("shrub", chunk, Transform3D(Basis.from_scale(Vector3(width, height, width)), view.point(at, height * 0.4)), _foliage(look, true).darkened(0.1))
 
 ## Colour with a small random shift of hue, saturation and value (all relative).
 static func _vary(color: Color, rng: RandomNumberGenerator, hue := 0.02, saturation := 0.06, value := 0.08) -> Color:
@@ -445,18 +456,21 @@ func _draw_broadleaf(chunk: Vector2i, at: Vector2, plant: Dictionary, shade: Col
 	var crown_y: float = plant.height * 0.75
 	_contact(chunk, at, width * 1.08, plant.height * 1.15, shade)
 	_trunk(chunk, at, origin, TreeLayout.BROADLEAF_TRUNK, plant.trunk, plant.bark, false)
-	_add("crown", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width, crown, width)), origin + Vector3(0, crown_y, 0)), plant.color)
-	if geometry.season == "winter":
-		_add("ball", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width * 0.9, 0.25, width * 0.9)), origin + Vector3(0, crown_y + crown * 0.5 - crown * 0.14, 0)), Color("edf1e8"))
+	_add("crown", chunk, Transform3D(Basis.from_scale(Vector3(width, crown, width)), origin + Vector3(0, crown_y, 0)), plant.color)
+	if _snowy:
+		_add("ball", chunk, Transform3D(Basis.from_scale(Vector3(width * 0.9, 0.25, width * 0.9)), origin + Vector3(0, crown_y + crown * 0.5 - crown * 0.14, 0)), Color("edf1e8"))
 
-## True when at least `inner_neighbors` of the eight cells around a forest cell are forest as well:
-## its trees are inside the forest, not at its edge, so a far view can do with fewer of them.
-func _forest_inside(cell: Vector2i, needed := -1) -> bool:
+const AROUND := [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)]
+
+## How many of the eight cells around a forest cell are forest as well. With at least
+## `inner_neighbors` of them its trees are inside the forest, not at its edge, so a far
+## view can do with fewer of them.
+func _forest_around(cell: Vector2i) -> int:
+	var landscape: Dictionary = geometry.landscape
 	var forest := 0
-	for dy in range(-1, 2):
-		for dx in range(-1, 2):
-			if (dx != 0 or dy != 0) and geometry.landscape.get(cell + Vector2i(dx, dy)) == "forest": forest += 1
-	return forest >= (_opts.inner_neighbors if needed < 0 else needed)
+	for step: Vector2i in AROUND:
+		if landscape.get(cell + step) == "forest": forest += 1
+	return forest
 
 
 ## One trunk standing on `origin`. Style 0 is the plain box. The painted styles turn
@@ -466,13 +480,13 @@ func _forest_inside(cell: Vector2i, needed := -1) -> bool:
 func _trunk(chunk: Vector2i, at: Vector2, origin: Vector3, width: float, trunk_height: float, color: Color, conifer: bool) -> void:
 	var centre := origin + Vector3(0, trunk_height * 0.5, 0)
 	if _opts.trunk_style == 0:
-		_add("trunk", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width, trunk_height, width)), centre), color)
+		_add("trunk", chunk, Transform3D(Basis.from_scale(Vector3(width, trunk_height, width)), centre), color)
 		return
 	var key := hash(Vector2i(roundi(at.x), roundi(at.y)))
 	var a := float(posmod(key, 1009)) / 1009.0
 	var b := float(posmod(key / 1009, 1013)) / 1013.0
 	var girth := TreeLayout.trunk_girth(at, width)
-	var basis := Basis(Vector3.UP, a * TAU) * Basis.IDENTITY.scaled(Vector3(girth, trunk_height, girth))
+	var basis := Basis(Vector3.UP, a * TAU) * Basis.from_scale(Vector3(girth, trunk_height, girth))
 	var shade := 1.0 + (a - 0.5) * 0.14
 	color = Color(clampf(color.r * shade * (1.0 + (b - 0.5) * 0.06), 0, 1), clampf(color.g * shade, 0, 1), clampf(color.b * shade * (1.0 - (b - 0.5) * 0.06), 0, 1))
 	if conifer: color = Color(color.r * 0.92, color.g * 0.86, color.b * 0.82)
@@ -539,6 +553,9 @@ static func _trunk_mesh(bark: bool) -> ArrayMesh:
 	return mesh
 
 
+## [start, end, width] in units of height and of the full width.
+const CONE_LAYERS := [[0.15, 0.55, 1.0], [0.38, 0.78, 0.74], [0.62, 1.0, 0.5]]
+
 ## Three stacked cones on a short trunk; taller and darker than a broadleaf.
 func _conifer(chunk: Vector2i, at: Vector2, plant: Dictionary, shade: Color) -> void:
 	conifer_count += 1
@@ -548,18 +565,17 @@ func _conifer(chunk: Vector2i, at: Vector2, plant: Dictionary, shade: Color) -> 
 	var color: Color = plant.color
 	_contact(chunk, at, width, tall, shade)
 	_trunk(chunk, at, origin, TreeLayout.CONIFER_TRUNK, plant.trunk, plant.bark, true)
-	# [start, end, width] in units of height and of the full width.
-	for layer in [[0.15, 0.55, 1.0], [0.38, 0.78, 0.74], [0.62, 1.0, 0.5]]:
+	for layer: Array in CONE_LAYERS:
 		var span: float = (layer[1] - layer[0]) * tall
 		var middle: float = (layer[0] + layer[1]) * 0.5 * tall
-		_add("cone", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width * layer[2], span, width * layer[2])), origin + Vector3(0, middle, 0)), color.lightened(0.05 * (layer[0] / 0.62)))
+		_add("cone", chunk, Transform3D(Basis.from_scale(Vector3(width * layer[2], span, width * layer[2])), origin + Vector3(0, middle, 0)), color.lightened(0.05 * (layer[0] / 0.62)))
 
 func _bush(chunk: Vector2i, at: Vector2, plant: Dictionary, shade: Color) -> void:
 	bush_count += 1
 	var size: float = plant.height
 	var width: float = plant.width
 	_contact(chunk, at, width * 1.1, 0.0, shade)
-	_add("shrub", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width, size, width)), view.point(at, size * 0.4)), plant.color)
+	_add("shrub", chunk, Transform3D(Basis.from_scale(Vector3(width, size, width)), view.point(at, size * 0.4)), plant.color)
 
 ## Grass tufts, flowers and soft colour patches on the open meadow. Layout of
 ## tufts and flowers repeats the 2D map (same cells, same seed); blocks of 8 x 8
@@ -579,16 +595,17 @@ func _meadow() -> void:
 	var landscape_blocks := _landscape_by_block()
 	# Blocks of 8 x 8 meadow cells; each is generated once and reused while its key holds.
 	for by in range(floori(low.y / 8.0), floori(high.y / 8.0) + 1):
-		await view.yield_if_due()
 		for bx in range(floori(low.x / 8.0), floori(high.x / 8.0) + 1):
 			var block := Vector2i(bx, by)
 			var rect := Rect2(Vector2(block) * MEADOW_CELL * 8.0, Vector2.ONE * MEADOW_CELL * 8.0)
+			await view.yield_if_due()
 			# The plate edge only matters to blocks near it (patches reach 110 units).
 			var near_edge := not plate.grow(-130.0).encloses(rect)
 			var key := _region_key("meadow", rect, [landscape_blocks.get(block, []), plate if near_edge else Rect2()])
 			if _use_cached(key): continue
 			_begin_capture()
 			for y in range(maxi(low.y, by * 8), mini(high.y, by * 8 + 7) + 1):
+				await view.yield_if_due()
 				for x in range(maxi(low.x, bx * 8), mini(high.x, bx * 8 + 7) + 1):
 					var cell := Vector2i(x, y)
 					var origin := Vector2(cell) * MEADOW_CELL
@@ -611,7 +628,7 @@ func _meadow() -> void:
 							var more := origin + Vector2(extra.randf(), extra.randf()) * MEADOW_CELL
 							if _meadow_free(more, plate): _bloom(block, more, [Color.WHITE, Color("ffa3c4"), Color("ffd23f")][extra.randi() % 3], extra)
 					elif _meadow_free(flower, plate):
-						_add("bloom", block, Transform3D(Basis.IDENTITY.scaled(Vector3(0.14, 0.05, 0.14)), view.point(flower, -0.02)), Color("f1f4ed"))
+						_add("bloom", block, Transform3D(Basis.from_scale(Vector3(0.14, 0.05, 0.14)), view.point(flower, -0.02)), Color("f1f4ed"))
 					# A large flat patch a little lighter or darker than the meadow.
 					var patch := origin + Vector2(extra.randf(), extra.randf()) * MEADOW_CELL
 					var radius := extra.randf_range(0.8, 2.0)
@@ -701,8 +718,7 @@ static func _wash_mesh(style: int) -> ArrayMesh:
 ## Meadow only: not in forest or field cells (their tiles hide it), not near
 ## rails, roads, water or buildings, and inside the ground plate.
 func _meadow_free(at: Vector2, plate: Rect2) -> bool:
-	if not plate.grow(-20.0).has_point(at): return false
-	if geometry.landscape.has(Vector2i((at / CELL).floor())): return false
+	if not plate.grow(-20.0).has_point(at) or geometry.landscape.has(Vector2i((at / CELL).floor())): return false
 	return clear_at(at)
 
 ## Pebbles, grass and flowers along the tracks (Railside.style): the same list the 2D map
@@ -724,8 +740,12 @@ func _railside(data) -> void:
 	var season: String = geometry.season
 	var ground: Color = view.Palette.ground(season)
 	var plate: Rect2 = view._ground_plate
-	var items := RailsideBuilder.build_for(data, season)
 	await view.yield_if_due()
+	var builder = RailsideBuilder.for_geometry(data, season)
+	if view.incremental_build:
+		while not builder.run(RAILSIDE_SLICE): await view.yield_if_due()
+	else: builder.run()
+	var items: Array = builder.items
 	var winter := season == "winter"
 	var dry_grass := Color("b9a15a")
 	var count := 0
@@ -754,7 +774,7 @@ func _railside(data) -> void:
 				else:
 					_blossom(block, at, item[Railside.COLOUR], rng)
 		count += 1
-		if count % 400 == 0: await view.yield_if_due()
+		if count % 100 == 0: await view.yield_if_due()
 	railside_count = count
 	_finish_railside_capture(signature)
 
@@ -765,7 +785,7 @@ func _railside_signature() -> Array:
 	var track_data: Array = []
 	for track in geometry.tracks:
 		var points := PackedVector2Array()
-		for point in track.curve.get_baked_points(): points.append(track.transform * point)
+		points.append_array(track.transform * track.curve.get_baked_points())
 		track_data.append([track.id, track.closed, points])
 	var stations: Array = []
 	for station in geometry.stations: stations.append(station.transform)
@@ -795,7 +815,7 @@ func _blossom(block: Vector2i, at: Vector2, color: Color, rng: RandomNumberGener
 	var size := rng.randf_range(0.11, 0.15)
 	var stem := rng.randf_range(0.07, 0.12)
 	var base: Vector3 = view.point(at, -0.02)
-	_add("tuft", block, Transform3D(Basis.IDENTITY.scaled(Vector3(0.025, stem, 0.025)), base + Vector3(0, stem * 0.5, 0)), Color("5f9a55"))
+	_add("tuft", block, Transform3D(Basis.from_scale(Vector3(0.025, stem, 0.025)), base + Vector3(0, stem * 0.5, 0)), Color("5f9a55"))
 	var tilt := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(0.25, 0.6))
 	_add("blossom", block, Transform3D(tilt.scaled_local(Vector3(size, 1.0, size)), base + Vector3(0, stem, 0)), color)
 
@@ -817,8 +837,8 @@ func _bloom(block: Vector2i, at: Vector2, color: Color, rng: RandomNumberGenerat
 	var size := rng.randf_range(0.1, 0.15)
 	var stem := rng.randf_range(0.08, 0.14)
 	var base: Vector3 = view.point(at, -0.02)
-	_add("tuft", block, Transform3D(Basis.IDENTITY.scaled(Vector3(0.025, stem, 0.025)), base + Vector3(0, stem * 0.5, 0)), Color("5f9a55"))
-	_add("bloom", block, Transform3D(Basis.IDENTITY.scaled(Vector3(size, size * 0.6, size)), base + Vector3(0, stem, 0)), color)
+	_add("tuft", block, Transform3D(Basis.from_scale(Vector3(0.025, stem, 0.025)), base + Vector3(0, stem * 0.5, 0)), Color("5f9a55"))
+	_add("bloom", block, Transform3D(Basis.from_scale(Vector3(size, size * 0.6, size)), base + Vector3(0, stem, 0)), color)
 
 ## Key of everything a region's output depends on: its own place (poses are absolute,
 ## so two alike regions must not share an entry), season and view flags, the
@@ -898,37 +918,39 @@ func _prune_cache() -> void:
 	for key in _chunk_cache.keys():
 		if not _used_keys.has(key): _chunk_cache.erase(key)
 
-func _vegetation_chunk(kind: String, chunk: Vector2i, pose: Transform3D) -> Vector2i:
-	if kind not in ["crown", "cone", "trunk", "shrub", "blob"]: return chunk
-	var width: float = _opts.grove_chunk_cells * CELL * view.SCALE
-	return Vector2i(floori(pose.origin.x / width), floori(pose.origin.z / width))
+## Kinds batched by grove; true for those whose colour follows the slow waves of tone.
+const GROVE_KINDS := {"crown": true, "cone": true, "shrub": true, "trunk": false, "blob": false}
+## Kinds with a distance cutoff and the width of their chunks. Sparse kinds get wide chunks
+## (few nodes, still range-culled by the batch AABB); tufts are dense, so theirs stay
+## smaller. Without distance details the caller's terrain/meadow chunk stands.
+const DETAIL_CHUNKS := {"tuft": 20.0, "bloom": 24.0, "pebble": 24.0, "blossom": 24.0, "leaf": 24.0, "lily": 24.0}
 
-
-func _foliage_tint(kind: String, pose: Transform3D, color: Color) -> Color:
-	if kind not in ["crown", "cone", "shrub"] or geometry.season == "winter": return color
-	var tone := sin(pose.origin.x * 0.31 + cos(pose.origin.z * 0.23))
+static func _toned(at: Vector3, color: Color) -> Color:
+	var tone := sin(at.x * 0.31 + cos(at.z * 0.23))
 	return color.lightened(tone * 0.07) if tone > 0 else color.darkened(-tone * 0.035)
 
 
 ## One instance with its own colour, in the given spatial chunk.
 func _add(kind: String, chunk: Vector2i, pose: Transform3D, color: Color) -> void:
-	chunk = _vegetation_chunk(kind, chunk, pose)
-	color = _foliage_tint(kind, pose, color)
-	if view.distance_details and kind in ["tuft", "bloom", "pebble", "blossom", "leaf", "lily"]:
-		# Sparse kinds get wide chunks (few nodes, still range-culled by the
-		# batch AABB); tufts are dense, so theirs stay smaller. Without
-		# distance details the caller's terrain/meadow chunk stands.
-		var width := 20.0 if kind == "tuft" else 24.0
-		chunk = Vector2i(floori(pose.origin.x / width), floori(pose.origin.z / width))
+	var at := pose.origin
+	var foliage = GROVE_KINDS.get(kind)
+	if foliage != null:
+		var width: float = _opts.grove_chunk_cells * CELL * WorldScale.SCALE
+		chunk = Vector2i(floori(at.x / width), floori(at.z / width))
+		if foliage and not _snowy: color = _toned(at, color)
+	elif _wide_details:
+		var width: float = DETAIL_CHUNKS.get(kind, 0.0)
+		if width > 0.0: chunk = Vector2i(floori(at.x / width), floori(at.z / width))
 	var target: Dictionary = _sink if _capturing else _batches
 	if not target.has(kind): target[kind] = {}
 	var chunks: Dictionary = target[kind]
 	if not chunks.has(chunk): chunks[chunk] = {"poses": [], "colors": PackedColorArray(), "thin": PackedByteArray()}
-	chunks[chunk].poses.append(pose)
-	chunks[chunk].colors.append(color)
+	var batch: Dictionary = chunks[chunk]
+	batch.poses.append(pose)
+	batch.colors.append(color)
 	# Bit 0: left out by the far thinning. Bit 1: inner tree (the far canopy replaces it).
 	# Bit 2: inner tree the far canopy redraws as a small low-poly tree.
-	chunks[chunk].thin.append((1 if _thin_now else 0) | (2 if _inner_now else 0) | (4 if _rep_now else 0))
+	batch.thin.append((1 if _thin_now else 0) | (2 if _inner_now else 0) | (4 if _rep_now else 0))
 
 func _flush() -> void:
 	# Tree crowns keep their own LOD grove; conifer cones, trunks and snow caps stay in
@@ -1347,12 +1369,12 @@ func _pools_water(bank_color: Color, shallow_color: Color, deep_color: Color) ->
 		var decor: Array = PondArt.decorations(centre)
 		for pad in decor[0]:
 			var at := PondArt.point_at(course, pad.s, pad.w)
-			var pose := Transform3D(Basis.IDENTITY.scaled(Vector3(0.14, 1.0, 0.14)), view.point(at, heights[2] + 0.006))
+			var pose := Transform3D(Basis.from_scale(Vector3(0.14, 1.0, 0.14)), view.point(at, heights[2] + 0.006))
 			if autumn: _add("leaf", chunk, pose, PondArt.LEAF)
 			else: _add("lily", chunk, pose, PondArt.FLOWER if pad.flower else PondArt.LILY)
 		for reed in decor[1]:
 			var at := PondArt.point_at(course, reed.s, reed.w)
-			var reed_pose := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * (reed.height / 50.0)), view.point(at, heights[1]))
+			var reed_pose := Transform3D(Basis.from_scale(Vector3.ONE * (reed.height / 50.0)), view.point(at, heights[1]))
 			_add("tuft", chunk, reed_pose, PondArt.REED_TIP if autumn else PondArt.REED)
 
 
@@ -1379,9 +1401,9 @@ func _polygon(points: PackedVector2Array, color: Color, y: float, glossy := fals
 ## it is stretched away from the sun as a cheap fake shadow, so the same
 ## instance also tells the direction of the light.
 func _contact(chunk: Vector2i, at: Vector2, width: float, height: float, color: Color) -> void:
-	if view.painted_shadows: return
+	if _no_contacts: return
 	if not view.fake_shadows or height <= 0.0:
-		_add("flatdisc", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width, 1.0, width)), view.point(at, -0.003)), color)
+		_add("flatdisc", chunk, Transform3D(Basis.from_scale(Vector3(width, 1.0, width)), view.point(at, -0.003)), color)
 		return
 	_blob(chunk, at, width, height, -0.003, color.darkened(0.12))
 
@@ -1561,9 +1583,9 @@ func _garden(feature) -> void:
 		rng.seed = 731
 		var color := _foliage(rng,true,art.FOLIAGE[geometry.season])
 		if geometry.season == "winter": color = art.SNOW
-		var pose := Transform3D(Basis.IDENTITY.scaled(size),view.point(site,plant.at.z*view.SCALE))
+		var pose := Transform3D(Basis.from_scale(size),view.point(site,plant.at.z*view.SCALE))
 		batch.poses.append(pose)
-		batch.colors.append(_foliage_tint("shrub",pose,color))
+		batch.colors.append(color if _snowy else _toned(pose.origin, color))
 		beds.append(plant.bed)
 	var grove: Dictionary = view.model_lod.add_grove(batch,_bush_meshes(),view.material(Color.WHITE,true,true))
 	_garden_groves[feature.id] = {"grove": grove, "beds": beds, "growth": growth.duplicate()}
@@ -1598,7 +1620,7 @@ func _resize_bed(entry: Dictionary, growth: Array) -> void:
 		var pose: Transform3D = grove.entries[i].pose
 		var size := pose.basis.get_scale() * ratio
 		var soil := pose.origin.y - pose.basis.get_scale().y * 0.5
-		grove.entries[i].pose = Transform3D(Basis.IDENTITY.scaled(size),Vector3(pose.origin.x,soil + size.y * 0.5,pose.origin.z))
+		grove.entries[i].pose = Transform3D(Basis.from_scale(size),Vector3(pose.origin.x,soil + size.y * 0.5,pose.origin.z))
 		grove.entries[i].height = size.y
 		changed = true
 	# Rewrite only this grove, and only when its size really changed.
@@ -1682,7 +1704,7 @@ func _parking(feature) -> void:
 		var width := hedge_rng.randf_range(0.34, 0.4)
 		var height := hedge_rng.randf_range(0.28, 0.34)
 		var tint := _vary(Color("e7efe3"), hedge_rng, 0.01, 0.05, 0.06) if winter else _foliage(hedge_rng, true).darkened(0.1)
-		_add("shrub", hedge_chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width, height, width)), view.point(spot, height * 0.4)), tint)
+		_add("shrub", hedge_chunk, Transform3D(Basis.from_scale(Vector3(width, height, width)), view.point(spot, height * 0.4)), tint)
 	# The corner tree is an ordinary broadleaf, so it shares the three tree LODs.
 	var origin: Vector2 = feature.transform * Vector2(-77, -10)
 	var chunk := Vector2i(floori(origin.x / CELL / 16.0), floori(origin.y / CELL / 16.0))
@@ -1785,7 +1807,7 @@ func _fuel(feature) -> void:
 		var width := hedge_rng.randf_range(0.34, 0.4)
 		var height := hedge_rng.randf_range(0.28, 0.34)
 		var tint := _foliage(hedge_rng, true, hedge_color)
-		_add("shrub", own_chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width, height, width)), view.point(spot, height * 0.4)), tint)
+		_add("shrub", own_chunk, Transform3D(Basis.from_scale(Vector3(width, height, width)), view.point(spot, height * 0.4)), tint)
 	var tree_at: Vector2 = feature.transform * Vector2(-96, 40)
 	var tree_chunk := Vector2i(floori(tree_at.x / CELL / 16.0), floori(tree_at.y / CELL / 16.0))
 	var rng := RandomNumberGenerator.new()

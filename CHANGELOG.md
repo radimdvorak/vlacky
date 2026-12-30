@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Krajina ve 3D se připraví rychleji a ukazatel přípravy se plynule posouvá, místo aby se uprostřed zasekl.
+
 ## [0.58.0] – 2026-12-29
 
 Nové návěstidlo s ramenem hlídá vlaky na trati a zlatý pás na mapě ukazuje, kam výhybka vede.

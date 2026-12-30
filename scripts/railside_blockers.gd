@@ -103,6 +103,17 @@ func _index_path(path: PackedVector2Array, tag: String) -> void:
 func _index(a: Vector2, b: Vector2, tag: String) -> void:
 	var cells := _segment_cells(a, b)
 	var leeway := ceili(INDEX_MARGIN / BUCKET)
+	# Most segments are shorter than a cell; one cell never meets the same neighbour twice.
+	if cells.size() == 1:
+		var only: Vector2i = cells[0]
+		for y in range(only.y - leeway, only.y + leeway + 1):
+			for x in range(only.x - leeway, only.x + leeway + 1):
+				if _index_cells >= MAX_INDEX_CELLS: return
+				var key := Vector2i(x, y)
+				if not _segments.has(key): _segments[key] = []
+				_segments[key].append([a, b, tag])
+				_index_cells += 1
+		return
 	var seen: Dictionary = {}
 	for cell in cells:
 		for dy in range(-leeway, leeway + 1):

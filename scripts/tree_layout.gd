@@ -24,7 +24,14 @@ var _segments: Dictionary = {}
 var _index_cells := 0
 var _areas: Array = []
 var _area_bounds: Array[Rect2] = []
+## BUCKET cell -> the areas whose box, grown by one unit, touches it. Valid only while
+## `_areas` holds exactly the `_indexed_areas` records it was built from.
+var _area_buckets: Dictionary = {}
+var _indexed_areas := 0
 var _grove_anchors: Dictionary = {}
+## Grove block -> the forest anchors of its nine neighbours, in the lookup order.
+var _block_anchors: Dictionary = {}
+const NOTHING := []
 
 func begin(data) -> void:
 	geometry = data
@@ -35,7 +42,10 @@ func begin(data) -> void:
 	_index_cells = 0
 	_areas.clear()
 	_area_bounds.clear()
+	_area_buckets.clear()
+	_indexed_areas = 0
 	_grove_anchors.clear()
+	_block_anchors.clear()
 
 
 func prepare(data, lake_style := DEFAULT_LAKE_STYLE) -> void:
@@ -96,12 +106,29 @@ func index_geometry() -> void:
 					previous = p
 
 	for area in _areas: _area_bounds.append(area.transform.affine_inverse() * area.rect)
+	_index_areas()
 	for feature in data.features:
 		if feature.kind != "bridge" or not feature.creates_water or feature.automatic: continue
 		var path := PackedVector2Array()
 		for y in range(-155, 156, 10): path.append(feature.transform * Vector2(sin(y * 0.018) * 8, y))
 		bridge_streams.append(path)
 		_index_path(path, 36)
+
+
+## Points and cells far from every building look at no area at all. The margin of one unit
+## covers the rounding of the boxes; the exact tests below still decide.
+func _index_areas() -> void:
+	_area_buckets.clear()
+	for i in _areas.size():
+		var box := _area_bounds[i].grow(1.0)
+		var low := Vector2i((box.position / BUCKET).floor())
+		var high := Vector2i((box.end / BUCKET).floor())
+		for y in range(low.y, high.y + 1):
+			for x in range(low.x, high.x + 1):
+				var key := Vector2i(x, y)
+				if not _area_buckets.has(key): _area_buckets[key] = []
+				_area_buckets[key].append(i)
+	_indexed_areas = _areas.size()
 
 
 func append_clearance_signature(parts: Array, reach: Rect2) -> void:
@@ -121,6 +148,17 @@ func _index_path(path: PackedVector2Array, radius: float) -> void:
 func _index(a: Vector2, b: Vector2, radius: float) -> void:
 	var cells := _segment_cells(a, b)
 	var leeway := ceili(radius / BUCKET)
+	# Most segments are shorter than a cell; one cell never meets the same neighbour twice.
+	if cells.size() == 1:
+		var only: Vector2i = cells[0]
+		for y in range(only.y - leeway, only.y + leeway + 1):
+			for x in range(only.x - leeway, only.x + leeway + 1):
+				if _index_cells >= MAX_INDEX_CELLS: return
+				var key := Vector2i(x, y)
+				if not _segments.has(key): _segments[key] = []
+				_segments[key].append([a, b, radius])
+				_index_cells += 1
+		return
 	var seen: Dictionary = {}
 	for cell in cells:
 		for dy in range(-leeway, leeway + 1):
@@ -179,10 +217,16 @@ func _segment_cells(a: Vector2, b: Vector2) -> Array:
 	return cells
 
 func clear_at(p: Vector2) -> bool:
-	for segment in _segments.get(Vector2i((p / BUCKET).floor()), []):
+	var bucket := Vector2i((p / BUCKET).floor())
+	for segment in _segments.get(bucket, NOTHING):
 		if Geometry2D.get_closest_point_to_segment(p, segment[0], segment[1]).distance_squared_to(p) < segment[2] * segment[2]: return false
-	for area in _areas:
-		if area.rect.has_point(area.transform * p): return false
+	if _indexed_areas == _areas.size():
+		for i in _area_buckets.get(bucket, NOTHING):
+			var area: Dictionary = _areas[i]
+			if area.rect.has_point(area.transform * p): return false
+	else:
+		for area in _areas:
+			if area.rect.has_point(area.transform * p): return false
 	for i in geometry.lakes.size():
 		if not _lake_bounds[i].has_point(p): continue
 		if Geometry2D.is_point_in_polygon(p, geometry.lakes[i]): return false
@@ -196,9 +240,10 @@ func is_open(area: Rect2) -> bool:
 	var high := Vector2i((area.end / BUCKET).floor())
 	for y in range(low.y, high.y + 1):
 		for x in range(low.x, high.x + 1):
-			if _segments.has(Vector2i(x, y)): return false
-	for bounds in _area_bounds:
-		if bounds.intersects(area, true): return false
+			var key := Vector2i(x, y)
+			if _segments.has(key): return false
+			for i in _area_buckets.get(key, NOTHING):
+				if _area_bounds[i].intersects(area, true): return false
 	for bounds in _lake_bounds:
 		if bounds.intersects(area, true): return false
 	return true
@@ -210,6 +255,21 @@ func grove_position(at: Vector2) -> Vector2:
 	var block := Vector2i((at / span).floor())
 	var closest := at
 	var best := INF
+	if not _block_anchors.has(block): _block_anchors[block] = _forest_anchors(block, span)
+	for anchor: Vector2 in _block_anchors[block]:
+		var distance := at.distance_squared_to(anchor)
+		if distance < best:
+			best = distance
+			closest = anchor
+	var strength := 0.15 + 0.17 * (0.5 + 0.5 * sin(at.x * 0.017 + cos(at.y * 0.013)))
+	var candidate := at + (closest - at).limit_length(CELL * 2.0) * strength
+	if candidate.distance_squared_to(at) < 0.01: return at
+	if geometry.landscape.get(Vector2i((candidate / CELL).floor()), "") != "forest" or not clear_at(candidate): return at
+	return candidate
+
+## The landscape of a layout is detached data that does not change until begin().
+func _forest_anchors(block: Vector2i, span: float) -> PackedVector2Array:
+	var found := PackedVector2Array()
 	for y in range(block.y - 1, block.y + 2):
 		for x in range(block.x - 1, block.x + 2):
 			var key := Vector2i(x, y)
@@ -218,16 +278,9 @@ func grove_position(at: Vector2) -> Vector2:
 				rng.seed = absi(x * 73856093 ^ y * 19349663) + 104729
 				_grove_anchors[key] = (Vector2(key) + Vector2(rng.randf_range(0.12, 0.88), rng.randf_range(0.12, 0.88))) * span
 			var anchor: Vector2 = _grove_anchors[key]
-			if geometry.landscape.get(Vector2i((anchor / CELL).floor()), "") != "forest": continue
-			var distance := at.distance_squared_to(anchor)
-			if distance < best:
-				best = distance
-				closest = anchor
-	var strength := 0.15 + 0.17 * (0.5 + 0.5 * sin(at.x * 0.017 + cos(at.y * 0.013)))
-	var candidate := at + (closest - at).limit_length(CELL * 2.0) * strength
-	if candidate.distance_squared_to(at) < 0.01: return at
-	if geometry.landscape.get(Vector2i((candidate / CELL).floor()), "") != "forest" or not clear_at(candidate): return at
-	return candidate
+			if geometry.landscape.get(Vector2i((anchor / CELL).floor()), "") == "forest": found.append(anchor)
+	return found
+
 
 ## Cut corners by the same distance on both sides, bounded by the shorter edge.
 static func lake_profile(lake: PackedVector2Array, passes: int = DEFAULT_LAKE_STYLE) -> Dictionary:
