@@ -40,6 +40,10 @@ var turn_node := -1
 ## Place in the traffic's car list during one step; the car search by road edge
 ## uses it to keep the same tie-break as a scan of the list.
 var sim_slot := 0
+## Where the traffic's search structures hold the car during one step: its lane (leader index) and
+## its cell of the spacing grid. Written again at the start of every step.
+var lead_key := -1
+var grid_cell := Vector2i.MAX
 ## Overtaking (0 none, 1 pulling out, 2 alongside, 3 pulling back, 4 backing out).
 ## Never saved: a loaded car is back in its own lane.
 var pass_phase := 0
@@ -173,7 +177,10 @@ func _process(_delta: float) -> void:
 func align_seats() -> void:
 	# Crates turn with the bed. Passengers stay upright on the map.
 	if kind == RoadKind.TRUCK: return
-	for seat in seats: seat.rotation = -rotation
+	# On a straight road they already are; setting a rotation again would still move the seat's node.
+	var upright := -rotation
+	for seat in seats:
+		if seat.rotation != upright: seat.rotation = upright
 
 
 func body_half_length() -> float:
@@ -407,7 +414,8 @@ func refresh_visual() -> void:
 	# Rotation belongs to the signature only for a car standing by itself:
 	# a free-driving car is always `stopped`, and including its turning
 	# heading would queue a 2D redraw every frame of the drive.
-	var state := [kind, color, stopped, waiting, dwell_remaining, world._evening, rotation if stopped and not free_drive else 0.0, parked_lot != null, junction_held, blinker_lit(), free_braking if free_drive else false, steer_step(), mud_step(), mud_step() > 0 and world._season == "winter"]
+	var mud_now := mud_step() if mud > 0.0 else 0
+	var state := [kind, color, stopped, waiting, dwell_remaining, world._evening, rotation if stopped and not free_drive else 0.0, parked_lot != null, junction_held, blinker_lit() if signal_side != 0 else 0, free_braking if free_drive else false, steer_step() if free_drive else 0, mud_now, mud_now > 0 and world._season == "winter"]
 	if state != _visual:
 		_visual = state
 		queue_redraw()
