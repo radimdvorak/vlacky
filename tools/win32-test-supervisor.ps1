@@ -68,6 +68,7 @@ if ($Mode -eq 'Import') {
             Cancelled = $wasCancelled
             Reason = $(if ($wasCancelled) { 'cancelled' } else { [string]$decision.Reason })
             TimedOut = [bool]$decision.TimedOut
+            LogReadOk = $(try { [bool]$decision.LogReadOk } catch { $true })
             ExitCode = $decision.ExitCode
             ErrorLines = @($decision.ErrorLines)
             MissingCache = @($decision.MissingCache)
