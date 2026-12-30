@@ -6,8 +6,11 @@ suites only. Stage B adds an opt-in shared Python test runner
 (`python3 tools/vlacky.py test ...`, implementation in
 `tools/vlacky_runner.py`); the PowerShell runner (`tests/run.ps1`, see
 [testing.md](testing.md) and [AGENTS.md](../../AGENTS.md)) remains the
-default and is untouched. The Python runner is documented at the end of
-this document.
+default and is untouched. Stage C adds opt-in Python commands for the
+exploratory simulations, the PC performance probe and PNG captures
+(`simulate-building`, `simulate-play`, `performance-probe`, `capture`);
+the PowerShell scripts stay the default on Windows and are untouched.
+Both are documented at the end of this document.
 
 ## Principles
 
@@ -252,7 +255,7 @@ above (`vlacky-godot-*` and `vlacky-godot-templates-*` under
 | `server/upload-worker` (Node) | both (CI job on Ubuntu) | none | unchanged |
 | `tests/run.ps1`, `tests/godot-import.ps1` | Windows only | Win32 job objects, CIM/WMI, `%TEMP%` | default stays; core ported to the Python runner |
 | `tools/preflight.ps1`, `provenance-common.ps1` | Windows only | CIM process scan, User env scope | provenance + conflict scan ported into the Python runner; the scripts themselves stay for benchmarks |
-| `tools/*_probe.ps1`, `simulate_*.ps1`, captures | Windows only | shared tracked-process helpers | follow the runner port |
+| `tools/*_probe.ps1`, `simulate_*.ps1`, captures | Windows only; Python equivalents (Stage C) | shared tracked-process helpers | Stage C opt-in commands below; the scripts stay the default |
 | `tools/android*.ps1`, `install-android.ps1`, `performance_android.ps1`, `adb-lock-common.ps1` | Windows only | `adb.exe` paths, `%LOCALAPPDATA%` config/signing | later; lock semantics preserved |
 | `tools/windows*.ps1`, `release*.ps1` | Windows only | MSI, `makecab`, Windows Installer | stay Windows-hosted |
 | `tools/export-templates.ps1` | Windows only | `%APPDATA%` destination | Linux steps already in CI; doctor checks presence |
@@ -439,6 +442,89 @@ python3 tools/test_vlacky_runner.py
 python3 tools/test_vlacky_doctor.py
 ```
 
+## Stage C: simulations, performance probe and captures (opt-in)
+
+`python3 tools/vlacky.py` adds four one-shot commands on the Stage B
+backend (`tools/vlacky_runner.py`): the exploratory building and
+live-play simulations, the real-PC performance probe, and PNG
+captures of the finished worlds with a local HTML gallery. The
+PowerShell entry points (`tools/simulate_building.ps1`,
+`tools/simulate_play.ps1`, `tools/performance_probe.ps1`) stay the
+default on Windows and are untouched; `Story` keeps running through
+`test --profile Story`. Exit codes: `0` pass (no findings), `1`
+findings, engine error, timeout, unverified cleanup, unreadable log
+or missing output, `2` usage error, `130` interrupted (cleanup
+attempted, no result file). A finding is never reported as success.
+
+```bash
+python3 tools/vlacky.py simulate-building --seeds 731,2026,42 --steps 60
+python3 tools/vlacky.py simulate-building --replay <file.json> --render
+python3 tools/vlacky.py simulate-building --seeds 2026 --steps 60 --profile-roads
+python3 tools/vlacky.py simulate-building --self-test
+python3 tools/vlacky.py simulate-play --profile presets --watch-seconds 120
+python3 tools/vlacky.py simulate-play --profile roads_stress --seeds 101 --steps 30
+python3 tools/vlacky.py performance-probe
+python3 tools/vlacky.py performance-probe --extended --baseline-ref <git-ref>
+python3 tools/vlacky.py capture --kinds village,town --seeds 1 --shots map,over
+```
+
+- **Options mirror the scripts.** `simulate-building`: `--seeds`
+  (default `731,2026,42`), `--steps` (60), `--replay`, `--render`,
+  `--self-test`, `--profile-roads`. `simulate-play`: `--seeds`
+  (default `101,2026,731`), `--steps` (30), `--profile`
+  `town|roads_stress|generated|village|presets` (default `town`, or
+  the replay's recorded profile; a mismatch is a usage error),
+  `--watch-seconds` and `--preset-kinds` (presets only), `--replay`,
+  `--self-test`, `--windowed`. `performance-probe`: `--baseline-ref`
+  (grades that ref's `landscape.gd` against the current tree, like
+  `-BaselineRef`), `--extended`, `--headless`. `capture`: `--kinds`,
+  `--seeds` (default `1`), `--shots` (`map,open,street,over`;
+  default `map,over`), `--season`, `--phase`, `--tag`, `--live`.
+  All accept `--root`, `--godot`, `--timeout-seconds` and `--xvfb`.
+- **Real window without a display.** Windowed runs (probe and
+  capture always; simulations with `--render`/`--windowed`) run
+  directly when `DISPLAY`/`WAYLAND_DISPLAY` is set (WSLg or a
+  desktop). Without a display, `--xvfb auto` (default) and `always`
+  run the command through the external `xvfb-run -a`; `--xvfb never`
+  refuses instead. Missing both display and `xvfb-run` fails before
+  Godot starts. On Windows the window is the desktop session.
+- **Safety, as in Stage B.** Each run gets an isolated resolved
+  run directory (`vlacky-building-`/`vlacky-play-`/`vlacky-probe-`/
+  `vlacky-capture-<random>/` under `${TMPDIR:-/tmp}`) with
+  `stdout.log`, `stderr.log`, `engine.log` and a `result.json`
+  (params, summary when applicable, engine errors, provenance,
+  world guards, outputs). Preflight is the shared one: conflict
+  scan, missing-metadata/BOM stop, one-shot import gate. Linux
+  children get isolated `XDG_*` and absolute `TEMP`/`TMP`/`TMPDIR`
+  inside the run directory; the real and development
+  `user://world.json` are snapshotted before/after and a change
+  fails the run. Process trees use the Stage B backend (POSIX
+  sessions/pidfds; on Windows the supervisor's `Script` mode over a
+  JSON argv spec), with the same timeout and early engine-error
+  stop as the PowerShell simulations. Simulations run with
+  persistence off and never read a saved world; captures write only
+  inside the run directory.
+- **Outputs.** Simulations write their usual `report.json` (and
+  replay/progress files) into the run directory; a missing
+  `report.json` or summary line fails the run. The probe must print
+  `PROBE_DONE`. Captures write PNGs to `<run>/shots/` (2D `map` and
+  LOD 3D `over` by default, through
+  `tools/world_presets_capture.gd`) and a self-contained
+  `gallery.html` next to them (relative `shots/` images, no server,
+  no external resources); every expected PNG must exist. Copy
+  results worth keeping into `work/` as JSON per
+  [testing.md](testing.md); screenshots stay in temp.
+- **Known limits.** Headless probe timings are not frame times
+  (the command warns). `--render`/`--windowed` simulations need a
+  display or Xvfb as above. Windows still needs
+  `powershell.exe`/`pwsh` for the supervisor, as in Stage B.
+
+Unit tests (offline; fake Godot/backend/git, no real Godot):
+
+```bash
+python3 tools/test_vlacky_stagec.py
+```
+
 ## Troubleshooting
 
 | Doctor result | Meaning | Fix |
@@ -449,3 +535,5 @@ python3 tools/test_vlacky_doctor.py
 | `export WARN` | no templates or presets | templates only needed for exports |
 | `worktree WARN` | uncommitted changes | commit or stash for a clean tree; the runner records dirty state with a diff hash |
 | Python runner refuses to start on Windows | `powershell.exe`/`pwsh` or the supervisor script is missing | install PowerShell in PATH (the Win32 supervisor needs it); the PowerShell runner itself is unaffected |
+| Stage C windowed run fails (`xvfb-run` / display) | no `DISPLAY` session and no `xvfb-run` in PATH | use WSLg/desktop, or install `xvfb` and `xauth`; `--xvfb auto` picks the available mode |
+| Stage C command exits 1 with findings | the simulation, probe or capture actually found something (or an output is missing) | read `result.json` `reasons` in the printed run directory; a replay file reproduces simulation findings |

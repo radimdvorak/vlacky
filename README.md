@@ -94,6 +94,8 @@ Průzkumná simulace stavění používá skutečný vstup myši a dotyku, opako
 .\tools\simulate_building.ps1 -SelfTest
 ```
 
+Stejné simulace, PC sondu výkonu a snímky hotových světů s místní HTML galerií lze volitelně spustit i přes Python (`python3 tools/vlacky.py simulate-building`, `simulate-play`, `performance-probe`, `capture`) – podrobnosti v [docs/dev/linux-wsl.md](docs/dev/linux-wsl.md). PowerShell skripty zůstávají výchozí.
+
 `-Render` ověří skutečnou kresbu a uloží PNG nálezů do temp. `-ProfileRoads` přidá `road-profile.json` s časy plánování, kontrol a obnovy silnic pro každou operaci; vnořené časy se nesčítají. Simulace je bez zvuku a má vypnuté ukládání hry. Další stavební situace a pravidla lze doplňovat do `tests/simulation/actions.gd` a `tests/simulation/audit.gd`.
 
 Galerii v README vyrobí `tools/readme_gallery.gd` skutečnou hrou (potřebuje vykreslování, ne `--headless`): `godot --path . --resolution 1600x900 --script res://tools/readme_gallery.gd -- --output=<složka>`. Ukázkovou vesnici postaví přes skutečné ovládání, nečte žádný uložený svět a nic neukládá; vybrané snímky se zmenší na 1280 × 720 do `docs/images/`. Snímky vlastního světa vyrobí `tools/readme_shots.gd` z **kopie** uloženého světa (`-- --world=<kopie>/world.json --output=<složka>`); ukládání je vypnuté a cesty uvnitř `user://` oba skripty odmítnou.
@@ -299,6 +301,8 @@ The exploratory building simulation uses real mouse and touch input, repeatable 
 .\tools\simulate_building.ps1 -Seeds 2026 -Steps 60 -ProfileRoads
 .\tools\simulate_building.ps1 -SelfTest
 ```
+
+The same simulations, the PC performance probe and shots of the finished worlds with a local HTML gallery are also available optionally through Python (`python3 tools/vlacky.py simulate-building`, `simulate-play`, `performance-probe`, `capture`) – see [docs/dev/linux-wsl.md](docs/dev/linux-wsl.md). The PowerShell scripts remain the default.
 
 `-Render` checks the real drawing and saves PNGs of the findings to temp. `-ProfileRoads` adds `road-profile.json` with the times of planning, checks and restoration of roads for each operation; nested times are not added together. The simulation has no sound and has saving of the game switched off. Further building situations and rules can be added in `tests/simulation/actions.gd` and `tests/simulation/audit.gd`.
 
