@@ -663,6 +663,29 @@ class CaptureTests(StageCFixture):
         self.assertTrue(any("missing live-watch output for 1 of 2 worlds"
                             in r for r in result["reasons"]))
 
+    def test_live_tick_boundary_forwarded_at_full_precision(self):
+        # 0.03333334 is just above one 1/30 s tick and must reach
+        # Godot unshortened (%.6g would forward 0.0333333, below the
+        # tick); 0.0333333 is below the tick and stays a usage error.
+        lines = [
+            'village 1: 12 ms, variant 0, failed [], discarded []'
+            ', refused []',
+            '  live 0 s: longest wait 1.0, longest walk 2, '
+            'issues {  }, walks []']
+        backend = FakeBackend({"stdout_lines": lines})
+        code, out, _err, _result, _log = self.run_capture(
+            backend, kinds=("village",), shots=("map",),
+            live=0.03333334)
+        self.assertEqual(code, 0, out)
+        self.assertIn("--live=0.03333334",
+                      backend.command_launches[0]["argv"])
+        backend = FakeBackend({"stdout_lines": lines})
+        code, out, err, _result, _log = self.run_capture(
+            backend, kinds=("village",), shots=("map",), live=0.0333333)
+        self.assertEqual(code, 2)
+        self.assertIn("below one simulation tick", err)
+        self.assertEqual(backend.command_launches, [])
+
     def test_sub_tick_live_is_usage_error_without_launch(self):
         backend = FakeBackend({})
         code, out, err, _result, _log = self.run_capture(

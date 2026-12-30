@@ -3684,8 +3684,8 @@ def run_capture(
             # The capture script steps at 1/30 s; below one tick it
             # runs zero steps and its travel report is meaningless.
             raise _usage_error(
-                "live seconds %.6g is below one simulation tick "
-                "(1/30 s); use 0 or at least 0.034" % float(live))
+                "live seconds " + repr(float(live)) + " is below one "
+                "simulation tick (1/30 s); use 0 or at least 0.034")
         _validate_range("timeout-seconds", timeout_seconds, 1, 1800)
         ctx, failure = _prepare_stage_c_run(
             root, log_prefix="vlacky-capture-",
@@ -3711,7 +3711,10 @@ def run_capture(
         if tag:
             user_args.append("--tag=" + tag)
         if float(live) > 0:
-            user_args.append("--live=%.6g" % float(live))
+            # Full round-trip precision: %.6g would shorten a value
+            # just above one tick (0.03333334) to 0.0333333, below
+            # the tick the capture script steps at.
+            user_args.append("--live=" + repr(float(live)))
         argv = _build_godot_argv(ctx, WORLD_PRESETS_CAPTURE_SCRIPT,
                                  headless=False, user_args=user_args,
                                  windowed=True, xvfb=xvfb)
