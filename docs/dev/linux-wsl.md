@@ -40,7 +40,6 @@ filesystem performance nor the paths this guide assumes.
 ```powershell
 wsl --status
 wsl --list --verbose    # VERSION column must be 2 for your distro
-wsl -d Ubuntu -- bash -lc 'cd ~/git/vlacky && python3 tools/vlacky.py doctor'
 ```
 
 If the distro is version 1, convert it with `wsl --set-version <Distro> 2`
@@ -84,7 +83,7 @@ name="Godot_v${version}-stable_linux.x86_64"
 download_dir=$(mktemp -d "${TMPDIR:-/tmp}/vlacky-godot-${version}-XXXXXXXX")
 archive="$download_dir/$name.zip"
 install_dir="$HOME/opt/godot-${version}"
-mkdir -p "$install_dir" && \
+test -d "$download_dir" && mkdir -p "$install_dir" && \
 curl --fail --silent --show-error --location --retry 3 \
     --output "$archive" \
     "https://github.com/godotengine/godot/releases/download/${version}-stable/$name.zip" && \
@@ -102,6 +101,13 @@ line to `~/.bashrc` yourself. Then re-run
 `python3 tools/vlacky.py doctor` from the clone; `godot` and
 `godot-version` must be `PASS`. A mismatch is a hard failure on purpose:
 test results from another engine version are not comparable.
+
+From Windows PowerShell, once the clone and the pinned Godot are in
+place, the same check runs inside the distro:
+
+```powershell
+wsl -d Ubuntu -- bash -lc 'cd ~/git/vlacky && python3 tools/vlacky.py doctor'
+```
 
 ## First import and Python tool tests
 
@@ -128,8 +134,9 @@ binary still uses the development user directory and caches there instead
 of in the real profile, and no `world.json` may appear.
 
 ```bash
-smoke_dir=$(mktemp -d "${TMPDIR:-/tmp}/vlacky-wsl-smoke-XXXXXXXX")
-mkdir -p "$smoke_dir/data" "$smoke_dir/config" "$smoke_dir/cache" "$smoke_dir/logs"
+smoke_dir=$(mktemp -d "${TMPDIR:-/tmp}/vlacky-wsl-smoke-XXXXXXXX") && \
+mkdir -p "$smoke_dir/data" "$smoke_dir/config" "$smoke_dir/cache" "$smoke_dir/logs" && \
+test -d "$smoke_dir/logs"
 for suite in zoom track_connections loading; do
     timeout 300s env \
       XDG_DATA_HOME="$smoke_dir/data" XDG_CONFIG_HOME="$smoke_dir/config" \
@@ -152,9 +159,9 @@ after filtering. The selection (`zoom`, `track_connections`, `loading`)
 is the set verified natively on Linux. Each suite is bounded by
 `timeout 300s`: exit `124` means the bound killed it — inspect the log
 and raise the bound only with a reason, mirroring the per-suite limits in
-`tests/run.ps1`. Remove the smoke directory afterwards
-(`rm -rf "$smoke_dir"`); results worth keeping belong in `work/` as JSON,
-never only in temp.
+`tests/run.ps1`. Keep `$smoke_dir` for now: the windowed smoke and
+export sections below reuse it, and cleanup is described after them.
+Results worth keeping belong in `work/` as JSON, never only in temp.
 
 Optional windowed smoke (needs the packages above; mirrors the smoke step
 in `tools/linux.sh`, run it only inside the isolated XDG dirs):
@@ -198,7 +205,7 @@ name="Godot_v${version}-stable_export_templates.tpz"
 download_dir=$(mktemp -d "${TMPDIR:-/tmp}/vlacky-godot-templates-${version}-XXXXXXXX")
 archive="$download_dir/$name"
 dest="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/${version}.stable"
-mkdir -p "$dest" && \
+test -d "$download_dir" && mkdir -p "$dest" && \
 curl --fail --silent --show-error --location --retry 3 \
     --output "$archive" \
     "https://github.com/godotengine/godot-builds/releases/download/${version}-stable/$name" && \
@@ -212,6 +219,12 @@ needs `jq`, listed under Prerequisites):
 ```bash
 bash tools/linux.sh 0.0.2 "$smoke_dir/Vlacky-0.0.2-linux-x86_64.tar.gz"
 ```
+
+Cleanup, once the smoke and export outputs are no longer needed: delete
+`$smoke_dir` and the download temp directories created by the recipes
+above (`vlacky-godot-*` and `vlacky-godot-templates-*` under
+`${TMPDIR:-/tmp}`), for example
+`rm -rf "$smoke_dir" "${TMPDIR:-/tmp}"/vlacky-godot-*`.
 
 ## Portability audit of current scripts
 
@@ -303,4 +316,4 @@ and parallelism; save protection; and device/source locks.
 | `godot FAIL` mentions a Windows drive mount or `.exe` | Windows binary, or a `/mnt/<letter>/...` path on Linux | use the native build in `~/opt` |
 | `display`/`xvfb WARN` | headless session | fine for tests; use `xvfb-run` for windows |
 | `export WARN` | no templates or presets | templates only needed for exports |
-| `worktree WARN` | uncommitted changes | commit or stash; provenance stays unverified |
+| `worktree WARN` | uncommitted changes | commit or stash for a clean tree; the runner records dirty state with a diff hash |

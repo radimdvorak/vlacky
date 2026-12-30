@@ -23,6 +23,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -171,11 +172,12 @@ def resolve_godot(
 
 
 def _is_windows_drive_mount(path) -> bool:
-    """True for a WSL Windows-drive path (/mnt/<letter>/...), wherever the
-    mnt/<letter> components appear in the resolved target. Native Linux
-    volumes such as /mnt/data do not match."""
+    """True for a WSL Windows-drive path (/mnt/<letter>/... at the
+    filesystem root of the resolved target). Native Linux volumes such
+    as /mnt/data, and unrelated mnt/<letter> components deeper in a
+    native path, do not match."""
     normalized = str(path).replace("\\", "/")
-    return re.search(r"/mnt/[A-Za-z](/|$)", normalized) is not None
+    return re.match(r"/mnt/[A-Za-z](/|$)", normalized) is not None
 
 
 def _godot_native_check(
@@ -459,11 +461,12 @@ def _template_marker_status(marker: Path) -> Tuple[str, str]:
     instead of aborting the whole doctor run.
     """
     try:
-        present = marker.stat().st_size > 0
+        result = marker.stat()
     except FileNotFoundError:
         return "missing", ""
     except OSError as exc:
         return "error", str(exc)
+    present = stat.S_ISREG(result.st_mode) and result.st_size > 0
     return ("present", "") if present else ("missing", "")
 
 
@@ -592,13 +595,28 @@ def run_doctor(
         # Inspect and execute exactly one file: absolutize first, so a
         # relative value such as "godot" can never be read from one place
         # (./godot) and run from another (PATH lookup).
-        godot_path = str(Path(godot_path).expanduser().resolve())
-        result.godot_path = godot_path
-        result.godot_source = source
-        godot_check = _godot_native_check(godot_path, source, platform_name)
-        result.checks.append(godot_check)
-        if godot_check.status != STATUS_FAIL:
-            result.checks.append(_godot_version_check(godot_path, run_cmd))
+        try:
+            resolved_godot = str(Path(godot_path).expanduser().resolve())
+        except (OSError, RuntimeError) as exc:
+            result.godot_path = godot_path
+            result.godot_source = source
+            result.checks.append(
+                Check(
+                    "godot",
+                    STATUS_FAIL,
+                    "cannot resolve Godot path %r: %s; fix the symlink or "
+                    "point --godot/GODOT_CONSOLE at the real executable"
+                    % (godot_path, exc),
+                )
+            )
+        else:
+            godot_path = resolved_godot
+            result.godot_path = godot_path
+            result.godot_source = source
+            godot_check = _godot_native_check(godot_path, source, platform_name)
+            result.checks.append(godot_check)
+            if godot_check.status != STATUS_FAIL:
+                result.checks.append(_godot_version_check(godot_path, run_cmd))
 
     result.checks.append(_display_check(environ, platform_name))
     if platform_name.startswith("linux"):

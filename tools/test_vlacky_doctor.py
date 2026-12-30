@@ -360,6 +360,7 @@ class NativeLinuxTests(DoctorFixture):
         self.assertIn("Windows executable", check.detail)
         self.assertFalse(has_check(result, "godot-version"))
 
+    @unittest.skipUnless(os.name == "posix", "Real /mnt/<letter> paths exist only on POSIX")
     def test_mnt_path_rejected_on_linux(self):
         result, _runner = self.doctor(
             platform="linux",
@@ -502,13 +503,13 @@ class SafetyTests(DoctorFixture):
 
 class DriveMountHelperTests(unittest.TestCase):
     def test_windows_drive_mounts(self):
-        for path in ("/mnt/c/Godot/godot", "/mnt/d", "C:\\mnt\\c\\godot",
-                     "/home/user/mnt/c/godot"):
+        for path in ("/mnt/c/Godot/godot", "/mnt/d"):
             self.assertTrue(vlacky._is_windows_drive_mount(path), path)
 
     def test_native_mnt_volumes_and_other_paths(self):
         for path in ("/mnt/data/godot", "/mnt/cc/godot", "/mnt2/c/godot",
-                     "/home/user/godot", "/opt/godot-4.7.2/godot"):
+                     "/home/user/godot", "/opt/godot-4.7.2/godot",
+                     "/home/user/mnt/c/godot", "C:\\mnt\\c\\godot"):
             self.assertFalse(vlacky._is_windows_drive_mount(path), path)
 
 
@@ -555,16 +556,37 @@ class LinuxNativeFormatTests(DoctorFixture):
         self.assertEqual(probes[0][0], result.godot_path)
 
     @unittest.skipUnless(os.name == "posix", "POSIX symlinks")
-    def test_symlink_into_windows_drive_mount_rejected(self):
-        target_dir = self.base / "mnt" / "c" / "Godot"
-        target_dir.mkdir(parents=True)
-        target = make_godot(target_dir, "godot", ELF_MAGIC)
+    def test_symlink_target_is_inspected_on_linux(self):
+        target = make_godot(self.base, "godot-real", PE_MAGIC)
         link = self.base / "godot-link"
         link.symlink_to(target)
         result, _runner = self.doctor(platform="linux", godot_override=str(link))
         check = by_name(result, "godot")
         self.assertEqual(check.status, "FAIL")
-        self.assertIn("/mnt/<letter>", check.detail)
+        self.assertIn("Windows PE", check.detail)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX symlinks")
+    def test_cyclic_godot_symlink_fails_without_crashing(self):
+        link_a = self.base / "godot-a"
+        link_b = self.base / "godot-b"
+        link_a.symlink_to(link_b)
+        link_b.symlink_to(link_a)
+        result, _runner = self.doctor(platform="linux", godot_override=str(link_a))
+        check = by_name(result, "godot")
+        self.assertEqual(check.status, "FAIL")
+        self.assertIn("cannot resolve", check.detail)
+        data = json.loads(vlacky.format_json(result))
+        self.assertEqual(data["result"], "fail")
+
+    def test_export_marker_directory_is_not_present(self):
+        marker = (self.appdata / "Godot" / "export_templates" / "4.7.2.stable"
+                  / "windows_release_x86_64.exe")
+        marker.unlink()
+        marker.mkdir()
+        result, _runner = self.doctor()
+        check = by_name(result, "export")
+        self.assertEqual(check.status, "WARN")
+        self.assertIn("not found", check.detail)
 
     def test_export_marker_error_warns_instead_of_aborting(self):
         real_stat = Path.stat
