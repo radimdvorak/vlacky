@@ -2714,6 +2714,7 @@ class JobOutcome:
     err_text: str = ""
     log_read_ok: bool = True
     tree_stopped: bool = False
+    stop_failed: bool = False
     seconds: float = 0.0
 
 
@@ -2775,6 +2776,16 @@ def _run_godot_job(backend, argv: Sequence[str], cwd: Path,
                 backend.update_tracking(handle)
                 if backend.terminate(handle):
                     break
+                if kill_attempts >= MAX_TREE_KILL_ATTEMPTS \
+                        and not backend.poll(handle):
+                    # Bounded failure path, as in the suite loop: stop
+                    # polling forever, hard-kill in the finally sweep
+                    # and let the unverified tree fail the job below.
+                    outcome.stop_failed = True
+                    print("Warning: failed to stop process tree after "
+                          "timeout (%d attempts); marking job failed."
+                          % kill_attempts)
+                    break
             if backend.poll(handle):
                 break
             time.sleep(POLL_SECONDS)
@@ -2786,6 +2797,14 @@ def _run_godot_job(backend, argv: Sequence[str], cwd: Path,
                 try:
                     if backend.poll(handle):
                         stopped = backend.cleanup_after_exit(handle)
+                    elif outcome.stop_failed:
+                        # Last resort after the verified attempts (see
+                        # the loop): hard-kill only this owned handle.
+                        # Still a FAIL: the tree stays unverified.
+                        backend.kill_hard(handle)
+                        backend.wait_exit(handle,
+                                          CLEANUP_VERIFY_SECONDS)
+                        stopped = False
                     else:
                         stopped = backend.terminate(handle)
                         backend.wait_exit(handle, CLEANUP_VERIFY_SECONDS)
@@ -3039,6 +3058,9 @@ def _job_failure_reasons(outcome: JobOutcome,
                        % len(outcome.engine_errors))
     if not outcome.log_read_ok:
         reasons.append("engine log unreadable")
+    if outcome.stop_failed:
+        reasons.append("process tree termination failed after %d attempts"
+                       % MAX_TREE_KILL_ATTEMPTS)
     if not outcome.tree_stopped:
         reasons.append("process tree cleanup unverified")
     return reasons
@@ -3109,6 +3131,7 @@ def _finish_stage_c_run(ctx: _StageCContext, *, tool: str,
         "engine_errors": list(outcome.engine_errors),
         "log_read_ok": bool(outcome.log_read_ok),
         "tree_stopped": bool(outcome.tree_stopped),
+        "stop_failed": bool(outcome.stop_failed),
         "summary": dict(summary) if summary else None,
         "params": dict(params),
         "outputs": dict(outputs),

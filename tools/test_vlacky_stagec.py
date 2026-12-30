@@ -608,6 +608,37 @@ class WindowAndGuardTests(StageCFixture):
         self.assertTrue(any("timed out" in r for r in result["reasons"]))
         self.assertTrue(backend.terminated)
 
+    def test_unkillable_process_fails_bounded_after_three_attempts(self):
+        # Every verified stop attempt fails and the process stays
+        # alive: the job must still finish (bounded), hard-kill only
+        # its own handle, and report the unverified tree as failure
+        # instead of polling forever after the third attempt.
+        class UnkillableBackend(FakeBackend):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.terminate_calls = 0
+                self.handle = None
+
+            def launch_command(self, *args, **kwargs):
+                self.handle = super().launch_command(*args, **kwargs)
+                return self.handle
+
+            def terminate(self, handle, grace=2.0, verify=5.0):
+                self.terminate_calls += 1
+                return False
+
+        backend = UnkillableBackend({"summary": "building", "sleep": 30})
+        code, out, _err, result, _log = self.run_building(
+            backend, timeout_seconds=1)
+        self.assertEqual(code, 1)
+        self.assertTrue(result["timed_out"])
+        self.assertTrue(result["stop_failed"])
+        self.assertFalse(result["tree_stopped"])
+        self.assertEqual(backend.terminate_calls, 3)
+        self.assertTrue(any("termination failed after 3 attempts" in r
+                            for r in result["reasons"]))
+        self.assertIsNotNone(backend.handle.popen.poll())
+
     def test_world_guard_change_fails(self):
         def mutate(argv, env):
             (self.dev_dir / "world.json").write_text('{"dev": "changed"}',
