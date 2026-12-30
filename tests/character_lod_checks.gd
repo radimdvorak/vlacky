@@ -2072,8 +2072,10 @@ static func _fingerprint_checks(view, check: Callable) -> void:
 	var local := ModelLOD.new()
 	local.configure(view)
 	var colours := [Color("cf825b"), Color("5a3d99")]
-	# The exact 3D mesh bytes are platform-specific; Linux uses its own reference.
-	var reference_3d: Dictionary = _FINGERPRINT_3D_LINUX if OS.get_name() == "Linux" else _FINGERPRINT_3D
+	# The exact 3D mesh bytes are platform-specific; only Linux x86_64 has a
+	# verified exact reference (other Linux architectures fall back to the
+	# Windows reference and will mismatch there by design).
+	var reference_3d: Dictionary = _FINGERPRINT_3D_LINUX if OS.get_name() == "Linux" and (Engine.get_architecture_name() == "x86_64" or OS.has_feature("x86_64")) else _FINGERPRINT_3D
 	for look in Looks.count():
 		for lod in 3:
 			for cap in [0, 1]:

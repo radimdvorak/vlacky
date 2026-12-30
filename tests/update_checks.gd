@@ -202,7 +202,7 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), desktop_body)
 	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _sign(desktop_body, key).to_utf8_buffer())
 	var windows = updater._windows
-	windows.cache_directory = OS.get_environment("TEMP").replace("\\", "/").path_join("vlacky update žluťoučký-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	windows.cache_directory = OS.get_temp_dir().replace("\\", "/").path_join("vlacky update žluťoučký-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	var downloads: Array = []
 	windows.request = func(url): downloads.append(url); return OK
 	var launches: Array = []
@@ -364,7 +364,7 @@ static func _remove_tree(path: String) -> void:
 ## usable backup): the first Instalovat press only warns, a second press
 ## installs exactly once, and both world files stay byte-identical.
 static func _blocked_save_checks(tree: SceneTree, check: Callable, payload: PackedByteArray) -> void:
-	var directory := OS.get_environment("TEMP").replace("\\", "/").path_join("vlacky-update-blocked-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	var directory := OS.get_temp_dir().replace("\\", "/").path_join("vlacky-update-blocked-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(directory)
 	var hash := HashingContext.new()
 	hash.start(HashingContext.HASH_SHA256)

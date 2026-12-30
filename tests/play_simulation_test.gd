@@ -114,7 +114,7 @@ func _run() -> void:
 		return
 	_report["profile"] = _profile
 	if _output.is_empty():
-		_output = OS.get_environment("TEMP").path_join("vlacky-play-%s-%s" % [OS.get_process_id(), Time.get_ticks_usec()])
+		_output = OS.get_temp_dir().path_join("vlacky-play-%s-%s" % [OS.get_process_id(), Time.get_ticks_usec()])
 	if DirAccess.make_dir_recursive_absolute(_output) != OK:
 		push_error("Cannot create simulation output: " + _output)
 		quit(2)
