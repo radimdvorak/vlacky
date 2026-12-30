@@ -35,6 +35,7 @@ Godot jobs behind ``simulate-building``, ``simulate-play``,
 """
 from __future__ import annotations
 
+import bisect
 import hashlib
 import html
 import json
@@ -3739,17 +3740,57 @@ def run_capture(
         # malformed line for any kind/seed is never a pass.
         combined = outcome.out_text + "\n" + outcome.err_text
         build_matches = list(_CAPTURE_BUILD_RE.finditer(combined))
-        found_builds = {(match.group(1), int(match.group(2)))
-                        for match in build_matches}
-        missing_builds = ["%s %d" % (kind, seed)
-                          for kind in kind_values for seed in seed_values
-                          if (kind, seed) not in found_builds]
+        # The capture script prints one build line per requested
+        # world in request order (kinds outer, seeds inner); live
+        # rows carry no identity, so each is associated with the
+        # nearest preceding build line (its section). The build
+        # sequence must match the request exactly -- no missing,
+        # duplicate, unexpected or reordered rows -- and with
+        # --live every section must hold exactly one live row.
+        found_sequence = [(match.group(1), int(match.group(2)))
+                          for match in build_matches]
+        expected_sequence = [(kind, seed) for kind in kind_values
+                             for seed in seed_values]
+
+        def _label(world) -> str:
+            return "%s %d" % (world[0], world[1])
+
+        found_counts: Dict[Tuple[str, int], int] = {}
+        for world in found_sequence:
+            found_counts[world] = found_counts.get(world, 0) + 1
+        expected_counts: Dict[Tuple[str, int], int] = {}
+        for world in expected_sequence:
+            expected_counts[world] = expected_counts.get(world, 0) + 1
+        # Count-aware lists: one entry per shortfall/overflow row.
+        missing_builds = []
+        for world in expected_sequence:
+            if found_counts.get(world, 0) < expected_counts[world]:
+                missing_builds.append(_label(world))
+                found_counts[world] = found_counts.get(world, 0) + 1
+        duplicate_builds = []
+        seen_counts: Dict[Tuple[str, int], int] = {}
+        for world in found_sequence:
+            seen_counts[world] = seen_counts.get(world, 0) + 1
+            if seen_counts[world] > expected_counts.get(world, 0):
+                duplicate_builds.append(_label(world))
+        unexpected_builds = [_label(world) for world in found_sequence
+                             if world not in expected_counts]
         if missing_builds:
-            shown = ", ".join(missing_builds[:10])
-            extra = "" if len(missing_builds) <= 10 \
-                else " (+%d more)" % (len(missing_builds) - 10)
-            reasons.append("missing capture build result(s): %s%s"
-                           % (shown, extra))
+            reasons.append("missing capture build result(s): %s"
+                           % ", ".join(missing_builds[:10]))
+        if duplicate_builds and not unexpected_builds:
+            reasons.append("duplicate capture build result(s): %s"
+                           % ", ".join(duplicate_builds[:10]))
+        if unexpected_builds:
+            reasons.append("unexpected capture build result(s): %s"
+                           % ", ".join(unexpected_builds[:10]))
+        if (not missing_builds and not duplicate_builds
+                and not unexpected_builds
+                and found_sequence != expected_sequence):
+            reasons.append(
+                "capture build results out of order (expected %s; got "
+                "%s)" % (", ".join(_label(w) for w in expected_sequence),
+                         ", ".join(_label(w) for w in found_sequence)))
         for build_match in build_matches:
             if build_match.group(3).strip() != "[]":
                 reasons.append(
@@ -3758,13 +3799,32 @@ def run_capture(
                        build_match.group(3)))
         live_matches = list(_CAPTURE_LIVE_RE.finditer(combined))
         if float(live) > 0:
-            expected_live = len(kind_values) * len(seed_values)
-            if len(live_matches) < expected_live:
+            starts = [match.start() for match in build_matches]
+            per_section = [0] * len(build_matches)
+            orphans = 0
+            for live_match in live_matches:
+                section = bisect.bisect_right(starts, live_match.start()) - 1
+                if section < 0:
+                    orphans += 1
+                else:
+                    per_section[section] += 1
+            if orphans:
                 reasons.append(
-                    "missing live-watch output for %d of %d worlds "
-                    "(got %d)"
-                    % (expected_live - len(live_matches), expected_live,
-                       len(live_matches)))
+                    "live-watch output before any build result "
+                    "(%d rows)" % orphans)
+            for index, count in enumerate(per_section):
+                world = found_sequence[index]
+                if count == 0:
+                    reasons.append("missing live-watch output for %s"
+                                   % _label(world))
+                elif count > 1:
+                    reasons.append(
+                        "duplicate live-watch output for %s (%d rows)"
+                        % (_label(world), count))
+            if not build_matches and not live_matches:
+                reasons.append(
+                    "missing live-watch output for %d requested worlds"
+                    % len(expected_sequence))
         for live_match in live_matches:
             # GDScript prints an empty dictionary as "{  }".
             if "".join(live_match.group(1).split()) != "{}":

@@ -660,8 +660,44 @@ class CaptureTests(StageCFixture):
             backend, kinds=("village", "town"), seeds=(1,),
             shots=("map",), live=5)
         self.assertEqual(code, 1)
-        self.assertTrue(any("missing live-watch output for 1 of 2 worlds"
+        self.assertTrue(any("missing live-watch output for village 1"
                             in r for r in result["reasons"]))
+
+    def test_duplicate_live_row_does_not_cover_missing_world(self):
+        # Live rows carry no identity: two rows after the town build
+        # must not stand in for the missing village live result.
+        backend = FakeBackend({"stdout_lines": [
+            'village 1: 12 ms, variant 0, failed [], discarded []'
+            ', refused []',
+            'town 1: 12 ms, variant 0, failed [], discarded []'
+            ', refused []',
+            '  live 5 s: longest wait 1.0, longest walk 2, '
+            'issues {  }, walks []',
+            '  live 5 s: longest wait 1.0, longest walk 2, '
+            'issues {  }, walks []']})
+        code, out, _err, result, _log = self.run_capture(
+            backend, kinds=("village", "town"), seeds=(1,),
+            shots=("map",), live=5)
+        self.assertEqual(code, 1)
+        self.assertTrue(any("missing live-watch output for village 1"
+                            in r for r in result["reasons"]))
+        self.assertTrue(any("duplicate live-watch output for town 1"
+                            in r for r in result["reasons"]))
+
+    def test_duplicate_build_row_fails(self):
+        backend = FakeBackend({"stdout_lines": [
+            'village 1: 12 ms, variant 0, failed [], discarded []'
+            ', refused []',
+            'village 1: 12 ms, variant 0, failed [], discarded []'
+            ', refused []']})
+        code, out, _err, result, _log = self.run_capture(
+            backend, kinds=("village", "town"), seeds=(1,),
+            shots=("map",))
+        self.assertEqual(code, 1)
+        self.assertTrue(any("missing capture build result(s): town 1"
+                            in r for r in result["reasons"]))
+        self.assertTrue(any("duplicate capture build result(s): "
+                            "village 1" in r for r in result["reasons"]))
 
     def test_live_tick_boundary_forwarded_at_full_precision(self):
         # 0.03333334 is just above one 1/30 s tick and must reach
