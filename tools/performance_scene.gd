@@ -30,6 +30,7 @@ func _run() -> void:
 			world._landscape.free()
 			world._landscape = load(script_path).new()
 			world._landscape.world = world
+			if "model" in world._landscape: world._landscape.model = world.world_state
 			world._landscape.z_index = -5
 			world.add_child(world._landscape)
 			world.draw.connect(world._landscape.queue_redraw)
