@@ -3493,8 +3493,13 @@ def run_performance_probe(
                     "cannot read baseline landscape.gd from %s: %s"
                     % (baseline_ref, shown.detail or "git show failed"))
             source = shown.output.decode("utf-8", errors="replace")
-            source += ("\n\nfunc invalidate_clearance() -> void:\n"
-                       "\tqueue_redraw()\n")
+            # Older sources predate invalidate_clearance(); the probe
+            # grades through it, so shim it only where it is missing
+            # (a current ref already defines it -- appending again
+            # would write a script with two definitions).
+            if "func invalidate_clearance" not in source:
+                source += ("\n\nfunc invalidate_clearance() -> void:\n"
+                           "\tqueue_redraw()\n")
             baseline_file = ctx.log_dir / "baseline_landscape.gd"
             baseline_file.write_text(source, encoding="utf-8")
             user_args.append("--landscape-script=" + str(baseline_file))

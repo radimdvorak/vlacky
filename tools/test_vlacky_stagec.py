@@ -503,6 +503,22 @@ class ProbeTests(StageCFixture):
         self.assertEqual(result["outputs"]["baseline_landscape"],
                          str(baseline))
 
+    def test_baseline_ref_with_existing_method_gets_no_second_definition(
+            self):
+        # A current ref (e.g. HEAD) already defines
+        # invalidate_clearance(); appending the shim again would
+        # write a script with two definitions.
+        git = FakeGitRunner(show_source=(
+            "extends Node\n\nfunc invalidate_clearance() -> void:\n"
+            "\tqueue_redraw()\n"))
+        backend = FakeBackend({"probe_done": True})
+        code, out, _err, _result, log_dir = self.run_probe(
+            backend, git=git, baseline_ref="HEAD")
+        self.assertEqual(code, 0, out)
+        text = (Path(log_dir) / "baseline_landscape.gd").read_text(
+            encoding="utf-8")
+        self.assertEqual(text.count("func invalidate_clearance"), 1)
+
     def test_baseline_ref_unreadable_fails(self):
         git = FakeGitRunner(show_source=None)
         backend = FakeBackend({"probe_done": True})
