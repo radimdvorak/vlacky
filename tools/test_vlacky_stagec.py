@@ -558,6 +558,41 @@ class CaptureTests(StageCFixture):
         self.assertIn("--live=2.5", argv)
         self.assertEqual(result["outputs"]["png_count"], 1)
 
+    def test_preset_build_failure_fails_despite_pngs(self):
+        backend = FakeBackend({"stdout_lines": [
+            'village 1: 12 ms, variant 0, failed ["house at (3, 4)"]'
+            ', discarded [], refused []']})
+        code, out, _err, result, _log = self.run_capture(
+            backend, kinds=("village",), seeds=(1,), shots=("map",))
+        self.assertEqual(code, 1)
+        self.assertEqual(result["outputs"]["png_count"], 1)
+        self.assertTrue(any("preset build failed for village seed 1" in r
+                            for r in result["reasons"]))
+
+    def test_discarded_variant_notes_do_not_fail(self):
+        backend = FakeBackend({"stdout_lines": [
+            'village 1: 12 ms, variant 1, failed []'
+            ', discarded ["pond"], refused ["tree (1, 2)"]',
+            '  live 5 s: longest wait 1.0, longest walk 2, issues {}, '
+            'walks []']})
+        code, out, _err, result, _log = self.run_capture(
+            backend, kinds=("village",), seeds=(1,), shots=("map",),
+            live=5)
+        self.assertEqual(code, 0, out)
+
+    def test_live_findings_fail_despite_pngs(self):
+        backend = FakeBackend({"stdout_lines": [
+            'village 1: 12 ms, variant 0, failed [], discarded []'
+            ', refused []',
+            '  live 5 s: longest wait 9.0, longest walk 2, '
+            'issues {"car_stalled car 3": 4.0}, walks []']})
+        code, out, _err, result, _log = self.run_capture(
+            backend, kinds=("village",), seeds=(1,), shots=("map",),
+            live=5)
+        self.assertEqual(code, 1)
+        self.assertTrue(any("live capture findings" in r
+                            for r in result["reasons"]))
+
     def test_bad_tag_is_usage_error_without_launch(self):
         backend = FakeBackend({})
         code, out, err, _result, _log = self.run_capture(

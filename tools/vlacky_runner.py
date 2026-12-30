@@ -2685,6 +2685,13 @@ _BUILDING_SUMMARY_RE = re.compile(
     r"Building simulation: (\d+) checks, (\d+) failures")
 _PLAY_SUMMARY_RE = re.compile(
     r"Play simulation: (\d+) checks, (\d+) failures")
+# world_presets_capture.gd prints one build line per world (its `failed`
+# list names refused required parts; discarded/refused are notes) and,
+# with --live, one watch line whose `issues` dict is {} when clean.
+_CAPTURE_BUILD_RE = re.compile(
+    r"(?m)^(\S+) (-?\d+): .*?failed (\[[^\]]*\]), discarded ")
+_CAPTURE_LIVE_RE = re.compile(
+    r"(?m)^\s*live [\d.]+ s: .*?issues (\{.*\}), walks ")
 
 PLAY_PROFILES: Tuple[str, ...] = (
     "town", "roads_stress", "generated", "village", "presets")
@@ -3594,7 +3601,8 @@ def run_capture(
     Drives tools/world_presets_capture.gd in a real window (2D map and
     LOD 3D shots of the finished worlds; persistence off, no saved
     world is read). PNGs land in <run>/shots/, the gallery at
-    <run>/gallery.html. A missing PNG is a failure, not a partial pass.
+    <run>/gallery.html. A missing PNG, a refused preset build or a
+    live-watch finding is a failure, not a partial pass.
     """
     def inner() -> int:
         environ_map, platform, which_cmd, reader = _stage_c_common(
@@ -3667,6 +3675,20 @@ def run_capture(
             extra = "" if len(missing) <= 10 \
                 else " (+%d more)" % (len(missing) - 10)
             reasons.append("missing capture(s): %s%s" % (shown, extra))
+        # The capture script exits 0 even when a preset build was
+        # refused in part or the live watch found something; those
+        # printed findings are failures here (images are retained).
+        combined = outcome.out_text + "\n" + outcome.err_text
+        for build_match in _CAPTURE_BUILD_RE.finditer(combined):
+            if build_match.group(3).strip() != "[]":
+                reasons.append(
+                    "preset build failed for %s seed %s: %s"
+                    % (build_match.group(1), build_match.group(2),
+                       build_match.group(3)))
+        for live_match in _CAPTURE_LIVE_RE.finditer(combined):
+            if live_match.group(1).strip() != "{}":
+                reasons.append("live capture findings: %s"
+                               % live_match.group(1))
         gallery_path = _write_capture_gallery(ctx.log_dir, present,
                                               missing, ctx)
         outputs: Dict[str, object] = {
