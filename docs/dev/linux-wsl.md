@@ -298,8 +298,11 @@ usage error (bad flags, the check-manifest single-suite file rule),
   verdict, so its PID/PGID cannot be recycled underneath the final
   sweep (a group signal after reaping is refused and unverified);
   tracked descendants are signalled through pidfds opened when they
-  were tracked (`pidfd_send_signal` where known, otherwise a
-  re-verified kill), never by a bare PID from a stale snapshot.
+  were tracked and re-verified against the recorded start time after
+  opening, using `signal.pidfd_send_signal` only — a Python without
+  `os.pidfd_open` + `signal.pidfd_send_signal` cannot safely signal
+  escaped descendants, so cleanup then fails verification instead of
+  falling back to a numeric kill.
   Descendants are tracked by PID + start time (from
   `/proc/<pid>/stat` field 22) while the root runs. A tracking scan
   that loses evidence about the root or a tracked descendant sticks
@@ -316,9 +319,14 @@ usage error (bad flags, the check-manifest single-suite file rule),
   it and requests termination through a control file in the run
   directory (for imports, the optional `-ControlPath` hook in
   `Invoke-GodotImportCache` stops the tree through the same verified
-  sweep and reports `Cancelled`). The supervisor's forced disposition
-  is authoritative: a suite it timed out fails as a timeout even if
-  Godot exited 0 with a passing summary. The Windows runner therefore
+  sweep and reports `Cancelled`). The supervisor owns the import
+  engine deadline (its clock starts after PowerShell startup and the
+  project scan); Python's own import clock is only a watchdog with a
+  startup allowance, so a control request cannot pre-empt the
+  supervisor's timeout recovery — cancellation stays reserved for
+  interruption. The supervisor's forced disposition is authoritative:
+  a suite it timed out fails as a timeout even if Godot exited 0 with
+  a passing summary. The Windows runner therefore
   needs `powershell.exe` (or `pwsh`) in PATH; without it the runner
   refuses to start. If the supervisor itself is hard-killed, the job
   handle closes and the OS still terminates the tree, but the cleanup
@@ -336,7 +344,10 @@ usage error (bad flags, the check-manifest single-suite file rule),
   gate is reported unverified in provenance instead of skipped.
   Suite and import logs are read strictly: a stream that still cannot
   be read after retries fails the suite/import rather than counting
-  as empty (a readable empty stream stays valid).
+  as empty (a readable empty stream stays valid). This applies on the
+  Windows import path too, in both the PowerShell gate
+  (`log-unreadable`) and the Python-side check of the delegated
+  result.
 - **Logs, results, parallelism.** One isolated run directory under
   `${TMPDIR:-/tmp}` (`vlacky-tests-<random>/`) with per-suite
   `.out`/`.err`/`.log`; a schema-compatible `results.json` (profile,
@@ -365,8 +376,14 @@ usage error (bad flags, the check-manifest single-suite file rule),
   point at throwaway directories inside the run directory (the Stage
   A smoke recipe, automated), so a development run cannot write the
   real user dir at all; the snapshots above still read the real
-  paths. Windows keeps the `tests/run.ps1` behaviour (real
-  development user dir + snapshot guard), for parity.
+  paths. `TEMP`/`TMP`/`TMPDIR` likewise point at an absolute `tmp/`
+  directory inside the run directory, so fixtures never fall back to
+  relative paths in the checkout when the shell leaves them unset;
+  fixtures that also run by direct invocation use
+  `OS.get_temp_dir()` instead of reading `TEMP` themselves (on
+  Windows that resolves to the same `%TEMP%` behaviour as before).
+  Windows keeps the `tests/run.ps1` behaviour (real development user
+  dir + snapshot guard), for parity.
   Provenance (HEAD, dirty state, `DiffHash` including untracked
   content, tree-changed detection) is ported from
   `tools/provenance-common.ps1` with identical reasons and hash
