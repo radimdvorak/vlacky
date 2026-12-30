@@ -1160,6 +1160,27 @@ class RunnerIntegrationTests(RunnerFixture):
         self.assertFalse(report["Suites"][0]["Passed"])
         self.assertIn("Timed out after 30 seconds", out)
 
+    def test_supervisor_forced_other_reason_still_fails_passing_suite(self):
+        # The forced veto is unconditional: a supervisor stop with a
+        # non-timeout reason, exit 0 and a passing summary still
+        # fails; the reason only classifies the stop (not a timeout).
+        class ReasonBackend(FakeBackend):
+            def was_forced(self, handle):
+                return True
+
+            def _load_result(self, handle):
+                return {"forced": True,
+                        "forced_reason": "supervisor-error",
+                        "exit_code": 0, "tree_stopped": True}
+
+        code, out, _err, _backend, report = self.run_runner(
+            backend=ReasonBackend())
+        self.assertEqual(code, 1)
+        self.assertFalse(report["Suites"][0]["Passed"])
+        self.assertFalse(report["Suites"][0]["TimedOut"])
+        self.assertIn("Supervisor forced the stop (supervisor-error)",
+                      out)
+
     def test_unreadable_stderr_fails_passing_suite(self):
         backend = FakeBackend(unreadable_logs={"zoom"})
         code, out, _err, _backend, report = self.run_runner(backend=backend)

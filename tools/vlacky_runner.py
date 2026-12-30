@@ -2095,6 +2095,8 @@ class _SuiteTask:
     started: float
     last_track: float = 0.0
     timed_out: bool = False
+    forced: bool = False
+    forced_reason: str = ""
     kill_attempts: int = 0
     tree_stopped: bool = False
     stop_failed: bool = False
@@ -2504,14 +2506,15 @@ def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
                 if exited and not task.timed_out:
                     was_forced = getattr(backend, "was_forced", None)
                     if was_forced is not None and was_forced(task.handle):
-                        # The supervisor's timeout/control disposition
-                        # is authoritative even when Godot exited 0
-                        # with a passing summary. Other stop reasons
-                        # (engine-error, supervisor-error) keep their
-                        # label and fail through exit/summary checks.
-                        reason = _supervisor_forced_reason(
+                        # A forced stop is an unconditional veto, even
+                        # when Godot exited 0 with a passing summary:
+                        # the reason only classifies the stop (timeout
+                        # and control stops also read as timeouts).
+                        task.forced = True
+                        task.forced_reason = _supervisor_forced_reason(
                             backend, task.handle)
-                        if reason in ("", "timeout", "control"):
+                        if task.forced_reason in ("", "timeout",
+                                                  "control"):
                             task.timed_out = True
                 if not exited:
                     # Last resort after verified attempts failed: hard
@@ -2538,7 +2541,7 @@ def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
                 end_offset = round(time.monotonic() - total_started, 3)
                 checks = int(summary.group(1)) if summary else 0
                 failures = int(summary.group(2)) if summary else -1
-                passed = (not task.timed_out and exited
+                passed = (not task.timed_out and not task.forced and exited
                           and not task.stop_failed and cleanup_ok
                           and log_read_ok
                           and exit_code == 0 and summary is not None
@@ -2568,6 +2571,10 @@ def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
                               "only grew slower, raise its limit in "
                               "$suiteTimeouts or pass --timeout-seconds."
                               % task.timeout)
+                    if task.forced and not task.timed_out:
+                        print("Supervisor forced the stop (%s); suite "
+                              "remains FAIL."
+                              % (task.forced_reason or "forced"))
                     if task.stop_failed:
                         print("Process tree termination failed after "
                               "timeout; suite remains FAIL (timeout).")
