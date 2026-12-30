@@ -251,10 +251,15 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	_write(windows._partial, payload)
 	windows._completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
 	windows.launch = func(executable, arguments): launches.append([executable, arguments]); return 123
+	# The installer builds its executable path from SystemRoot; the mock runs
+	# on every platform, so the fixture provides the Windows value it needs.
+	var system_root := OS.get_environment("SystemRoot")
+	OS.set_environment("SystemRoot", "C:/Windows")
 	_touch_button(tree, updater.panel._primary)
 	var args: PackedStringArray = launches[-1][1]
 	check.call(updater.state == "install" and exits.size() == 1 and launches[-1][0].replace("\\", "/").ends_with("/System32/msiexec.exe")
 		and args == PackedStringArray(["/i", windows.file_path.replace("/", "\\"), "/norestart"]), "Saved game passes Windows Installer a native path with spaces and Unicode, then closes to release game files")
+	OS.set_environment("SystemRoot", system_root)
 	windows._launched = false  # This fixture never launched a real installer.
 	windows._cleanup()
 	await _windows_http(tree, windows, check, payload)

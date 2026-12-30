@@ -5164,7 +5164,7 @@ func _free_drive_stage1() -> void:
 	_world._traffic.adopt_network()
 	# Transient Chase preference: with persistence on, entering Free Drive
 	# must not overwrite the saved chase choice on disk.
-	var chase_path := "%s/vlacky-freedrive-chase-%d-%d.cfg" % [OS.get_environment("TEMP"), OS.get_process_id(), Time.get_ticks_msec()]
+	var chase_path := OS.get_environment("TEMP").path_join("vlacky-freedrive-chase-%d-%d.cfg" % [OS.get_process_id(), Time.get_ticks_msec()])
 	DirAccess.remove_absolute(chase_path)
 	_check(Main.GraphicsSettings.save_chase(chase_path, false) == OK, "Chase fixture writes the saved preference")
 	_world.graphics_settings_path = chase_path
@@ -11411,7 +11411,7 @@ func _wash_camera() -> void:
 	var away := func():
 		_wash_park(scene, Vector2(200, -35))
 		_world._sync_wash_camera()
-	var path := "%s/vlacky-wash-chase-%d-%d.cfg" % [OS.get_environment("TEMP"), OS.get_process_id(), Time.get_ticks_msec()]
+	var path := OS.get_environment("TEMP").path_join("vlacky-wash-chase-%d-%d.cfg" % [OS.get_process_id(), Time.get_ticks_msec()])
 	_check(Main.GraphicsSettings.save_chase(path, false) == OK, "Camera fixture writes the saved preference")
 	var usual: String = _world.graphics_settings_path
 	_world.graphics_settings_path = path

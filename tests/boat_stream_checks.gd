@@ -811,6 +811,8 @@ static func _ponds(t) -> void:
 	t._world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	t._mouse(false, t._screen(Vector2(400, 300)))
 	t._check(t._world._streams.pools.size() == 1, "Cancelling water erasing restores the removed pool")
+	t._world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	t._world.set_simulation_paused(false)
 	t._stroke([Vector2(400, 230), Vector2(400, 370)])
 	t._check(t._world._streams.pools.is_empty(), "Erasing the stream under a pool removes the pool")
 

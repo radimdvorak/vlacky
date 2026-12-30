@@ -1503,6 +1503,8 @@ func _consists_and_people() -> void:
 	_mouse(true, _screen(wagon.global_position))
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_check(train.cars.size() == 4 and _world._loose_wagons.is_empty(), "Canceled detach restores whole formation")
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
 	_stroke([Vector2(1050, 430)])
 	_check(_world._loose_wagons.size() == 1, "Wagon tool can add a standalone wagon")
 	_tool(Action.STATION)
@@ -1587,6 +1589,8 @@ func _characters_and_menu() -> void:
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_check(loose.load_item == dog and dog.get_parent() == loose, "Cancelling standalone-wagon unloading restores seat ownership")
 	_mouse(false, _screen(dog.global_position))
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
 	_stroke([dog.global_position, Vector2(440, 200)])
 	Support.settle_animations(self)
 	var cat = characters[1]
@@ -1597,6 +1601,8 @@ func _characters_and_menu() -> void:
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_check(cat.get_parent() == train.cars[1] and train.cars[1].load_item == cat and train._loading_holds == 0, "Cancelled animal unloading restores its wagon and releases loading hold")
 	_mouse(false, _screen(cat.global_position))
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
 	_world._undo_last_track()
 	_check(cat.get_parent() == _world._cargo_layer and cat.character_kind == "cat", "Undo animal boarding restores species and meadow location")
 	_world._redo_last_action()
@@ -1896,11 +1902,15 @@ func _hand_carry_camera() -> void:
 			_touch_world(1, true, Vector2(950, 250))
 			_check(_world._dragged_car == null and car.capture_motion() == pose, "Second finger restores carried car before camera gestures")
 			_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+			_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+			_world.set_simulation_paused(false)
 		elif mode == "off_road":
 			_mouse(false, motion.position)
 			_check(car.capture_motion() == pose, "Invalid car drop restores its original motion")
 		else:
 			_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+			_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+			_world.set_simulation_paused(false)
 		_world._process(0.1)
 		_check(_world._follow == null and _world._camera.position.is_equal_approx(camera), "Release or cancellation does not restart automatic camera movement: " + mode)
 		var empty := _screen(Vector2(450, 180))
@@ -2929,6 +2939,7 @@ func _music_widget() -> void:
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_check(not widget.opened and _world._active_index == -1, "Focus loss cancels slider ownership and closes music popover")
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
 	_control_tap(Action.MUSIC)
 	await create_timer(5.15).timeout
 	_check(not widget.opened and not widget.is_visible_in_tree(), "Real five-second inactivity timer hides music panel")
@@ -3121,6 +3132,8 @@ func _train_in_hand() -> void:
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_check(train._waiting_station == station and is_equal_approx(train._departure_remaining, 6), "Cancelling hand gesture restores station's partially elapsed countdown")
 	_mouse(false, _screen(train.cars[0].global_position))
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
 	var grab: Vector2 = train.cars[0].global_position
 	_touch_world(0, true, grab)
 	var dragging := InputEventScreenDrag.new()
@@ -5249,6 +5262,8 @@ func _world_reset() -> void:
 	_control_tap(Action.RESET)
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_check(not toolbar.reset_pending, "Focus loss dismisses pending reset")
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
 	_control_tap(Action.WORLD, true)
 	await process_frame
 	_control_tap(Action.RESET, true)
