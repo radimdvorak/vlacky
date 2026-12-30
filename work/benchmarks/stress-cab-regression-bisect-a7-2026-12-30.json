@@ -10,13 +10,119 @@
     "method":  "tools/experiment-3d-android.ps1 -Fixture stress -Profile hitch_gameplay -HitchViews cab -MeasureSeconds 60 -HitchThreshold 40 -Device \u003cserial\u003e -KeepInstalled -NoScreenshots, in a detached temporary worktree; Phase 1 with -HitchNoProbes (build per commit, APK kept), Phase 2 with probes reusing kept APKs via -Apk -ReuseInstalled. Every run required provenance verified, zero log errors, car/train distance \u003e 0, guard 2 and viewport 1120x672.",
     "classification":  "good = mean about 39.0 ms; intermediate levels stated per run; bad = mean about 45.5-45.9 ms. Single-run scatter on this device is about +/-0.5 ms mean (439da674 twice: 44.15 and 43.47 ms).",
     "findings":  [
-                     "Two steps plus gradual drift explain the +6.7 ms mean growth (39.0 ms at c2a7a911 to 45.7 ms at cee619a5, already the full BAD level; nothing after 0.53.0 added to it). No-probes mean levels: 39.0 (c2a7a911, prior session x4) -\u003e 40.43 at 556ebd85 and 40.81 at 3e660e17 -\u003e 41.65 at c7bffe35 -\u003e gradual 42.17/42.57/43.10/42.53/44.15+43.47/43.70/43.45 at ccee6ce1/d8f45134/287c7a05/8995881f/439da674/1ce11d88/b4650e58 -\u003e 43.19 at 8b19f525 (reuse run; its first build run measured 47.34 and is flagged as an outlier, likely cold-install shader warmup, not used for classification) -\u003e 45.84/45.39 at d9d61856 (build/reuse) -\u003e 45.68 at cee619a5.",
-                     "Jump #1 (+2.65 ms mean, +2.78 ms main-thread update by c7bffe35): sub-step 1a inside c2a7a911..556ebd85 (+1.43 ms; Free Drive Stage 1/Stage 3 commits) and sub-step 1b inside 3e660e17..c7bffe35 (+0.84 ms; bus 3D, switch occupancy, flatbed commits). Probe attribution c2a7a911 -\u003e c7bffe35 (same probe mode): traffic.advance median +2.04 ms, traffic.process +2.14 ms, view.sync +0.32 ms, train.process flat, render phase flat (~5.9 ms), draws flat; recorder objects +1461 (new vehicle/bridge scene content). Exact commit inside 1a not isolated; subsystem is traffic advance.",
+                     "Two steps plus gradual drift explain the +6.7 ms mean growth (39.0 ms at c2a7a911 to 45.7 ms at cee619a5, already the full BAD level; nothing after 0.53.0 added to it). No-probes mean levels: 39.0 (c2a7a911, prior session x4) -\u003e 40.43 at 556ebd85, 40.48 at 1ed1b0d9, 40.46 at 62e6419b and 40.81 at 3e660e17 -\u003e 41.65 at c7bffe35 -\u003e gradual 42.17/42.57/43.10/42.53/44.15+43.47/43.70/43.45 at ccee6ce1/d8f45134/287c7a05/8995881f/439da674/1ce11d88/b4650e58 -\u003e 43.19 at 8b19f525 (reuse run; its first build run measured 47.34 and is flagged as an outlier, likely cold-install shader warmup, not used for classification) -\u003e 45.84/45.39 at d9d61856 (build/reuse) -\u003e 45.68 at cee619a5.",
+                     "Jump #1 (+2.65 ms mean, +2.78 ms main-thread update by c7bffe35): sub-step 1a inside c2a7a911..1ed1b0d9 (+1.43 ms; pinpoint runs at 1ed1b0d9 (40.48 ms) and 62e6419b (40.46 ms) both sit at the 1a level, so the Stage 3 commit 62e6419b is not the culprit and the exact commit inside the 7-commit Stage 1 range 83be9f44..1ed1b0d9 was not isolated) and sub-step 1b inside 3e660e17..c7bffe35 (+0.84 ms; bus 3D, switch occupancy, flatbed commits). Probe attribution c2a7a911 -\u003e c7bffe35 (same probe mode): traffic.advance median +2.04 ms, traffic.process +2.14 ms, view.sync +0.32 ms, train.process flat, render phase flat (~5.9 ms), draws flat; recorder objects +1461 (new vehicle/bridge scene content). Subsystem is traffic advance.",
                      "Jump #2 (+2.2 ms mean, reuse-confirmed 43.19 -\u003e 45.39) inside 8b19f525..d9d61856 (9 first-parent commits). Probe attribution 8b19f525 -\u003e d9d61856: traffic.advance median +0.74 ms and traffic.process +0.80 ms at saturated double-step medians (median traffic_substeps = 2 in both probe runs, so per-step growth is about +0.37 ms amplified by the \u003e50 ms double-step feedback), view.sync +0.12 ms, rest -0.12 ms, train/render/draws/prims flat. No road_traffic.gd or road_network.gd change exists in this range; the only substantive simulation-adjacent merge is a21ac802 (free_drive_bridges raised-junction deck queries), with dfc2d83e (2D playground draw) unlikely (wrong view and subsystem). Exact commit inside the range was not isolated (no dedicated a21ac802 run); the earlier apparent step at e507eaed..8b19f525 was NOT confirmed (8b19f525 reuse run sits on the intermediate plateau).",
                      "Production regression, not a benchmark-harness change: the stress fixture and hitch_gameplay path are unchanged for this view in the range, and the hlod_groves enable (c415ccf5 inside merge 9eec3b57) landed after cee619a5, which is already at the full BAD level without it. Draw calls and primitives do not explain the growth (draws ~292-305 throughout; primitives rise later from 3D field content without moving the mean).",
                      "Feedback share (frames \u003e= 40 ms carrying two or more traffic steps, per 60 s): 26-37 at the good endpoint (prior session), 117 at c7bffe35, 139-200 on the intermediate plateau, 390 at cee619a5, 442 at d9d61856. Repeat spreads of the mean: 439da674 twice 0.68 ms, d9d61856 twice 0.45 ms, 8b19f525 twice 4.15 ms (first build run outlier, see above)."
                  ],
     "runs_noprobes":  [
+                          {
+                              "label":  "m15-1ed1b0d9",
+                              "sha":  "1ed1b0d975a24f12600732ff44a78e92cbc812ba",
+                              "short":  "1ed1b0d9",
+                              "subject":  "Tune Free Drive and add a sliding gas pedal",
+                              "frames":  1483,
+                              "measured_seconds":  60.034,
+                              "mean_ms":  40.48,
+                              "p50_ms":  39.881,
+                              "p95_ms":  50.128,
+                              "p99_ms":  58.655,
+                              "max_ms":  88.955,
+                              "frames_ge_40_ms":  717,
+                              "frames_ge_40_ms_with_two_or_more_traffic_steps":  82,
+                              "mean_main_update_ms":  32.62,
+                              "mean_render_phase_ms":  5.80,
+                              "draw_calls_mean":  296.9,
+                              "primitives_mean":  150873,
+                              "guard":  [
+                                            2,
+                                            2
+                                        ],
+                              "viewport_3d":  [
+                                                  1120,
+                                                  672
+                                              ],
+                              "shadows":  true,
+                              "car_distance_world":  100198.8,
+                              "train_distance_world":  17818.8,
+                              "log_errors":  0,
+                              "provenance":  {
+                                                 "status":  "verified",
+                                                 "reason":  null,
+                                                 "apk_sha256":  "e8dc6c5bc7f7ac079c860eac0a6f9658bc042f8d306bc1a26e91d0a9817420a3",
+                                                 "apk_source_commit":  "1ed1b0d975a24f12600732ff44a78e92cbc812ba"
+                                             },
+                              "hitch_summary":  {
+                                                    "dropped_events":  0,
+                                                    "frames":  1483,
+                                                    "max_ms":  88.96,
+                                                    "mean_ms":  40.48,
+                                                    "over_100":  0,
+                                                    "over_150":  0,
+                                                    "over_200":  0,
+                                                    "over_66":  4,
+                                                    "p50_ms":  39.88,
+                                                    "p95_ms":  50.13,
+                                                    "p99_ms":  58.65,
+                                                    "recorder_us_per_frame":  82.7,
+                                                    "slow_frames":  717
+                                                },
+                              "substeps_source":  "derived"
+                          },
+                          {
+                              "label":  "m14-62e6419b",
+                              "sha":  "62e6419bf9fb123bdb14a6dc5d1eb4576bd6063c",
+                              "short":  "62e6419b",
+                              "subject":  "feat(free-drive): Stage 3 connected world, bridges, rails and crossings",
+                              "frames":  1483,
+                              "measured_seconds":  60.000,
+                              "mean_ms":  40.46,
+                              "p50_ms":  39.642,
+                              "p95_ms":  50.573,
+                              "p99_ms":  60.332,
+                              "max_ms":  102.84,
+                              "frames_ge_40_ms":  656,
+                              "frames_ge_40_ms_with_two_or_more_traffic_steps":  79,
+                              "mean_main_update_ms":  32.47,
+                              "mean_render_phase_ms":  5.87,
+                              "draw_calls_mean":  301.7,
+                              "primitives_mean":  152235,
+                              "guard":  [
+                                            2,
+                                            2
+                                        ],
+                              "viewport_3d":  [
+                                                  1120,
+                                                  672
+                                              ],
+                              "shadows":  true,
+                              "car_distance_world":  100145.3,
+                              "train_distance_world":  17956.1,
+                              "log_errors":  0,
+                              "provenance":  {
+                                                 "status":  "verified",
+                                                 "reason":  null,
+                                                 "apk_sha256":  "a715285dc6d9ac29b6d397aca9a6dca9775ce42c0675c3aae3f74595eb9b9dca",
+                                                 "apk_source_commit":  "62e6419bf9fb123bdb14a6dc5d1eb4576bd6063c"
+                                             },
+                              "hitch_summary":  {
+                                                    "dropped_events":  0,
+                                                    "frames":  1483,
+                                                    "max_ms":  102.84,
+                                                    "mean_ms":  40.46,
+                                                    "over_100":  1,
+                                                    "over_150":  0,
+                                                    "over_200":  0,
+                                                    "over_66":  9,
+                                                    "p50_ms":  39.64,
+                                                    "p95_ms":  50.57,
+                                                    "p99_ms":  60.33,
+                                                    "recorder_us_per_frame":  83.6,
+                                                    "slow_frames":  656
+                                                },
+                              "substeps_source":  "derived"
+                          },
                           {
                               "label":  "m8-556ebd85",
                               "sha":  "556ebd85ca0ae94f56e8ee4b2917ba1657319055",
