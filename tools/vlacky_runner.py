@@ -1059,17 +1059,16 @@ class PosixBackend:
     recycled in between (a zombie keeps both allocated). Group
     signals are refused once the root is reaped (`identity_lost`).
     Individual tracked descendants are signalled through pidfds
-    opened when they were tracked (``pidfd_send_signal`` where the
-    syscall is known, otherwise a re-verified ``os.kill``), never by
-    a bare PID from a stale snapshot. Without waitid/pidfd support
-    the backend falls back to ``Popen.poll`` reaping and reports
-    cleanup unverified whenever the root was reaped before the sweep.
+    opened when they were tracked and re-verified against the
+    recorded start time after opening. Signalling uses
+    ``signal.pidfd_send_signal`` only: a Python without
+    ``os.pidfd_open`` + ``signal.pidfd_send_signal`` cannot safely
+    signal escaped descendants, so cleanup fails verification
+    instead of falling back to a numeric ``os.kill``. Without
+    waitid support the backend falls back to ``Popen.poll`` reaping
+    and reports cleanup unverified whenever the root was reaped
+    before the sweep.
     """
-
-    # pidfd_send_signal syscall numbers (x86_64 and generic/aarch64
-    # tables agree on 424; i386 is also 424).
-    _PIDFD_SEND_SIGNAL = {"x86_64": 424, "amd64": 424, "aarch64": 424,
-                          "arm64": 424, "i386": 424, "i686": 424}
 
     def __init__(self, snapshotter=None,
                  ticks_per_second: Optional[int] = None) -> None:
@@ -1082,43 +1081,37 @@ class PosixBackend:
         self._can_waitid = (hasattr(os, "waitid") and hasattr(os, "WNOHANG")
                             and hasattr(os, "WNOWAIT")
                             and hasattr(os, "WEXITED"))
-        self._can_pidfd = hasattr(os, "pidfd_open")
-        self._pidfd_syscall = self._load_pidfd_syscall()
-
-    @staticmethod
-    def _load_pidfd_syscall():
-        if os.name != "posix":
-            return None
-        import platform as _platform
-        number = PosixBackend._PIDFD_SEND_SIGNAL.get(
-            _platform.machine().lower())
-        if number is None:
-            return None
-        try:
-            import ctypes
-            libc = ctypes.CDLL(None, use_errno=True)
-            func = libc.syscall
-            func.restype = ctypes.c_long
-            func.argtypes = [ctypes.c_long, ctypes.c_int, ctypes.c_int,
-                             ctypes.c_uint]
-        except Exception:
-            return None
-
-        def send(pidfd: int, sig: int) -> bool:
-            result = func(number, pidfd, sig, 0)
-            if result == 0:
-                return True
-            return ctypes.get_errno() == 3  # ESRCH: already gone
-
-        return send
+        self._pidfd_opener = getattr(os, "pidfd_open", None)
+        self._pidfd_send = getattr(signal, "pidfd_send_signal", None)
+        self._stat_reader = _read_proc_stat
 
     def _open_pidfd(self, pid: int) -> Optional[int]:
-        if not self._can_pidfd:
+        if self._pidfd_opener is None:
             return None
         try:
-            return os.pidfd_open(pid)
+            return self._pidfd_opener(pid)
         except (OSError, AttributeError):
             return None
+
+    def _open_verified_pidfd(self, pid: int,
+                             expected_start: int) -> Optional[int]:
+        """Open a pidfd and prove it still refers to the recorded
+        process (start time re-read after opening). A PID recycled
+        between the tracking snapshot and the open fails here."""
+        fd = self._open_pidfd(pid)
+        if fd is None:
+            return None
+        try:
+            stat_entry = self._stat_reader(pid)
+        except Exception:
+            stat_entry = None
+        if stat_entry is None or stat_entry.starttime != expected_start:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            return None
+        return fd
 
     @staticmethod
     def _fd_exited(fd: int) -> bool:
@@ -1376,7 +1369,7 @@ class PosixBackend:
                 handle.tracked[pid] = TrackedEntry(pid, entry.parent_id,
                                                    entry.starttime)
                 if pid not in handle.tracked_pidfds:
-                    fd = self._open_pidfd(pid)
+                    fd = self._open_verified_pidfd(pid, entry.starttime)
                     if fd is not None:
                         handle.tracked_pidfds[pid] = fd
                 frontier[pid] = entry.starttime
@@ -1424,6 +1417,13 @@ class PosixBackend:
 
     def _signal_tracked(self, handle: ExecHandle, sig: int,
                         snapshot: Mapping[int, ProcStat]) -> None:
+        """Signal tracked descendants that left the group, by pidfd only.
+
+        No numeric-kill fallback: when identity cannot be bound to a
+        pidfd (open/verify failed) or this Python has no
+        ``signal.pidfd_send_signal``, the cleanup evidence is gapped
+        and the verdict will fail rather than risk a recycled PID.
+        """
         for entry in self._alive_entries(snapshot, handle):
             if entry.pgrp == handle.pgid:
                 continue  # covered by the group signal
@@ -1431,17 +1431,24 @@ class PosixBackend:
             if tracked is None or entry.starttime != tracked.starttime:
                 continue
             fd = handle.tracked_pidfds.get(entry.pid)
-            if fd is not None:
-                if self._fd_exited(fd):
-                    continue
-                if self._pidfd_syscall is not None and self._pidfd_syscall(fd, sig):
-                    continue
-                # Syscall unavailable/failed: fall through to the
-                # re-verified numeric kill below.
+            if fd is None:
+                fd = self._open_verified_pidfd(entry.pid, tracked.starttime)
+                if fd is not None:
+                    handle.tracked_pidfds[entry.pid] = fd
+            if fd is None:
+                handle.tracking_gap = True
+                continue
+            if self._fd_exited(fd):
+                continue
+            if self._pidfd_send is None:
+                handle.tracking_gap = True
+                continue
             try:
-                os.kill(entry.pid, sig)
-            except (ProcessLookupError, PermissionError, OSError):
+                self._pidfd_send(fd, sig)
+            except ProcessLookupError:
                 pass
+            except OSError:
+                handle.tracking_gap = True
 
     def _verified_empty(self, handle: ExecHandle) -> bool:
         snapshot, error_pids = self._snapshotter()
@@ -1516,6 +1523,12 @@ def default_supervisor_path() -> Path:
 
 
 class WindowsBackend:
+    # Python imposes no engine deadline of its own: the supervisor's
+    # Invoke-GodotImportCache owns the timeout clock. This allowance
+    # only bounds the watchdog for a hung supervisor (startup, project
+    # scan and verified stop attempts happen before/around it).
+    import_startup_allowance = 120
+
     def __init__(self, powershell_cmd: Optional[Sequence[str]] = None,
                  which: Optional[vlacky.WhichCommand] = None,
                  supervisor_path: Optional[Path] = None) -> None:
@@ -1647,17 +1660,24 @@ class WindowsBackend:
         # import path may need several verified attempts).
         budget = grace + verify + (25.0 if handle.import_mode else 5.0)
         if self.wait_exit(handle, budget):
-            result = self._load_result(handle)
-            return bool(result and result.get("tree_stopped"))
+            return self._result_tree_stopped(self._load_result(handle))
         self.kill_hard(handle)
         self.wait_exit(handle, verify)
         return False
 
+    @staticmethod
+    def _result_tree_stopped(result: Optional[dict]) -> bool:
+        # Suite payloads use tree_stopped; the import payload supplies
+        # ProcessTreeStopped. Consume both spellings in both paths.
+        if not result:
+            return False
+        value = result.get("tree_stopped", result.get("ProcessTreeStopped"))
+        return bool(value)
+
     def cleanup_after_exit(self, handle: ExecHandle) -> bool:
         if not self.poll(handle):
             return self.terminate(handle)
-        result = self._load_result(handle)
-        return bool(result and result.get("tree_stopped"))
+        return self._result_tree_stopped(self._load_result(handle))
 
     def kill_hard(self, handle: ExecHandle) -> None:
         try:
@@ -1695,7 +1715,7 @@ class WindowsBackend:
             output = str(result["Error"])
         cancelled = bool(result.get("Cancelled")) or \
             str(result.get("Reason") or "") == "cancelled"
-        return ImportResult(
+        imported = ImportResult(
             accepted=bool(result.get("Accepted")) and not cancelled,
             reason=str(result.get("Reason") or "supervisor-error"),
             timed_out=bool(result.get("TimedOut")),
@@ -1703,8 +1723,18 @@ class WindowsBackend:
             error_lines=list(result.get("ErrorLines") or []),
             missing_cache=list(result.get("MissingCache") or []),
             cache_stable=bool(result.get("CacheStable")),
-            process_tree_stopped=bool(result.get("ProcessTreeStopped")),
+            process_tree_stopped=self._result_tree_stopped(result),
             phase=phase, output=str(output))
+        # Strict log reads also on the delegated path: an unreadable
+        # import stream must not be accepted as empty (the PowerShell
+        # gate enforces the same; this closes the payload-only bypass).
+        if handle.out_path is not None and handle.err_path is not None:
+            _out, out_ok = read_log_text_strict(handle.out_path)
+            _err, err_ok = read_log_text_strict(handle.err_path)
+            if not (out_ok and err_ok):
+                imported.accepted = False
+                imported.reason = "log-unreadable"
+        return imported
 
     def scan_processes(self, root: Path, current_pid: int):
         """Raw CIM/WMI process list via the supervisor (ProcessScan mode)."""
@@ -1868,10 +1898,18 @@ def run_import(backend, godot: str, root: Path, log_dir: Path,
         _raise_if_interrupt_pending()
         started = time.monotonic()
         last_track = 0.0
+        # The engine deadline belongs to the backend (POSIX: this loop;
+        # Windows: the supervisor's Invoke-GodotImportCache clock, which
+        # starts only after PowerShell startup and its project scan).
+        # Python's clock here is a watchdog -- timeout plus the
+        # backend's startup allowance -- so a control request can never
+        # pre-empt the supervisor's own timeout recovery.
+        watchdog = timeout_seconds + getattr(
+            backend, "import_startup_allowance", 0)
         while True:
             if backend.poll(handle):
                 break
-            remaining = timeout_seconds - (time.monotonic() - started)
+            remaining = watchdog - (time.monotonic() - started)
             if remaining <= 0:
                 timed_out = True
                 break
@@ -1894,21 +1932,24 @@ def run_import(backend, godot: str, root: Path, log_dir: Path,
             tree_stopped = backend.cleanup_after_exit(handle)
     finally:
         if handle is not None:
-            try:
-                if not backend.poll(handle):
-                    stopped = backend.terminate(handle)
-                else:
-                    stopped = backend.cleanup_after_exit(handle)
-                if not stopped:
+            # Defer further signals during the bounded sweep: a second
+            # interruption must not abort cleanup halfway.
+            with _deferred_interruptions():
+                try:
+                    if not backend.poll(handle):
+                        stopped = backend.terminate(handle)
+                    else:
+                        stopped = backend.cleanup_after_exit(handle)
+                    if not stopped:
+                        print("Warning: failed to stop or verify the Godot "
+                              "import process tree during cleanup.")
+                except Exception:
                     print("Warning: failed to stop or verify the Godot "
                           "import process tree during cleanup.")
-            except Exception:
-                print("Warning: failed to stop or verify the Godot "
-                      "import process tree during cleanup.")
-            try:
-                backend.close_files(handle)
-            except Exception:
-                pass
+                try:
+                    backend.close_files(handle)
+                except Exception:
+                    pass
     delegated = backend.import_result(handle)
     if delegated is not None:
         return delegated
@@ -2187,6 +2228,15 @@ def _run_tests_inner(root: Path, *, profile: str,
             isolated = log_dir / "xdg" / sub
             isolated.mkdir(parents=True, exist_ok=True)
             base_env[var] = str(isolated)
+        # Fixtures historically read TEMP/TMP, which Linux shells often
+        # leave unset (resolving to relative paths in the checkout).
+        # Give children an absolute temp dir inside the run directory
+        # for all three spellings; OS.get_temp_dir() in fixtures uses
+        # TMPDIR on Linux, so direct invocation works there too.
+        run_tmp = log_dir / "tmp"
+        run_tmp.mkdir(parents=True, exist_ok=True)
+        for var in ("TEMP", "TMP", "TMPDIR"):
+            base_env[var] = str(run_tmp)
 
     import_gate_reason: Optional[str] = None
     if import_required(root, scan.import_files):
@@ -2451,23 +2501,26 @@ def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
     except (_Interrupted, KeyboardInterrupt):
         interrupted = True
     finally:
-        for task in list(running):
-            try:
-                if backend.poll(task.handle):
-                    stopped = backend.cleanup_after_exit(task.handle)
-                else:
-                    stopped = backend.terminate(task.handle)
-                if not stopped:
-                    print("Warning: failed to stop or verify process tree "
-                          "of suite '%s' during cleanup." % task.name)
-                if not backend.poll(task.handle):
-                    backend.kill_hard(task.handle)
-            except Exception:
-                pass
-            try:
-                backend.close_files(task.handle)
-            except Exception:
-                pass
+        # Defer further signals during the bounded sweep so a second
+        # interruption cannot leave later workers unstopped.
+        with _deferred_interruptions():
+            for task in list(running):
+                try:
+                    if backend.poll(task.handle):
+                        stopped = backend.cleanup_after_exit(task.handle)
+                    else:
+                        stopped = backend.terminate(task.handle)
+                    if not stopped:
+                        print("Warning: failed to stop or verify process tree "
+                              "of suite '%s' during cleanup." % task.name)
+                    if not backend.poll(task.handle):
+                        backend.kill_hard(task.handle)
+                except Exception:
+                    pass
+                try:
+                    backend.close_files(task.handle)
+                except Exception:
+                    pass
     if interrupted:
         raise _Interrupted()
 
