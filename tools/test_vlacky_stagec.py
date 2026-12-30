@@ -690,6 +690,23 @@ class WindowAndGuardTests(StageCFixture):
                             for r in result["reasons"]))
         self.assertIsNotNone(backend.handle.popen.poll())
 
+    def test_windows_stage_c_temp_is_per_run_absolute(self):
+        # Inherited TEMP may be empty or relative on Windows; Stage C
+        # children (e.g. the extended probe's disposable save) must
+        # get the absolute per-run temp dir instead.
+        backend = FakeBackend({"summary": "building"})
+        env = self.environ_win(TEMP="relative-temp", TMP="",
+                               TMPDIR="also-relative")
+        code, out, _err, result, log_dir = self.run_building(
+            backend, environ=env)
+        self.assertEqual(code, 0, out)
+        child_env = backend.command_launches[0]["env"]
+        for var in ("TEMP", "TMP", "TMPDIR"):
+            value = Path(child_env[var])
+            self.assertTrue(value.is_absolute(), var)
+            self.assertEqual(value, Path(log_dir) / "tmp", var)
+            self.assertTrue(value.is_dir(), var)
+
     def test_world_guard_change_fails(self):
         def mutate(argv, env):
             (self.dev_dir / "world.json").write_text('{"dev": "changed"}',

@@ -2169,7 +2169,8 @@ def _install_signal_handlers():
 
 
 def _isolated_base_env(environ: Mapping[str, str], platform_name: str,
-                       log_dir: Path) -> Dict[str, str]:
+                       log_dir: Path, *,
+                       isolate_temp: bool = False) -> Dict[str, str]:
     """Child env: original env, plus Linux XDG/temp isolation.
 
     Suites and Stage C jobs run with persistence off; on Linux the
@@ -2179,7 +2180,11 @@ def _isolated_base_env(environ: Mapping[str, str], platform_name: str,
     relative fixture paths in the checkout. Save-guard snapshots read
     the real user paths from the original environ. Windows keeps the
     tests/run.ps1 behaviour (real development user dir + snapshot
-    guard), for parity.
+    guard), for parity, unless isolate_temp is set: Stage C jobs
+    then also get an absolute per-run TEMP/TMP/TMPDIR on Windows, so
+    child fixtures that write to TEMP (the extended probe's
+    disposable save) cannot fall back to the inherited -- possibly
+    empty or relative -- value and land in the checkout.
     """
     base_env = dict(environ)
     if platform_name.startswith("linux"):
@@ -2194,6 +2199,11 @@ def _isolated_base_env(environ: Mapping[str, str], platform_name: str,
         # Give children an absolute temp dir inside the run directory
         # for all three spellings; OS.get_temp_dir() in fixtures uses
         # TMPDIR on Linux, so direct invocation works there too.
+        run_tmp = log_dir / "tmp"
+        run_tmp.mkdir(parents=True, exist_ok=True)
+        for var in ("TEMP", "TMP", "TMPDIR"):
+            base_env[var] = str(run_tmp)
+    elif isolate_temp:
         run_tmp = log_dir / "tmp"
         run_tmp.mkdir(parents=True, exist_ok=True)
         for var in ("TEMP", "TMP", "TMPDIR"):
@@ -2938,7 +2948,8 @@ def _prepare_stage_c_run(
     # return a relative path for a relative TMPDIR on Python 3.9-11.
     log_dir = Path(tempfile.mkdtemp(prefix=log_prefix,
                                     dir=parent)).resolve()
-    base_env = _isolated_base_env(environ, platform_name, log_dir)
+    base_env = _isolated_base_env(environ, platform_name, log_dir,
+                                  isolate_temp=True)
     import_gate_reason = ""
     if import_required(root, scan.import_files):
         missing_cache = get_missing_import_cache(scan.import_files, root)
