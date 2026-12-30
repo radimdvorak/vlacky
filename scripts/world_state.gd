@@ -10,6 +10,27 @@ const Cargo := preload("res://scripts/cargo.gd")
 const Boat := preload("res://scripts/boat.gd")
 const WalkwayCrossings := preload("res://scripts/walkway_crossings.gd")
 const Christmas := preload("res://scripts/christmas.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
+
+const _ANIMAL_KIND_SET := {
+	"rabbit": true,
+	"cat": true,
+	"dog": true,
+	"turtle": true,
+	"deer": true,
+}
+const _PARENT_PLAIN := 0
+const _PARENT_STATION := 1
+const _PARENT_BOAT := 2
+const _PARENT_TRAIN_CAR := 3
+const _PARENT_SEAT := 4
+const _PARENT_RAISED := 5
+const _PARENT_PIER := 6
+const _PARENT_WAREHOUSE := 7
+const _PARENT_FEATURE_OTHER := 8
+var _payload_parent_cats: Dictionary = {}
+var _payload_parent_cats_gen := -1
+var _road_car_ids_buf: Dictionary = {}
 
 signal edited(revision: int)
 var revision := 0
@@ -767,64 +788,201 @@ func read_payloads() -> Array[PayloadPose]:
 	return result
 
 
+## Reads payloads into a caller-owned array, reusing PayloadPose instances from
+## `pool` (keyed by item instance id) when provided. Callers must treat entries
+## as valid only until the next `read_payloads_into` call with the same pool.
+func read_payloads_into(target: Array[PayloadPose], pool: Dictionary) -> void:
+	Probe.begin("state.read_payloads")
+	_fill_payloads(target, pool, true)
+	Probe.end()
+
+
 func read_payloads_run() -> Array[PayloadPose]:
 	var result: Array[PayloadPose] = []
-	for item in cargo:
-		if item.inside(): continue
-		var moving: bool = item.is_moving()
-		var pose := PayloadPose.new()
-		pose.id = item.get_instance_id()
-		pose.kind = item.character_kind if not item.character_kind.is_empty() else "crate"
-		pose.transform = item.global_transform
-		pose.color = item.person_color
-		pose.look = item.display_look()
-		pose.hop = item.hop_height()
-		pose.produce = item.produce
-		pose.wish = item.wish_spec()
-		pose.moving = moving
-		pose.heading = item.walk_heading()
-		var parent = item.get_parent()
-		# Raise figures standing or walking on the ground, including when they stop on a deck.
-		if not item.character_kind.is_empty() and not ("kind" in parent) and not (parent is Station) and not (parent is Boat) and not ("load_item" in parent):
-			var deck := WalkwayCrossings.footbridge_height(walkway_footbridges, item.global_position)
-			if deck < 0.0: deck = WalkwayCrossings.rail_deck_height(walkway_rail_crossings, item.global_position)
-			if deck >= 0.0:
-				pose.support_kind = "deck"
-				pose.height = deck
-		if "kind" in parent and parent.kind in ["playground", "garden"]:
-			var p: Vector3 = parent.payload_pose(item)
-			pose.transform.origin = parent.to_global(Vector2(p.x, p.y))
-			pose.height = p.z * 0.02
-		if parent is Station:
-			pose.support_kind = "station"
-			pose.height = 0.14
-		if "kind" in parent and parent.kind == "pier":
-			pose.support_kind = "pier"
-			pose.height = 0.198
-		if "kind" in parent and parent.kind == "warehouse":
-			pose.support_kind = "warehouse"
-			var slide_h: float = item.slide_height_now()
-			pose.height = parent.RAMP_HEIGHT_3D if is_nan(slide_h) else slide_h
-		if parent is Boat:
-			if parent.held: continue
-			pose.owner_id = parent.get_instance_id()
-			pose.seat = maxi(0, parent.seat_index_of(item))
-			pose.support_kind = "boat"
-		elif parent is Train.Car: pose.owner_id = parent.get_instance_id()
-		elif "load_item" in parent and parent.get_parent() in road_cars: pose.owner_id = parent.get_parent().get_instance_id()
-		# Ground route walk only: passengers and supported figures keep the
-		# static pose in the view even while their tween runs.
-		pose.walking = item.is_walking_route() and pose.owner_id == 0 and pose.support_kind.is_empty()
-		pose.walk_phase = item.walk_phase_now()
-		# Walking-bob component for persons and the five toy animals
-		# (mirrors `AnimalRig.KINDS`; the view layer stays out of this
-		# simulation-side file): the 3D view compensates it only while
-		# the walk actually renders, the rabbit keeps its bounce.
-		pose.walk_bob = item.walk_bob_height() \
-			if pose.kind == "person" or pose.kind in ["rabbit", "cat", "dog", "turtle", "deer"] else 0.0
-		# Route distance for every figure kind (VI-C): the animal gait
-		# derives its phase from the same continuous travelled metres
-		# the person gait uses; read-only, no simulation change.
-		pose.walk_distance = item.walk_distance_now()
-		result.append(pose)
+	_fill_payloads(result, {}, false)
 	return result
+
+
+func _fill_payloads(result: Array[PayloadPose], pool: Dictionary, use_pool: bool) -> void:
+	if cargo.is_empty():
+		result.clear()
+		return
+	if _payload_parent_cats_gen != generation or _payload_parent_cats.size() > 512:
+		_payload_parent_cats.clear()
+		_payload_parent_cats_gen = generation
+	var ref_only: bool = PersonLookAssign.reference_only
+	var has_decks: bool = not walkway_footbridges.is_empty() or not walkway_rail_crossings.is_empty()
+	var road_car_ids_ready := false
+	var last_parent: Node = null
+	var last_parent_cat := _PARENT_PLAIN
+	var last_parent_id := 0
+	var out_idx := 0
+	var out_size := result.size()
+	for item in cargo:
+		if item.play_slot == Cargo.HOME: continue
+		var parent: Node = item.get_parent()
+		var parent_cat := _PARENT_PLAIN
+		var parent_id := 0
+		if parent != null:
+			if parent == last_parent:
+				parent_cat = last_parent_cat
+				parent_id = last_parent_id
+			else:
+				var p_inst_id: int = parent.get_instance_id()
+				var cached_cat: int = _payload_parent_cats.get(p_inst_id, -1)
+				if cached_cat >= 0:
+					parent_cat = cached_cat
+					if parent_cat == _PARENT_BOAT or parent_cat == _PARENT_TRAIN_CAR:
+						parent_id = p_inst_id
+					elif parent_cat == _PARENT_SEAT:
+						var seat_parent: Node = parent.get_parent()
+						if seat_parent != null:
+							if not road_car_ids_ready:
+								road_car_ids_ready = true
+								_road_car_ids_buf.clear()
+								for rc in road_cars:
+									_road_car_ids_buf[rc.get_instance_id()] = true
+							var sp_id: int = seat_parent.get_instance_id()
+							if _road_car_ids_buf.has(sp_id):
+								parent_id = sp_id
+				else:
+					if parent is Station:
+						parent_cat = _PARENT_STATION
+					elif parent is Boat:
+						parent_cat = _PARENT_BOAT
+						parent_id = p_inst_id
+					elif parent is Train.Car:
+						parent_cat = _PARENT_TRAIN_CAR
+						parent_id = p_inst_id
+					elif "load_item" in parent:
+						parent_cat = _PARENT_SEAT
+						var seat_parent: Node = parent.get_parent()
+						if seat_parent != null:
+							if not road_car_ids_ready:
+								road_car_ids_ready = true
+								_road_car_ids_buf.clear()
+								for rc in road_cars:
+									_road_car_ids_buf[rc.get_instance_id()] = true
+							var sp_id: int = seat_parent.get_instance_id()
+							if _road_car_ids_buf.has(sp_id):
+								parent_id = sp_id
+					elif "kind" in parent:
+						var pk: String = parent.kind
+						if pk == "playground" or pk == "garden":
+							parent_cat = _PARENT_RAISED
+						elif pk == "pier":
+							parent_cat = _PARENT_PIER
+						elif pk == "warehouse":
+							parent_cat = _PARENT_WAREHOUSE
+						else:
+							parent_cat = _PARENT_FEATURE_OTHER
+					else:
+						parent_cat = _PARENT_PLAIN
+					_payload_parent_cats[p_inst_id] = parent_cat
+				last_parent = parent
+				last_parent_cat = parent_cat
+				last_parent_id = parent_id
+		if parent_cat == _PARENT_BOAT and parent.held:
+			continue
+		var id: int = item.get_instance_id()
+		var pose: PayloadPose = null
+		var is_fresh := true
+		var prev_moving := false
+		var prev_walk_bob := 0.0
+		var prev_hop := 0.0
+		var prev_owner_id := 0
+		var prev_transform := Transform2D.IDENTITY
+		if use_pool:
+			pose = pool.get(id)
+			if pose != null:
+				is_fresh = false
+				prev_moving = pose.moving
+				prev_walk_bob = pose.walk_bob
+				prev_hop = pose.hop
+				prev_owner_id = pose.owner_id
+				prev_transform = pose.transform
+		if pose == null:
+			pose = PayloadPose.new()
+			pose.id = id
+			if use_pool:
+				pool[id] = pose
+		var ckind: String = item.character_kind
+		var is_char := not ckind.is_empty()
+		var is_person := ckind == "person"
+		var kind: String = ckind if is_char else "crate"
+		var moving: bool = item.is_moving()
+		var cur_transform: Transform2D = item.global_transform
+		var owner_id := 0
+		var seat := -1
+		var support_kind := ""
+		var height := 0.0
+		match parent_cat:
+			_PARENT_PLAIN:
+				if is_char and has_decks:
+					var origin: Vector2 = cur_transform.origin
+					var deck := WalkwayCrossings.footbridge_height(walkway_footbridges, origin)
+					if deck < 0.0: deck = WalkwayCrossings.rail_deck_height(walkway_rail_crossings, origin)
+					if deck >= 0.0:
+						support_kind = "deck"
+						height = deck
+			_PARENT_RAISED:
+				var p: Vector3 = parent.payload_pose(item)
+				cur_transform.origin = parent.to_global(Vector2(p.x, p.y))
+				height = p.z * 0.02
+			_PARENT_STATION:
+				support_kind = "station"
+				height = 0.14
+			_PARENT_PIER:
+				support_kind = "pier"
+				height = 0.198
+			_PARENT_WAREHOUSE:
+				support_kind = "warehouse"
+				var slide_h: float = item.slide_height_now()
+				height = parent.RAMP_HEIGHT_3D if is_nan(slide_h) else slide_h
+			_PARENT_BOAT:
+				owner_id = parent_id
+				seat = maxi(0, parent.seat_index_of(item))
+				support_kind = "boat"
+			_PARENT_TRAIN_CAR, _PARENT_SEAT:
+				owner_id = parent_id
+		pose.owner_id = owner_id
+		pose.kind = kind
+		pose.transform = cur_transform
+		pose.color = item.person_color
+		pose.look = 0 if ref_only else item.look
+		pose.christmas = false
+		pose.height = height
+		pose.seat = seat
+		pose.support_kind = support_kind
+		pose.produce = item.produce
+		pose.wish = "" if (item.wish.is_empty() or item.wish_hidden) else item.wish_spec()
+		pose.moving = moving
+		pose.heading = item.walk_heading() if is_char else NAN
+		if is_char:
+			var needs_motion := is_fresh or moving or prev_moving or prev_walk_bob > 0.0
+			var walk_bob := 0.0
+			if needs_motion and (is_person or _ANIMAL_KIND_SET.has(kind)):
+				walk_bob = item.walk_bob_height()
+			var hop := 0.0
+			if needs_motion or prev_hop > 0.0 or item.hop_left > 0.0 or item.wave_left > 0.0:
+				hop = item.hop_height()
+			pose.walk_bob = walk_bob
+			pose.hop = hop
+			pose.walking = moving and owner_id == 0 and support_kind.is_empty() and item.is_walking_route()
+			if needs_motion or prev_owner_id != owner_id or prev_transform != cur_transform:
+				pose.walk_phase = item.walk_phase_now()
+				pose.walk_distance = item.walk_distance_now()
+		else:
+			pose.walk_bob = 0.0
+			pose.hop = 0.0
+			pose.walking = false
+			pose.walk_phase = 0.0
+			pose.walk_distance = 0.0
+		if out_idx < out_size:
+			result[out_idx] = pose
+		else:
+			result.append(pose)
+			out_size += 1
+		out_idx += 1
+	if out_idx != out_size:
+		result.resize(out_idx)

@@ -10,6 +10,7 @@ const RoadSurface := preload("res://scripts/view3d/road_surface.gd")
 const ForestRoad := preload("res://scripts/forest_road.gd")
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const PersonOutfits := preload("res://scripts/person_outfits.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const ChimneySmoke := preload("res://scripts/view3d/chimney_smoke.gd")
 const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 const MoonGlintShader := preload("res://scripts/view3d/moon_glint.gdshader")
@@ -92,6 +93,10 @@ var _displayed_dresses: Dictionary = {}
 ## entirely: no iteration over payloads and no allocation in steady state.
 ## Invalidated together with `_dress_snapshot_valid` on rebuild.
 var _dress_settled := -999
+var _shapes_settled_dress := -999
+var _shapes_settled_variant := -1
+var _shapes_model_lod_id := 0
+var _person_shapes_dirty := true
 ## Time budget (microseconds) for dress swaps within one sync, applied only
 ## after the first swap of that sync has landed (see _sync_payloads), so the
 ## swap always makes progress. Tests set it to 0 to force one swap per sync.
@@ -322,6 +327,12 @@ var _live_payload_poses: Dictionary = {}
 ## Payload appearance and layout keys; static cargo keeps its node and transform.
 var _payload_looks: Dictionary = {}
 var _payload_keys: Dictionary = {}
+## Pooled PayloadPose DTOs and reusable array buffer for `_sync_payloads`.
+var _payload_pose_pool: Dictionary = {}
+var _payload_pose_buf: Array[State.PayloadPose] = []
+## Consolidated per-payload sync record (one dict lookup per frame instead of 4).
+var _payload_records: Dictionary = {}
+var _payload_sync_stamp := 0
 
 
 ## The fields that decide a vehicle's 3D transform, compared field by field.
@@ -350,6 +361,7 @@ class PayloadLook extends RefCounted:
 	var christmas := false
 	var dress := 0
 	var animal := false
+	var bob_compensated := false
 	var ground_lift := 0.04
 	var car_scale := CAR_PASSENGER_SCALE
 
@@ -359,6 +371,7 @@ class PayloadLook extends RefCounted:
 class PayloadKey extends RefCounted:
 	var transform := Transform2D.IDENTITY
 	var heading := NAN
+	var heading_nan := true
 	var height := 0.0
 	var hop := 0.0
 	## Walking-bob component of `hop` (metres) and the walk ground-contact
@@ -375,6 +388,17 @@ class PayloadKey extends RefCounted:
 	var boat_transform := Transform3D.IDENTITY
 	var boat_visible := false
 	var seat := -1
+
+
+## Consolidated per-payload sync entry keeping model, look, key, owner id and
+## liveness stamp together so steady syncs perform one dictionary lookup per item.
+class PayloadRecord extends RefCounted:
+	var model: Node3D
+	var look: PayloadLook
+	var key: PayloadKey
+	var owner_id := 0
+	var style := ""
+	var stamp := 0
 ## Rough forest strokes of the built world; vehicles on them bounce.
 var forest_index := ForestRoad.Index.new()
 var lamp_lighting: Node3D
@@ -754,6 +778,9 @@ func rebuild(state: State, cold := false) -> void:
 		_payload_styles.clear()
 		_payload_owners.clear()
 		_payload_keys.clear()
+		_payload_pose_pool.clear()
+		_payload_pose_buf.clear()
+		_payload_records.clear()
 		_live_payload_ids.clear()
 		_live_payload_poses.clear()
 	_geometry_dirty = false
@@ -766,6 +793,8 @@ func rebuild(state: State, cold := false) -> void:
 		_models_lod = model_lod_enabled
 	_pose_keys.clear()
 	_payload_keys.clear()
+	for rec in _payload_records.values():
+		(rec as PayloadRecord).key = null
 	build_phases = {}
 	build_progress = 0.02
 	build_progress_changed.emit(build_progress)
@@ -786,6 +815,10 @@ func rebuild(state: State, cold := false) -> void:
 	season = geometry.season
 	_dress_snapshot_valid = false
 	_dress_settled = -999
+	_shapes_settled_dress = -999
+	_shapes_settled_variant = -1
+	_shapes_model_lod_id = 0
+	_person_shapes_dirty = true
 	_refresh_person_dress()
 	_built_signature = signature(geometry, crossings, options)
 	forest_index = ForestRoad.Index.new(geometry.road_forest)
@@ -3466,14 +3499,15 @@ func _refresh_person_dress() -> int:
 
 
 func _sync_payloads() -> void:
-	var live: Dictionary = _live_payload_ids
-	live.clear()
-	_live_payload_poses.clear()
-	var poses: Array[State.PayloadPose] = source.read_payloads()
+	_payload_sync_stamp += 1
+	var stamp: int = _payload_sync_stamp
+	var poses: Array[State.PayloadPose] = _payload_pose_buf
+	source.read_payloads_into(poses, _payload_pose_pool)
 	# The clothing state of every person now (cached derivation: recomputed only
 	# when season, Christmas or the pilot switch changed since the last sync).
 	var current_dress: int = _refresh_person_dress()
-	if model_lod_enabled and (current_dress != _dress_settled or not _displayed_dresses.is_empty()):
+	var lod_on: bool = model_lod_enabled
+	if lod_on and (current_dress != _dress_settled or not _displayed_dresses.is_empty()):
 		# Figures still wearing a different dress keep their complete shape set
 		# in the cache (see ModelLOD.set_displayed_dresses); report only on
 		# change. This scan runs only while a dress change is settling: once
@@ -3489,8 +3523,21 @@ func _sync_payloads() -> void:
 		if displayed.is_empty():
 			_dress_settled = current_dress
 	# Missing shapes of this dress are built in small slices; a person keeps the
-	# previous mesh until all three LODs of its look are ready.
-	if model_lod_enabled: model_lod.prepare_person_shapes(poses, current_dress)
+	# previous mesh until all three LODs of its look are ready. Once settled and
+	# complete for this dress/variant/ModelLOD instance, skip the full scan on
+	# steady syncs until a dress/variant/LOD change or a new/changed person pose.
+	if lod_on:
+		var lod_id: int = model_lod.get_instance_id()
+		var variant_serial: int = PersonLookAssign.variant_serial
+		if _person_shapes_dirty or current_dress != _shapes_settled_dress or current_dress != _dress_settled or variant_serial != _shapes_settled_variant or lod_id != _shapes_model_lod_id:
+			model_lod.prepare_person_shapes(poses, current_dress)
+			_shapes_model_lod_id = lod_id
+			_shapes_settled_variant = variant_serial
+			if model_lod.last_prepare_complete and current_dress == _dress_settled:
+				_person_shapes_dirty = false
+				_shapes_settled_dress = current_dress
+			else:
+				_person_shapes_dirty = true
 	# Walk pilots: a runtime switch change recreates only the models of
 	# the family whose effective mode changed (like a style change) and
 	# releases only that family's helper state, so no frozen limbs or
@@ -3501,8 +3548,9 @@ func _sync_payloads() -> void:
 	# per sync here, never per figure.
 	var walk_mode: String = _walk_mode_effective()
 	var animal_walk_mode: String = _animal_walk_mode_effective()
+	var person_walk_on: bool = walk_mode != ""
 	var animal_walk_on: bool = animal_walk_mode != ""
-	var walk_on: bool = walk_mode != "" or animal_walk_on
+	var walk_on: bool = person_walk_on or animal_walk_on
 	var person_mode_changed := walk_mode != _walk_mode_on
 	var animal_mode_changed := animal_walk_mode != _animal_walk_mode_on
 	# One shared LOD-preservation map for both families (VI integration):
@@ -3538,6 +3586,8 @@ func _sync_payloads() -> void:
 			_payload_keys.erase(pid)
 			_payload_looks.erase(pid)
 			_payload_owners.erase(pid)
+			_payload_records.erase(pid)
+			_live_payload_poses.erase(pid)
 		if person_mode_changed and _person_walk != null:
 			_person_walk.clear_person_rigid_cache()
 	var walk_dt := 0.0
@@ -3546,186 +3596,226 @@ func _sync_payloads() -> void:
 		if _walk_last_msec > 0:
 			walk_dt = clampf((now_msec - _walk_last_msec) / 1000.0, 0.0, 0.1)
 		_walk_last_msec = now_msec
-	# The animated-instance cap is decided in `_refresh_walk_slots` at the
-	# end of this sync (and at once on a LOD switch): the nearest walkers in
-	# LOD 0/1 win a slot, the rest stay plain. The payload loop below only
-	# counts walkers/settlers for the next sync's skip decision.
-	# Swapping a figure builds its colour variants for all three LODs, so dress
-	# swaps share the preparation budget instead of landing in a single frame.
-	# The first swap of a sync always goes through (see the gate below), so a
-	# slow pass over earlier poses can defer the rest but never every swap.
+	var walk_helper = _person_walk if walk_on else null
+	var walk_has_any_state: bool = walk_helper != null and walk_helper.state_count() > 0
 	var swap_started := Time.get_ticks_usec()
 	var swaps_this_sync := 0
 	var walked_this_sync := 0
+	var seen_count := 0
+	var records: Dictionary = _payload_records
 	for pose in poses:
-		live[pose.id] = true
-		_live_payload_poses[pose.id] = pose
-		var look: PayloadLook = _payload_looks.get(pose.id)
-		var lod_on := model_lod_enabled
+		var pid: int = pose.id
+		seen_count += 1
+		var rec: PayloadRecord = records.get(pid)
+		var look: PayloadLook = null
+		var model: Node3D = null
+		if rec != null:
+			rec.stamp = stamp
+			look = rec.look
+			model = rec.model
+		else:
+			rec = PayloadRecord.new()
+			rec.stamp = stamp
+			records[pid] = rec
+			_live_payload_poses[pid] = pose
+			look = _payload_looks.get(pid)
+			model = payloads.get(pid)
+			if look != null:
+				rec.look = look
+			if model != null:
+				rec.model = model
+				rec.style = str(_payload_styles.get(pid, ""))
+				rec.owner_id = int(_payload_owners.get(pid, 0))
+				rec.key = _payload_keys.get(pid)
+		var pose_kind: String = pose.kind
+		var is_person: bool = pose_kind == "person"
 		var shape_ready := true
-		if lod_on and pose.kind == "person" and payloads.has(pose.id) and look != null and look.dress != current_dress:
+		if lod_on and is_person and model != null and look != null and look.dress != current_dress:
 			shape_ready = model_lod.person_shapes_ready(pose.look, current_dress)
+			if not shape_ready:
+				_person_shapes_dirty = true
 		# One appearance state per payload: people compare only their dress (which
 		# already carries the Christmas cap), everything else the Christmas flag.
 		var appearance_changed := look == null
 		if look != null:
-			appearance_changed = look.dress != current_dress if pose.kind == "person" else look.christmas != christmas
+			appearance_changed = look.dress != current_dress if is_person else look.christmas != christmas
 		# Once this sync has spent its swap budget, further dress swaps wait for
 		# the next one; the figure keeps showing its current dress meanwhile.
 		# The budget applies only after the first swap of this sync, so at
 		# least one pending figure always swaps per sync (progress guarantee).
-		if shape_ready and appearance_changed and pose.kind == "person" and look != null and look.dress != current_dress and swaps_this_sync > 0 and Time.get_ticks_usec() - swap_started > dress_swap_budget_usec:
+		if shape_ready and appearance_changed and is_person and look != null and look.dress != current_dress and swaps_this_sync > 0 and Time.get_ticks_usec() - swap_started > dress_swap_budget_usec:
 			shape_ready = false
-		if shape_ready and (look == null or look.kind != pose.kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or appearance_changed):
-			var dress_swap_pending := pose.kind == "person" and look != null and look.dress != current_dress
+		if shape_ready and (look == null or look.kind != pose_kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or appearance_changed):
+			var dress_swap_pending := is_person and look != null and look.dress != current_dress
+			if is_person and (look == null or look.look != pose.look or look.kind != pose_kind):
+				_person_shapes_dirty = true
 			# The style string and its colour text are built only when the look
 			# changes; static cargo and figures skip them on every other frame.
-			var animal: bool = pose.kind in ANIMAL_KINDS
-			var lod_character: bool = animal or pose.kind in ["person", "snowman"]
-			var style := pose.kind + pose.color.to_html()
-			if pose.kind == "person" and pose.look != 0: style += ":look%d" % pose.look
+			var animal: bool = pose_kind in ANIMAL_KINDS
+			var lod_character: bool = animal or is_person or pose_kind == "snowman"
+			var style := pose_kind + pose.color.to_html()
+			if is_person and pose.look != 0: style += ":look%d" % pose.look
 			if lod_character: style += ":lod" if lod_on else ":legacy"
-			if pose.kind == "person" and current_dress != 0: style += ":dress%d" % current_dress
+			if is_person and current_dress != 0: style += ":dress%d" % current_dress
 			if not pose.produce.is_empty(): style += ":" + pose.produce
 			if not pose.wish.is_empty(): style += ":wish" + pose.wish
-			if christmas and pose.kind == "crate": style += ":xmas"
+			if christmas and pose_kind == "crate": style += ":xmas"
 			var previous_level := -1
-			if lod_on and lod_character and payloads.has(pose.id):
-				previous_level = int(payloads[pose.id].get_meta("lod_level", -1))
-			elif walk_mode_levels.has(pose.id):
+			if lod_on and lod_character and model != null:
+				previous_level = int(model.get_meta("lod_level", -1))
+			elif walk_mode_levels.has(pid):
 				# A walk-mode switch just recreated this family: the
 				# dying model's level was captured before the erase.
-				previous_level = int(walk_mode_levels[pose.id])
-			if payloads.has(pose.id) and _payload_styles.get(pose.id) != style:
+				previous_level = int(walk_mode_levels[pid])
+			if model != null and rec.style != style:
 				if _person_walk != null:
-					_person_walk.destroy_held_instance(pose.id, payloads[pose.id])
-					_person_walk.forget(pose.id)
-				payloads[pose.id].queue_free()
-				payloads.erase(pose.id)
-				_payload_keys.erase(pose.id)
-			if not payloads.has(pose.id):
+					_person_walk.destroy_held_instance(pid, model)
+					_person_walk.forget(pid)
+				model.queue_free()
+				payloads.erase(pid)
+				_payload_keys.erase(pid)
+				rec.model = null
+				rec.key = null
+				model = null
+			if model == null:
 				var crate_look := "payload" if pose.produce.is_empty() else "payload_" + pose.produce
 				if not pose.wish.is_empty(): crate_look += "_wish_" + pose.wish
-				if christmas and pose.kind == "crate": crate_look += "_xmas"
-				if not lod_on and (animal or pose.kind == "person"):
-					payloads[pose.id] = model_lod.still_character(pose.kind, pose.color, pose.look)
+				if christmas and pose_kind == "crate": crate_look += "_xmas"
+				if not lod_on and (animal or is_person):
+					model = model_lod.still_character(pose_kind, pose.color, pose.look)
 				else:
-					payloads[pose.id] = model_lod.character(pose.kind, pose.color, pose.look) if lod_on and lod_character else _shared_model(payload_root, crate_look, pose.kind, pose.color, func(color: Color):
+					model = model_lod.character(pose_kind, pose.color, pose.look) if lod_on and lod_character else _shared_model(payload_root, crate_look, pose_kind, pose.color, func(color: Color):
 						var node_look := State.PayloadPose.new()
-						node_look.kind = pose.kind
+						node_look.kind = pose_kind
 						node_look.color = color
 						node_look.look = pose.look
 						node_look.produce = pose.produce
 						node_look.wish = pose.wish
-						node_look.christmas = christmas and pose.kind == "crate"
+						node_look.christmas = christmas and pose_kind == "crate"
 						return actors.payload(self, node_look))
 					if previous_level >= 0 and lod_on and lod_character:
 						# Replacing a figure must not drop it to LOD 2 for 250 ms.
-						model_lod.set_character_lod(payloads[pose.id], previous_level)
-						walk_mode_levels.erase(pose.id)
-				if not pose.wish.is_empty(): _add_wish_bubble(payloads[pose.id], pose.wish)
-				_payload_styles[pose.id] = style
-				_payload_owners[pose.id] = pose.owner_id
-				_payload_keys.erase(pose.id)
+						model_lod.set_character_lod(model, previous_level)
+						walk_mode_levels.erase(pid)
+				payloads[pid] = model
+				rec.model = model
+				if not pose.wish.is_empty(): _add_wish_bubble(model, pose.wish)
+				_payload_styles[pid] = style
+				rec.style = style
+				_payload_owners[pid] = pose.owner_id
+				rec.owner_id = pose.owner_id
+				_payload_keys.erase(pid)
+				rec.key = null
 				_apply_subject()
 			if look == null:
 				look = PayloadLook.new()
-				_payload_looks[pose.id] = look
-			look.kind = pose.kind
+				_payload_looks[pid] = look
+				rec.look = look
+			look.kind = pose_kind
 			look.color = pose.color
 			look.look = pose.look
 			look.produce = pose.produce
 			look.wish = pose.wish
 			look.lod = lod_on
 			look.christmas = christmas
-			look.dress = current_dress if pose.kind == "person" else 0
+			look.dress = current_dress if is_person else 0
 			if dress_swap_pending:
 				swaps_this_sync += 1
 			look.animal = animal
+			look.bob_compensated = animal and AnimalRig.bob_compensated(pose_kind)
 			look.ground_lift = 0.0 if animal else 0.04
-			look.car_scale = CAR_WOODEN_RABBIT_SCALE if animal and pose.kind == "rabbit" else (CAR_WOODEN_ANIMAL_SCALE if animal else CAR_PASSENGER_SCALE)
-		if _payload_owners[pose.id] != pose.owner_id:
-			_payload_owners[pose.id] = pose.owner_id
-			_payload_keys.erase(pose.id)
+			look.car_scale = CAR_WOODEN_RABBIT_SCALE if animal and pose_kind == "rabbit" else (CAR_WOODEN_ANIMAL_SCALE if animal else CAR_PASSENGER_SCALE)
+		var owner_id: int = pose.owner_id
+		if rec.owner_id != owner_id:
+			rec.owner_id = owner_id
+			_payload_owners[pid] = owner_id
+			_payload_keys.erase(pid)
+			rec.key = null
 			_apply_subject()
-		var owner: Node3D = models.get(pose.owner_id)
-		var boat_owner: Node3D = _boats.get(pose.owner_id)
+		var support_kind: String = pose.support_kind
+		var is_boat_owner: bool = owner_id != 0 and support_kind == "boat"
+		var owner: Node3D = null
+		var boat_owner: Node3D = null
 		var owner_transform := Transform3D.IDENTITY
 		var owner_glass := false
-		if owner != null:
-			owner_transform = owner.transform
-			if owner.has_meta("glass"): owner_glass = owner.get_meta("glass").visible
+		var owner_kind := ""
+		var in_car := false
 		var boat_transform := Transform3D.IDENTITY
 		var boat_visible := false
-		if boat_owner != null:
-			var boat_pivot: Node3D = boat_owner.get_meta("pivot")
-			boat_transform = boat_pivot.global_transform
-			boat_visible = boat_owner.visible
-		if walk_mode != "" and pose.kind == "person" and (pose.walking or (_person_walk != null and _person_walk.has_state(pose.id))):
-			# No walk update here: `_refresh_walk_slots` after the loop drives
-			# every walker/settler exactly once. This only feeds next sync's
-			# skip counter (standing figures without helper state cost one
-			# dictionary probe here and nothing anywhere else).
-			walked_this_sync += 1
-		if animal_walk_on and pose.kind in ANIMAL_KINDS and (pose.walking or (_person_walk != null and _person_walk.has_state(pose.id))):
-			# Same skip-counter role for animals (VI-C); every species
-			# animates in both techniques, so all walkers count.
-			walked_this_sync += 1
-		# Ground-contact correction for the animated path, following the
-		# strength the instance actually renders (0 without the walk
-		# material: LOD 2, hidden, evicted-and-released, never a holder) and
-		# the real walking-bob component from the DTO (with its stop fade),
-		# not a recomputed `abs(sin(phase))`. Computed before the skip
-		# decision so a pose that stopped changing while the strength kept
-		# settling still gets its exact standing height restored.
+		if owner_id != 0:
+			if is_boat_owner:
+				boat_owner = _boats.get(owner_id)
+				if boat_owner != null:
+					var boat_pivot: Node3D = boat_owner.get_meta("pivot")
+					boat_transform = boat_pivot.global_transform
+					boat_visible = boat_owner.visible
+			else:
+				owner = models.get(owner_id)
+				if owner != null:
+					owner_transform = owner.transform
+					owner_kind = owner.get_meta("kind")
+					in_car = owner_kind == "car"
+					if in_car and owner.has_meta("glass"):
+						owner_glass = owner.get_meta("glass").visible
 		var walk_corr := 0.0
-		# Only the ground placement below applies the correction (the
-		# boat/car passenger frames never lower by it), so passengers
-		# of both families store 0 here — otherwise the settle decay
-		# would raise a seated figure by a correction its frame never
-		# received. Ground supports (ownerless) keep it for persons.
-		if _person_walk != null and ((pose.kind == "person" and walk_mode != "" and pose.owner_id == 0) \
-				or (animal_walk_on and pose.owner_id == 0 and pose.support_kind.is_empty()
-				and AnimalRig.bob_compensated(pose.kind))):
-			# Persons sink by surface lift plus walking bob; animals
-			# stand on y = 0 (`look.ground_lift` 0) and only their
-			# walking bob is compensated — the rabbit is excluded
-			# above and keeps its bounce. The tap hop stays in `hop`.
-			var rendered: float = _person_walk.rendered_strength(pose.id, payloads.get(pose.id))
-			if rendered > 0.0:
-				walk_corr = (look.ground_lift + pose.walk_bob) * rendered
-		var key: PayloadKey = _payload_keys.get(pose.id)
-		var heading_changed: bool = key == null or is_nan(key.heading) != is_nan(pose.heading) or (not is_nan(pose.heading) and key.heading != pose.heading)
-		if key != null and not heading_changed and key.transform == pose.transform and key.height == pose.height and key.hop == pose.hop and key.walk_bob == pose.walk_bob and key.walk_corr == walk_corr and key.support_kind == pose.support_kind and key.owner_id == pose.owner_id and key.moving == pose.moving and key.owner_transform == owner_transform and key.owner_glass == owner_glass and key.boat_transform == boat_transform and key.boat_visible == boat_visible and key.seat == pose.seat:
-			continue
+		if walk_on:
+			var is_walk_animal: bool = look.animal and animal_walk_on
+			var is_walk_person: bool = is_person and person_walk_on
+			if is_walk_person or is_walk_animal:
+				var has_walk_state: bool = walk_has_any_state and walk_helper.has_state(pid)
+				if pose.walking or has_walk_state:
+					walked_this_sync += 1
+				# Ground-contact correction for the animated path, following the
+				# strength the instance actually renders (0 without the walk
+				# material: LOD 2, hidden, evicted-and-released, never a holder) and
+				# the real walking-bob component from the DTO (with its stop fade),
+				# not a recomputed `abs(sin(phase))`. Computed before the skip
+				# decision so a pose that stopped changing while the strength kept
+				# settling still gets its exact standing height restored.
+				if has_walk_state and owner_id == 0:
+					var compensate: bool = is_walk_person or (look.bob_compensated and support_kind.is_empty())
+					if compensate:
+						var rendered: float = walk_helper.rendered_strength(pid, model)
+						if rendered > 0.0:
+							walk_corr = (look.ground_lift + pose.walk_bob) * rendered
+		var key: PayloadKey = rec.key
+		var pose_heading: float = pose.heading
+		var pose_heading_nan: bool = is_nan(pose_heading)
+		if key != null and key.owner_id == owner_id and key.transform == pose.transform and key.hop == pose.hop and key.height == pose.height and key.moving == pose.moving and key.walk_bob == pose.walk_bob and key.walk_corr == walk_corr and key.heading_nan == pose_heading_nan and (pose_heading_nan or key.heading == pose_heading) and key.support_kind == support_kind:
+			if owner_id == 0:
+				continue
+			if is_boat_owner:
+				if key.boat_transform == boat_transform and key.boat_visible == boat_visible and key.seat == pose.seat:
+					continue
+			elif key.owner_transform == owner_transform and key.owner_glass == owner_glass and key.seat == pose.seat:
+				continue
 		if key == null:
 			key = PayloadKey.new()
-			_payload_keys[pose.id] = key
+			_payload_keys[pid] = key
+			rec.key = key
 		key.transform = pose.transform
-		key.heading = pose.heading
+		key.heading = pose_heading
+		key.heading_nan = pose_heading_nan
 		key.height = pose.height
 		key.hop = pose.hop
 		key.walk_bob = pose.walk_bob
 		key.walk_corr = walk_corr
-		key.support_kind = pose.support_kind
-		key.owner_id = pose.owner_id
+		key.support_kind = support_kind
+		key.owner_id = owner_id
 		key.moving = pose.moving
 		key.owner_transform = owner_transform
 		key.owner_glass = owner_glass
 		key.boat_transform = boat_transform
 		key.boat_visible = boat_visible
 		key.seat = pose.seat
-		var facing := pose.transform.get_rotation()
-		if not is_nan(pose.heading): facing = pose.heading
-		var model: Node3D = payloads[pose.id]
+		var facing: float = pose.transform.get_rotation() if pose_heading_nan else pose_heading
 		if boat_owner != null:
 			var frame := _boat_passenger_frame(pose, boat_transform, look.animal)
 			frame.origin += frame.basis.y * pose.hop
 			model.transform = frame.scaled_local(Vector3.ONE * (Boat.SEAT_FIGURE_SCALE if look.animal else 1.0))
 			model.visible = boat_visible
 		else:
-			var in_car: bool = owner != null and owner.get_meta("kind") == "car"
-			var frame := _vehicle_passenger_frame(pose, owner, facing, in_car) if owner != null else _ground_payload_frame(pose, facing, look.ground_lift)
+			var frame := _vehicle_passenger_frame(pose, owner, facing, in_car, owner_kind) if owner != null else _ground_payload_frame(pose, facing, look.ground_lift)
 			if owner == null:
 				frame.origin.y += pose.hop
 				# Ground contact for the animated path only: sink the frame
@@ -3742,23 +3832,32 @@ func _sync_payloads() -> void:
 				if walk_corr > 0.0:
 					frame.origin.y = maxf(frame.origin.y - walk_corr, pose.height)
 			var factor: float = absf(pose.transform.get_scale().x) * (look.car_scale if in_car else 1.0)
-			if owner != null and owner.get_meta("kind") == RoadKind.TRUCK: factor = 0.70
+			if owner != null and owner_kind == RoadKind.TRUCK: factor = 0.70
 			model.transform = frame.scaled_local(Vector3.ONE * factor)
 			# Passengers in a car are seen through its transparent windows, near enough for the glass.
 			model.visible = not in_car or owner_glass
 		if not pose.wish.is_empty():
-			_set_wish_bubble_transparency(payloads[pose.id], WISH_WALK_TRANSPARENCY if pose.moving else 0.0)
-	for id in payloads.keys():
-		if not live.has(id):
-			if _person_walk != null:
-				_person_walk.destroy_held_instance(id, payloads[id])
-				_person_walk.forget(id)
-			payloads[id].queue_free()
-			payloads.erase(id)
-			_payload_styles.erase(id)
-			_payload_owners.erase(id)
-			_payload_looks.erase(id)
-			_payload_keys.erase(id)
+			_set_wish_bubble_transparency(model, WISH_WALK_TRANSPARENCY if pose.moving else 0.0)
+	if payloads.size() != seen_count:
+		for id in payloads.keys():
+			var swept: PayloadRecord = records.get(id)
+			if swept == null or swept.stamp != stamp:
+				if _person_walk != null:
+					_person_walk.destroy_held_instance(id, payloads[id])
+					_person_walk.forget(id)
+				payloads[id].queue_free()
+				payloads.erase(id)
+				_payload_styles.erase(id)
+				_payload_owners.erase(id)
+				_payload_looks.erase(id)
+				_payload_keys.erase(id)
+				records.erase(id)
+				_payload_pose_pool.erase(id)
+				_live_payload_poses.erase(id)
+	if (person_mode_changed or animal_mode_changed) and _payload_pose_pool.size() != records.size():
+		for id in _payload_pose_pool.keys():
+			if not records.has(id):
+				_payload_pose_pool.erase(id)
 	# One walk pass per sync, after every model is rebuilt and placed: cap
 	# selection (release first, then assign), strength ramps and swing
 	# writes for all walkers/settlers. Skipped entirely when the previous
@@ -3847,13 +3946,23 @@ func _boat_passenger_frame(pose: State.PayloadPose, pivot: Transform3D, on_bench
 	return Transform3D(pivot.basis, pivot * BoatModels.passenger_seat(pose.seat, on_bench))
 
 
-func _vehicle_passenger_frame(pose: State.PayloadPose, owner: Node3D, facing: float, in_car: bool) -> Transform3D:
-	var angle := atan2(owner.basis.x.z, owner.basis.x.x)
-	var flat := Transform2D(angle, Vector2(owner.position.x, owner.position.z) / SCALE)
-	var local := flat.affine_inverse() * pose.transform.origin
+func _vehicle_passenger_frame(pose: State.PayloadPose, owner: Node3D, facing: float, in_car: bool, owner_kind := "") -> Transform3D:
+	var owner_basis: Basis = owner.basis
+	var bx_x: float = owner_basis.x.x
+	var bx_z: float = owner_basis.x.z
+	var angle: float = atan2(bx_z, bx_x)
+	var len_xz: float = sqrt(bx_x * bx_x + bx_z * bx_z)
+	var cx: float = bx_x / len_xz if len_xz > 1e-6 else cos(angle)
+	var cz: float = bx_z / len_xz if len_xz > 1e-6 else sin(angle)
+	var owner_pos: Vector3 = owner.position
+	var sx: float = pose.transform.origin.x * SCALE - owner_pos.x
+	var sz: float = pose.transform.origin.y * SCALE - owner_pos.z
+	var local_x: float = sx * cx + sz * cz
+	var local_z: float = -sx * cz + sz * cx
 	# Car passengers sit closer together, inside the glass.
-	var origin := owner.transform * Vector3(local.x * SCALE * (0.7 if in_car else 1.0), _seat_height(owner.get_meta("kind")), local.y * SCALE)
-	return Transform3D(owner.basis * Basis(Vector3.UP, -angle_difference(angle, facing)), origin)
+	var kind_key: String = owner.get_meta("kind") if owner_kind.is_empty() else owner_kind
+	var origin: Vector3 = owner.transform * Vector3(local_x * (0.7 if in_car else 1.0), _seat_height(kind_key), local_z)
+	return Transform3D(owner_basis * Basis(Vector3.UP, -angle_difference(angle, facing)), origin)
 
 
 func figure_eye_position(pose: State.PayloadPose, frame: Transform3D) -> Vector3:

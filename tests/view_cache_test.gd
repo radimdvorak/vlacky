@@ -412,6 +412,118 @@ func _sync_cache_checks(view: ViewMode) -> void:
 	_world._cargo.erase(rider)
 	rider.queue_free()
 	world_view.sync()
+	await _payload_pool_parity_checks(world_view)
+
+
+func _payload_pool_parity_checks(world_view) -> void:
+	var state: State = _world.world_state
+	var car = _world._cars[0]
+	var fig := Main.Cargo.new()
+	fig.character_kind = "person"
+	fig.person_color = Main.TRAIN_COLORS[0]
+	_world._cargo_layer.add_child(fig)
+	_world._cargo.append(fig)
+	fig.position = Vector2(360, 660)
+	var fig_id: int = fig.get_instance_id()
+	world_view.sync()
+	# 1. Pooled read_payloads_into matches detached read_payloads without aliasing.
+	var pooled_buf: Array[State.PayloadPose] = []
+	var pooled_map: Dictionary = {}
+	state.read_payloads_into(pooled_buf, pooled_map)
+	state.read_payloads_into(pooled_buf, pooled_map)
+	var detached: Array[State.PayloadPose] = state.read_payloads()
+	var parity_ok := pooled_buf.size() == detached.size()
+	var aliased := false
+	if parity_ok:
+		for i in pooled_buf.size():
+			var a: State.PayloadPose = pooled_buf[i]
+			var b: State.PayloadPose = detached[i]
+			if a == b:
+				aliased = true
+			if a.id != b.id or a.owner_id != b.owner_id or a.kind != b.kind or a.transform != b.transform \
+					or a.color != b.color or a.look != b.look or a.christmas != b.christmas \
+					or not is_equal_approx(a.height, b.height) or not is_equal_approx(a.hop, b.hop) \
+					or a.seat != b.seat or a.support_kind != b.support_kind or a.produce != b.produce \
+					or a.wish != b.wish or a.moving != b.moving or a.walking != b.walking \
+					or not is_equal_approx(a.walk_phase, b.walk_phase) \
+					or not is_equal_approx(a.walk_bob, b.walk_bob) \
+					or not is_equal_approx(a.walk_distance, b.walk_distance) \
+					or is_nan(a.heading) != is_nan(b.heading) \
+					or (not is_nan(a.heading) and not is_equal_approx(a.heading, b.heading)):
+				parity_ok = false
+				break
+	_check(parity_ok and not aliased, "Pooled payload reads match detached read_payloads without aliasing")
+	# 2. Reparenting clears previous support/owner fields cleanly.
+	var seat_before: int = world_view._live_payload_poses.get(fig_id).owner_id if world_view._live_payload_poses.has(fig_id) else -1
+	fig.place(car.seats[0], Vector2.ZERO, false)
+	car.seats[0].load_item = fig
+	world_view.sync()
+	var seated_pose: State.PayloadPose = world_view._live_payload_poses.get(fig_id)
+	_check(seat_before == 0 and seated_pose != null and seated_pose.owner_id == car.get_instance_id() and seated_pose.support_kind.is_empty() and seated_pose.height == 0.0, "Reparenting a pooled payload into a car updates owner and clears ground fields")
+	car.seats[0].load_item = null
+	fig.place(_world._cargo_layer, Vector2(360, 660), false)
+	world_view.sync()
+	var ground_pose: State.PayloadPose = world_view._live_payload_poses.get(fig_id)
+	_check(ground_pose != null and ground_pose.owner_id == 0 and ground_pose.seat == -1, "Reparenting a pooled payload back to the ground clears owner and seat")
+	# 3. Stationary hop updates immediately and resets to zero after settling.
+	fig.hop(true)
+	fig._process(0.15)
+	world_view.sync()
+	var hopped: float = world_view._live_payload_poses[fig_id].hop
+	fig._process(1.0)
+	world_view.sync()
+	var unhopped: float = world_view._live_payload_poses[fig_id].hop
+	_check(hopped > 0.01 and is_zero_approx(unhopped), "A stationary tap hop updates the pooled payload pose and clears back to zero")
+	# 4. Wish change updates immediately on pooled payload and 3D model.
+	fig.set_wish("house")
+	world_view.sync()
+	var wish_pose: State.PayloadPose = world_view._live_payload_poses[fig_id]
+	_check(wish_pose.wish == "house" and _bubble_transparency(world_view.payloads[fig_id]) >= 0.0, "Setting a wish on an idle pooled payload immediately adds its bubble")
+	fig.set_wish("")
+	world_view.sync()
+	_check(world_view._live_payload_poses[fig_id].wish.is_empty() and _bubble_transparency(world_view.payloads[fig_id]) < 0.0, "Clearing a wish on an idle pooled payload immediately removes its bubble")
+	# 5. Pause mid-walk preserves moving/walking/phase in the pooled DTO.
+	var prev_paused: bool = state.paused
+	fig.walk_to(Vector2(480, 660), 4.0)
+	await process_frame
+	state.paused = true
+	fig.sync_pause()
+	world_view.sync()
+	var p1: State.PayloadPose = world_view._live_payload_poses[fig_id]
+	var paused_ok: bool = p1.moving and p1.walking
+	var paused_dist: float = p1.walk_distance
+	await process_frame
+	world_view.sync()
+	var p2: State.PayloadPose = world_view._live_payload_poses[fig_id]
+	_check(paused_ok and p2.moving and p2.walking and is_equal_approx(p2.walk_distance, paused_dist), "Pausing mid-walk keeps pooled payload motion state frozen and accurate")
+	state.paused = prev_paused
+	fig.sync_pause()
+	fig.place(_world._cargo_layer, Vector2(360, 660), false)
+	world_view.sync()
+	# 6. Removal sweeps all payload caches (no stale record/pool/pose entries).
+	fig.get_parent().remove_child(fig)
+	_world._cargo.erase(fig)
+	fig.queue_free()
+	world_view.sync()
+	_check(not world_view.payloads.has(fig_id) and not world_view._payload_records.has(fig_id) and not world_view._payload_pose_pool.has(fig_id) and not world_view._live_payload_poses.has(fig_id), "Removing a payload clears payloads, records, pose pool and live poses")
+	# 7. Same-world rebuild preserves records and re-syncs keys cleanly.
+	var count_before: int = world_view.payloads.size()
+	world_view.rebuild(state)
+	while world_view.build_running:
+		await process_frame
+	_check(world_view.payloads.size() == count_before and world_view._payload_records.size() == count_before, "Same-world rebuild preserves synchronized payload records")
+	# 8. Generation bump rebuild clears payload caches and parent category cache.
+	var saved_gen: int = state.generation
+	state.generation += 1
+	world_view.rebuild(state)
+	while world_view.build_running:
+		await process_frame
+	var gen_cleared_ok: bool = state._payload_parent_cats_gen == state.generation and world_view.payloads.size() == count_before
+	state.generation = saved_gen
+	world_view.rebuild(state)
+	while world_view.build_running:
+		await process_frame
+	_check(gen_cleared_ok and world_view._payload_pose_pool.size() == world_view._payload_records.size(), "World generation rebuild resets parent category and payload pool caches cleanly")
 
 func _bubble_transparency(model: Node3D) -> float:
 	for child in model.get_children():

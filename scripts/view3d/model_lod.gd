@@ -806,7 +806,12 @@ func _state_dress_for(look: int, dress: int) -> int:
 	return PersonOutfits.normalize_dress(look, dress)
 
 
+## True when the last `prepare_person_shapes` call finished the pose list
+## without hitting its time budget.
+var last_prepare_complete := true
+
 func prepare_person_shapes(poses: Array, dress: int, budget_us := 2500) -> void:
+	last_prepare_complete = false
 	_sync_variant()
 	if dress != _current_dress:
 		_previous_dress = _current_dress if _current_dress >= 0 else 0
@@ -837,6 +842,7 @@ func prepare_person_shapes(poses: Array, dress: int, budget_us := 2500) -> void:
 				shapes_built += 1
 			_mark_shape(look, lod, state_dress)
 			if Time.get_ticks_usec() - started >= budget_us: return
+	last_prepare_complete = true
 
 
 func person_shapes_ready(look: int, dress: int) -> bool:
