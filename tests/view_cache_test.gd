@@ -8,6 +8,23 @@ const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
 const TreeLayout := preload("res://scripts/tree_layout.gd")
 const RailsideBlockers := preload("res://scripts/railside_blockers.gd")
 const StationFlags := preload("res://scripts/station_flags.gd")
+const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
+
+
+class PrepareSpyLOD extends ModelLOD:
+	var prepare_calls := 0
+	var first_event := ""
+
+	func prepare_person_shapes(poses: Array, dress: int, budget_us := 2500) -> void:
+		prepare_calls += 1
+		if first_event.is_empty():
+			first_event = "prepare"
+		super(poses, dress, budget_us)
+
+	func character(kind: String, color: Color, look := 0) -> Node3D:
+		if first_event.is_empty():
+			first_event = "character"
+		return super(kind, color, look)
 
 
 ## A canvas that only remembers what it was filled with.
@@ -412,6 +429,202 @@ func _sync_cache_checks(view: ViewMode) -> void:
 	_world._cargo.erase(rider)
 	rider.queue_free()
 	world_view.sync()
+	await _payload_pool_parity_checks(world_view)
+
+
+func _payload_pool_parity_checks(world_view) -> void:
+	var state: State = _world.world_state
+	var car = _world._cars[0]
+	var fig := Main.Cargo.new()
+	fig.character_kind = "person"
+	fig.person_color = Main.TRAIN_COLORS[0]
+	_world._cargo_layer.add_child(fig)
+	_world._cargo.append(fig)
+	fig.position = Vector2(360, 660)
+	var fig_id: int = fig.get_instance_id()
+	world_view.sync()
+	# 1. Pooled read_payloads_into matches detached read_payloads without aliasing.
+	var pooled_buf: Array[State.PayloadPose] = []
+	var pooled_map: Dictionary = {}
+	state.read_payloads_into(pooled_buf, pooled_map)
+	state.read_payloads_into(pooled_buf, pooled_map)
+	var detached: Array[State.PayloadPose] = state.read_payloads()
+	var parity_ok := pooled_buf.size() == detached.size()
+	var aliased := false
+	if parity_ok:
+		for i in pooled_buf.size():
+			var a: State.PayloadPose = pooled_buf[i]
+			var b: State.PayloadPose = detached[i]
+			if a == b:
+				aliased = true
+			if a.id != b.id or a.owner_id != b.owner_id or a.kind != b.kind or a.transform != b.transform \
+					or a.color != b.color or a.look != b.look or a.christmas != b.christmas \
+					or not is_equal_approx(a.height, b.height) or not is_equal_approx(a.hop, b.hop) \
+					or a.seat != b.seat or a.support_kind != b.support_kind or a.produce != b.produce \
+					or a.wish != b.wish or a.moving != b.moving or a.walking != b.walking \
+					or not is_equal_approx(a.walk_phase, b.walk_phase) \
+					or not is_equal_approx(a.walk_bob, b.walk_bob) \
+					or not is_equal_approx(a.walk_distance, b.walk_distance) \
+					or is_nan(a.heading) != is_nan(b.heading) \
+					or (not is_nan(a.heading) and not is_equal_approx(a.heading, b.heading)):
+				parity_ok = false
+				break
+	_check(parity_ok and not aliased, "Pooled payload reads match detached read_payloads without aliasing")
+	# 2. Detached snapshot keeps captured values even after pooled reuse mutates the pool entry.
+	var det_fig: State.PayloadPose = null
+	for p in detached:
+		if p.id == fig_id:
+			det_fig = p
+			break
+	var det_origin_before: Vector2 = det_fig.transform.origin
+	fig.position += Vector2(20, 0)
+	state.read_payloads_into(pooled_buf, pooled_map)
+	_check(det_fig != null and det_fig.transform.origin == det_origin_before and pooled_map[fig_id].transform.origin != det_origin_before, "Detached read_payloads snapshot stays immutable while read_payloads_into reuses pooled DTOs")
+	fig.position = Vector2(360, 660)
+	world_view.sync()
+	# 3. Reparenting clears previous support/owner fields cleanly.
+	var seat_before: int = world_view._live_payload_poses.get(fig_id).owner_id if world_view._live_payload_poses.has(fig_id) else -1
+	fig.place(car.seats[0], Vector2.ZERO, false)
+	car.seats[0].load_item = fig
+	world_view.sync()
+	var seated_pose: State.PayloadPose = world_view._live_payload_poses.get(fig_id)
+	_check(seat_before == 0 and seated_pose != null and seated_pose.owner_id == car.get_instance_id() and seated_pose.support_kind.is_empty() and seated_pose.height == 0.0, "Reparenting a pooled payload into a car updates owner and clears ground fields")
+	car.seats[0].load_item = null
+	fig.place(_world._cargo_layer, Vector2(360, 660), false)
+	world_view.sync()
+	var ground_pose: State.PayloadPose = world_view._live_payload_poses.get(fig_id)
+	_check(ground_pose != null and ground_pose.owner_id == 0 and ground_pose.seat == -1, "Reparenting a pooled payload back to the ground clears owner and seat")
+	# 4. Stationary hop updates immediately and resets to zero after settling.
+	fig.hop(true)
+	fig._process(0.15)
+	world_view.sync()
+	var hopped: float = world_view._live_payload_poses[fig_id].hop
+	fig._process(1.0)
+	world_view.sync()
+	var unhopped: float = world_view._live_payload_poses[fig_id].hop
+	_check(hopped > 0.01 and is_zero_approx(unhopped), "A stationary tap hop updates the pooled payload pose and clears back to zero")
+	# 5. Ground crate preserves its tap bounce and returns to zero after settling.
+	var crate := Main.Cargo.new()
+	_world._cargo_layer.add_child(crate)
+	_world._cargo.append(crate)
+	crate.position = Vector2(390, 660)
+	var crate_id: int = crate.get_instance_id()
+	world_view.sync()
+	var crate_idle_hop: float = world_view.pose_for(crate_id).hop
+	crate.hop(true)
+	crate._process(0.15)
+	world_view.sync()
+	var crate_hopped: float = world_view.pose_for(crate_id).hop
+	crate._process(1.0)
+	world_view.sync()
+	var crate_settled_hop: float = world_view.pose_for(crate_id).hop
+	_check(is_zero_approx(crate_idle_hop) and crate_hopped > 0.01 and is_zero_approx(crate_settled_hop), "A tapped ground crate preserves its hop bounce in pooled sync and clears back to zero")
+	crate.get_parent().remove_child(crate)
+	_world._cargo.erase(crate)
+	crate.queue_free()
+	world_view.sync()
+	# 6. A walk finishing between 3D syncs still surfaces its 120 ms stop-bob fade.
+	world_view.sync()
+	fig._start_stop_bob(Main.Cargo.WALK_BOB)
+	world_view.sync()
+	var fade_bob: float = world_view.pose_for(fig_id).walk_bob
+	var fade_hop: float = world_view.pose_for(fig_id).hop
+	fig._set_stop_bob(0.0)
+	if fig._walk_stop_tween != null:
+		fig._walk_stop_tween.kill()
+		fig._walk_stop_tween = null
+	world_view.sync()
+	var cleared_bob: float = world_view.pose_for(fig_id).walk_bob
+	var cleared_hop: float = world_view.pose_for(fig_id).hop
+	_check(fade_bob > 0.01 and fade_hop > 0.01 and is_zero_approx(cleared_bob) and is_zero_approx(cleared_hop), "Stop-bob fade missed during walking frames still updates pooled walk_bob and hop then clears to zero")
+	# 7. Wish change updates immediately on pooled payload and 3D model.
+	fig.set_wish("house")
+	world_view.sync()
+	var wish_pose: State.PayloadPose = world_view._live_payload_poses[fig_id]
+	_check(wish_pose.wish == "house" and _bubble_transparency(world_view.payloads[fig_id]) >= 0.0, "Setting a wish on an idle pooled payload immediately adds its bubble")
+	fig.set_wish("")
+	world_view.sync()
+	_check(world_view._live_payload_poses[fig_id].wish.is_empty() and _bubble_transparency(world_view.payloads[fig_id]) < 0.0, "Clearing a wish on an idle pooled payload immediately removes its bubble")
+	# 8. Pause mid-walk preserves moving/walking/phase in the pooled DTO.
+	var prev_paused: bool = state.paused
+	fig.walk_to(Vector2(480, 660), 4.0)
+	await process_frame
+	state.paused = true
+	fig.sync_pause()
+	world_view.sync()
+	var p1: State.PayloadPose = world_view._live_payload_poses[fig_id]
+	var paused_ok: bool = p1.moving and p1.walking
+	var paused_dist: float = p1.walk_distance
+	await process_frame
+	world_view.sync()
+	var p2: State.PayloadPose = world_view._live_payload_poses[fig_id]
+	_check(paused_ok and p2.moving and p2.walking and is_equal_approx(p2.walk_distance, paused_dist), "Pausing mid-walk keeps pooled payload motion state frozen and accurate")
+	state.paused = prev_paused
+	fig.sync_pause()
+	fig.place(_world._cargo_layer, Vector2(360, 660), false)
+	world_view.sync()
+	# 9. A new person look arriving in a settled scene triggers prepare_person_shapes before ModelLOD.character.
+	world_view.sync()
+	var newcomer := Main.Cargo.new()
+	newcomer.character_kind = "person"
+	newcomer.look = 7
+	newcomer.person_color = Main.TRAIN_COLORS[1]
+	_world._cargo_layer.add_child(newcomer)
+	_world._cargo.append(newcomer)
+	newcomer.position = Vector2(420, 660)
+	var saved_lod = world_view.model_lod
+	var spy := PrepareSpyLOD.new()
+	spy.configure(world_view)
+	world_view.model_lod = spy
+	world_view._sync_payloads() # warm spy instance id so scene is settled on spy
+	world_view._dress_settled = world_view.person_dress
+	world_view._shapes_settled_dress = world_view.person_dress
+	world_view._person_shapes_dirty = false
+	var idle_calls_before: int = spy.prepare_calls
+	world_view.sync()
+	var idle_skipped: bool = spy.prepare_calls == idle_calls_before
+	spy.first_event = ""
+	var calls_before: int = spy.prepare_calls
+	var spy_look_fig := Main.Cargo.new()
+	spy_look_fig.character_kind = "person"
+	spy_look_fig.look = 11
+	spy_look_fig.person_color = Main.TRAIN_COLORS[2]
+	_world._cargo_layer.add_child(spy_look_fig)
+	_world._cargo.append(spy_look_fig)
+	spy_look_fig.position = Vector2(450, 660)
+	world_view.sync()
+	var prepared_first: bool = idle_skipped and spy.prepare_calls == calls_before + 1 and spy.first_event == "prepare"
+	world_view.model_lod = saved_lod
+	for extra in [newcomer, spy_look_fig]:
+		extra.get_parent().remove_child(extra)
+		_world._cargo.erase(extra)
+		extra.queue_free()
+	world_view.sync()
+	_check(prepared_first, "A new person look in a settled scene runs prepare_person_shapes before ModelLOD.character")
+	# 10. Removal sweeps all payload caches (no stale record/pool/pose entries).
+	fig.get_parent().remove_child(fig)
+	_world._cargo.erase(fig)
+	fig.queue_free()
+	world_view.sync()
+	_check(not world_view.payloads.has(fig_id) and not world_view._payload_records.has(fig_id) and not world_view._payload_pose_pool.has(fig_id) and not world_view._live_payload_poses.has(fig_id), "Removing a payload clears payloads, records, pose pool and live poses")
+	# 7. Same-world rebuild preserves records and re-syncs keys cleanly.
+	var count_before: int = world_view.payloads.size()
+	world_view.rebuild(state)
+	while world_view.build_running:
+		await process_frame
+	_check(world_view.payloads.size() == count_before and world_view._payload_records.size() == count_before, "Same-world rebuild preserves synchronized payload records")
+	# 8. Generation bump rebuild clears payload caches and parent category cache.
+	var saved_gen: int = state.generation
+	state.generation += 1
+	world_view.rebuild(state)
+	while world_view.build_running:
+		await process_frame
+	var gen_cleared_ok: bool = state._payload_parent_cats_gen == state.generation and world_view.payloads.size() == count_before
+	state.generation = saved_gen
+	world_view.rebuild(state)
+	while world_view.build_running:
+		await process_frame
+	_check(gen_cleared_ok and world_view._payload_pose_pool.size() == world_view._payload_records.size(), "World generation rebuild resets parent category and payload pool caches cleanly")
 
 func _bubble_transparency(model: Node3D) -> float:
 	for child in model.get_children():
