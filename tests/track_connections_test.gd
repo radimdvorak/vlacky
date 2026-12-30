@@ -183,6 +183,8 @@ func _run() -> void:
 	_motion(_screen(Vector2(1000, 460)))
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_check(a.curve == before_curve and not train.editing, "Focus loss cancels edit hold without changing route")
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
 	train.set_stopped(true)
 	train.park_at(train._max_head)
 	var endpoint: Vector2 = train.cars[0].global_position
