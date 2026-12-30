@@ -1,5 +1,8 @@
 # First 3D scene build on Galaxy Tab A7, before and after (2026-12-29)
 
+The date in the title and file name (2026-12-29) is the overnight study date; the four A7 runs
+behind this report ran on 2026-12-30 UTC.
+
 Device: Samsung Galaxy Tab A7 (SM-T500), Android 12, Adreno 610. Measured revision
 `4d2aa5a3b3876fe8f50f229b23df6d05bbeca765`, baseline `a559783a` (diagnostics of the same day,
 branch `diag/a7-3d-perf-and-entry`). One benchmark APK for all four runs, provenance `verified`,

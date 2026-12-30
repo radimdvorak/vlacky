@@ -1,9 +1,10 @@
 {
  "format": "vlacky-a7-3d-entry-build/1",
  "date": "2026-12-29",
+ "runs_date": "2026-12-30",
  "device": "Samsung Galaxy Tab A7 (SM-T500)",
  "source_commit": "4d2aa5a3b3876fe8f50f229b23df6d05bbeca765",
- "note": "Measured on 4d2aa5a3, before the async-guard review fixes. One APK for all runs, no pm clear. In sliced cases of this revision build_ms leaves out only the waits at the end of phases.",
+ "note": "Measured on 4d2aa5a3, before the async-guard review fixes. One APK for all runs, no pm clear. In sliced cases of this revision build_ms leaves out only the waits at the end of phases. The date 2026-12-29 is the overnight study date; the four A7 runs ran on 2026-12-30 UTC.",
  "open_points": [
   "town overview P95 +2.3 to +2.6 ms in one run: noise is not proven",
   "cold sliced entry is not measured on the A7",
