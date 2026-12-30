@@ -1,0 +1,178 @@
+{
+ "title": "2D building aids including the 45 degree grid on Galaxy Tab A7",
+ "date": "2026-12-30",
+ "device": "Galaxy Tab A7 (SM-T500), Android 12, Adreno 610, OpenGL ES 3.2, gl_compatibility",
+ "revision": "78bc7485b6ac7c8cfe936aa5dac8d00ab89f8be7",
+ "driver": {"file": "tools/building_aids_benchmark.gd", "sha256": "d8b95f3f1f6234ccddbaf01df9f605cd6406c25f99c1ada7f4eb61b2101873a6", "note": "copied over tools/performance_scene.gd in a temporary worktree, hence the dirty source state; no other change"},
+ "apk_sha256": "2145b7e347a157507101244d44fa6cd3ab33c1d6362e5cf9df9ec602d7d2bec3",
+ "method": "tools/performance_android.ps1 -ExpectedCases 27; synthetic stress world, 32 cars, 5 trains, zoom 0.8, 2D; nine modes, three repeats, the second in reverse order. grid45 cases drag along a diagonal, the other road cases horizontally, so the path differs as well as the grid.",
+ "aggregates": {
+  "road_off": {
+   "frame_ms_p95": {"mean": 48.83, "min": 47.602, "max": 50.51},
+   "drag_frame_ms_p95": {"mean": 54.03, "min": 52.393, "max": 55.512},
+   "input_ms_p95": {"mean": 7.6, "min": 7.509, "max": 7.65},
+   "drag_input_ms_p95": {"mean": 6.73, "min": 6.656, "max": 6.819},
+   "frame_ms_max": {"mean": 85.15, "min": 84.018, "max": 87.197},
+   "aided_samples": [0, 0, 0],
+   "valid_samples": [108, 104, 108],
+   "invalid_samples": [4, 8, 4],
+   "probe_car_movement_min": 355.92,
+   "train_movement_min": 2919.44
+  },
+  "road_grid": {
+   "frame_ms_p95": {"mean": 52.41, "min": 46.84, "max": 63.224},
+   "drag_frame_ms_p95": {"mean": 81.94, "min": 81.485, "max": 82.437},
+   "input_ms_p95": {"mean": 40.19, "min": 40.099, "max": 40.33},
+   "drag_input_ms_p95": {"mean": 31.83, "min": 31.616, "max": 32.079},
+   "frame_ms_max": {"mean": 229.46, "min": 226.007, "max": 231.789},
+   "aided_samples": [116, 116, 116],
+   "valid_samples": [26, 0, 26],
+   "invalid_samples": [86, 112, 86],
+   "probe_car_movement_min": 355.09,
+   "train_movement_min": 2248.32
+  },
+  "road_grid45": {
+   "frame_ms_p95": {"mean": 106.83, "min": 105.843, "max": 107.99},
+   "drag_frame_ms_p95": {"mean": 107.39, "min": 106.336, "max": 108.351},
+   "input_ms_p95": {"mean": 54.88, "min": 54.675, "max": 55.199},
+   "drag_input_ms_p95": {"mean": 54.65, "min": 54.383, "max": 54.942},
+   "frame_ms_max": {"mean": 231.78, "min": 230.602, "max": 234.088},
+   "aided_samples": [116, 116, 116],
+   "valid_samples": [0, 6, 0],
+   "invalid_samples": [112, 106, 112],
+   "probe_car_movement_min": 382.95,
+   "train_movement_min": 6338.05
+  },
+  "open_road_off": {
+   "frame_ms_p95": {"mean": 80.01, "min": 79.314, "max": 80.491},
+   "drag_frame_ms_p95": {"mean": 80.75, "min": 80.431, "max": 81.059},
+   "input_ms_p95": {"mean": 26.89, "min": 26.783, "max": 27.081},
+   "drag_input_ms_p95": {"mean": 26.37, "min": 26.342, "max": 26.384},
+   "frame_ms_max": {"mean": 270.9, "min": 270.551, "max": 271.381},
+   "aided_samples": [0, 0, 0],
+   "valid_samples": [110, 112, 110],
+   "invalid_samples": [2, 0, 2],
+   "probe_car_movement_min": 386.23,
+   "train_movement_min": 4258.13
+  },
+  "open_road_grid": {
+   "frame_ms_p95": {"mean": 76.85, "min": 75.738, "max": 77.939},
+   "drag_frame_ms_p95": {"mean": 80.11, "min": 78.937, "max": 81.299},
+   "input_ms_p95": {"mean": 27.98, "min": 27.809, "max": 28.195},
+   "drag_input_ms_p95": {"mean": 25.46, "min": 25.317, "max": 25.603},
+   "frame_ms_max": {"mean": 268.09, "min": 266.451, "max": 270.363},
+   "aided_samples": [116, 116, 116],
+   "valid_samples": [112, 112, 112],
+   "invalid_samples": [0, 0, 0],
+   "probe_car_movement_min": 387.24,
+   "train_movement_min": 4787.48
+  },
+  "open_road_grid45": {
+   "frame_ms_p95": {"mean": 80.02, "min": 79.099, "max": 80.559},
+   "drag_frame_ms_p95": {"mean": 81.44, "min": 80.734, "max": 82.621},
+   "input_ms_p95": {"mean": 30.91, "min": 30.852, "max": 31.032},
+   "drag_input_ms_p95": {"mean": 29.11, "min": 29.059, "max": 29.17},
+   "frame_ms_max": {"mean": 274.2, "min": 271.883, "max": 278.122},
+   "aided_samples": [116, 116, 116],
+   "valid_samples": [112, 112, 112],
+   "invalid_samples": [0, 0, 0],
+   "probe_car_movement_min": 401.98,
+   "train_movement_min": 4605.16
+  },
+  "house_off": {
+   "frame_ms_p95": {"mean": 30.27, "min": 28.685, "max": 31.15},
+   "drag_frame_ms_p95": {"mean": 22.21, "min": 21.425, "max": 22.743},
+   "input_ms_p95": {"mean": 3.08, "min": 3.057, "max": 3.097},
+   "drag_input_ms_p95": {"mean": 0.44, "min": 0.429, "max": 0.457},
+   "frame_ms_max": {"mean": 57.0, "min": 56.187, "max": 57.536},
+   "aided_samples": [0, 0, 0],
+   "valid_samples": [60, 60, 60],
+   "invalid_samples": [52, 52, 52],
+   "probe_car_movement_min": 774.74,
+   "train_movement_min": 1986.08
+  },
+  "house_magnet": {
+   "frame_ms_p95": {"mean": 31.14, "min": 30.412, "max": 31.786},
+   "drag_frame_ms_p95": {"mean": 24.11, "min": 23.226, "max": 24.911},
+   "input_ms_p95": {"mean": 3.32, "min": 3.314, "max": 3.331},
+   "drag_input_ms_p95": {"mean": 1.53, "min": 1.52, "max": 1.542},
+   "frame_ms_max": {"mean": 58.7, "min": 57.707, "max": 59.308},
+   "aided_samples": [92, 92, 92],
+   "valid_samples": [88, 88, 88],
+   "invalid_samples": [24, 24, 24],
+   "probe_car_movement_min": 875.52,
+   "train_movement_min": 2928.7
+  },
+  "house_both": {
+   "frame_ms_p95": {"mean": 31.61, "min": 30.559, "max": 32.21},
+   "drag_frame_ms_p95": {"mean": 23.65, "min": 22.736, "max": 24.867},
+   "input_ms_p95": {"mean": 3.31, "min": 3.284, "max": 3.33},
+   "drag_input_ms_p95": {"mean": 1.59, "min": 1.567, "max": 1.602},
+   "frame_ms_max": {"mean": 59.92, "min": 59.093, "max": 60.959},
+   "aided_samples": [96, 96, 96],
+   "valid_samples": [92, 92, 92],
+   "invalid_samples": [20, 20, 20],
+   "probe_car_movement_min": 862.66,
+   "train_movement_min": 2610.17
+  }
+ },
+ "cases": {
+  "road_off": [
+   {"aided_samples": 0, "case": "road_off", "drag_frame_ms_p95": 55.512, "drag_input_ms_p95": 6.819, "drag_samples": 112, "frame_ms_max": 84.018, "frame_ms_p95": 50.51, "held_frame_ms_p95": 55.512, "idle_frame_ms_p95": 35.02, "idle_samples": 120, "input_ms_max": 30.656, "input_ms_p95": 7.509, "input_samples": 120, "invalid_samples": 4, "probe_car_movement": 356.45, "repeat": 1, "samples": 240, "timing": "realtime", "train_movement": 2919.44, "valid_samples": 108, "vehicles_moved": 37, "zoom": 0.8},
+   {"aided_samples": 0, "case": "road_off", "drag_frame_ms_p95": 52.393, "drag_input_ms_p95": 6.707, "drag_samples": 112, "frame_ms_max": 84.244, "frame_ms_p95": 47.602, "held_frame_ms_p95": 52.393, "idle_frame_ms_p95": 36.663, "idle_samples": 120, "input_ms_max": 30.588, "input_ms_p95": 7.628, "input_samples": 120, "invalid_samples": 8, "probe_car_movement": 355.92, "repeat": 2, "samples": 240, "timing": "realtime", "train_movement": 4576.66, "valid_samples": 104, "vehicles_moved": 32, "zoom": 0.8},
+   {"aided_samples": 0, "case": "road_off", "drag_frame_ms_p95": 54.172, "drag_input_ms_p95": 6.656, "drag_samples": 112, "frame_ms_max": 87.197, "frame_ms_p95": 48.365, "held_frame_ms_p95": 54.172, "idle_frame_ms_p95": 39.562, "idle_samples": 120, "input_ms_max": 19.074, "input_ms_p95": 7.65, "input_samples": 120, "invalid_samples": 4, "probe_car_movement": 396.33, "repeat": 3, "samples": 240, "timing": "realtime", "train_movement": 5116.8, "valid_samples": 108, "vehicles_moved": 30, "zoom": 0.8}
+  ],
+  "road_grid": [
+   {"aided_samples": 116, "case": "road_grid", "drag_frame_ms_p95": 82.437, "drag_input_ms_p95": 32.079, "drag_samples": 112, "frame_ms_max": 231.789, "frame_ms_p95": 63.224, "held_frame_ms_p95": 82.437, "idle_frame_ms_p95": 35.061, "idle_samples": 120, "input_ms_max": 138.347, "input_ms_p95": 40.33, "input_samples": 120, "invalid_samples": 86, "probe_car_movement": 384.64, "repeat": 1, "samples": 240, "timing": "realtime", "train_movement": 2248.32, "valid_samples": 26, "vehicles_moved": 37, "zoom": 0.8},
+   {"aided_samples": 116, "case": "road_grid", "drag_frame_ms_p95": 81.485, "drag_input_ms_p95": 31.798, "drag_samples": 112, "frame_ms_max": 226.007, "frame_ms_p95": 46.84, "held_frame_ms_p95": 81.485, "idle_frame_ms_p95": 36.7, "idle_samples": 120, "input_ms_max": 138.471, "input_ms_p95": 40.099, "input_samples": 120, "invalid_samples": 112, "probe_car_movement": 355.09, "repeat": 2, "samples": 240, "timing": "realtime", "train_movement": 2451.08, "valid_samples": 0, "vehicles_moved": 34, "zoom": 0.8},
+   {"aided_samples": 116, "case": "road_grid", "drag_frame_ms_p95": 81.89, "drag_input_ms_p95": 31.616, "drag_samples": 112, "frame_ms_max": 230.581, "frame_ms_p95": 47.168, "held_frame_ms_p95": 81.89, "idle_frame_ms_p95": 31.786, "idle_samples": 120, "input_ms_max": 138.362, "input_ms_p95": 40.147, "input_samples": 120, "invalid_samples": 86, "probe_car_movement": 357.49, "repeat": 3, "samples": 240, "timing": "realtime", "train_movement": 2622.23, "valid_samples": 26, "vehicles_moved": 30, "zoom": 0.8}
+  ],
+  "road_grid45": [
+   {"aided_samples": 116, "case": "road_grid45", "drag_frame_ms_p95": 108.351, "drag_input_ms_p95": 54.942, "drag_samples": 112, "frame_ms_max": 234.088, "frame_ms_p95": 107.99, "held_frame_ms_p95": 108.351, "idle_frame_ms_p95": 34.977, "idle_samples": 120, "input_ms_max": 138.847, "input_ms_p95": 55.199, "input_samples": 120, "invalid_samples": 112, "probe_car_movement": 462.38, "repeat": 1, "samples": 240, "timing": "realtime", "train_movement": 6338.05, "valid_samples": 0, "vehicles_moved": 36, "zoom": 0.8},
+   {"aided_samples": 116, "case": "road_grid45", "drag_frame_ms_p95": 107.474, "drag_input_ms_p95": 54.612, "drag_samples": 112, "frame_ms_max": 230.602, "frame_ms_p95": 106.656, "held_frame_ms_p95": 107.474, "idle_frame_ms_p95": 39.07, "idle_samples": 120, "input_ms_max": 138.562, "input_ms_p95": 54.771, "input_samples": 120, "invalid_samples": 106, "probe_car_movement": 420.43, "repeat": 2, "samples": 240, "timing": "realtime", "train_movement": 7244.98, "valid_samples": 6, "vehicles_moved": 37, "zoom": 0.8},
+   {"aided_samples": 116, "case": "road_grid45", "drag_frame_ms_p95": 106.336, "drag_input_ms_p95": 54.383, "drag_samples": 112, "frame_ms_max": 230.646, "frame_ms_p95": 105.843, "held_frame_ms_p95": 106.336, "idle_frame_ms_p95": 37.437, "idle_samples": 120, "input_ms_max": 138.49, "input_ms_p95": 54.675, "input_samples": 120, "invalid_samples": 112, "probe_car_movement": 382.95, "repeat": 3, "samples": 240, "timing": "realtime", "train_movement": 6909.14, "valid_samples": 0, "vehicles_moved": 28, "zoom": 0.8}
+  ],
+  "open_road_off": [
+   {"aided_samples": 0, "case": "open_road_off", "drag_frame_ms_p95": 80.747, "drag_input_ms_p95": 26.342, "drag_samples": 112, "frame_ms_max": 270.779, "frame_ms_p95": 80.223, "held_frame_ms_p95": 80.747, "idle_frame_ms_p95": 34.71, "idle_samples": 120, "input_ms_max": 140.287, "input_ms_p95": 27.081, "input_samples": 120, "invalid_samples": 2, "probe_car_movement": 455.04, "repeat": 1, "samples": 240, "timing": "realtime", "train_movement": 4258.13, "valid_samples": 110, "vehicles_moved": 37, "zoom": 0.8},
+   {"aided_samples": 0, "case": "open_road_off", "drag_frame_ms_p95": 81.059, "drag_input_ms_p95": 26.384, "drag_samples": 112, "frame_ms_max": 270.551, "frame_ms_p95": 80.491, "held_frame_ms_p95": 81.059, "idle_frame_ms_p95": 40.325, "idle_samples": 120, "input_ms_max": 140.462, "input_ms_p95": 26.783, "input_samples": 120, "invalid_samples": 0, "probe_car_movement": 427.34, "repeat": 2, "samples": 240, "timing": "realtime", "train_movement": 4279.35, "valid_samples": 112, "vehicles_moved": 37, "zoom": 0.8},
+   {"aided_samples": 0, "case": "open_road_off", "drag_frame_ms_p95": 80.431, "drag_input_ms_p95": 26.374, "drag_samples": 112, "frame_ms_max": 271.381, "frame_ms_p95": 79.314, "held_frame_ms_p95": 80.431, "idle_frame_ms_p95": 38.215, "idle_samples": 120, "input_ms_max": 140.761, "input_ms_p95": 26.821, "input_samples": 120, "invalid_samples": 2, "probe_car_movement": 386.23, "repeat": 3, "samples": 240, "timing": "realtime", "train_movement": 4270.04, "valid_samples": 110, "vehicles_moved": 28, "zoom": 0.8}
+  ],
+  "open_road_grid": [
+   {"aided_samples": 116, "case": "open_road_grid", "drag_frame_ms_p95": 81.299, "drag_input_ms_p95": 25.603, "drag_samples": 112, "frame_ms_max": 266.451, "frame_ms_p95": 77.939, "held_frame_ms_p95": 81.299, "idle_frame_ms_p95": 32.091, "idle_samples": 120, "input_ms_max": 140.447, "input_ms_p95": 28.195, "input_samples": 120, "invalid_samples": 0, "probe_car_movement": 390.88, "repeat": 1, "samples": 240, "timing": "realtime", "train_movement": 4787.48, "valid_samples": 112, "vehicles_moved": 37, "zoom": 0.8},
+   {"aided_samples": 116, "case": "open_road_grid", "drag_frame_ms_p95": 80.081, "drag_input_ms_p95": 25.317, "drag_samples": 112, "frame_ms_max": 267.447, "frame_ms_p95": 76.874, "held_frame_ms_p95": 80.081, "idle_frame_ms_p95": 33.633, "idle_samples": 120, "input_ms_max": 140.414, "input_ms_p95": 27.937, "input_samples": 120, "invalid_samples": 0, "probe_car_movement": 387.24, "repeat": 2, "samples": 240, "timing": "realtime", "train_movement": 5262.69, "valid_samples": 112, "vehicles_moved": 37, "zoom": 0.8},
+   {"aided_samples": 116, "case": "open_road_grid", "drag_frame_ms_p95": 78.937, "drag_input_ms_p95": 25.45, "drag_samples": 112, "frame_ms_max": 270.363, "frame_ms_p95": 75.738, "held_frame_ms_p95": 78.937, "idle_frame_ms_p95": 37.001, "idle_samples": 120, "input_ms_max": 140.2, "input_ms_p95": 27.809, "input_samples": 120, "invalid_samples": 0, "probe_car_movement": 399.7, "repeat": 3, "samples": 240, "timing": "realtime", "train_movement": 6179.65, "valid_samples": 112, "vehicles_moved": 24, "zoom": 0.8}
+  ],
+  "open_road_grid45": [
+   {"aided_samples": 116, "case": "open_road_grid45", "drag_frame_ms_p95": 80.96, "drag_input_ms_p95": 29.17, "drag_samples": 112, "frame_ms_max": 271.883, "frame_ms_p95": 80.559, "held_frame_ms_p95": 80.96, "idle_frame_ms_p95": 39.57, "idle_samples": 120, "input_ms_max": 140.406, "input_ms_p95": 31.032, "input_samples": 120, "invalid_samples": 0, "probe_car_movement": 424.39, "repeat": 1, "samples": 240, "timing": "realtime", "train_movement": 5343.97, "valid_samples": 112, "vehicles_moved": 35, "zoom": 0.8},
+   {"aided_samples": 116, "case": "open_road_grid45", "drag_frame_ms_p95": 82.621, "drag_input_ms_p95": 29.092, "drag_samples": 112, "frame_ms_max": 278.122, "frame_ms_p95": 80.415, "held_frame_ms_p95": 82.621, "idle_frame_ms_p95": 34.279, "idle_samples": 120, "input_ms_max": 142.186, "input_ms_p95": 30.861, "input_samples": 120, "invalid_samples": 0, "probe_car_movement": 437.2, "repeat": 2, "samples": 240, "timing": "realtime", "train_movement": 4705.06, "valid_samples": 112, "vehicles_moved": 35, "zoom": 0.8},
+   {"aided_samples": 116, "case": "open_road_grid45", "drag_frame_ms_p95": 80.734, "drag_input_ms_p95": 29.059, "drag_samples": 112, "frame_ms_max": 272.581, "frame_ms_p95": 79.099, "held_frame_ms_p95": 80.734, "idle_frame_ms_p95": 37.161, "idle_samples": 120, "input_ms_max": 140.26, "input_ms_p95": 30.852, "input_samples": 120, "invalid_samples": 0, "probe_car_movement": 401.98, "repeat": 3, "samples": 240, "timing": "realtime", "train_movement": 4605.16, "valid_samples": 112, "vehicles_moved": 21, "zoom": 0.8}
+  ],
+  "house_off": [
+   {"aided_samples": 0, "case": "house_off", "drag_frame_ms_p95": 22.743, "drag_input_ms_p95": 0.431, "drag_samples": 112, "frame_ms_max": 57.536, "frame_ms_p95": 30.981, "held_frame_ms_p95": 24.128, "idle_frame_ms_p95": 31.157, "idle_samples": 120, "input_ms_max": 3.411, "input_ms_p95": 3.057, "input_samples": 120, "invalid_samples": 52, "probe_car_movement": 875.8, "repeat": 1, "samples": 240, "timing": "realtime", "train_movement": 2878.75, "valid_samples": 60, "vehicles_moved": 36, "zoom": 0.8},
+   {"aided_samples": 0, "case": "house_off", "drag_frame_ms_p95": 22.471, "drag_input_ms_p95": 0.429, "drag_samples": 112, "frame_ms_max": 57.271, "frame_ms_p95": 31.15, "held_frame_ms_p95": 23.455, "idle_frame_ms_p95": 31.496, "idle_samples": 120, "input_ms_max": 3.336, "input_ms_p95": 3.079, "input_samples": 120, "invalid_samples": 52, "probe_car_movement": 774.74, "repeat": 2, "samples": 240, "timing": "realtime", "train_movement": 2732.58, "valid_samples": 60, "vehicles_moved": 33, "zoom": 0.8},
+   {"aided_samples": 0, "case": "house_off", "drag_frame_ms_p95": 21.425, "drag_input_ms_p95": 0.457, "drag_samples": 112, "frame_ms_max": 56.187, "frame_ms_p95": 28.685, "held_frame_ms_p95": 21.768, "idle_frame_ms_p95": 29.593, "idle_samples": 120, "input_ms_max": 3.552, "input_ms_p95": 3.097, "input_samples": 120, "invalid_samples": 52, "probe_car_movement": 828.66, "repeat": 3, "samples": 240, "timing": "realtime", "train_movement": 1986.08, "valid_samples": 60, "vehicles_moved": 26, "zoom": 0.8}
+  ],
+  "house_magnet": [
+   {"aided_samples": 92, "case": "house_magnet", "drag_frame_ms_p95": 24.18, "drag_input_ms_p95": 1.524, "drag_samples": 112, "frame_ms_max": 59.092, "frame_ms_p95": 31.227, "held_frame_ms_p95": 25.147, "idle_frame_ms_p95": 31.435, "idle_samples": 120, "input_ms_max": 4.198, "input_ms_p95": 3.325, "input_samples": 120, "invalid_samples": 24, "probe_car_movement": 891.96, "repeat": 1, "samples": 240, "timing": "realtime", "train_movement": 2928.7, "valid_samples": 88, "vehicles_moved": 35, "zoom": 0.8},
+   {"aided_samples": 92, "case": "house_magnet", "drag_frame_ms_p95": 24.911, "drag_input_ms_p95": 1.542, "drag_samples": 112, "frame_ms_max": 59.308, "frame_ms_p95": 31.786, "held_frame_ms_p95": 25.293, "idle_frame_ms_p95": 32.381, "idle_samples": 120, "input_ms_max": 4.097, "input_ms_p95": 3.314, "input_samples": 120, "invalid_samples": 24, "probe_car_movement": 875.52, "repeat": 2, "samples": 240, "timing": "realtime", "train_movement": 3541.63, "valid_samples": 88, "vehicles_moved": 34, "zoom": 0.8},
+   {"aided_samples": 92, "case": "house_magnet", "drag_frame_ms_p95": 23.226, "drag_input_ms_p95": 1.52, "drag_samples": 112, "frame_ms_max": 57.707, "frame_ms_p95": 30.412, "held_frame_ms_p95": 24.504, "idle_frame_ms_p95": 30.756, "idle_samples": 120, "input_ms_max": 4.1, "input_ms_p95": 3.331, "input_samples": 120, "invalid_samples": 24, "probe_car_movement": 881.37, "repeat": 3, "samples": 240, "timing": "realtime", "train_movement": 3711.94, "valid_samples": 88, "vehicles_moved": 31, "zoom": 0.8}
+  ],
+  "house_both": [
+   {"aided_samples": 96, "case": "house_both", "drag_frame_ms_p95": 23.355, "drag_input_ms_p95": 1.602, "drag_samples": 112, "frame_ms_max": 59.714, "frame_ms_p95": 32.21, "held_frame_ms_p95": 23.963, "idle_frame_ms_p95": 32.631, "idle_samples": 120, "input_ms_max": 4.136, "input_ms_p95": 3.284, "input_samples": 120, "invalid_samples": 20, "probe_car_movement": 880.53, "repeat": 1, "samples": 240, "timing": "realtime", "train_movement": 2610.17, "valid_samples": 92, "vehicles_moved": 33, "zoom": 0.8},
+   {"aided_samples": 96, "case": "house_both", "drag_frame_ms_p95": 22.736, "drag_input_ms_p95": 1.567, "drag_samples": 112, "frame_ms_max": 59.093, "frame_ms_p95": 30.559, "held_frame_ms_p95": 23.327, "idle_frame_ms_p95": 30.859, "idle_samples": 120, "input_ms_max": 4.106, "input_ms_p95": 3.33, "input_samples": 120, "invalid_samples": 20, "probe_car_movement": 862.66, "repeat": 2, "samples": 240, "timing": "realtime", "train_movement": 2642.49, "valid_samples": 92, "vehicles_moved": 34, "zoom": 0.8},
+   {"aided_samples": 96, "case": "house_both", "drag_frame_ms_p95": 24.867, "drag_input_ms_p95": 1.598, "drag_samples": 112, "frame_ms_max": 60.959, "frame_ms_p95": 32.046, "held_frame_ms_p95": 25.49, "idle_frame_ms_p95": 32.156, "idle_samples": 120, "input_ms_max": 4.197, "input_ms_p95": 3.309, "input_samples": 120, "invalid_samples": 20, "probe_car_movement": 918.56, "repeat": 3, "samples": 240, "timing": "realtime", "train_movement": 3572.1, "valid_samples": 92, "vehicles_moved": 36, "zoom": 0.8}
+  ]
+ },
+ "log_errors": 0,
+ "provenance": {
+  "status": "verified",
+  "reason": null,
+  "launcher_commit": "78bc7485b6ac7c8cfe936aa5dac8d00ab89f8be7",
+  "launcher_dirty": true,
+  "launcher_diff_hash": "0d524b4c156e",
+  "started_at": "2026-12-30T12:08:44.071Z",
+  "finished_at": "2026-12-30T12:13:43.387Z",
+  "godot": "4.7.2.stable.official.ed1daf0bf",
+  "apk": {"sha256": "2145b7e347a157507101244d44fa6cd3ab33c1d6362e5cf9df9ec602d7d2bec3", "size_bytes": 138800150, "source_commit": "78bc7485b6ac7c8cfe936aa5dac8d00ab89f8be7", "source_dirty": true, "source_diff_hash": "0d524b4c156e", "build_status": "verified", "reuse": null}
+ }
+}
