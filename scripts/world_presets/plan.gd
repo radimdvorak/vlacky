@@ -6,11 +6,11 @@ const Generator := preload("res://scripts/world_generator.gd")
 const Landscape := preload("res://scripts/landscape.gd")
 const HOUSES := ["cottage", "cottage", "townhouse"]
 const TOWN := ["townhouse", "townhouse", "cottage"]
-## Forests of the finished worlds: fewer trees than the plain generated country (level 0.08), so that a settlement and
-## its forest stay smooth on a tablet, gathered into larger coherent woods (lower noise frequency than its 0.002). Cells
-## inside a wood draw cheaply in 3D (far thinning and the far canopy).
-const FOREST_FROM := 0.16
-const FOREST_FREQUENCY := 0.0012
+## Forests of the finished worlds: smaller than in the plain generated country (level 0.08), gathered into coherent woods
+## (lower noise frequency than its 0.002), so more forest cells are interior ones, where 3D far thinning and the far
+## canopy apply. Not measured on a device; the denser 0.16 / 0.0012 was over the 40 ms frame limit on Galaxy Tab A7.
+const FOREST_FROM := 0.22
+const FOREST_FREQUENCY := 0.0013
 ## Handle length of a quarter circle drawn as one Bezier curve.
 const ARC := 0.5523
 var rng := RandomNumberGenerator.new()
