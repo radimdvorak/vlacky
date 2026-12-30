@@ -8,7 +8,7 @@
 # as ANSI, and this file needs no non-ASCII text.
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('Suite', 'Import', 'ProcessScan')]
+    [ValidateSet('Suite', 'Import', 'ProcessScan', 'Script')]
     [string]$Mode,
     [string]$Godot = '',
     [string]$ProjectRoot = '',
@@ -16,6 +16,7 @@ param(
     [string]$SuiteName = '',
     [string]$ControlPath = '',
     [string]$ResultPath = '',
+    [string]$SpecPath = '',
     [int]$TimeoutSeconds = 30,
     [switch]$Smoke
 )
@@ -55,6 +56,77 @@ if ($Mode -eq 'ProcessScan') {
 }
 
 . (Join-Path $ProjectRoot 'tests\godot-import.ps1')
+
+function ConvertTo-CommandLineArg([string]$Value) {
+    if ($Value -eq '') { return '""' }
+    if ($Value -notmatch '[\s"]') { return $Value }
+    $escaped = $Value -replace '"', '\"'
+    $escaped = $escaped -replace '(\\+)$', '$1$1'
+    return '"' + $escaped + '"'
+}
+
+if ($Mode -eq 'Script') {
+    # Stage C one-shot Godot command (simulations, probe, captures).
+    # Python writes the whole argv as a JSON spec in the run directory;
+    # this branch only owns the verified process tree: launch, stop on
+    # the Python control file / spec timeout / an engine-error line in
+    # stderr (the PowerShell simulations stop early the same way), then
+    # report the verified outcome. The stop always goes through the
+    # verified Stop-TrackedProcess sweep, never a bare PID kill.
+    try {
+        if (-not $SpecPath -or -not (Test-Path -LiteralPath $SpecPath)) {
+            throw 'Script mode requires -SpecPath with an existing spec file.'
+        }
+        $spec = Get-Content -LiteralPath $SpecPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $quotedArgs = @()
+        foreach ($arg in @($spec.ArgumentList)) {
+            $quotedArgs += ConvertTo-CommandLineArg ([string]$arg)
+        }
+        $specTimeout = 0
+        try { $specTimeout = [int]$spec.TimeoutSeconds } catch { $specTimeout = 0 }
+        $tracked = Start-TrackedProcess @{ FilePath = [string]$spec.FilePath; ArgumentList = $quotedArgs; WorkingDirectory = [string]$spec.WorkingDirectory; NoNewWindow = $true; RedirectStandardOutput = [string]$spec.RedirectStandardOutput; RedirectStandardError = [string]$spec.RedirectStandardError }
+        $ready = [ordered]@{ pid = $tracked.Process.Id; job_assigned = [bool]$tracked.JobAssigned }
+        Write-Output ($ready | ConvertTo-Json -Compress)
+        [Console]::Out.Flush()
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $forced = $false
+        $forcedReason = ''
+        while ($true) {
+            Update-TrackedProcess $tracked
+            if ($tracked.Process.HasExited) { break }
+            if ($ControlPath -and (Test-Path -LiteralPath $ControlPath)) { $forced = $true; $forcedReason = 'control'; break }
+            if ($specTimeout -gt 0 -and $watch.Elapsed.TotalSeconds -gt $specTimeout) { $forced = $true; $forcedReason = 'timeout'; break }
+            try {
+                $errText = ''
+                if (Test-Path -LiteralPath ([string]$spec.RedirectStandardError)) {
+                    $errText = [IO.File]::ReadAllText([string]$spec.RedirectStandardError)
+                }
+                if ((Get-GodotEngineErrorLines $errText).Count -gt 0) { $forced = $true; $forcedReason = 'engine-error'; break }
+            } catch { }
+            $null = $tracked.Process.WaitForExit(50)
+        }
+        $treeStopped = Stop-TrackedProcess $tracked 5000
+        $exitCode = $null
+        try {
+            if ($tracked.Process.HasExited) { $exitCode = $tracked.Process.ExitCode }
+        } catch { }
+        Write-SupervisorResult ([ordered]@{
+            pid = $tracked.Process.Id
+            job_assigned = [bool]$tracked.JobAssigned
+            tree_stopped = [bool]$treeStopped
+            forced = [bool]$forced
+            forced_reason = $forcedReason
+            exit_code = $exitCode
+        })
+        try { $tracked.Process.Dispose() } catch { }
+        if ($forced) { exit 124 }
+        if ($null -eq $exitCode) { exit 1 }
+        exit $exitCode
+    } catch {
+        Write-SupervisorResult ([ordered]@{ tree_stopped = $false; forced = $true; forced_reason = 'supervisor-error'; exit_code = $null; error = $_.Exception.Message })
+        exit 1
+    }
+}
 
 if ($Mode -eq 'Import') {
     try {

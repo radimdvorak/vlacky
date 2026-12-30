@@ -25,6 +25,28 @@ The shared orchestration lives in tools/vlacky_runner.py; on Windows a
 narrow PowerShell supervisor (tools/win32-test-supervisor.ps1) owns the
 Win32 process-tree helpers. See docs/dev/linux-wsl.md and
 docs/dev/testing.md.
+
+Stage C adds opt-in one-shot jobs on the same backend and preflight
+(the PowerShell scripts stay the default on Windows):
+
+    python tools/vlacky.py simulate-building [--seeds N,...] [--steps N]
+                                [--replay FILE] [--render] [--self-test]
+                                [--profile-roads] [--timeout-seconds S]
+    python tools/vlacky.py simulate-play [--profile NAME] [--seeds N,...]
+                                [--steps N] [--watch-seconds S]
+                                [--preset-kinds K,...] [--replay FILE]
+                                [--self-test] [--windowed] [--xvfb MODE]
+    python tools/vlacky.py performance-probe [--baseline-ref REF]
+                                [--extended] [--headless] [--xvfb MODE]
+    python tools/vlacky.py capture [--kinds K,...] [--seeds N,...]
+                                [--shots S,...] [--season NAME]
+                                [--phase NAME] [--tag TAG] [--live SECONDS]
+
+`performance-probe` and `capture` run in a real window (WSLg/desktop
+directly, otherwise through the external xvfb-run); `--xvfb` is
+auto|always|never. Exit codes: 0 = pass (no findings), 1 = findings,
+engine/timeout/environment failure or missing output, 2 = usage
+error, 130 = interrupted (cleanup attempted, no result file).
 """
 from __future__ import annotations
 
@@ -728,12 +750,69 @@ def _timeout_seconds_type(value: str) -> int:
     return parsed
 
 
+def _int_list_type(value: str) -> List[int]:
+    parts = [part.strip() for part in value.split(",") if part.strip()]
+    if not parts:
+        raise argparse.ArgumentTypeError("integer list is empty")
+    result: List[int] = []
+    for part in parts:
+        try:
+            result.append(int(part, 10))
+        except ValueError:
+            raise argparse.ArgumentTypeError("invalid integer: %r" % part)
+    return result
+
+
+def _ranged_int_type(name: str, low: int, high: int):
+    def convert(value: str) -> int:
+        try:
+            parsed = int(value)
+        except ValueError:
+            raise argparse.ArgumentTypeError("invalid integer: %r" % value)
+        if not low <= parsed <= high:
+            raise argparse.ArgumentTypeError(
+                "%s must be between %d and %d (got %d)"
+                % (name, low, high, parsed))
+        return parsed
+
+    return convert
+
+
+def _choice_list_type(name: str, allowed: Sequence[str]):
+    def convert(value: str) -> List[str]:
+        parts = [part.strip() for part in value.split(",") if part.strip()]
+        if not parts:
+            raise argparse.ArgumentTypeError("%s list is empty" % name)
+        for part in parts:
+            if part not in allowed:
+                raise argparse.ArgumentTypeError(
+                    "unknown %s %r (known: %s)"
+                    % (name, part, ", ".join(allowed)))
+        result: List[str] = []
+        for part in parts:
+            if part not in result:
+                result.append(part)
+        return result
+
+    return convert
+
+
+def _baseline_ref_type(value: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", value):
+        raise argparse.ArgumentTypeError(
+            "invalid baseline ref %r (letters, digits, '.', '_', "
+            "'-' and '/' only)" % value)
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="vlacky.py",
         description="Vlacky developer tools: the read-only 'doctor' "
-        "environment check and the opt-in 'test' runner (Stage B; the "
-        "PowerShell runner in tests/run.ps1 remains the default).",
+        "environment check, the opt-in 'test' runner (Stage B; the "
+        "PowerShell runner in tests/run.ps1 remains the default) and "
+        "the opt-in Stage C jobs (simulate-building, simulate-play, "
+        "performance-probe, capture).",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     doctor = subparsers.add_parser(
@@ -805,6 +884,141 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="print profiles and their suites, then exit",
     )
+
+    def add_common(job_parser, xvfb_relevant: bool = True) -> None:
+        job_parser.add_argument(
+            "--root", default=None,
+            help="project root (default: the repository containing tools/)")
+        job_parser.add_argument(
+            "--godot", default=None,
+            help="Godot executable path (overrides GODOT_CONSOLE and PATH)")
+        if xvfb_relevant:
+            job_parser.add_argument(
+                "--xvfb", choices=("auto", "always", "never"),
+                default="auto",
+                help="virtual display for windowed runs on Linux: auto "
+                "(display if present, else xvfb-run), always, or never")
+
+    building = subparsers.add_parser(
+        "simulate-building",
+        help="exploratory building simulation (opt-in Stage C; "
+        "tools/simulate_building.ps1 remains the default)")
+    add_common(building, xvfb_relevant=False)
+    building.add_argument(
+        "--seeds", type=_int_list_type, default=None, metavar="N[,N...]",
+        help="comma-separated seeds (default: 731,2026,42)")
+    building.add_argument(
+        "--steps", type=_ranged_int_type("steps", 2, 1000), default=60,
+        help="random operations per seed, 2-1000 (default: 60)")
+    building.add_argument(
+        "--replay", default=None, help="replay JSON file to play back")
+    building.add_argument(
+        "--render", action="store_true",
+        help="run in a real window instead of headless")
+    building.add_argument("--self-test", action="store_true",
+                          help="verify the simulation harness itself")
+    building.add_argument(
+        "--profile-roads", action="store_true",
+        help="also record per-operation road timings (road-profile.json)")
+    building.add_argument(
+        "--xvfb", choices=("auto", "always", "never"), default="auto",
+        help="virtual display for --render on Linux without a display")
+    building.add_argument(
+        "--timeout-seconds", type=_ranged_int_type("timeout", 1, 1800),
+        default=120, metavar="S", help="wall-clock limit (default: 120)")
+
+    play = subparsers.add_parser(
+        "simulate-play",
+        help="exploratory live-play simulation (opt-in Stage C; "
+        "tools/simulate_play.ps1 remains the default)")
+    add_common(play, xvfb_relevant=False)
+    play.add_argument(
+        "--seeds", type=_int_list_type, default=None, metavar="N[,N...]",
+        help="comma-separated seeds (default: 101,2026,731)")
+    play.add_argument(
+        "--steps", type=_ranged_int_type("steps", 2, 500), default=30,
+        help="random operations per seed, 2-500 (default: 30)")
+    play.add_argument(
+        "--profile", choices=list(vlacky_runner.PLAY_PROFILES),
+        default=None,
+        help="play profile (default: town, or the replay's profile)")
+    play.add_argument(
+        "--watch-seconds", type=_ranged_int_type("watch seconds", 0, 3600),
+        default=0, metavar="S",
+        help="presets only: pure watch of game-time seconds (default: 0)")
+    play.add_argument(
+        "--preset-kinds",
+        type=_choice_list_type("preset kind", vlacky_runner.PRESET_KINDS),
+        default=None, metavar="K[,K...]",
+        help="presets only: finished worlds per seed (default: all three)")
+    play.add_argument(
+        "--replay", default=None, help="replay JSON file to play back")
+    play.add_argument("--self-test", action="store_true",
+                      help="verify the simulation harness itself")
+    play.add_argument(
+        "--windowed", action="store_true",
+        help="run in a real window instead of headless")
+    play.add_argument(
+        "--xvfb", choices=("auto", "always", "never"), default="auto",
+        help="virtual display for --windowed on Linux without a display")
+    play.add_argument(
+        "--timeout-seconds", type=_ranged_int_type("timeout", 1, 1800),
+        default=180, metavar="S", help="wall-clock limit (default: 180)")
+
+    probe = subparsers.add_parser(
+        "performance-probe",
+        help="real-PC CPU/performance probe (opt-in Stage C; "
+        "tools/performance_probe.ps1 remains the default)")
+    add_common(probe)
+    probe.add_argument(
+        "--baseline-ref", type=_baseline_ref_type, default=None,
+        metavar="REF",
+        help="grade this ref's landscape.gd against the current tree")
+    probe.add_argument(
+        "--extended", action="store_true",
+        help="also probe play, saving, building previews and navigation")
+    probe.add_argument(
+        "--headless", action="store_true",
+        help="run headless (diagnostic only; timings are not frame times)")
+    probe.add_argument(
+        "--timeout-seconds", type=_ranged_int_type("timeout", 1, 1800),
+        default=180, metavar="S", help="wall-clock limit (default: 180)")
+
+    capture = subparsers.add_parser(
+        "capture",
+        help="PNG captures of the finished worlds in a real window, "
+        "plus a local HTML gallery (opt-in Stage C)")
+    add_common(capture)
+    capture.add_argument(
+        "--kinds",
+        type=_choice_list_type("capture kind",
+                               vlacky_runner.CAPTURE_KINDS),
+        default=None, metavar="K[,K...]",
+        help="finished worlds (default: village,town,waterside)")
+    capture.add_argument(
+        "--seeds", type=_int_list_type, default=None, metavar="N[,N...]",
+        help="world seeds per kind (default: 1)")
+    capture.add_argument(
+        "--shots",
+        type=_choice_list_type("capture shot", vlacky_runner.CAPTURE_SHOTS),
+        default=None, metavar="S[,S...]",
+        help="shots per world: map, open, street, over "
+        "(default: map,over)")
+    capture.add_argument(
+        "--season", choices=list(vlacky_runner.CAPTURE_SEASONS),
+        default=None, help="season for the pictures")
+    capture.add_argument(
+        "--phase", choices=list(vlacky_runner.CAPTURE_PHASES),
+        default=None, help="day phase for the pictures")
+    capture.add_argument(
+        "--tag", default=None,
+        help="filename tag, e.g. winter (letters, digits, '.', '_', '-')")
+    capture.add_argument(
+        "--live", type=float, default=0.0, metavar="SECONDS",
+        help="let every world live this many game-time seconds first")
+    capture.add_argument(
+        "--timeout-seconds", type=_ranged_int_type("timeout", 1, 1800),
+        default=300, metavar="S", help="wall-clock limit (default: 300)")
     return parser
 
 
@@ -853,6 +1067,43 @@ def main(
             conflict_scanner=runner_conflict_scanner,
             godot_version_func=runner_godot_version_func,
         )
+    if args.command in ("simulate-building", "simulate-play",
+                        "performance-probe", "capture"):
+        import vlacky_runner
+
+        common = dict(
+            godot_override=args.godot, environ=environ,
+            platform_name=platform_name, which=which,
+            user_reader=user_reader, backend=runner_backend,
+            git_runner=runner_git_runner,
+            conflict_scanner=runner_conflict_scanner,
+            godot_version_func=runner_godot_version_func)
+        if args.command == "simulate-building":
+            return vlacky_runner.run_simulate_building(
+                root, seeds=args.seeds, steps=args.steps,
+                replay=args.replay, render=args.render,
+                self_test=args.self_test, profile_roads=args.profile_roads,
+                timeout_seconds=args.timeout_seconds, xvfb=args.xvfb,
+                **common)
+        if args.command == "simulate-play":
+            return vlacky_runner.run_simulate_play(
+                root, seeds=args.seeds, steps=args.steps,
+                profile=args.profile, watch_seconds=args.watch_seconds,
+                preset_kinds=args.preset_kinds or (),
+                replay=args.replay, self_test=args.self_test,
+                windowed=args.windowed, xvfb=args.xvfb,
+                timeout_seconds=args.timeout_seconds, **common)
+        if args.command == "performance-probe":
+            return vlacky_runner.run_performance_probe(
+                root, baseline_ref=args.baseline_ref,
+                extended=args.extended, headless=args.headless,
+                timeout_seconds=args.timeout_seconds, xvfb=args.xvfb,
+                **common)
+        return vlacky_runner.run_capture(
+            root, kinds=args.kinds, seeds=args.seeds, shots=args.shots,
+            season=args.season or "", phase=args.phase or "",
+            tag=args.tag or "", live=args.live,
+            timeout_seconds=args.timeout_seconds, xvfb=args.xvfb, **common)
     if args.command != "doctor":  # pragma: no cover - argparse enforces this
         parser.error("unknown command %r" % args.command)
     result = run_doctor(

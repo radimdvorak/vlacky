@@ -28,10 +28,15 @@ environment failure, 2 = usage error (including the check-manifest
 single-suite file rule), 130 = interrupted (process trees cleaned up,
 no ``results.json``). See ``docs/dev/linux-wsl.md`` and
 ``docs/dev/testing.md`` for usage and limitations.
+
+Stage C reuses the same backend and preflight for opt-in one-shot
+Godot jobs behind ``simulate-building``, ``simulate-play``,
+``performance-probe`` and ``capture`` (see the Stage C section below).
 """
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import os
 import re
@@ -1181,6 +1186,16 @@ class PosixBackend:
         return self._launch(argv, root, env, log_dir / "import.out",
                             log_dir / "import.err", import_mode=True)
 
+    def launch_command(self, argv: Sequence[str], cwd: Path,
+                       env: Mapping[str, str], out_path: Path,
+                       err_path: Path, timeout_seconds: int = 0,
+                       spec_dir: Optional[Path] = None,
+                       base_name: str = "run") -> ExecHandle:
+        # Generic one-shot Godot command (Stage C): the deadline and
+        # early engine-error stop live in the shared job loop.
+        return self._launch(list(argv), cwd, env, out_path, err_path,
+                            import_mode=False)
+
     def import_result(self, handle: ExecHandle) -> Optional[ImportResult]:
         return None  # POSIX decision is computed by the shared orchestration.
 
@@ -1603,6 +1618,41 @@ class WindowsBackend:
             log_dir / "import.supervisor.json",
             log_dir / "import.ctl",
             log_dir / "import.out", log_dir / "import.err", import_mode=True)
+
+    def launch_command(self, argv: Sequence[str], cwd: Path,
+                       env: Mapping[str, str], out_path: Path,
+                       err_path: Path, timeout_seconds: int = 0,
+                       spec_dir: Optional[Path] = None,
+                       base_name: str = "run") -> ExecHandle:
+        # Generic one-shot Godot command (Stage C). The full argv goes
+        # to the supervisor through a JSON spec in the run directory,
+        # so paths with spaces never pass through shell quoting on the
+        # Python side; the supervisor quotes each argument for
+        # Start-Process itself.
+        spec_dir = spec_dir or out_path.parent
+        spec_path = spec_dir / (base_name + ".spec.json")
+        spec = {
+            "FilePath": argv[0],
+            "ArgumentList": list(argv[1:]),
+            "WorkingDirectory": str(cwd),
+            "RedirectStandardOutput": str(out_path),
+            "RedirectStandardError": str(err_path),
+            "TimeoutSeconds": int(timeout_seconds or 0),
+        }
+        spec_path.write_text(
+            json.dumps(spec, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8")
+        args = ["-Mode", "Script", "-ProjectRoot", str(cwd),
+                "-SpecPath", str(spec_path),
+                "-ControlPath", str(spec_dir / (base_name + ".ctl")),
+                "-ResultPath",
+                str(spec_dir / (base_name + ".supervisor.json"))]
+        return self._launch_supervisor(
+            args, cwd, env, spec_dir / (base_name + ".supervisor.out"),
+            spec_dir / (base_name + ".supervisor.err"),
+            spec_dir / (base_name + ".supervisor.json"),
+            spec_dir / (base_name + ".ctl"),
+            out_path, err_path, import_mode=False)
 
     def _load_result(self, handle: ExecHandle) -> Optional[dict]:
         if handle.supervisor_result_loaded:
@@ -2118,6 +2168,39 @@ def _install_signal_handlers():
     return restore
 
 
+def _isolated_base_env(environ: Mapping[str, str], platform_name: str,
+                       log_dir: Path) -> Dict[str, str]:
+    """Child env: original env, plus Linux XDG/temp isolation.
+
+    Suites and Stage C jobs run with persistence off; on Linux the
+    children additionally get XDG_DATA_HOME/CONFIG/CACHE and
+    TEMP/TMP/TMPDIR inside the (already resolved) run directory, so a
+    development run cannot write the real user dir or fall back to
+    relative fixture paths in the checkout. Save-guard snapshots read
+    the real user paths from the original environ. Windows keeps the
+    tests/run.ps1 behaviour (real development user dir + snapshot
+    guard), for parity.
+    """
+    base_env = dict(environ)
+    if platform_name.startswith("linux"):
+        for var, sub in (("XDG_DATA_HOME", "data"),
+                         ("XDG_CONFIG_HOME", "config"),
+                         ("XDG_CACHE_HOME", "cache")):
+            isolated = log_dir / "xdg" / sub
+            isolated.mkdir(parents=True, exist_ok=True)
+            base_env[var] = str(isolated)
+        # Fixtures historically read TEMP/TMP, which Linux shells often
+        # leave unset (resolving to relative paths in the checkout).
+        # Give children an absolute temp dir inside the run directory
+        # for all three spellings; OS.get_temp_dir() in fixtures uses
+        # TMPDIR on Linux, so direct invocation works there too.
+        run_tmp = log_dir / "tmp"
+        run_tmp.mkdir(parents=True, exist_ok=True)
+        for var in ("TEMP", "TMP", "TMPDIR"):
+            base_env[var] = str(run_tmp)
+    return base_env
+
+
 def run_tests(root: Path, *, profile: str = "Quick",
               suites: Optional[Sequence[str]] = None, jobs: int = 3,
               timeout_seconds: int = 0, godot_override: Optional[str] = None,
@@ -2220,27 +2303,10 @@ def _run_tests_inner(root: Path, *, profile: str,
     # relative log_dir would silently point into the checkout.
     log_dir = Path(tempfile.mkdtemp(prefix="vlacky-tests-", dir=parent)).resolve()
 
-    # Child environment: original env, plus Linux XDG isolation. Suites
-    # run with persistence off (as under run.ps1); on Linux the runner
-    # additionally points XDG_DATA_HOME/CONFIG/CACHE at throwaway
-    # directories inside the run dir, mirroring the Stage A smoke recipe.
-    # Save-guard snapshots above still read the real user paths.
-    base_env = dict(environ)
-    if platform_name.startswith("linux"):
-        for var, sub in (("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"),
-                         ("XDG_CACHE_HOME", "cache")):
-            isolated = log_dir / "xdg" / sub
-            isolated.mkdir(parents=True, exist_ok=True)
-            base_env[var] = str(isolated)
-        # Fixtures historically read TEMP/TMP, which Linux shells often
-        # leave unset (resolving to relative paths in the checkout).
-        # Give children an absolute temp dir inside the run directory
-        # for all three spellings; OS.get_temp_dir() in fixtures uses
-        # TMPDIR on Linux, so direct invocation works there too.
-        run_tmp = log_dir / "tmp"
-        run_tmp.mkdir(parents=True, exist_ok=True)
-        for var in ("TEMP", "TMP", "TMPDIR"):
-            base_env[var] = str(run_tmp)
+    # Child environment: original env, plus Linux XDG isolation (see
+    # _isolated_base_env). Suites run with persistence off (as under
+    # run.ps1); save-guard snapshots above still read the real paths.
+    base_env = _isolated_base_env(environ, platform_name, log_dir)
 
     import_gate_reason: Optional[str] = None
     if import_required(root, scan.import_files):
@@ -2593,3 +2659,1008 @@ def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
         print("Logs: " + str(log_dir))
         return EXIT_FAIL
     return EXIT_PASS
+
+
+# --- Stage C: simulations, performance probe and captures ------------------
+# Opt-in one-shot Godot jobs behind `simulate-building`,
+# `simulate-play`, `performance-probe` and `capture`. They reuse the
+# Stage B backend (verified process trees), preflight (metadata/BOM
+# scan, one-shot import gate, worktree conflict scan), save guards,
+# child-env isolation and provenance. The PowerShell entry points
+# (tools/simulate_building.ps1, simulate_play.ps1,
+# performance_probe.ps1) stay untouched and remain the default on
+# Windows; `Story` keeps running through the test runner profiles.
+# Findings are failures: a nonzero Godot exit, engine error lines, a
+# timeout, an unverified process tree, an unreadable log, failed
+# checks or a missing expected output all exit 1. Usage errors exit 2;
+# interruption exits 130 with cleanup attempted and no result file.
+
+BUILDING_SCRIPT = "res://tests/building_simulation_test.gd"
+PROFILED_BUILDING_SCRIPT = "res://tests/simulation/profiled_building.gd"
+PLAY_SCRIPT = "res://tests/play_simulation_test.gd"
+PERFORMANCE_PROBE_SCRIPT = "res://tools/performance_probe.gd"
+WORLD_PRESETS_CAPTURE_SCRIPT = "res://tools/world_presets_capture.gd"
+
+_BUILDING_SUMMARY_RE = re.compile(
+    r"Building simulation: (\d+) checks, (\d+) failures")
+_PLAY_SUMMARY_RE = re.compile(
+    r"Play simulation: (\d+) checks, (\d+) failures")
+
+PLAY_PROFILES: Tuple[str, ...] = (
+    "town", "roads_stress", "generated", "village", "presets")
+PRESET_KINDS: Tuple[str, ...] = ("village", "town", "waterside")
+CAPTURE_KINDS: Tuple[str, ...] = ("village", "town", "waterside")
+CAPTURE_SHOTS: Tuple[str, ...] = ("map", "open", "street", "over")
+CAPTURE_SEASONS: Tuple[str, ...] = ("winter", "spring", "summer", "autumn")
+CAPTURE_PHASES: Tuple[str, ...] = ("day", "evening", "night")
+
+DEFAULT_BUILDING_SEEDS: Tuple[int, ...] = (731, 2026, 42)
+DEFAULT_PLAY_SEEDS: Tuple[int, ...] = (101, 2026, 731)
+DEFAULT_CAPTURE_SEEDS: Tuple[int, ...] = (1,)
+DEFAULT_CAPTURE_SHOTS: Tuple[str, ...] = ("map", "over")
+
+_BASELINE_REF_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*\Z")
+_TAG_RE = re.compile(r"[A-Za-z0-9._-]+\Z")
+
+
+@dataclass
+class JobOutcome:
+    exit_code: Optional[int] = None
+    timed_out: bool = False
+    forced: bool = False
+    forced_reason: str = ""
+    engine_errors: List[str] = field(default_factory=list)
+    out_text: str = ""
+    err_text: str = ""
+    log_read_ok: bool = True
+    tree_stopped: bool = False
+    seconds: float = 0.0
+
+
+def _stream_engine_errors(out_path: Path, err_path: Path) -> bool:
+    """Best-effort early engine-error check while Godot still runs."""
+    parts: List[str] = []
+    for path in (out_path, err_path):
+        try:
+            parts.append(path.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, IOError):
+            continue
+    return bool(get_engine_error_lines("\n".join(parts)))
+
+
+def _run_godot_job(backend, argv: Sequence[str], cwd: Path,
+                   env: Mapping[str, str], log_dir: Path,
+                   timeout_seconds: int) -> JobOutcome:
+    """Run one Godot command under backend supervision to completion.
+
+    A timeout, an engine-error line in either stream, or the
+    supervisor's own forced disposition stops the verified process
+    tree (at most MAX_TREE_KILL_ATTEMPTS terminate tries). Streams are
+    read strictly at the end: an unreadable stream fails the job
+    instead of counting as empty.
+    """
+    out_path = log_dir / "stdout.log"
+    err_path = log_dir / "stderr.log"
+    outcome = JobOutcome()
+    handle = None
+    started = time.monotonic()
+    interrupted = False
+    try:
+        with _deferred_interruptions():
+            handle = backend.launch_command(
+                argv, cwd, env, out_path, err_path,
+                timeout_seconds=timeout_seconds, spec_dir=log_dir,
+                base_name="run")
+            backend.update_tracking(handle)
+        _raise_if_interrupt_pending()
+        last_track = time.monotonic()
+        last_engine_check = 0.0
+        kill_attempts = 0
+        while not backend.poll(handle):
+            now = time.monotonic()
+            if now - last_track >= TRACK_INTERVAL_SECONDS:
+                backend.update_tracking(handle)
+                last_track = now
+            if (timeout_seconds > 0 and not outcome.timed_out
+                    and now - started > timeout_seconds):
+                outcome.timed_out = True
+            if now - last_engine_check >= 0.25:
+                last_engine_check = now
+                if _stream_engine_errors(out_path, err_path):
+                    outcome.forced = True
+                    outcome.forced_reason = "engine-error"
+            if (outcome.timed_out or outcome.forced) \
+                    and kill_attempts < MAX_TREE_KILL_ATTEMPTS:
+                kill_attempts += 1
+                backend.update_tracking(handle)
+                if backend.terminate(handle):
+                    break
+            if backend.poll(handle):
+                break
+            time.sleep(POLL_SECONDS)
+    except (_Interrupted, KeyboardInterrupt):
+        interrupted = True
+    finally:
+        if handle is not None:
+            with _deferred_interruptions():
+                try:
+                    if backend.poll(handle):
+                        stopped = backend.cleanup_after_exit(handle)
+                    else:
+                        stopped = backend.terminate(handle)
+                        backend.wait_exit(handle, CLEANUP_VERIFY_SECONDS)
+                    outcome.tree_stopped = bool(stopped)
+                    if not stopped:
+                        print("Warning: failed to stop or verify the "
+                              "Godot process tree during cleanup.")
+                except Exception:
+                    print("Warning: failed to stop or verify the Godot "
+                          "process tree during cleanup.")
+                try:
+                    backend.close_files(handle)
+                except Exception:
+                    pass
+    if interrupted:
+        raise _Interrupted()
+    if handle is not None and backend.poll(handle):
+        outcome.exit_code = backend.exit_code(handle)
+        was_forced = getattr(backend, "was_forced", None)
+        if was_forced is not None and was_forced(handle):
+            outcome.forced = True
+            outcome.timed_out = True
+            loader = getattr(backend, "_load_result", None)
+            result = loader(handle) if loader is not None else getattr(
+                handle, "supervisor_result", None)
+            if isinstance(result, dict) and result.get("forced_reason"):
+                outcome.forced_reason = str(result["forced_reason"])
+    out_text, out_ok = read_log_text_strict(out_path)
+    err_text, err_ok = read_log_text_strict(err_path)
+    outcome.out_text = out_text
+    outcome.err_text = err_text
+    outcome.log_read_ok = out_ok and err_ok
+    if outcome.log_read_ok:
+        outcome.engine_errors = get_engine_error_lines(
+            out_text + "\n" + err_text)
+    outcome.seconds = time.monotonic() - started
+    return outcome
+
+
+@dataclass
+class _StageCContext:
+    root: Path
+    godot: str
+    backend: object
+    git_runner: GitRunner
+    log_dir: Path
+    base_env: Dict[str, str]
+    environ: Mapping[str, str]
+    platform_name: str
+    which: vlacky.WhichCommand
+    provenance_start: Provenance
+    real_world: Optional[Path]
+    real_world_start: WorldState
+    dev_world: Optional[Path]
+    dev_world_start: WorldState
+    godot_version: Optional[str] = None
+    conflict_scan_verified: bool = True
+    conflict_scan_reason: str = ""
+    import_gate_reason: str = ""
+
+
+def _prepare_stage_c_run(
+        root: Path, *, log_prefix: str, godot_override: Optional[str],
+        environ: Mapping[str, str], platform_name: str,
+        which: vlacky.WhichCommand,
+        user_reader: Callable[[], str], backend,
+        git_runner: Optional[GitRunner],
+        conflict_scanner: Optional[Callable[[Path, int], ConflictScan]],
+        godot_version_func: Optional[Callable[[str], Optional[str]]],
+        log_dir_parent: Optional[Path]
+) -> Tuple[Optional[_StageCContext], Optional[int]]:
+    """Stage B preflight for one Stage C job (see _run_tests_inner).
+
+    Returns (context, None) on success or (None, exit_code) after
+    printing the rejection, mirroring the test runner's order:
+    Godot/provenance/guards, conflict scan, metadata+BOM scan, run
+    directory, isolated child env, one-shot import gate.
+    """
+    root = Path(root)
+    if backend is None:
+        backend = make_default_backend(platform_name, which)
+    if isinstance(backend, WindowsBackend) and not backend.available:
+        raise RunnerError(
+            "Windows Python runner unavailable: PowerShell "
+            "(powershell.exe or pwsh) and "
+            "tools/win32-test-supervisor.ps1 are required for the "
+            "Win32 process-tree supervisor.")
+    if git_runner is None:
+        git_runner = make_default_git_runner(root, which)
+    godot = resolve_runner_godot(godot_override, environ, platform_name,
+                                 which, user_reader)
+    provenance_start = get_source_provenance(root, git_runner)
+    real_world = real_user_world_path(root, environ, platform_name)
+    real_world_start = get_world_state(real_world)
+    dev_world = dev_user_world_path(root, environ, platform_name)
+    dev_world_start = get_world_state(dev_world)
+    scan_result = get_conflict_scan(root, platform_name, backend,
+                                    conflict_scanner, os.getpid())
+    if not scan_result.verified:
+        print("Preflight warning: " + scan_result.reason)
+    elif scan_result.conflicts:
+        listed = ", ".join("PID %d %s" % (c.pid, c.name)
+                           for c in scan_result.conflicts)
+        print("Preflight warning: other Godot/test/tool process(es) "
+              "reference this worktree: " + listed)
+    scan = scan_project(root)
+    if scan.missing_metadata:
+        print("Missing Godot import metadata (%d):"
+              % len(scan.missing_metadata))
+        for entry in scan.missing_metadata:
+            print("  " + entry)
+        print("Run Godot headless import and commit the generated "
+              "files: --headless --path . --import")
+        return None, EXIT_FAIL
+    if scan.bom_files:
+        print("UTF-8 BOM found in Godot text sources (%d); save them "
+              "as UTF-8 without BOM:" % len(scan.bom_files))
+        for entry in scan.bom_files:
+            print("  " + entry)
+        return None, EXIT_FAIL
+    parent = str(log_dir_parent) if log_dir_parent \
+        else environ.get("TMPDIR") or None
+    # Absolute before the child env is built from it (P3): mkdtemp can
+    # return a relative path for a relative TMPDIR on Python 3.9-11.
+    log_dir = Path(tempfile.mkdtemp(prefix=log_prefix,
+                                    dir=parent)).resolve()
+    base_env = _isolated_base_env(environ, platform_name, log_dir)
+    import_gate_reason = ""
+    if import_required(root, scan.import_files):
+        missing_cache = get_missing_import_cache(scan.import_files, root)
+        print("Godot import cache is incomplete (%d missing); running "
+              "--import once." % len(missing_cache))
+        status_before = git_status_entry_paths(git_runner)
+        import_result = run_import(backend, godot, root, log_dir,
+                                   scan.import_files, base_env,
+                                   IMPORT_TIMEOUT_SECONDS)
+        if not import_result.accepted:
+            print_import_rejection(import_result, log_dir,
+                                   IMPORT_TIMEOUT_SECONDS)
+            print_changed_world_guards(check_world_guards(
+                real_world, real_world_start, dev_world, dev_world_start,
+                platform_name))
+            return None, EXIT_FAIL
+        if import_result.timed_out:
+            print("Godot --import completed the cache but did not exit "
+                  "within %d seconds; its own process tree was stopped "
+                  "and the completed import was accepted."
+                  % IMPORT_TIMEOUT_SECONDS)
+        status_after = git_status_entry_paths(git_runner)
+        if status_before is not None and status_after is not None:
+            new_metadata = sorted(
+                path for path in status_after - status_before
+                if path.endswith(".uid") or path.endswith(".import"))
+            if new_metadata:
+                print("Godot --import created new metadata files that "
+                      "are not committed yet:")
+                for entry in new_metadata:
+                    print("  " + entry)
+                print("Commit them (or fix the .gdignore/import setup) "
+                      "and re-run.")
+                print("Logs: " + str(log_dir))
+                print_changed_world_guards(check_world_guards(
+                    real_world, real_world_start, dev_world,
+                    dev_world_start, platform_name))
+                return None, EXIT_FAIL
+        else:
+            import_gate_reason = (
+                "post-import metadata check unavailable "
+                "(git status failed)")
+            print("Warning: " + import_gate_reason + "; the import "
+                  "metadata gate is unverified.")
+    version_func = godot_version_func or default_godot_version
+    try:
+        godot_version = version_func(godot)
+    except Exception:
+        godot_version = None
+    context = _StageCContext(
+        root=root, godot=godot, backend=backend, git_runner=git_runner,
+        log_dir=log_dir, base_env=base_env, environ=environ,
+        platform_name=platform_name, which=which,
+        provenance_start=provenance_start, real_world=real_world,
+        real_world_start=real_world_start, dev_world=dev_world,
+        dev_world_start=dev_world_start, godot_version=godot_version,
+        conflict_scan_verified=scan_result.verified,
+        conflict_scan_reason=scan_result.reason,
+        import_gate_reason=import_gate_reason)
+    return context, None
+
+
+def _build_godot_argv(ctx: _StageCContext, script_res: str, *,
+                      headless: bool, user_args: Sequence[str],
+                      windowed: bool, xvfb: str) -> List[str]:
+    """Godot argv for one Stage C job, with the windowed-display rule.
+
+    Headless jobs pass --headless. Windowed jobs run directly when a
+    display session exists (WSLg or a desktop); otherwise, with
+    xvfb=auto/always, the external xvfb-run provides the virtual
+    display. xvfb=never refuses a windowed run without a display.
+    """
+    argv = [ctx.godot]
+    if headless:
+        argv.append("--headless")
+    argv += ["--path", str(ctx.root),
+             "--log-file", str(ctx.log_dir / "engine.log"),
+             "--audio-driver", "Dummy", "--script", script_res]
+    if user_args:
+        argv += ["--"] + list(user_args)
+    if not windowed or not ctx.platform_name.startswith("linux"):
+        return argv
+    has_display = bool(ctx.environ.get("DISPLAY")
+                       or ctx.environ.get("WAYLAND_DISPLAY"))
+    if xvfb == "never" and not has_display:
+        raise RunnerError(
+            "windowed run requested but no DISPLAY or WAYLAND_DISPLAY "
+            "is set (WSLg or desktop session) and --xvfb never "
+            "forbids the virtual display (xvfb-run).")
+    if xvfb == "always" or (xvfb == "auto" and not has_display):
+        xvfb_run = ctx.which("xvfb-run")
+        if not xvfb_run:
+            raise RunnerError(
+                "windowed run needs a display (WSLg/desktop) or "
+                "xvfb-run in PATH; install xvfb and xauth (see "
+                "docs/dev/linux-wsl.md).")
+        return [xvfb_run, "-a"] + argv
+    return argv
+
+
+def _provenance_user_args(ctx: _StageCContext) -> List[str]:
+    args: List[str] = []
+    if ctx.provenance_start.commit:
+        args.append("--revision=" + ctx.provenance_start.commit)
+    if ctx.provenance_start.dirty:
+        args.append("--dirty")
+    return args
+
+
+def _job_failure_reasons(outcome: JobOutcome,
+                         timeout_seconds: int) -> List[str]:
+    reasons: List[str] = []
+    if outcome.timed_out and not outcome.forced:
+        reasons.append("timed out after %d seconds" % timeout_seconds)
+    if outcome.forced:
+        detail = outcome.forced_reason or "forced"
+        reasons.append("stopped early (%s)" % detail)
+    if outcome.exit_code is None:
+        reasons.append("Godot produced no exit code")
+    elif outcome.exit_code != 0:
+        reasons.append("Godot exited with code %d" % outcome.exit_code)
+    if outcome.engine_errors:
+        reasons.append("%d engine error line(s)"
+                       % len(outcome.engine_errors))
+    if not outcome.log_read_ok:
+        reasons.append("engine log unreadable")
+    if not outcome.tree_stopped:
+        reasons.append("process tree cleanup unverified")
+    return reasons
+
+
+def _finish_stage_c_run(ctx: _StageCContext, *, tool: str,
+                        params: Mapping[str, object],
+                        outcome: JobOutcome, passed: bool,
+                        reasons: List[str],
+                        outputs: Mapping[str, object],
+                        summary: Optional[Mapping[str, object]] = None
+                        ) -> int:
+    """Print job streams, provenance/guards, write result.json, exit."""
+    provenance_end = get_source_provenance_after_run(
+        ctx.provenance_start, ctx.root, ctx.git_runner)
+    tree_changed = bool(
+        provenance_end.status != "verified" and provenance_end.reason
+        and "tree changed during run" in provenance_end.reason)
+    provenance_status = provenance_end.status
+    provenance_reason = provenance_end.reason
+    notes: List[str] = []
+    if tree_changed:
+        print("Warning: " + str(provenance_end.reason))
+    if not ctx.conflict_scan_verified and ctx.conflict_scan_reason:
+        notes.append(ctx.conflict_scan_reason)
+    if ctx.import_gate_reason:
+        notes.append(ctx.import_gate_reason)
+    if ctx.godot_version is None:
+        notes.append("Godot version unavailable")
+    guards = check_world_guards(ctx.real_world, ctx.real_world_start,
+                                ctx.dev_world, ctx.dev_world_start,
+                                ctx.platform_name)
+    guard_entries: List[dict] = []
+    for guard in guards:
+        guard_entries.append({
+            "label": guard["label"],
+            "path": str(guard["path"]) if guard["path"] else None,
+            "unavailable": bool(guard["unavailable"]),
+            "changed": bool(guard["changed"]),
+            "detail": guard["detail"],
+        })
+        if guard["unavailable"]:
+            print("Warning: " + guard["message"])
+            notes.append("%s user://world.json guard unavailable"
+                         % guard["label"])
+        elif guard["changed"]:
+            print("Warning: " + guard["message"])
+            notes.append("%s user://world.json changed during run (%s)"
+                         % (guard["label"], guard["detail"]))
+            passed = False
+            reasons.append("user://world.json changed during run")
+    if notes or provenance_status != "verified":
+        provenance_status = "unverified"
+        parts = [part for part in [provenance_reason] + notes if part]
+        provenance_reason = "; ".join(parts) if parts else provenance_reason
+    for text in (outcome.out_text, outcome.err_text):
+        if text:
+            sys.stdout.write(text if text.endswith("\n") else text + "\n")
+    report = {
+        "tool": tool,
+        "passed": bool(passed),
+        "reasons": list(reasons),
+        "seconds": outcome.seconds,
+        "exit_code": outcome.exit_code,
+        "timed_out": bool(outcome.timed_out),
+        "forced": bool(outcome.forced),
+        "forced_reason": outcome.forced_reason or None,
+        "engine_errors": list(outcome.engine_errors),
+        "log_read_ok": bool(outcome.log_read_ok),
+        "tree_stopped": bool(outcome.tree_stopped),
+        "summary": dict(summary) if summary else None,
+        "params": dict(params),
+        "outputs": dict(outputs),
+        "log_dir": str(ctx.log_dir),
+        "godot_version": ctx.godot_version,
+        "provenance": {
+            "Commit": ctx.provenance_start.commit,
+            "Dirty": ctx.provenance_start.dirty,
+            "DiffHash": ctx.provenance_start.diff_hash,
+            "Status": provenance_status,
+            "Reason": provenance_reason,
+            "TreeChangedDuringRun": tree_changed,
+        },
+        "world_guards": guard_entries,
+    }
+    report_path = ctx.log_dir / "result.json"
+    report_path.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8")
+    if passed:
+        print("Result: PASS (%.2fs)" % outcome.seconds)
+    else:
+        print("Result: FAIL (%s)" % "; ".join(reasons))
+    print("Output: " + str(ctx.log_dir))
+    if outputs.get("gallery"):
+        print("Gallery: " + str(outputs["gallery"]))
+    print("Report: " + str(report_path))
+    return EXIT_PASS if passed else EXIT_FAIL
+
+
+def _guarded_stage_c(func: Callable[[], int]) -> int:
+    restore = _install_signal_handlers()
+    try:
+        return func()
+    except (_Interrupted, KeyboardInterrupt):
+        print("Interrupted; cleanup of the running process tree was "
+              "attempted (see any warnings above).", file=sys.stderr)
+        return EXIT_INTERRUPTED
+    except RunnerError as exc:
+        print(str(exc), file=sys.stderr)
+        return exc.exit_code
+    except OSError as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_FAIL
+    finally:
+        restore()
+
+
+def _usage_error(message: str) -> RunnerError:
+    return RunnerError(message, exit_code=EXIT_USAGE)
+
+
+def _validate_seeds(seeds: Optional[Sequence[int]],
+                    default: Tuple[int, ...]) -> Tuple[int, ...]:
+    values = tuple(default if seeds is None else seeds)
+    if not values:
+        raise _usage_error("at least one seed is required")
+    for value in values:
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise _usage_error("seed must be an integer: %r" % (value,))
+    return values
+
+
+def _validate_range(name: str, value: int, low: int, high: int) -> int:
+    if not low <= int(value) <= high:
+        raise _usage_error("%s must be between %d and %d (got %s)"
+                           % (name, low, high, value))
+    return int(value)
+
+
+def _validate_subset(name: str, values: Sequence[str],
+                     allowed: Tuple[str, ...]) -> Tuple[str, ...]:
+    result: List[str] = []
+    for value in values:
+        if value not in allowed:
+            raise _usage_error("unknown %s %r (known: %s)"
+                               % (name, value, ", ".join(allowed)))
+        if value not in result:
+            result.append(value)
+    return tuple(result)
+
+
+def _resolve_replay_path(replay: Optional[str]) -> Optional[Path]:
+    if not replay:
+        return None
+    path = Path(replay).expanduser().resolve()
+    if not path.is_file():
+        raise _usage_error("replay file not found: %s" % path)
+    return path
+
+
+def _stage_c_common(environ, platform_name, which, user_reader):
+    environ_map: Mapping[str, str] = os.environ if environ is None else environ
+    platform = sys.platform if platform_name is None else platform_name
+    which_cmd = vlacky.make_which(environ_map) if which is None else which
+    if user_reader is None:
+        user_reader = (vlacky._registry_user_godot_console
+                       if platform == "win32" else (lambda: ""))
+    return environ_map, platform, which_cmd, user_reader
+
+
+def run_simulate_building(
+        root: Path, *, seeds: Optional[Sequence[int]] = None, steps: int = 60,
+        replay: Optional[str] = None, render: bool = False,
+        self_test: bool = False, profile_roads: bool = False,
+        timeout_seconds: int = 120, xvfb: str = "auto",
+        godot_override: Optional[str] = None, environ=None,
+        platform_name: Optional[str] = None, which=None, user_reader=None,
+        backend=None, git_runner=None, conflict_scanner=None,
+        godot_version_func=None, log_dir_parent: Optional[Path] = None
+) -> int:
+    """Exploratory building simulation (tools/simulate_building.ps1).
+
+    Headless by default; render runs in a real window (WSLg/desktop
+    directly, otherwise through xvfb-run). A finding, an engine error,
+    a timeout or a missing report.json exits 1, never as success.
+    """
+    def inner() -> int:
+        environ_map, platform, which_cmd, reader = _stage_c_common(
+            environ, platform_name, which, user_reader)
+        seed_values = _validate_seeds(seeds, DEFAULT_BUILDING_SEEDS)
+        _validate_range("steps", steps, 2, 1000)
+        _validate_range("timeout-seconds", timeout_seconds, 1, 1800)
+        replay_path = _resolve_replay_path(replay)
+        ctx, failure = _prepare_stage_c_run(
+            root, log_prefix="vlacky-building-",
+            godot_override=godot_override, environ=environ_map,
+            platform_name=platform, which=which_cmd, user_reader=reader,
+            backend=backend, git_runner=git_runner,
+            conflict_scanner=conflict_scanner,
+            godot_version_func=godot_version_func,
+            log_dir_parent=log_dir_parent)
+        if failure is not None:
+            return failure
+        assert ctx is not None
+        script = PROFILED_BUILDING_SCRIPT if profile_roads \
+            else BUILDING_SCRIPT
+        user_args = ["--seeds=" + ",".join(str(s) for s in seed_values),
+                     "--steps=%d" % steps,
+                     "--output=" + str(ctx.log_dir)]
+        if replay_path is not None:
+            user_args.append("--replay=" + str(replay_path))
+        if self_test:
+            user_args.append("--self-test")
+        user_args += _provenance_user_args(ctx)
+        argv = _build_godot_argv(ctx, script, headless=not render,
+                                 user_args=user_args, windowed=render,
+                                 xvfb=xvfb)
+        outcome = _run_godot_job(ctx.backend, argv, ctx.root, ctx.base_env,
+                                 ctx.log_dir, timeout_seconds)
+        reasons = _job_failure_reasons(outcome, timeout_seconds)
+        summary_match = _BUILDING_SUMMARY_RE.search(
+            outcome.out_text + "\n" + outcome.err_text)
+        summary = None
+        if summary_match is None:
+            reasons.append(
+                "missing 'Building simulation: N checks, M failures' "
+                "summary")
+        else:
+            checks = int(summary_match.group(1))
+            failures = int(summary_match.group(2))
+            summary = {"checks": checks, "failures": failures}
+            if failures:
+                reasons.append("%d building simulation failure(s)"
+                               % failures)
+        report_path = ctx.log_dir / "report.json"
+        outputs: Dict[str, object] = {
+            "output_dir": str(ctx.log_dir),
+            "report_json": str(report_path) if report_path.is_file()
+            else None,
+        }
+        if not report_path.is_file():
+            reasons.append("missing report.json in output directory")
+        return _finish_stage_c_run(
+            ctx, tool="simulate-building",
+            params={"seeds": list(seed_values), "steps": steps,
+                    "replay": str(replay_path) if replay_path else None,
+                    "render": bool(render), "self_test": bool(self_test),
+                    "profile_roads": bool(profile_roads), "script": script},
+            outcome=outcome, passed=not reasons, reasons=reasons,
+            outputs=outputs, summary=summary)
+
+    return _guarded_stage_c(inner)
+
+
+def run_simulate_play(
+        root: Path, *, seeds: Optional[Sequence[int]] = None, steps: int = 30,
+        profile: Optional[str] = None, watch_seconds: int = 0,
+        preset_kinds: Sequence[str] = (), replay: Optional[str] = None,
+        self_test: bool = False, windowed: bool = False, xvfb: str = "auto",
+        timeout_seconds: int = 180, godot_override: Optional[str] = None,
+        environ=None, platform_name: Optional[str] = None, which=None,
+        user_reader=None, backend=None, git_runner=None,
+        conflict_scanner=None, godot_version_func=None,
+        log_dir_parent: Optional[Path] = None) -> int:
+    """Exploratory live-play simulation (tools/simulate_play.ps1).
+
+    Headless by default (as the PowerShell script); windowed runs in
+    a real window. A replay names its own profile: without an explicit
+    profile the recorded one is used, a mismatch is a usage error.
+    Watch seconds and preset kinds belong to the presets profile.
+    """
+    def inner() -> int:
+        environ_map, platform, which_cmd, reader = _stage_c_common(
+            environ, platform_name, which, user_reader)
+        seed_values = _validate_seeds(seeds, DEFAULT_PLAY_SEEDS)
+        _validate_range("steps", steps, 2, 500)
+        _validate_range("watch-seconds", watch_seconds, 0, 3600)
+        _validate_range("timeout-seconds", timeout_seconds, 1, 1800)
+        kinds = _validate_subset("preset kind", tuple(preset_kinds),
+                                 PRESET_KINDS)
+        replay_path = _resolve_replay_path(replay)
+        recorded_profile: Optional[str] = None
+        if replay_path is not None:
+            try:
+                recorded = json.loads(replay_path.read_text(
+                    encoding="utf-8", errors="replace"))
+            except (OSError, ValueError) as exc:
+                raise _usage_error("cannot read replay %s: %s"
+                                   % (replay_path, exc))
+            if not isinstance(recorded, dict):
+                raise _usage_error("replay %s is not a JSON object"
+                                   % replay_path)
+            recorded_profile = str(recorded.get("profile") or "town")
+            if recorded_profile not in PLAY_PROFILES:
+                raise _usage_error(
+                    "replay %s names unknown profile %r"
+                    % (replay_path, recorded_profile))
+            if profile is not None and profile != recorded_profile:
+                raise _usage_error(
+                    "replay was recorded with profile %s, not %s"
+                    % (recorded_profile, profile))
+        effective_profile = recorded_profile \
+            if recorded_profile is not None else (profile or "town")
+        if effective_profile not in PLAY_PROFILES:
+            raise _usage_error(
+                "unknown play profile %r (known: %s)"
+                % (effective_profile, ", ".join(PLAY_PROFILES)))
+        if watch_seconds > 0 and effective_profile != "presets":
+            raise _usage_error(
+                "--watch-seconds belongs to the presets profile "
+                "(a replay may carry its own watch time)")
+        if kinds and effective_profile != "presets":
+            raise _usage_error(
+                "--preset-kinds belongs to the presets profile")
+        ctx, failure = _prepare_stage_c_run(
+            root, log_prefix="vlacky-play-",
+            godot_override=godot_override, environ=environ_map,
+            platform_name=platform, which=which_cmd, user_reader=reader,
+            backend=backend, git_runner=git_runner,
+            conflict_scanner=conflict_scanner,
+            godot_version_func=godot_version_func,
+            log_dir_parent=log_dir_parent)
+        if failure is not None:
+            return failure
+        assert ctx is not None
+        user_args = ["--seeds=" + ",".join(str(s) for s in seed_values),
+                     "--steps=%d" % steps,
+                     "--profile=" + effective_profile,
+                     "--output=" + str(ctx.log_dir)]
+        if replay_path is not None:
+            user_args.append("--replay=" + str(replay_path))
+        if self_test:
+            user_args.append("--self-test")
+        if watch_seconds > 0:
+            user_args.append("--watch-seconds=%d" % watch_seconds)
+        if kinds:
+            user_args.append("--preset-kinds=" + ",".join(kinds))
+        user_args += _provenance_user_args(ctx)
+        argv = _build_godot_argv(ctx, PLAY_SCRIPT, headless=not windowed,
+                                 user_args=user_args, windowed=windowed,
+                                 xvfb=xvfb)
+        outcome = _run_godot_job(ctx.backend, argv, ctx.root, ctx.base_env,
+                                 ctx.log_dir, timeout_seconds)
+        reasons = _job_failure_reasons(outcome, timeout_seconds)
+        summary_match = _PLAY_SUMMARY_RE.search(
+            outcome.out_text + "\n" + outcome.err_text)
+        summary = None
+        if summary_match is None:
+            reasons.append(
+                "missing 'Play simulation: N checks, M failures' summary")
+        else:
+            checks = int(summary_match.group(1))
+            failures = int(summary_match.group(2))
+            summary = {"checks": checks, "failures": failures}
+            if failures:
+                reasons.append("%d play simulation failure(s)" % failures)
+        report_path = ctx.log_dir / "report.json"
+        outputs: Dict[str, object] = {
+            "output_dir": str(ctx.log_dir),
+            "report_json": str(report_path) if report_path.is_file()
+            else None,
+        }
+        if not report_path.is_file():
+            reasons.append("missing report.json in output directory")
+        return _finish_stage_c_run(
+            ctx, tool="simulate-play",
+            params={"seeds": list(seed_values), "steps": steps,
+                    "profile": effective_profile,
+                    "watch_seconds": watch_seconds,
+                    "preset_kinds": list(kinds),
+                    "replay": str(replay_path) if replay_path else None,
+                    "self_test": bool(self_test),
+                    "windowed": bool(windowed), "script": PLAY_SCRIPT},
+            outcome=outcome, passed=not reasons, reasons=reasons,
+            outputs=outputs, summary=summary)
+
+    return _guarded_stage_c(inner)
+
+
+def run_performance_probe(
+        root: Path, *, baseline_ref: Optional[str] = None,
+        extended: bool = False, headless: bool = False,
+        timeout_seconds: int = 180, xvfb: str = "auto",
+        godot_override: Optional[str] = None, environ=None,
+        platform_name: Optional[str] = None, which=None, user_reader=None,
+        backend=None, git_runner=None, conflict_scanner=None,
+        godot_version_func=None, log_dir_parent: Optional[Path] = None
+) -> int:
+    """Real-PC CPU/performance probe (tools/performance_probe.ps1).
+
+    Windowed by default, as the PowerShell script: it measures real
+    frames, so a headless pass is diagnostic only and says so. With
+    --baseline-ref the landscape script is read from that git ref
+    (plus the invalidate_clearance shim, as in performance_probe.ps1)
+    and graded against the current tree in one run directory.
+    """
+    def inner() -> int:
+        environ_map, platform, which_cmd, reader = _stage_c_common(
+            environ, platform_name, which, user_reader)
+        _validate_range("timeout-seconds", timeout_seconds, 1, 1800)
+        if baseline_ref is not None \
+                and not _BASELINE_REF_RE.match(baseline_ref):
+            raise _usage_error("invalid baseline ref %r" % baseline_ref)
+        ctx, failure = _prepare_stage_c_run(
+            root, log_prefix="vlacky-probe-",
+            godot_override=godot_override, environ=environ_map,
+            platform_name=platform, which=which_cmd, user_reader=reader,
+            backend=backend, git_runner=git_runner,
+            conflict_scanner=conflict_scanner,
+            godot_version_func=godot_version_func,
+            log_dir_parent=log_dir_parent)
+        if failure is not None:
+            return failure
+        assert ctx is not None
+        user_args: List[str] = []
+        if baseline_ref is not None:
+            shown = ctx.git_runner(
+                ["show", "%s:scripts/landscape.gd" % baseline_ref])
+            if not shown.ok:
+                raise RunnerError(
+                    "cannot read baseline landscape.gd from %s: %s"
+                    % (baseline_ref, shown.detail or "git show failed"))
+            source = shown.output.decode("utf-8", errors="replace")
+            source += ("\n\nfunc invalidate_clearance() -> void:\n"
+                       "\tqueue_redraw()\n")
+            baseline_file = ctx.log_dir / "baseline_landscape.gd"
+            baseline_file.write_text(source, encoding="utf-8")
+            user_args.append("--landscape-script=" + str(baseline_file))
+        if extended:
+            user_args.append("--extended")
+        if headless:
+            print("Warning: headless probe timings are not real frame "
+                  "times; run windowed for a meaningful measurement.")
+        argv = _build_godot_argv(ctx, PERFORMANCE_PROBE_SCRIPT,
+                                 headless=headless, user_args=user_args,
+                                 windowed=not headless, xvfb=xvfb)
+        outcome = _run_godot_job(ctx.backend, argv, ctx.root, ctx.base_env,
+                                 ctx.log_dir, timeout_seconds)
+        reasons = _job_failure_reasons(outcome, timeout_seconds)
+        if "PROBE_DONE" not in (outcome.out_text + "\n"
+                                + outcome.err_text):
+            reasons.append("missing PROBE_DONE marker in probe output")
+        outputs: Dict[str, object] = {
+            "output_dir": str(ctx.log_dir),
+            "engine_log": str(ctx.log_dir / "engine.log"),
+        }
+        if baseline_ref is not None:
+            outputs["baseline_landscape"] = str(
+                ctx.log_dir / "baseline_landscape.gd")
+        return _finish_stage_c_run(
+            ctx, tool="performance-probe",
+            params={"baseline_ref": baseline_ref,
+                    "extended": bool(extended),
+                    "headless": bool(headless),
+                    "script": PERFORMANCE_PROBE_SCRIPT},
+            outcome=outcome, passed=not reasons, reasons=reasons,
+            outputs=outputs)
+
+    return _guarded_stage_c(inner)
+
+
+def _expected_capture_names(kinds: Sequence[str], seeds: Sequence[int],
+                            shots: Sequence[str], tag: str) -> List[str]:
+    names: List[str] = []
+    suffix = ("-" + tag) if tag else ""
+    for kind in kinds:
+        for seed in seeds:
+            base = "%s-%d%s" % (kind, seed, suffix)
+            for shot in shots:
+                names.append("%s-%s.png" % (base, shot))
+    return names
+
+
+def _write_capture_gallery(log_dir: Path, present: Sequence[str],
+                           missing: Sequence[str],
+                           ctx: _StageCContext) -> Optional[Path]:
+    """Local, offline gallery page over the capture PNGs (no server)."""
+    if not present:
+        return None
+    commit = ctx.provenance_start.commit or "unknown"
+    dirty = " (dirty tree)" if ctx.provenance_start.dirty else ""
+    version = ctx.godot_version or "unknown"
+    lines = [
+        "<!DOCTYPE html>",
+        '<html lang="en">',
+        "<head>",
+        '<meta charset="utf-8">',
+        "<title>Vlacky captures</title>",
+        "</head>",
+        "<body>",
+        "<h1>Vlacky captures</h1>",
+        "<p>Commit %s%s · Godot %s · %s</p>"
+        % (html.escape(commit), html.escape(dirty), html.escape(version),
+           html.escape(_utc_now_iso())),
+    ]
+    for name in present:
+        lines.append("<figure>")
+        lines.append('<img src="%s" alt="%s">'
+                     % (html.escape("shots/" + name, quote=True),
+                        html.escape(name, quote=True)))
+        lines.append("<figcaption>%s</figcaption>" % html.escape(name))
+        lines.append("</figure>")
+    if missing:
+        lines.append("<h2>Missing captures</h2>")
+        lines.append("<ul>")
+        for name in missing:
+            lines.append("<li>%s</li>" % html.escape(name))
+        lines.append("</ul>")
+    lines.append("</body>")
+    lines.append("</html>")
+    gallery_path = log_dir / "gallery.html"
+    gallery_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return gallery_path
+
+
+def run_capture(
+        root: Path, *, kinds: Optional[Sequence[str]] = None,
+        seeds: Optional[Sequence[int]] = None,
+        shots: Optional[Sequence[str]] = None, season: str = "",
+        phase: str = "", tag: str = "", live: float = 0.0,
+        timeout_seconds: int = 300, xvfb: str = "auto",
+        godot_override: Optional[str] = None, environ=None,
+        platform_name: Optional[str] = None, which=None, user_reader=None,
+        backend=None, git_runner=None, conflict_scanner=None,
+        godot_version_func=None, log_dir_parent: Optional[Path] = None
+) -> int:
+    """PNG captures of the real game plus a local HTML gallery.
+
+    Drives tools/world_presets_capture.gd in a real window (2D map and
+    LOD 3D shots of the finished worlds; persistence off, no saved
+    world is read). PNGs land in <run>/shots/, the gallery at
+    <run>/gallery.html. A missing PNG is a failure, not a partial pass.
+    """
+    def inner() -> int:
+        environ_map, platform, which_cmd, reader = _stage_c_common(
+            environ, platform_name, which, user_reader)
+        kind_values = _validate_subset(
+            "capture kind",
+            tuple(CAPTURE_KINDS if kinds is None else kinds),
+            CAPTURE_KINDS)
+        if not kind_values:
+            raise _usage_error("at least one capture kind is required")
+        seed_values = _validate_seeds(seeds, DEFAULT_CAPTURE_SEEDS)
+        shot_values = _validate_subset(
+            "capture shot",
+            tuple(DEFAULT_CAPTURE_SHOTS if shots is None else shots),
+            CAPTURE_SHOTS)
+        if not shot_values:
+            raise _usage_error("at least one capture shot is required")
+        if season and season not in CAPTURE_SEASONS:
+            raise _usage_error("unknown season %r (known: %s)"
+                               % (season, ", ".join(CAPTURE_SEASONS)))
+        if phase and phase not in CAPTURE_PHASES:
+            raise _usage_error("unknown day phase %r (known: %s)"
+                               % (phase, ", ".join(CAPTURE_PHASES)))
+        if tag and not _TAG_RE.match(tag):
+            raise _usage_error(
+                "capture tag %r may only contain letters, digits, "
+                "'.', '_' and '-'" % tag)
+        if not 0.0 <= float(live) <= 3600.0:
+            raise _usage_error("live seconds must be between 0 and 3600 "
+                               "(got %s)" % live)
+        _validate_range("timeout-seconds", timeout_seconds, 1, 1800)
+        ctx, failure = _prepare_stage_c_run(
+            root, log_prefix="vlacky-capture-",
+            godot_override=godot_override, environ=environ_map,
+            platform_name=platform, which=which_cmd, user_reader=reader,
+            backend=backend, git_runner=git_runner,
+            conflict_scanner=conflict_scanner,
+            godot_version_func=godot_version_func,
+            log_dir_parent=log_dir_parent)
+        if failure is not None:
+            return failure
+        assert ctx is not None
+        shots_dir = ctx.log_dir / "shots"
+        shots_dir.mkdir(parents=True, exist_ok=True)
+        user_args = ["--kinds=" + ",".join(kind_values),
+                     "--seeds=" + ",".join(str(s) for s in seed_values),
+                     "--shots=" + ",".join(shot_values),
+                     "--out=" + str(shots_dir)]
+        if season:
+            user_args.append("--season=" + season)
+        if phase:
+            user_args.append("--phase=" + phase)
+        if tag:
+            user_args.append("--tag=" + tag)
+        if float(live) > 0:
+            user_args.append("--live=%.6g" % float(live))
+        argv = _build_godot_argv(ctx, WORLD_PRESETS_CAPTURE_SCRIPT,
+                                 headless=False, user_args=user_args,
+                                 windowed=True, xvfb=xvfb)
+        outcome = _run_godot_job(ctx.backend, argv, ctx.root, ctx.base_env,
+                                 ctx.log_dir, timeout_seconds)
+        reasons = _job_failure_reasons(outcome, timeout_seconds)
+        expected = _expected_capture_names(kind_values, seed_values,
+                                           shot_values, tag)
+        present = [name for name in expected
+                   if (shots_dir / name).is_file()]
+        missing = [name for name in expected if name not in present]
+        if missing:
+            shown = ", ".join(missing[:10])
+            extra = "" if len(missing) <= 10 \
+                else " (+%d more)" % (len(missing) - 10)
+            reasons.append("missing capture(s): %s%s" % (shown, extra))
+        gallery_path = _write_capture_gallery(ctx.log_dir, present,
+                                              missing, ctx)
+        outputs: Dict[str, object] = {
+            "output_dir": str(ctx.log_dir),
+            "shots_dir": str(shots_dir),
+            "gallery": str(gallery_path) if gallery_path else None,
+            "png_count": len(present),
+            "missing": missing,
+        }
+        return _finish_stage_c_run(
+            ctx, tool="capture",
+            params={"kinds": list(kind_values),
+                    "seeds": list(seed_values),
+                    "shots": list(shot_values), "season": season,
+                    "phase": phase, "tag": tag, "live": float(live),
+                    "script": WORLD_PRESETS_CAPTURE_SCRIPT},
+            outcome=outcome, passed=not reasons, reasons=reasons,
+            outputs=outputs)
+
+    return _guarded_stage_c(inner)
