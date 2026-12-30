@@ -60,6 +60,32 @@ Matched settings: `village overview` (`1280×768`), `waterside overview` (`1280�
 `regular` gameplay on A2 (HLOD `off`): `cab` (`1600×960`) **29.24 ms**, `driver` (`1280×768`) **29.62 ms**, `near` (`1024×614`) **28.09 ms** (no regression).
 `drive_preset` on A2b (`1280×768`, HLOD `off`, all `driven > 7,800`): `village` **38.64 ms**, `town` **41.36 ms**, `waterside` **37.92 ms**.
 
+## Post-review spot-check (`65d582ca`, mip-free `filter_linear` `PAGE_CELLS = 8` shadow pages)
+
+Verified on **Samsung Galaxy Tab A7 (SM-T500)** (`gl_compatibility/OpenGL ES`, single reused APK, `Provenance: verified`, `0` script/shader/GL errors across all 4 logs, HLOD `55 m`, all `car_distance_world > 0` and `train_distance_world > 0`):
+
+| World / view | Viewport | HLOD | P95 | Mean | p50 | Draws | Prims | Travel (car / train) |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| `town map` | `1280×768` | `55 m` | **23.19 ms** ✅ | 18.99 | 18.46 | 291.3 | 123,674 | 7,246.7 / 1,113.1 |
+| `town overview` | `1280×768` | `55 m` | **38.38 ms** ✅ | 30.81 | 30.56 | 433.7 | 238,576 | 7,286.0 / 1,135.8 |
+| `town near` | `1024×614` | `55 m` | **31.40 ms** ✅ | 26.27 | 26.25 | 307.6 | 180,668 | 7,287.4 / 1,135.2 |
+| `town cab` | `1600×960` | `55 m` | **39.68 ms** ✅ | 31.34 | 30.66 | 291.0 | 195,431 | 7,265.3 / 1,131.7 |
+| `town driver` | `1280×768` | `55 m` | **30.92 ms** ✅ | 25.24 | 24.26 | 264.0 | 156,388 | 7,250.2 / 1,111.2 |
+| `village map` | `1280×768` | `55 m` | **17.96 ms** ✅ | 16.93 | 16.64 | 234.9 | 76,513 | 4,971.0 / 727.0 |
+| `village overview` | `1280×768` | `55 m` | **35.57 ms** ✅ | 30.46 | 30.49 | 399.1 | 227,230 | 5,073.6 / 727.0 |
+| `village near` | `1024×614` | `55 m` | **30.95 ms** ✅ | 26.05 | 26.96 | 260.3 | 187,437 | 5,076.0 / 727.0 |
+| `village cab` | `1600×960` | `55 m` | 49.46 ms | 33.78 | 33.92 | 315.2 | 234,604 | 4,998.7 / 727.0 |
+| `village driver` | `1280×768` | `55 m` | **31.72 ms** ✅ | 27.01 | 24.89 | 322.9 | 177,636 | 4,746.3 / 727.0 |
+| `waterside map` | `1280×768` | `55 m` | **19.87 ms** ✅ | 17.82 | 17.31 | 249.7 | 93,680 | 6,209.0 / 3,199.2 |
+| `waterside overview` | `1280×768` | `55 m` | **38.98 ms** ✅ | 32.49 | 31.95 | 422.3 | 239,831 | 6,253.1 / 3,217.9 |
+| `waterside near` | `1024×614` | `55 m` | **30.05 ms** ✅ | 26.07 | 26.44 | 275.1 | 179,831 | 6,246.0 / 3,212.2 |
+| `waterside cab` | `1600×960` | `55 m` | 41.40 ms | 33.17 | 32.74 | 319.0 | 204,505 | 6,243.8 / 3,208.4 |
+| `waterside driver` | `1280×768` | `55 m` | **33.12 ms** ✅ | 27.23 | 26.41 | 313.6 | 214,327 | 6,210.5 / 3,204.4 |
+| `village drive_preset` | `1280×768` | `55 m` | **38.40 ms** ✅ | 30.21 | 29.71 | 302.7 | 204,369 | 15,151.7 / 6,198.3 *(driven 8,211.7)* |
+
+- All three `overview` P95s improved vs the single-page `c415ccf5` run (`town` `38.79 → 38.38 ms`, `village` `36.47 → 35.57 ms`, `waterside` `39.80 → 38.98 ms`), and `village drive_preset` max frame dropped `1,657.51 → 375.72 ms` with HLOD `55 m` active.
+- **Moto G73 5G (PowerVR BXM-8-256):** **Unverified** on `65d582ca` — wireless debugging over Tailscale timed out (`10060`) on both initial check and post-A7 retry.
+
 ## A3 visual comparison renders
 
 PC renders matching A7 settings (`model_lod_enabled = true`, `use_painted_shadows()`; not device screenshots) stitched side-by-side in `%TEMP%\vlacky-a7-a3-visuals\side-by-side\`:
