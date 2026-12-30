@@ -53,6 +53,7 @@ static func build(view, feature, season: String, growth := [1.0, 1.0]) -> Dictio
 		child.set_meta("distance_detail",true)
 		child.visibility_range_end = view.detail_range
 		child.visibility_range_end_margin = 3
+	details.get_parent().remove_child(details)
 	details.queue_free()
 	# The ripe carrots: a small mesh of their own per bed, so the child can tap them.
 	# They stand in the soil in front of their plant, so they stay visible.

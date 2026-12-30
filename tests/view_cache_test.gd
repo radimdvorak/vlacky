@@ -1078,6 +1078,23 @@ class CountingView extends WorldView:
 		await super.yield_if_due(spent)
 
 
+## A view in which something happens at a chosen stop of its build, and which notes every
+## stop where the build no longer held its guard or a second one had begun.
+class InterruptedView extends WorldView:
+	var after := ""
+	var action := Callable()
+	var stops := 0
+	var unguarded := 0
+	func yield_if_due(spent := slice_usec) -> void:
+		stops += 1
+		if action.is_valid() and (after.is_empty() or build_phases.has(after)):
+			var run := action
+			action = Callable()
+			run.call()
+		unguarded += int(not build_running)
+		await super.yield_if_due(spent)
+
+
 ## The build in slices: every long phase can be interrupted, the result is the one of a
 ## build in one go, and a world replaced or left meanwhile ends in a whole 3D view.
 func _sliced_build_checks() -> void:
@@ -1153,7 +1170,9 @@ func _sliced_build_checks() -> void:
 	await process_frame
 	_check(not sliced.needs_build(state) and _static_digest(sliced) == expected, "The next build after a replaced world is whole")
 	sliced.queue_free()
+	await _edit_during_build_checks(state, whole, expected)
 	whole.queue_free()
+	await _freed_node_checks()
 	_clearance_parity_checks(state.read_geometry())
 	_world.process_mode = Node.PROCESS_MODE_INHERIT
 
@@ -1171,6 +1190,107 @@ func _sliced_build_checks() -> void:
 		await process_frame
 	_check(midway and not _world.in_3d() and not controller.preparing and not controller.view.build_running and not controller.view.incremental_build,
 		"Leaving for the map during the build ends on the map with nothing left running")
+
+	# A new season in the middle of the preparation: 3D opens once, with that season.
+	var opened: Array = []
+	var note := func(mode: int, _subject: int) -> void:
+		if mode != ViewMode.MAP: opened.append([controller.view.build_running, controller.view.needs_build(_world.world_state), controller.view.season])
+	controller.changed.connect(note)
+	_world._set_season("autumn")
+	var earlier: int = controller.view.geometry_builds
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	for i in 10: await process_frame
+	midway = controller.preparing and controller.view.build_running
+	_world._set_season("winter")
+	for i in 20000:
+		if not controller.preparing and not controller._notice.visible: break
+		await process_frame
+	controller.changed.disconnect(note)
+	_check(midway and _world.in_3d() and controller.view.geometry_builds == earlier + 2 and opened == [[false, false, "winter"]],
+		"A season changed during the preparation is built before 3D is shown (%s)" % str(opened))
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
+	await process_frame
+
+
+## A real season change or edit in the middle of a build in slices, early and right before
+## its last sync: one build holds the guard to its end and is whole, the change follows.
+func _edit_during_build_checks(state: State, whole: WorldView, expected: Array) -> void:
+	var before: String = state.read_geometry().season
+	var after := "winter" if before != "winter" else "summer"
+	for moment in ["scenery_water", "character_templates"]:
+		var view := InterruptedView.new()
+		view.model_lod_enabled = true
+		view.slice_usec = 4000
+		view.incremental_build = true
+		root.add_child(view)
+		view.after = moment
+		# The world of this test stands still, so it does not announce the season itself.
+		view.action = func() -> void:
+			_world._set_season(after)
+			state.notify_edited()
+		await view.rebuild(state)
+		var told: bool = view._geometry_dirty
+		var single: bool = view.geometry_builds == 1 and view.unguarded == 0 and not view.build_running
+		await process_frame
+		_check(told and single and view.needs_build(state) and _static_digest(view) == expected,
+			"A season change after %s leaves the running build alone and whole" % moment)
+		await view.ensure_built(state, true)
+		await process_frame
+		whole.rebuild(state)
+		await process_frame
+		_check(view.geometry_builds == 2 and view.unguarded == 0 and not view.needs_build(state) and _static_digest(view) == _static_digest(whole),
+			"The season changed after %s is built next, whole" % moment)
+		_check(view.last_build_ms > 0.0 and view.last_build_ms < view.last_build_wall_ms and absf(view.build_phases.values().reduce(func(sum, ms): return sum + ms, 0.0) - view.last_build_ms) < 5.0,
+			"The phases of a build in slices add up to its work without the waiting (%.1f of %.1f ms)" % [view.last_build_ms, view.last_build_wall_ms])
+		_world._set_season(before)
+		view.queue_free()
+		await process_frame
+
+
+## Nodes put away while a build waits for a frame: neither the merging nor the lamp light
+## touches them, and both go on with the rest. Many footpaths apart still give way.
+func _freed_node_checks() -> void:
+	for lamp_light in [false, true]:
+		var view := InterruptedView.new()
+		root.add_child(view)
+		view.build_running = true
+		view.slice_usec = 0
+		view.incremental_build = true
+		var parts: Array = []
+		for i in 4:
+			var part := Node3D.new()
+			view.static_root.add_child(part)
+			parts.append(part)
+			view.box(part, Vector3.ONE, Vector3(i, 0, 0), Color.WHITE)
+		# One is put away already, one while the walk holds it across a frame.
+		var kept: Array = [parts[0].get_child(0), parts[3].get_child(0)]
+		parts[1].queue_free()
+		view.action = func() -> void:
+			view.action = func() -> void: parts[2].queue_free()
+		if lamp_light:
+			var light = preload("res://scripts/view3d/static_lamp_light.gd").new()
+			light._view = view
+			await light._visit(view.static_root)
+			_check(kept.all(func(node): return node.layers == light.STATIC_LAYER) and not is_instance_valid(parts[2]), "The lamp light passes over nodes freed between its slices")
+			light.free()
+		else:
+			await view._merge_static()
+			var merged: Array = view.static_root.get_children().filter(func(node): return node is MeshInstance3D)
+			var corners := 0
+			for node in merged: corners += node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size()
+			_check(corners == 48 and not is_instance_valid(parts[2]), "The merging passes over nodes freed between its slices (%d corners)" % corners)
+		view.queue_free()
+
+	var apart := InterruptedView.new()
+	root.add_child(apart)
+	apart.build_running = true
+	var squares: Array = []
+	for i in 200: squares.append(PackedVector2Array([Vector2(i * 10, 0), Vector2(i * 10 + 5, 0), Vector2(i * 10 + 5, 5), Vector2(i * 10, 5)]))
+	var union: Array = await apart._union_polygons(squares)
+	var reversed := squares.duplicate()
+	reversed.reverse()
+	_check(union == reversed and apart.stops >= 200 * 199 / 2 / WorldView.UNION_PAIRS, "Two hundred footpaths apart stay as they are and give way %d times" % apart.stops)
+	apart.queue_free()
 	await process_frame
 
 

@@ -667,7 +667,12 @@ func _prepare(value: int, vehicle_id := 0) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	view.incremental_build = true
-	await view.ensure_built(world.world_state, true)
+	# An edit or a new season during the build waits for its end; 3D is shown only with
+	# the latest world. A child who went back to the map does not wait for another build.
+	while true:
+		while view.build_running: await get_tree().process_frame
+		await view.ensure_built(world.world_state, true)
+		if _pending == MAP or not view.needs_build(world.world_state): break
 	view.incremental_build = false
 	preparing = false
 	if _pending == mode and _pending_subject == subject_id and _explorer_on():

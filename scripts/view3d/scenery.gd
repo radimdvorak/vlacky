@@ -1694,6 +1694,8 @@ func _parking(feature) -> void:
 			packed.visibility_range_end_margin = 3.0
 			packed.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			packed.set_meta("distance_detail", true)
+	# Out of the tree at once: a build in slices goes through its nodes over many frames.
+	view.static_root.remove_child(fine)
 	fine.queue_free()
 	# The hedge is a row of ordinary shrubs, so it shares the three bush LODs.
 	var hedge_rng := RandomNumberGenerator.new()
@@ -1777,6 +1779,8 @@ func _fuel(feature) -> void:
 			packed.visibility_range_end_margin = 3.0
 			packed.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			packed.set_meta("distance_detail", true)
+	# Out of the tree at once: a build in slices goes through its nodes over many frames.
+	view.static_root.remove_child(fine)
 	fine.queue_free()
 	var origin: Vector2 = feature.transform.origin
 	var own_chunk := Vector2i(floori(origin.x / CELL / 16.0), floori(origin.y / CELL / 16.0))

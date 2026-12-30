@@ -379,7 +379,10 @@ class PayloadKey extends RefCounted:
 var forest_index := ForestRoad.Index.new()
 var lamp_lighting: Node3D
 var geometry_builds := 0
+## Work of the last rebuild in ms. The frames a build in slices waited for are only in
+## the wall time.
 var last_build_ms := 0.0
+var last_build_wall_ms := 0.0
 ## Milliseconds per preparation phase of the last rebuild, for benchmarks.
 var build_phases: Dictionary = {}
 var build_progress := 0.0
@@ -769,6 +772,8 @@ func rebuild(state: State, cold := false) -> void:
 	ground_shadows_deferred = false
 	_phase_started = started
 	_slice_started = started
+	_build_waited = 0
+	_phase_waited = 0
 	longest_slice_ms = 0.0
 	var geometry := source.read_geometry()
 	var crossings := source.read_crossings()
@@ -999,13 +1004,12 @@ func rebuild(state: State, cold := false) -> void:
 				await yield_if_due()
 		await _phase("character_templates")
 	await yield_if_due(LONG_STEP_USEC)
-	build_running = false
 	if ground_shadows_deferred:
 		ground_shadows_deferred = false
 		ground_shadows.build_later(self)
-	sync()
-	# A sync between the warm-ups would put away what they have just shown.
-	build_running = true
+	# This build stays the only owner up to its end: an edit made meanwhile waits in
+	# _geometry_dirty, and a sync() from outside would put away what is being warmed up.
+	_sync_live(0.0)
 	await yield_if_due()
 	if source.drive_tracks != null: drive_ribbon.warm_up(season)
 	if source.drive_piles != null: drive_piles.warm_up(season, vertex_material())
@@ -1013,19 +1017,15 @@ func rebuild(state: State, cold := false) -> void:
 	lift_guide.warm_up()
 	wash_foam.warm_up(self, vehicle_mud.material(1, false, season == "winter", 0.4, false, source.day_phase if source != null else "day"))
 	_warm_wish_cloud()
-	build_running = false
 	await _phase("sync")
-	# Waiting for frames is not build time; a build in slices reports its own work.
-	var worked := 0.0
-	if incremental_build:
-		for phase_ms in build_phases.values(): worked += phase_ms
-	last_build_ms = worked if incremental_build else (Time.get_ticks_usec() - started) / 1000.0
+	last_build_wall_ms = (Time.get_ticks_usec() - started) / 1000.0
+	last_build_ms = last_build_wall_ms - _build_waited / 1000.0
+	build_running = false
 
 
+## Closes a phase with its own work in ms; frames it waited for are left out.
 func _phase(name: String) -> void:
-	var now := Time.get_ticks_usec()
-	build_phases[name] = (now - _phase_started) / 1000.0
-	_phase_started = now
+	build_phases[name] = (Time.get_ticks_usec() - _phase_started - (_build_waited - _phase_waited)) / 1000.0
 	if _PHASE_PROGRESS.has(name):
 		var target := float(_PHASE_PROGRESS[name])
 		if target > build_progress:
@@ -1033,6 +1033,7 @@ func _phase(name: String) -> void:
 			build_progress_changed.emit(build_progress)
 	await yield_if_due()
 	_phase_started = Time.get_ticks_usec()
+	_phase_waited = _build_waited
 
 
 ## Set while the first build runs under the "preparing" notice: the build then
@@ -1041,11 +1042,15 @@ func _phase(name: String) -> void:
 ## does not await still gets a complete, synchronous build. Every helper that awaits
 ## yield_if_due() keeps that promise, also when a test calls it on its own.
 var incremental_build := false
-## True from the start of a rebuild until its static world is complete.
+## True from the start of a rebuild until its last warm-up; only that rebuild clears it.
 var build_running := false
 ## Longest stretch of build work between two frames, in ms.
 var longest_slice_ms := 0.0
 var _slice_started := 0
+## Time a build in slices spent waiting for the next frame, in us: all of it, and what
+## of it had passed when the current phase began.
+var _build_waited := 0
+var _phase_waited := 0
 var slice_usec := 14000
 ## A slice this far gone does not take on a long indivisible step any more.
 const LONG_STEP_USEC := 3000
@@ -1060,6 +1065,7 @@ func yield_if_due(spent := slice_usec) -> void:
 	longest_slice_ms = maxf(longest_slice_ms, (now - _slice_started) / 1000.0)
 	await get_tree().process_frame
 	_slice_started = Time.get_ticks_usec()
+	_build_waited += _slice_started - now
 
 
 ## One flat triangulated footpath surface. Each stroke becomes a round-capped
@@ -1377,31 +1383,46 @@ func _add_open_walkway_cover(covers: Array, points: PackedVector2Array, half_wid
 		if part is PackedVector2Array and part.size() >= 3 and absf(_polygon_area(part)) > WALKWAY_SURFACE_EPSILON: covers.append(part)
 
 
+## Pairs of footpath pieces compared between two looks at the slice.
+const UNION_PAIRS := 32
+
 ## Union of simple polygons. A hole produced by a closed loop is split away with
 ## exclude_polygons, so every piece stays a simple polygon for triangulation.
 func _union_polygons(polygons: Array) -> Array:
 	var pending: Array = []
+	# Beside each pending polygon its box, so that a pair far apart costs one comparison.
+	var boxes: Array[Rect2] = []
 	for polygon in polygons:
-		if polygon is PackedVector2Array and polygon.size() >= 3: pending.append(polygon)
+		if polygon is PackedVector2Array and polygon.size() >= 3:
+			pending.append(polygon)
+			boxes.append(_polygon_bounds(polygon))
 	var result: Array = []
+	var pairs := 0
 	var guard := 0
 	while not pending.is_empty() and guard < 16384:
 		guard += 1
 		var base: PackedVector2Array = pending.pop_back()
+		var box: Rect2 = boxes.pop_back()
 		var joined := true
 		while joined and guard < 16384:
 			guard += 1
 			joined = false
 			for i in range(pending.size() - 1, -1, -1):
-				var other: PackedVector2Array = pending[i]
-				if not _bounds_overlap(base, other): continue
+				pairs += 1
+				if pairs % UNION_PAIRS == 0: await yield_if_due()
+				if not box.intersects(boxes[i], true): continue
 				await yield_if_due()
+				var other: PackedVector2Array = pending[i]
 				if not _polygons_overlap(base, other): continue
 				var pieces := _filled_polygons(Geometry2D.merge_polygons(base, other))
 				pending.remove_at(i)
+				boxes.remove_at(i)
 				if pieces.is_empty(): continue
 				base = pieces[0]
-				for k in range(1, pieces.size()): pending.append(pieces[k])
+				box = _polygon_bounds(base)
+				for k in range(1, pieces.size()):
+					pending.append(pieces[k])
+					boxes.append(_polygon_bounds(pieces[k]))
 				joined = true
 				break
 		if base.size() >= 3 and absf(_polygon_area(base)) > WALKWAY_SURFACE_EPSILON: result.append(base)
@@ -1545,11 +1566,7 @@ static func _polygon_area(polygon: PackedVector2Array) -> float:
 
 static func _bounds_overlap(a: PackedVector2Array, b: PackedVector2Array) -> bool:
 	if a.size() < 3 or b.size() < 3: return false
-	var bounds := Rect2(a[0], Vector2.ZERO)
-	for point in a: bounds = bounds.expand(point)
-	var other := Rect2(b[0], Vector2.ZERO)
-	for point in b: other = other.expand(point)
-	return bounds.intersects(other, true)
+	return _polygon_bounds(a).intersects(_polygon_bounds(b), true)
 
 
 ## Dirt laid over the road along each forest stroke, lifted into bumps by the same
@@ -2287,6 +2304,11 @@ func pose_for(id: int):
 
 func sync(delta := 0.0) -> void:
 	if source == null or build_running: return
+	_sync_live(delta)
+
+
+## sync() without its guard, for the end of a build.
+func _sync_live(delta: float) -> void:
 	Probe.begin("view.sync")
 	Probe.begin("view.environment")
 	_sync_environment()
@@ -2295,7 +2317,7 @@ func sync(delta := 0.0) -> void:
 		astronomical_sky.refresh(source, delta, delta <= 0.0)
 	_sync_moon_glint()
 	_sync_night_windows()
-	if _geometry_dirty:
+	if _geometry_dirty and not build_running:
 		var builds := geometry_builds
 		ensure_built(source)
 		# A rebuild ends by syncing vehicles itself.
@@ -4981,7 +5003,10 @@ func _merge_static() -> void:
 	while not stack.is_empty():
 		var entry: Array = stack.pop_back()
 		await yield_if_due()
+		# A node put away meanwhile, or waiting for it, does not belong to the picture.
+		if not is_instance_valid(entry[0]) or entry[0].is_queued_for_deletion(): continue
 		for child in entry[0].get_children():
+			if child.is_queued_for_deletion(): continue
 			if child.has_meta("animated") or child.has_meta("merged") or child.has_meta("unmerged"): continue
 			var transform: Transform3D = entry[1] * child.transform if child is Node3D else entry[1]
 			if child is MeshInstance3D and child.mesh != null:

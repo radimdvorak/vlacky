@@ -280,6 +280,7 @@ func _mesh_material_for(source_material: StandardMaterial3D) -> StandardMaterial
 func _visit(node: Node) -> void:
 	if node.has_meta("animated"): return
 	await _rest()
+	if not _stays(node): return
 	if node is VisualInstance3D:
 		layer_originals.append({"node": node, "layers": node.layers})
 		node.layers = STATIC_LAYER
@@ -318,7 +319,9 @@ func _visit(node: Node) -> void:
 			points = transform * points
 			normals = Transform3D(normal_basis, Vector3.ZERO) * normals
 			for i in points.size():
-				if i & 1023 == 1023: await _rest()
+				if i & 1023 == 1023:
+					await _rest()
+					if not _stays(node): return
 				var p := points[i]
 				var n := normals[i].normalized()
 				if n.y > 0.95 and p.y < 0.3:
@@ -338,7 +341,14 @@ func _visit(node: Node) -> void:
 			node.mesh = mesh
 			node.material_override = null
 			node.layers = STATIC_LAYER
-	for child in node.get_children(): await _visit(child)
+	for child in node.get_children():
+		if _stays(child): await _visit(child)
+
+
+## False for a node put away while the bake waited for a frame, or about to be. Untyped,
+## because a freed node cannot be passed as a Node.
+static func _stays(node) -> bool:
+	return is_instance_valid(node) and not node.is_queued_for_deletion()
 
 
 ## Hands the thread back during a build in slices; the views of tests may not know it.

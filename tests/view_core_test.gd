@@ -2314,8 +2314,10 @@ func _season_during_first_build() -> void:
 	for i in 2000:
 		await process_frame
 		if not view.build_running: break
+	_check(view.geometry_builds == 1 and view.needs_build(_world.world_state), "A season change during a build waits for its end")
+	await view.ensure_built(_world.world_state, true)
 	view.sync()
-	_check(not view.build_running and view.drive_ribbon != null and view.drive_ribbon.is_inside_tree(), "A season change during the first build leaves the tracks their ribbon")
+	_check(not view.build_running and not view.needs_build(_world.world_state) and view.drive_ribbon != null and view.drive_ribbon.is_inside_tree(), "A season change during the first build leaves the tracks their ribbon")
 	view.queue_free()
 	await process_frame
 
