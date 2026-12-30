@@ -1,0 +1,183 @@
+name: Testy (Linux)
+
+# Linux counterpart of the Windows game job in tests.yml, through the Python
+# runner (Stage B); tests/run.ps1 stays the Windows default. Local parity
+# (e4177c6e): Windows PowerShell and Python Full agree except four
+# Windows-junction checks that cannot run on Linux. Quick runs on main
+# pushes and pull requests, Full nightly and on manual dispatch (chosen
+# profile). Release semantics are untouched: release.yml keeps calling
+# tests.yml only, so this workflow has no workflow_call trigger.
+on:
+  push:
+    branches: [main]
+    # Documentation-only pushes skip this workflow, as in tests.yml.
+    paths-ignore:
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - 'PLAN.md'
+      - 'AGENTS.md'
+      - 'ARCHITECTURE.md'
+      - 'PRIVACY.md'
+      - 'CLAUDE.md'
+      - 'CONTRIBUTING.md'
+      - 'docs/**/*.md'
+      - 'work/**/*.md'
+  pull_request:
+  schedule:
+    # Same nightly slot as nightly.yml (22:37 UTC, outside the 00:00-04:00 UTC peak).
+    - cron: '37 22 * * *'
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Profil ke spuštění
+        required: true
+        default: Quick
+        type: choice
+        options:
+          - Quick
+          - Full
+
+# The repository is public: read-only token, no secrets, actions pinned to commits.
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-linux-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GODOT_VERSION: '4.7.2'
+  # Linux x86_64 archive SHA-512, as in build.yml (linux job); update all
+  # hashes together with GODOT_VERSION.
+  GODOT_SHA512: 9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65
+  # Schedule runs Full, manual dispatch the chosen profile, push/PR Quick.
+  TEST_PROFILE: ${{ github.event_name == 'schedule' && 'Full' || (github.event_name == 'workflow_dispatch' && inputs.profile) || 'Quick' }}
+
+jobs:
+  game:
+    name: Hra (Godot, Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # The preinstalled Python 3.12 on ubuntu-latest meets the tools'
+      # minimum (3.9, including pidfd process-tree support); nothing to set up.
+      PYTHONDONTWRITEBYTECODE: '1'
+      # The runner's run directory (logs + results.json) lands here.
+      TMPDIR: ${{ runner.temp }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Only the extracted binary is cached. The key binds the entry to the runner
+      # platform and the archive checksum, so a new version never reuses an old entry.
+      # No restore-keys: a near-match could hand the job different Godot binaries.
+      - name: Obnovit Godot z cache
+        id: godot-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/godot/bin
+          # Bump the layout suffix to invalidate every entry (also after a damaged cache).
+          key: godot-bin-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.GODOT_VERSION }}-${{ env.GODOT_SHA512 }}
+
+      - name: Připravit Godot
+        shell: bash
+        timeout-minutes: 5
+        env:
+          GODOT_CACHE_HIT: ${{ steps.godot-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          directory="$RUNNER_TEMP/godot"
+          bin="$directory/bin"
+          name="Godot_v$GODOT_VERSION-stable_linux.x86_64"
+          editor="$bin/$name"
+          # The cache is reused only on an exact key match with the binary in place
+          # and executable. Anything else (a miss or an incomplete entry) starts
+          # from an empty directory: download, SHA-512 against the pinned
+          # checksum, extract and check the binary again.
+          if [ "$GODOT_CACHE_HIT" != "true" ] || [ ! -x "$editor" ]; then
+            if [ "$GODOT_CACHE_HIT" = "true" ]; then echo "::warning::Cache Godotu je neúplná; stahuji znovu."; fi
+            rm -rf "$bin"
+            mkdir -p "$bin"
+            archive="$directory/$name.zip"
+            curl --fail --silent --show-error --location --retry 3 --output "$archive" "https://github.com/godotengine/godot/releases/download/$GODOT_VERSION-stable/$name.zip"
+            printf '%s  %s\n' "$GODOT_SHA512" "$archive" | sha512sum --check
+            unzip -q "$archive" -d "$bin"
+            rm -f "$archive"
+            chmod +x "$editor"
+          fi
+          test -x "$editor"
+          printf 'GODOT_CONSOLE=%s\n' "$editor" >> "$GITHUB_ENV"
+
+      - name: Import projektu
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/godot-import"
+          "$GODOT_CONSOLE" --headless --path . --import >"$log.out" 2>"$log.err"
+          cat "$log.out" "$log.err"
+          # Godot exits with 0 even when an asset or a script fails to load, so read the log.
+          # As in tests.yml, only a missing root certificate store is tolerated.
+          if sed 's/\x1b\[[0-9;]*m//g' "$log.out" "$log.err" | grep -E '^[[:space:]]*(SCRIPT ERROR:|ERROR:)' | grep -v 'Failed to read the root certificate store\.'; then
+            echo "Import hlásí chyby (viz výše)." >&2
+            exit 1
+          fi
+          if [ -n "$(git status --porcelain)" ]; then git status --porcelain; echo 'Import doplnil zdrojová metadata; zkontrolujte je a commitněte.' >&2; exit 1; fi
+
+      # Headless suites need no display or Xvfb. Per-suite limits are tuned for a
+      # developer PC; a shared runner is slower, so override them as in tests.yml.
+      - name: Testy
+        shell: bash
+        timeout-minutes: 45
+        run: |
+          set -euo pipefail
+          echo "Profil: $TEST_PROFILE"
+          python3 tools/vlacky.py test --profile "$TEST_PROFILE" --jobs 4 --timeout-seconds 600
+
+      # The runner exits 0 even with unverified provenance, so require it here:
+      # verified, clean tree, unchanged during the run, at the pushed commit.
+      - name: Ověřit provenanci výsledků
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, json, os, sys
+          candidates = sorted(
+              glob.glob(os.path.join(os.environ["RUNNER_TEMP"], "vlacky-tests-*", "results.json")),
+              key=os.path.getmtime)
+          if not candidates:
+              print("results.json se nenašel; testovací běh neskončil řádně.", file=sys.stderr)
+              sys.exit(1)
+          with open(candidates[-1], encoding="utf-8") as fh:
+              report = json.load(fh)
+          problems = []
+          if report.get("ProvenanceStatus") != "verified":
+              problems.append("ProvenanceStatus=%r (důvod: %s)" % (report.get("ProvenanceStatus"), report.get("ProvenanceReason")))
+          if report.get("Dirty") is not False:
+              problems.append("Dirty=%r" % (report.get("Dirty"),))
+          if report.get("TreeChangedDuringRun") is not False:
+              problems.append("TreeChangedDuringRun=%r" % (report.get("TreeChangedDuringRun"),))
+          if report.get("Commit") != os.environ.get("GITHUB_SHA"):
+              problems.append("Commit=%r, očekáván %s" % (report.get("Commit"), os.environ.get("GITHUB_SHA")))
+          if problems:
+              print("Provenance není ověřená a čistá:", file=sys.stderr)
+              for problem in problems:
+                  print(" - " + problem, file=sys.stderr)
+              sys.exit(1)
+          print("Provenance ověřena: commit %s, čistý strom, %s kontrol." % (report.get("Commit"), report.get("Checks")))
+          PY
+
+      - name: Nahrát logy testů
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-logs-linux
+          path: |
+            ${{ runner.temp }}/vlacky-tests-*/results.json
+            ${{ runner.temp }}/vlacky-tests-*/*.log
+            ${{ runner.temp }}/vlacky-tests-*/*.out
+            ${{ runner.temp }}/vlacky-tests-*/*.err
+          if-no-files-found: ignore
+          retention-days: 7
