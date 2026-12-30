@@ -30,6 +30,7 @@ func _run() -> void:
 			world._landscape.free()
 			world._landscape = load(script_path).new()
 			world._landscape.world = world
+			if "model" in world._landscape: world._landscape.model = world.world_state
 			world._landscape.z_index = -5
 			world.add_child(world._landscape)
 			world.draw.connect(world._landscape.queue_redraw)
@@ -80,6 +81,7 @@ func _run() -> void:
 		world.persistence_enabled = true
 		world._persistence_ready = true
 		await _measure("vehicles_save", 0.4, false, true)
+		await _await_probe_save()
 		world.persistence_enabled = false
 		await _profile_building()
 		await _profile_cold_navigation()
@@ -118,6 +120,20 @@ func _build_play_fixture() -> void:
 	for car in world._cars: car.stopped = true
 	world._refresh_station_stops()
 	print("PLAY_FIXTURE ", JSON.stringify({"trains": world._trains.size(), "cars": world._cars.size(), "tunnels": world._features.size(), "switches": world._switches.size(), "cells": world._landscape.cells.size()}))
+
+
+func _await_probe_save() -> void:
+	# The autosave runs on a worker and the game reports its failure
+	# only as a warning (_save_completed), so the probe awaits the
+	# disposable save itself and requires a successful write before
+	# it may report completion.
+	for i in 1800:
+		world._poll_save_job()
+		if not world._save_job.active(): break
+		await get_tree().process_frame
+	world._poll_save_job()
+	if world._save_job.active() or world._last_save_error != OK or not FileAccess.file_exists(world.save_path):
+		push_error("Probe disposable save did not complete successfully (active=%s error=%s path=%s)" % [world._save_job.active(), error_string(world._last_save_error), world.save_path])
 
 
 func _measure(label: String, zoom: float, pan: bool, save := false, center := Vector2.ZERO) -> void:

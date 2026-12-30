@@ -2169,7 +2169,8 @@ def _install_signal_handlers():
 
 
 def _isolated_base_env(environ: Mapping[str, str], platform_name: str,
-                       log_dir: Path) -> Dict[str, str]:
+                       log_dir: Path, *,
+                       isolate_temp: bool = False) -> Dict[str, str]:
     """Child env: original env, plus Linux XDG/temp isolation.
 
     Suites and Stage C jobs run with persistence off; on Linux the
@@ -2179,7 +2180,11 @@ def _isolated_base_env(environ: Mapping[str, str], platform_name: str,
     relative fixture paths in the checkout. Save-guard snapshots read
     the real user paths from the original environ. Windows keeps the
     tests/run.ps1 behaviour (real development user dir + snapshot
-    guard), for parity.
+    guard), for parity, unless isolate_temp is set: Stage C jobs
+    then also get an absolute per-run TEMP/TMP/TMPDIR on Windows, so
+    child fixtures that write to TEMP (the extended probe's
+    disposable save) cannot fall back to the inherited -- possibly
+    empty or relative -- value and land in the checkout.
     """
     base_env = dict(environ)
     if platform_name.startswith("linux"):
@@ -2194,6 +2199,11 @@ def _isolated_base_env(environ: Mapping[str, str], platform_name: str,
         # Give children an absolute temp dir inside the run directory
         # for all three spellings; OS.get_temp_dir() in fixtures uses
         # TMPDIR on Linux, so direct invocation works there too.
+        run_tmp = log_dir / "tmp"
+        run_tmp.mkdir(parents=True, exist_ok=True)
+        for var in ("TEMP", "TMP", "TMPDIR"):
+            base_env[var] = str(run_tmp)
+    elif isolate_temp:
         run_tmp = log_dir / "tmp"
         run_tmp.mkdir(parents=True, exist_ok=True)
         for var in ("TEMP", "TMP", "TMPDIR"):
@@ -2494,10 +2504,15 @@ def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
                 if exited and not task.timed_out:
                     was_forced = getattr(backend, "was_forced", None)
                     if was_forced is not None and was_forced(task.handle):
-                        # The supervisor's forced disposition (its own
-                        # timeout or a control request) is authoritative
-                        # even when Godot exited 0 with a passing summary.
-                        task.timed_out = True
+                        # The supervisor's timeout/control disposition
+                        # is authoritative even when Godot exited 0
+                        # with a passing summary. Other stop reasons
+                        # (engine-error, supervisor-error) keep their
+                        # label and fail through exit/summary checks.
+                        reason = _supervisor_forced_reason(
+                            backend, task.handle)
+                        if reason in ("", "timeout", "control"):
+                            task.timed_out = True
                 if not exited:
                     # Last resort after verified attempts failed: hard
                     # kill only this runner-owned handle. Still a FAIL.
@@ -2685,6 +2700,13 @@ _BUILDING_SUMMARY_RE = re.compile(
     r"Building simulation: (\d+) checks, (\d+) failures")
 _PLAY_SUMMARY_RE = re.compile(
     r"Play simulation: (\d+) checks, (\d+) failures")
+# world_presets_capture.gd prints one build line per world (its `failed`
+# list names refused required parts; discarded/refused are notes) and,
+# with --live, one watch line whose `issues` dict is {} when clean.
+_CAPTURE_BUILD_RE = re.compile(
+    r"(?m)^(\S+) (-?\d+): .*?failed (\[[^\]]*\]), discarded ")
+_CAPTURE_LIVE_RE = re.compile(
+    r"(?m)^\s*live [\d.]+ s: .*?issues (\{.*\}), walks ")
 
 PLAY_PROFILES: Tuple[str, ...] = (
     "town", "roads_stress", "generated", "village", "presets")
@@ -2714,6 +2736,7 @@ class JobOutcome:
     err_text: str = ""
     log_read_ok: bool = True
     tree_stopped: bool = False
+    stop_failed: bool = False
     seconds: float = 0.0
 
 
@@ -2726,6 +2749,22 @@ def _stream_engine_errors(out_path: Path, err_path: Path) -> bool:
         except (OSError, IOError):
             continue
     return bool(get_engine_error_lines("\n".join(parts)))
+
+
+def _supervisor_forced_reason(backend, handle) -> str:
+    """The supervisor's own stop reason ('' for legacy/other backends).
+
+    Reasons are timeout/control/engine-error/supervisor-error: only
+    timeout (and a Python-requested control stop, which the Python
+    side requested because its own deadline fired) may be reported
+    as a timeout; the others keep their actual reason.
+    """
+    loader = getattr(backend, "_load_result", None)
+    result = loader(handle) if loader is not None else getattr(
+        handle, "supervisor_result", None)
+    if isinstance(result, dict) and result.get("forced_reason"):
+        return str(result["forced_reason"])
+    return ""
 
 
 def _run_godot_job(backend, argv: Sequence[str], cwd: Path,
@@ -2775,6 +2814,16 @@ def _run_godot_job(backend, argv: Sequence[str], cwd: Path,
                 backend.update_tracking(handle)
                 if backend.terminate(handle):
                     break
+                if kill_attempts >= MAX_TREE_KILL_ATTEMPTS \
+                        and not backend.poll(handle):
+                    # Bounded failure path, as in the suite loop: stop
+                    # polling forever, hard-kill in the finally sweep
+                    # and let the unverified tree fail the job below.
+                    outcome.stop_failed = True
+                    print("Warning: failed to stop process tree after "
+                          "timeout (%d attempts); marking job failed."
+                          % kill_attempts)
+                    break
             if backend.poll(handle):
                 break
             time.sleep(POLL_SECONDS)
@@ -2786,6 +2835,14 @@ def _run_godot_job(backend, argv: Sequence[str], cwd: Path,
                 try:
                     if backend.poll(handle):
                         stopped = backend.cleanup_after_exit(handle)
+                    elif outcome.stop_failed:
+                        # Last resort after the verified attempts (see
+                        # the loop): hard-kill only this owned handle.
+                        # Still a FAIL: the tree stays unverified.
+                        backend.kill_hard(handle)
+                        backend.wait_exit(handle,
+                                          CLEANUP_VERIFY_SECONDS)
+                        stopped = False
                     else:
                         stopped = backend.terminate(handle)
                         backend.wait_exit(handle, CLEANUP_VERIFY_SECONDS)
@@ -2807,12 +2864,14 @@ def _run_godot_job(backend, argv: Sequence[str], cwd: Path,
         was_forced = getattr(backend, "was_forced", None)
         if was_forced is not None and was_forced(handle):
             outcome.forced = True
-            outcome.timed_out = True
-            loader = getattr(backend, "_load_result", None)
-            result = loader(handle) if loader is not None else getattr(
-                handle, "supervisor_result", None)
-            if isinstance(result, dict) and result.get("forced_reason"):
-                outcome.forced_reason = str(result["forced_reason"])
+            reason = _supervisor_forced_reason(backend, handle)
+            # Only the supervisor's own timeout is a timeout; an
+            # engine-error or supervisor-error stop keeps its reason
+            # (a Python-side deadline already set timed_out above).
+            if reason == "timeout":
+                outcome.timed_out = True
+            if reason and not outcome.forced_reason:
+                outcome.forced_reason = reason
     out_text, out_ok = read_log_text_strict(out_path)
     err_text, err_ok = read_log_text_strict(err_path)
     outcome.out_text = out_text
@@ -2912,7 +2971,8 @@ def _prepare_stage_c_run(
     # return a relative path for a relative TMPDIR on Python 3.9-11.
     log_dir = Path(tempfile.mkdtemp(prefix=log_prefix,
                                     dir=parent)).resolve()
-    base_env = _isolated_base_env(environ, platform_name, log_dir)
+    base_env = _isolated_base_env(environ, platform_name, log_dir,
+                                  isolate_temp=True)
     import_gate_reason = ""
     if import_required(root, scan.import_files):
         missing_cache = get_missing_import_cache(scan.import_files, root)
@@ -3039,6 +3099,9 @@ def _job_failure_reasons(outcome: JobOutcome,
                        % len(outcome.engine_errors))
     if not outcome.log_read_ok:
         reasons.append("engine log unreadable")
+    if outcome.stop_failed:
+        reasons.append("process tree termination failed after %d attempts"
+                       % MAX_TREE_KILL_ATTEMPTS)
     if not outcome.tree_stopped:
         reasons.append("process tree cleanup unverified")
     return reasons
@@ -3109,6 +3172,7 @@ def _finish_stage_c_run(ctx: _StageCContext, *, tool: str,
         "engine_errors": list(outcome.engine_errors),
         "log_read_ok": bool(outcome.log_read_ok),
         "tree_stopped": bool(outcome.tree_stopped),
+        "stop_failed": bool(outcome.stop_failed),
         "summary": dict(summary) if summary else None,
         "params": dict(params),
         "outputs": dict(outputs),
@@ -3463,8 +3527,13 @@ def run_performance_probe(
                     "cannot read baseline landscape.gd from %s: %s"
                     % (baseline_ref, shown.detail or "git show failed"))
             source = shown.output.decode("utf-8", errors="replace")
-            source += ("\n\nfunc invalidate_clearance() -> void:\n"
-                       "\tqueue_redraw()\n")
+            # Older sources predate invalidate_clearance(); the probe
+            # grades through it, so shim it only where it is missing
+            # (a current ref already defines it -- appending again
+            # would write a script with two definitions).
+            if "func invalidate_clearance" not in source:
+                source += ("\n\nfunc invalidate_clearance() -> void:\n"
+                           "\tqueue_redraw()\n")
             baseline_file = ctx.log_dir / "baseline_landscape.gd"
             baseline_file.write_text(source, encoding="utf-8")
             user_args.append("--landscape-script=" + str(baseline_file))
@@ -3571,7 +3640,8 @@ def run_capture(
     Drives tools/world_presets_capture.gd in a real window (2D map and
     LOD 3D shots of the finished worlds; persistence off, no saved
     world is read). PNGs land in <run>/shots/, the gallery at
-    <run>/gallery.html. A missing PNG is a failure, not a partial pass.
+    <run>/gallery.html. A missing PNG, a refused preset build or a
+    live-watch finding is a failure, not a partial pass.
     """
     def inner() -> int:
         environ_map, platform, which_cmd, reader = _stage_c_common(
@@ -3644,6 +3714,20 @@ def run_capture(
             extra = "" if len(missing) <= 10 \
                 else " (+%d more)" % (len(missing) - 10)
             reasons.append("missing capture(s): %s%s" % (shown, extra))
+        # The capture script exits 0 even when a preset build was
+        # refused in part or the live watch found something; those
+        # printed findings are failures here (images are retained).
+        combined = outcome.out_text + "\n" + outcome.err_text
+        for build_match in _CAPTURE_BUILD_RE.finditer(combined):
+            if build_match.group(3).strip() != "[]":
+                reasons.append(
+                    "preset build failed for %s seed %s: %s"
+                    % (build_match.group(1), build_match.group(2),
+                       build_match.group(3)))
+        for live_match in _CAPTURE_LIVE_RE.finditer(combined):
+            if live_match.group(1).strip() != "{}":
+                reasons.append("live capture findings: %s"
+                               % live_match.group(1))
         gallery_path = _write_capture_gallery(ctx.log_dir, present,
                                               missing, ctx)
         outputs: Dict[str, object] = {

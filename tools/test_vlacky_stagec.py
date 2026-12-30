@@ -503,6 +503,22 @@ class ProbeTests(StageCFixture):
         self.assertEqual(result["outputs"]["baseline_landscape"],
                          str(baseline))
 
+    def test_baseline_ref_with_existing_method_gets_no_second_definition(
+            self):
+        # A current ref (e.g. HEAD) already defines
+        # invalidate_clearance(); appending the shim again would
+        # write a script with two definitions.
+        git = FakeGitRunner(show_source=(
+            "extends Node\n\nfunc invalidate_clearance() -> void:\n"
+            "\tqueue_redraw()\n"))
+        backend = FakeBackend({"probe_done": True})
+        code, out, _err, _result, log_dir = self.run_probe(
+            backend, git=git, baseline_ref="HEAD")
+        self.assertEqual(code, 0, out)
+        text = (Path(log_dir) / "baseline_landscape.gd").read_text(
+            encoding="utf-8")
+        self.assertEqual(text.count("func invalidate_clearance"), 1)
+
     def test_baseline_ref_unreadable_fails(self):
         git = FakeGitRunner(show_source=None)
         backend = FakeBackend({"probe_done": True})
@@ -558,6 +574,41 @@ class CaptureTests(StageCFixture):
         self.assertIn("--live=2.5", argv)
         self.assertEqual(result["outputs"]["png_count"], 1)
 
+    def test_preset_build_failure_fails_despite_pngs(self):
+        backend = FakeBackend({"stdout_lines": [
+            'village 1: 12 ms, variant 0, failed ["house at (3, 4)"]'
+            ', discarded [], refused []']})
+        code, out, _err, result, _log = self.run_capture(
+            backend, kinds=("village",), seeds=(1,), shots=("map",))
+        self.assertEqual(code, 1)
+        self.assertEqual(result["outputs"]["png_count"], 1)
+        self.assertTrue(any("preset build failed for village seed 1" in r
+                            for r in result["reasons"]))
+
+    def test_discarded_variant_notes_do_not_fail(self):
+        backend = FakeBackend({"stdout_lines": [
+            'village 1: 12 ms, variant 1, failed []'
+            ', discarded ["pond"], refused ["tree (1, 2)"]',
+            '  live 5 s: longest wait 1.0, longest walk 2, issues {}, '
+            'walks []']})
+        code, out, _err, result, _log = self.run_capture(
+            backend, kinds=("village",), seeds=(1,), shots=("map",),
+            live=5)
+        self.assertEqual(code, 0, out)
+
+    def test_live_findings_fail_despite_pngs(self):
+        backend = FakeBackend({"stdout_lines": [
+            'village 1: 12 ms, variant 0, failed [], discarded []'
+            ', refused []',
+            '  live 5 s: longest wait 9.0, longest walk 2, '
+            'issues {"car_stalled car 3": 4.0}, walks []']})
+        code, out, _err, result, _log = self.run_capture(
+            backend, kinds=("village",), seeds=(1,), shots=("map",),
+            live=5)
+        self.assertEqual(code, 1)
+        self.assertTrue(any("live capture findings" in r
+                            for r in result["reasons"]))
+
     def test_bad_tag_is_usage_error_without_launch(self):
         backend = FakeBackend({})
         code, out, err, _result, _log = self.run_capture(
@@ -607,6 +658,81 @@ class WindowAndGuardTests(StageCFixture):
         self.assertTrue(result["timed_out"])
         self.assertTrue(any("timed out" in r for r in result["reasons"]))
         self.assertTrue(backend.terminated)
+
+    def test_unkillable_process_fails_bounded_after_three_attempts(self):
+        # Every verified stop attempt fails and the process stays
+        # alive: the job must still finish (bounded), hard-kill only
+        # its own handle, and report the unverified tree as failure
+        # instead of polling forever after the third attempt.
+        class UnkillableBackend(FakeBackend):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.terminate_calls = 0
+                self.handle = None
+
+            def launch_command(self, *args, **kwargs):
+                self.handle = super().launch_command(*args, **kwargs)
+                return self.handle
+
+            def terminate(self, handle, grace=2.0, verify=5.0):
+                self.terminate_calls += 1
+                return False
+
+        backend = UnkillableBackend({"summary": "building", "sleep": 30})
+        code, out, _err, result, _log = self.run_building(
+            backend, timeout_seconds=1)
+        self.assertEqual(code, 1)
+        self.assertTrue(result["timed_out"])
+        self.assertTrue(result["stop_failed"])
+        self.assertFalse(result["tree_stopped"])
+        self.assertEqual(backend.terminate_calls, 3)
+        self.assertTrue(any("termination failed after 3 attempts" in r
+                            for r in result["reasons"]))
+        self.assertIsNotNone(backend.handle.popen.poll())
+
+    def test_windows_stage_c_temp_is_per_run_absolute(self):
+        # Inherited TEMP may be empty or relative on Windows; Stage C
+        # children (e.g. the extended probe's disposable save) must
+        # get the absolute per-run temp dir instead.
+        backend = FakeBackend({"summary": "building"})
+        env = self.environ_win(TEMP="relative-temp", TMP="",
+                               TMPDIR="also-relative")
+        code, out, _err, result, log_dir = self.run_building(
+            backend, environ=env)
+        self.assertEqual(code, 0, out)
+        child_env = backend.command_launches[0]["env"]
+        for var in ("TEMP", "TMP", "TMPDIR"):
+            value = Path(child_env[var])
+            self.assertTrue(value.is_absolute(), var)
+            self.assertEqual(value, Path(log_dir) / "tmp", var)
+            self.assertTrue(value.is_dir(), var)
+
+    def test_engine_error_stop_is_not_labelled_timeout(self):
+        class ForcedBackend(FakeBackend):
+            def __init__(self, reason, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.reason = reason
+
+            def was_forced(self, handle):
+                return True
+
+            def _load_result(self, handle):
+                return {"forced": True, "forced_reason": self.reason,
+                        "tree_stopped": True}
+
+        engine_backend = ForcedBackend(
+            "engine-error", {"summary": "building", "checks": 1})
+        code, out, _err, result, _log = self.run_building(engine_backend)
+        self.assertEqual(code, 1)
+        self.assertTrue(result["forced"])
+        self.assertFalse(result["timed_out"])
+        self.assertEqual(result["forced_reason"], "engine-error")
+        timeout_backend = ForcedBackend(
+            "timeout", {"summary": "building", "checks": 1})
+        code, out, _err, result, _log = self.run_building(timeout_backend)
+        self.assertEqual(code, 1)
+        self.assertTrue(result["timed_out"])
+        self.assertEqual(result["forced_reason"], "timeout")
 
     def test_world_guard_change_fails(self):
         def mutate(argv, env):
@@ -705,6 +831,54 @@ class WindowsSpecTests(StageCFixture):
         self.assertEqual(backend.exit_code(handle), 0)
         self.assertFalse(backend.was_forced(handle))
         self.assertTrue(backend.cleanup_after_exit(handle))
+        backend.close_files(handle)
+
+    def test_supervisor_records_assignment_before_stop_statically(self):
+        # Stop-TrackedProcess clears JobAssigned, so both result
+        # payloads (Script and Suite) must snapshot it beforehand and
+        # carry the actual forced_reason, never a bare forced flag.
+        text = runner.default_supervisor_path().read_text(
+            encoding="utf-8")
+        self.assertEqual(
+            text.count("$jobAssigned = [bool]$tracked.JobAssigned"), 2)
+        self.assertEqual(text.count("job_assigned = $jobAssigned"), 2)
+        self.assertEqual(text.count("forced_reason = $forcedReason"), 2)
+        self.assertEqual(
+            text.count("forced_reason = 'supervisor-error'"), 2)
+
+    def test_forced_reason_read_from_supervisor_result(self):
+        fake_ps = self.base / "fake_supervisor_forced.py"
+        fake_ps.write_text(
+            "import json, sys\n"
+            "args = sys.argv[1:]\n"
+            "def val(flag):\n"
+            "    return args[args.index(flag) + 1] if flag in args else ''\n"
+            "spec = json.loads(open(val('-SpecPath'), "
+            "encoding='utf-8').read())\n"
+            "open(spec['RedirectStandardOutput'], 'w').close()\n"
+            "open(spec['RedirectStandardError'], 'w').close()\n"
+            "result = {'pid': 4242, 'job_assigned': True,\n"
+            "          'tree_stopped': True, 'forced': True,\n"
+            "          'forced_reason': 'engine-error',\n"
+            "          'exit_code': 0}\n"
+            "open(val('-ResultPath'), 'w', encoding='utf-8')"
+            ".write(json.dumps(result))\n"
+            "raise SystemExit(124)\n",
+            encoding="utf-8")
+        backend = runner.WindowsBackend(
+            powershell_cmd=[sys.executable, str(fake_ps)])
+        run_dir = self.base / "run-forced"
+        run_dir.mkdir()
+        handle = backend.launch_command(
+            [str(self.godot), "--path", str(self.root)],
+            self.root, dict(os.environ), run_dir / "stdout.log",
+            run_dir / "stderr.log", timeout_seconds=5, spec_dir=run_dir,
+            base_name="run")
+        self.assertTrue(backend.wait_exit(handle, 10))
+        self.assertTrue(backend.was_forced(handle))
+        self.assertEqual(
+            runner._supervisor_forced_reason(backend, handle),
+            "engine-error")
         backend.close_files(handle)
 
 
