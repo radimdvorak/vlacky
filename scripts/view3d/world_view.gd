@@ -5051,9 +5051,13 @@ func _refresh_walk_slots(dt: float) -> void:
 			var pending_i := -1
 			var pending_d := INF
 			for i in count:
-				if _wc_win[i] == 0 and _wc_dist[i] < pending_d:
-					pending_d = _wc_dist[i]
-					pending_i = i
+				if _wc_win[i] != 0 or _wc_dist[i] >= pending_d:
+					continue
+				var ppose: State.PayloadPose = _live_payload_poses.get(_wc_id[i])
+				if ppose == null or not ppose.walking:
+					continue
+				pending_d = _wc_dist[i]
+				pending_i = i
 			if pending_i < 0:
 				break
 			_wc_win[pending_i] = 2
@@ -5075,9 +5079,13 @@ func _refresh_walk_slots(dt: float) -> void:
 		var near_i := -1
 		var near_d := INF
 		for i in count:
-			if _wc_win[i] == 0 and _wc_dist[i] < near_d:
-				near_d = _wc_dist[i]
-				near_i = i
+			if _wc_win[i] != 0 or _wc_dist[i] >= near_d:
+				continue
+			var npose: State.PayloadPose = _live_payload_poses.get(_wc_id[i])
+			if npose == null or not npose.walking:
+				continue
+			near_d = _wc_dist[i]
+			near_i = i
 		if near_i < 0 or near_d >= far_d * 0.7225:
 			break
 		_wc_win[far_i] = 0

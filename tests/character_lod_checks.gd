@@ -5965,6 +5965,124 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	for i in 4:
 		await tree.process_frame
 		view.sync()
+	# Standing non-holder with lingering state must neither trigger an
+	# eviction nor steal the pending mark reserved for a walking challenger.
+	var lg_extras: Array = []
+	for i in 33:
+		var lgx := Main.Cargo.new()
+		lgx.character_kind = "person"
+		lgx.person_color = shirt_color(i + 4)
+		lgx.look = i % 18
+		world._cargo_layer.add_child(lgx)
+		world._cargo.append(lgx)
+		var lgat: Vector2 = person.position + Vector2(20 + i * 3, 0)
+		lgx.place(world._cargo_layer, lgat, false)
+		lgx.walk_to(lgat + Vector2(500, 0), 500.0 / 70.0)
+		lg_extras.append(lgx)
+	for i in 4:
+		await tree.process_frame
+		view.sync()
+	view.model_lod.update(720.0, true)
+	view.sync()
+	var lg_linger := Main.Cargo.new()
+	lg_linger.character_kind = "person"
+	lg_linger.person_color = shirt_color(1)
+	lg_linger.look = 4
+	world._cargo_layer.add_child(lg_linger)
+	world._cargo.append(lg_linger)
+	var lg_linger_at: Vector2 = person.position + Vector2(-20, 50)
+	var lg_linger_end: Vector2 = person.position + Vector2(20, 50)
+	lg_linger.place(world._cargo_layer, lg_linger_at, false)
+	lg_linger.walk_to(lg_linger_end, lg_linger_at.distance_to(lg_linger_end) / 70.0)
+	var lg_challenger := Main.Cargo.new()
+	lg_challenger.character_kind = "person"
+	lg_challenger.person_color = shirt_color(2)
+	lg_challenger.look = 5
+	world._cargo_layer.add_child(lg_challenger)
+	world._cargo.append(lg_challenger)
+	lg_challenger.place(world._cargo_layer, chat, false)
+	for i in 3:
+		await tree.process_frame
+		view.sync()
+	view.model_lod.update(720.0, true)
+	view.sync()
+	deadline = Time.get_ticks_msec() + 15000
+	var lg_aged := false
+	while Time.get_ticks_msec() < deadline and not lg_aged:
+		await tree.process_frame
+		if not lg_linger.is_walking_route():
+			lg_linger.place(world._cargo_layer, lg_linger_at, false)
+			lg_linger.walk_to(lg_linger_end, lg_linger_at.distance_to(lg_linger_end) / 70.0)
+		view.sync()
+		var lg_holders_now := 0
+		var lg_all_aged := true
+		for extra2 in lg_extras:
+			if helper.is_holder(extra2.get_instance_id()):
+				lg_holders_now += 1
+				if helper.hold_time_of(extra2.get_instance_id()) < PersonWalk.MIN_HOLD_SECONDS:
+					lg_all_aged = false
+		lg_aged = lg_all_aged and lg_holders_now == PersonWalk.MAX_ANIMATED_LIMIT
+	var lg_victim: Main.Cargo = null
+	var lg_victim_d := -1.0
+	for extra2 in lg_extras:
+		var lnode: Node3D = view.payloads.get(extra2.get_instance_id())
+		if lnode != null and helper.is_holder(extra2.get_instance_id()):
+			var ld := lnode.global_position.distance_squared_to(view.camera.global_position)
+			if ld > lg_victim_d:
+				lg_victim_d = ld
+				lg_victim = extra2
+	# Stop the closer non-holder while its tracked strength is still > 0.
+	lg_linger.place(world._cargo_layer, lg_linger_at, false)
+	view.sync()
+	var lg_linger_id: int = lg_linger.get_instance_id()
+	var lg_victim_id: int = lg_victim.get_instance_id() if lg_victim != null else 0
+	var lg_linger_armed: bool = helper.has_state(lg_linger_id) and not helper.is_holder(lg_linger_id) \
+		and helper.strength_of(lg_linger_id) > 0.0 and not lg_linger.is_walking_route()
+	var lg_no_standing_evict: bool = lg_victim != null and not helper.is_decaying(lg_victim_id)
+	# Now start the farther walking challenger: the closer standing
+	# non-holder must not steal the pending mark during decay.
+	lg_challenger.walk_to(chat_end, chat.distance_to(chat_end) / 70.0)
+	view.sync()
+	var lg_started: bool = lg_victim != null and helper.is_decaying(lg_victim_id)
+	var lg_saw_linger_during_decay: bool = helper.has_state(lg_linger_id)
+	var lg_cascade := false
+	var lg_max_decaying := 1 if lg_started else 0
+	deadline = Time.get_ticks_msec() + 10000
+	while Time.get_ticks_msec() < deadline and lg_victim != null and helper.is_decaying(lg_victim_id):
+		await tree.process_frame
+		if not lg_challenger.is_walking_route():
+			lg_challenger.place(world._cargo_layer, chat, false)
+			lg_challenger.walk_to(chat_end, chat.distance_to(chat_end) / 70.0)
+		view.sync()
+		if helper.has_state(lg_linger_id) and helper.is_decaying(lg_victim_id):
+			lg_saw_linger_during_decay = true
+		var lg_dec_now := 0
+		for extra2 in lg_extras:
+			var leid: int = extra2.get_instance_id()
+			if helper.is_decaying(leid):
+				lg_dec_now += 1
+				if extra2 != lg_victim:
+					lg_cascade = true
+		lg_max_decaying = maxi(lg_max_decaying, lg_dec_now)
+	var lg_ok: bool = lg_aged and lg_linger_armed and lg_no_standing_evict \
+		and lg_started and lg_saw_linger_during_decay and not lg_cascade and lg_max_decaying == 1
+	var lg_label := "A closer standing non-holder with lingering state cannot trigger eviction or steal the pending mark"
+	if not lg_ok:
+		lg_label += " (aged=%s, armed=%s, no_standing_evict=%s, started=%s, saw_linger=%s, cascade=%s, max_decaying=%d)" % [
+			lg_aged, lg_linger_armed, lg_no_standing_evict, lg_started, lg_saw_linger_during_decay, lg_cascade, lg_max_decaying
+		]
+	check.call(lg_ok, lg_label)
+	for extra2 in lg_extras:
+		world._cargo.erase(extra2)
+		extra2.queue_free()
+	lg_extras.clear()
+	world._cargo.erase(lg_linger)
+	lg_linger.queue_free()
+	world._cargo.erase(lg_challenger)
+	lg_challenger.queue_free()
+	for i in 4:
+		await tree.process_frame
+		view.sync()
 	# One camera jump across the LOD boundary at 90 walkers must run the
 	# slot selection exactly once for the whole pass, not once per figure.
 	var batch_extras: Array = []
