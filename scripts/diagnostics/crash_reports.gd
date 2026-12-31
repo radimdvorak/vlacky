@@ -112,23 +112,53 @@ func _clean_env_marker() -> String:
 	return env_hook_marker if env_hook_enabled else OS.get_environment(CLEAN_ENV_VAR)
 
 
+static func _parse_environ_bytes(raw: PackedByteArray):
+	# Variable names from a NUL-delimited environ block, or null when
+	# malformed or empty (callers fail closed). Records are split on
+	# byte 0 and only the name slice before the first "=" (byte 61) of
+	# each record is decoded; a non-ASCII name byte refuses the record
+	# without touching the UTF-8 decoder, so non-UTF-8 bytes in values
+	# can neither break parsing nor raise engine errors.
+	var names: Array = []
+	var start := 0
+	for i in raw.size() + 1:
+		if i == raw.size() or raw[i] == 0:
+			if i > start:
+				var eq := -1
+				for j in range(start, i):
+					if raw[j] == 61:
+						eq = j
+						break
+				if eq <= start: return null
+				for j in range(start, eq):
+					if raw[j] >= 128: return null
+				var name := raw.slice(start, eq).get_string_from_utf8()
+				if name.is_empty(): return null
+				names.append(name)
+			start = i + 1
+	return names if not names.is_empty() else null
+
+
 func _process_env_names():
 	# Variable names in the initial process environment (/proc/self/environ
 	# holds the execve block, so later setenv() calls do not change it),
-	# or null when unreadable or malformed: callers fail closed. Only the
-	# names before the first "=" of each entry are used.
+	# or null when unreadable or malformed: callers fail closed.
 	if env_hook_enabled: return env_hook_names.duplicate()
 	var file := FileAccess.open("/proc/self/environ", FileAccess.READ)
 	if file == null: return null
-	var text := file.get_buffer(file.get_length()).get_string_from_utf8()
+	# procfs files report size 0, so get_length() is useless here: read
+	# chunks until EOF (with a sane cap; an environ block is bounded by
+	# ARG_MAX) and parse the raw bytes.
+	var raw := PackedByteArray()
+	while not file.eof_reached():
+		var chunk := file.get_buffer(4096)
+		if chunk.is_empty(): break
+		raw.append_array(chunk)
+		if raw.size() > 1048576:
+			file.close()
+			return null
 	file.close()
-	var names: Array = []
-	for entry in text.split(String.chr(0)):
-		if entry.is_empty(): continue
-		var eq := entry.find("=")
-		if eq <= 0: return null
-		names.append(entry.left(eq))
-	return names
+	return _parse_environ_bytes(raw)
 
 
 func _environment_ready() -> bool:
@@ -136,6 +166,7 @@ func _environment_ready() -> bool:
 	if _clean_env_marker() != "1": return false
 	var names = _process_env_names()
 	if names == null: return false
+	if not CLEAN_ENV_VAR in names: return false
 	for name in names:
 		if not name in CLEAN_ENV_ALLOWLIST: return false
 	return true
