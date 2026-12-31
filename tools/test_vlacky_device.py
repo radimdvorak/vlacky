@@ -139,6 +139,7 @@ class FakeDevice:
             if hook[0] in text:
                 self.hooks.remove(hook)
                 hook[1]()
+                break
         for failure in self.s["failures"]:
             if failure[0] in text and failure[2] > 0:
                 failure[2] -= 1
@@ -1555,8 +1556,11 @@ class CleanupTests(BenchmarkTestCase):
         self.assertEqual(len(self.device.s["calls"]), before[0])
 
     def test_lock_lost_before_the_results(self):
-        self.device.hooks = [["SurfaceFlinger", self.steal_lock]]
-        self.assert_not_claimed(self.performance(), "changed or vanished")
+        """After the last adb command, so nothing else would notice."""
+        with unittest.mock.patch.object(device_mod, "add_provenance",
+                                        lambda *_args: self.steal_lock()):
+            self.assert_not_claimed(self.performance(),
+                                    "changed or vanished")
         self.assert_no_results()
 
     def test_lock_lost_during_the_install(self):
@@ -1924,6 +1928,12 @@ class View3dTests(BenchmarkTestCase):
             first, second = sorted(files)[:2]
             files[first], files[second] = files[second], files[first]
 
+        def other_case(files):
+            files[sorted(files)[0]]["case"] = "lift_4"
+
+        def other_order(files):
+            files[sorted(files)[0]]["order"] = 7
+
         def broken(files):
             files[sorted(files)[0]] = "not json"
 
@@ -1933,6 +1943,8 @@ class View3dTests(BenchmarkTestCase):
 
         for change, message in ((drop, "saved hitch files for"),
                                 (swap, "does not describe a case"),
+                                (other_case, "does not describe a case"),
+                                (other_order, "does not describe a case"),
                                 (broken, "not readable JSON"),
                                 (extra, "saved hitch files for")):
             self.prepare("drive_lift")
