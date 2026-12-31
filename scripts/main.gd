@@ -6502,6 +6502,8 @@ func _entrance_for_snap(marker: Dictionary) -> PackedVector2Array:
 
 
 func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
+	# Tools without a feature kind (e.g. the station) have nothing to begin.
+	if existing == null and not Toolbar.FEATURE_ACTIONS.has(_tool): return
 	_set_entrance_walkway()
 	var kind: String = existing.kind if existing != null else Toolbar.FEATURE_ACTIONS[_tool]
 	_feature_original = existing

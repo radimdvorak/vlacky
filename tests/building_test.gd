@@ -21,6 +21,37 @@ var _failures := 0
 var _manifest := CheckManifest.new()
 
 
+## Counts engine and script errors: a script error only aborts the failing call.
+class ErrorCounter extends Logger:
+	var count := 0
+
+	func _log_error(_function: String, _file: String, _line: int, _code: String, _rationale: String, _editor_notify: bool, _error_type: int, _backtraces: Array[ScriptBacktrace]) -> void:
+		count += 1
+
+
+func _station_tool_feature_guard() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	var pos := Vector2(321, 267)
+	_world._select_tool(Action.LAMP)
+	_world._begin_feature(pos)
+	var lamp = _world._feature_preview
+	_check(lamp != null and lamp.kind == "lamp", "Feature tool still creates a preview through _begin_feature")
+	_world._finish_feature()
+	_check(_world._features.has(lamp) and _world._feature_preview == null, "Feature tool still places its feature")
+	_world._clear_press()
+	_world._select_tool(Action.STATION)
+	var before := JSON.stringify(Main.WorldStore.capture(_world))
+	var previews: int = _world._preview_layer.get_child_count()
+	var history: int = _world._history.size()
+	var errors := ErrorCounter.new()
+	OS.add_logger(errors)
+	_world._begin_feature(pos)
+	OS.remove_logger(errors)
+	_check(errors.count == 0, "Station tool in _begin_feature raises no error")
+	_check(_world._feature_preview == null and _world._feature_original == null and _world._preview_layer.get_child_count() == previews, "Station tool in _begin_feature creates no preview or feature")
+	_check(JSON.stringify(Main.WorldStore.capture(_world)) == before and _world._history.size() == history and lamp.modulate == Color.WHITE, "Station tool in _begin_feature leaves the world unchanged")
+
+
 func _building_aids() -> void:
 	var toolbar = _world._toolbar
 	_check(not toolbar.grid_enabled and not toolbar.magnet_enabled, "Building aids start off independently")
@@ -703,6 +734,7 @@ func _run() -> void:
 	await preload("res://tests/lamp_checks.gd").building(self, _check)
 	await preload("res://tests/snowman_checks.gd").building(self, _check)
 	await preload("res://tests/snowman_checks.gd").christmas_overlap(self, _check)
+	await _station_tool_feature_guard()
 	await _grid_houses()
 	await _magnet_houses()
 	await _hand_magnet_houses()
