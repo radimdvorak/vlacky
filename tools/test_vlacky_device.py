@@ -99,8 +99,13 @@ if kill_on == cmd:
         pass
 if cmd == "devices":
     out("List of devices attached")
-    for serial, st in scenario.get("devices", [["FAKE-001", "device"]]):
-        out("%s\t%s" % (serial, st))
+    for entry in scenario.get("devices", [["FAKE-001", "device"]]):
+        serial, st = entry[0], entry[1]
+        attrs = entry[2] if len(entry) > 2 else ""
+        line = "%s\t%s" % (serial, st)
+        if attrs:
+            line += " " + attrs
+        out(line)
     out("")
     raise SystemExit(int(scenario.get("devices_exit", 0)))
 if cmd == "version":
@@ -206,6 +211,8 @@ if cmd == "shell":
             "[ro.hardware]: [fakehw]\n"))
         raise SystemExit(0)
     if sub[0] == "getprop":
+        if scenario.get("hw_serial_exit"):
+            raise SystemExit(int(scenario["hw_serial_exit"]))
         out(scenario.get("hw_serial", "FAKE-HW-1"))
         raise SystemExit(0)
     if sub[0] == "pidof":
@@ -220,6 +227,13 @@ if cmd == "shell":
                 raise SystemExit(0)
             raise SystemExit(1)
         out("4242")
+        raise SystemExit(0)
+    if sub[0] == "pm" and len(sub) > 2 and sub[1] == "list":
+        if scenario.get("pm_list_exit"):
+            print("error: closed", file=sys.stderr)
+            raise SystemExit(int(scenario["pm_list_exit"]))
+        if scenario.get("installed", True):
+            out("package:" + sub[3])
         raise SystemExit(0)
     if sub[0] == "pm" and len(sub) > 1 and sub[1] == "path":
         if scenario.get("pm_exit"):
@@ -903,6 +917,64 @@ class ServerVersionTests(FixtureTestCase):
             str(self.fx.adb), "127.0.0.1:5037", self.fx.environ(),
             connector=refused, platform_name="linux"))
 
+    def test_locked_alias_transport_refused(self):
+        # Fix D2-9: same product/model/device under another
+        # transport name with a live lock record refuses the session.
+        self.fx.write_scenario({"devices": [
+            ["FAKE-001", "device", "usb:1-1 product:x model:y device:z"],
+            ["USB-002", "device", "product:x model:y device:z"]]})
+        alias_path = device_mod.lock_path_for(self.fx.locktemp, "USB-002")
+        alias_path.parent.mkdir(parents=True, exist_ok=True)
+        alias_path.write_text(json.dumps({
+            "serial": "USB-002", "pid": os.getpid(),
+            "start_time": "2026-01-01T00:00:00.0000000Z",
+            "token": "other-token"}), encoding="utf-8")
+        kwargs = self.fx.run_kwargs()
+        kwargs.pop("tool_runner", None)
+        with self.assertRaises(device_mod.DeviceError) as caught:
+            device_mod.open_device_session(device="FAKE-001", **kwargs)
+        self.assertIn("also appears as 'USB-002'", str(caught.exception))
+
+    def test_wireless_without_serialno_refused(self):
+        # Fix D2-9: ip:port without a readable ro.serialno refuses.
+        self.fx.write_scenario({
+            "devices": [["192.168.1.50:5555", "device"]],
+            "hw_serial_exit": 1})
+        kwargs = self.fx.run_kwargs()
+        kwargs.pop("tool_runner", None)
+        with self.assertRaises(device_mod.DeviceError) as caught:
+            device_mod.open_device_session(
+                device="192.168.1.50:5555", **kwargs)
+        self.assertIn("cannot read ro.serialno", str(caught.exception))
+
+    def test_holder_record_token_change_detected(self):
+        # Fix D2-10: assert_alive re-reads the on-disk record.
+        path = device_mod.lock_path_for(self.fx.locktemp, "FAKE-001")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({
+            "serial": "FAKE-001", "pid": os.getpid(),
+            "start_time": "2026-01-01T00:00:00.0000000Z",
+            "token": "our-token"}), encoding="utf-8")
+
+        class FakeProc:
+            pid = 424242
+
+            def poll(self):
+                return None
+
+        record = device_mod.LockRecord(
+            serial="FAKE-001", path=path, pid=os.getpid(),
+            start_time="2026-01-01T00:00:00.0000000Z", token="our-token")
+        lock = device_mod.HolderDeviceLock(
+            ["FAKE-001"], self.fx.locktemp, FakeProc(), [record])
+        lock.assert_alive()
+        path.write_text(json.dumps({
+            "serial": "FAKE-001", "pid": os.getpid(),
+            "start_time": "2026-01-01T00:00:00.0000000Z",
+            "token": "tampered"}), encoding="utf-8")
+        with self.assertRaises(device_mod.DeviceLockLost):
+            lock.assert_alive()
+
     def test_windows_default_endpoint_requires_our_adb_executable(self):
         # Fix D2-7: on Windows the default local endpoint's listening
         # process must be exactly our SDK adb; anything else (or an
@@ -989,6 +1061,22 @@ class EvidenceAndReuseTests(FixtureTestCase):
         self.assertTrue(evidence.pm_path_ok)
         self.assertEqual(evidence.paths, [])
         self.assertEqual(evidence.sha256, "")
+
+    def test_evidence_absent_confirmed_by_pm_list(self):
+        # Fix D2-11: pm path exit 1 + successful empty exact-match
+        # list means confirmed absent, not inconclusive.
+        self.fx.write_scenario({"pm_exit": 1, "installed": False})
+        evidence = device_mod.get_installed_evidence(
+            self.client(), device_mod.BENCHMARK_PACKAGE, self.fx.tmp)
+        self.assertTrue(evidence.absent)
+        self.assertFalse(evidence.pm_path_ok)
+        self.assertTrue(evidence.to_dict()["Absent"])
+
+    def test_evidence_absent_inconclusive_when_list_fails(self):
+        self.fx.write_scenario({"pm_exit": 1, "pm_list_exit": 1})
+        evidence = device_mod.get_installed_evidence(
+            self.client(), device_mod.BENCHMARK_PACKAGE, self.fx.tmp)
+        self.assertFalse(evidence.absent)
 
     def test_evidence_pull_fallback(self):
         self.fx.write_scenario({"sha256sum_exit": 1})

@@ -724,24 +724,35 @@ python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
   One physical device can appear as a USB serial and as `ip:port`:
   Python locks **both** the adb address and, when different, the
   hardware serial from `ro.serialno`, in sorted order, all-or-nothing.
-  The PowerShell scripts lock only the address — that gap remains
-  (a PowerShell run could still be disturbed by a second tool using
+  `adb devices -l` alias transports with the same
+  product+model+device are also checked: when the other name is
+  locked by a live holder/records owner, Python refuses; for a
+  wireless address whose `ro.serialno` cannot be read, Python
+  refuses too. The PowerShell scripts lock only the address and do
+  none of these alias checks — that PowerShell-side gap remains (a
+  PowerShell run could still be disturbed by a second tool using
   the other name; Python runs are protected on both names). The lock
-  is acquired before any other device command; only `adb devices` and
-  the single `getprop ro.serialno` read for an `ip:port` address may
-  precede full ownership.
+  is acquired before any other device command; only `adb devices -l`
+  and the single `getprop ro.serialno` read for an `ip:port` address
+  may precede full ownership. Lock ownership is re-verified after
+  every adb command and immediately before results are published,
+  and an unconfirmed release makes the command exit non-zero.
 - **ADB rules.** Only the SDK `adb` from D1 resolution is used (never a
   PATH adb, never `kill-server`/`start-server`, never `uninstall`,
   never `pm clear`; the tools refuse those commands outright). The
   game package `cz.vlacky.hra` is never touched by benchmark commands.
   `--device` is always required. `--adb-server HOST:PORT` is passed
   explicitly with `-H/-P` and never inherited from `ADB_SERVER_SOCKET`
-  or `ANDROID_ADB_SERVER_*`. Before an explicitly given server is
-  used, its version is compared with the client by speaking only the
-  smart-socket `host:version` request over TCP — nothing is started or
-  killed by the check, and a mismatch refuses, because a mismatched
-  client kills the server and drops other people's wireless
-  connections. No server listening means the client may start its own.
+  or `ANDROID_ADB_SERVER_*`. Before the first client call the
+  effective endpoint (explicit server or the default local
+  `127.0.0.1:5037`) is probed by speaking only the smart-socket
+  `host:version` request over TCP — nothing is started or killed by
+  the check, and a mismatch or unreadable reply refuses, because a
+  mismatched client kills the server and drops other people's
+  wireless connections. The probe repeats before each reconnect
+  retry. On Windows the default endpoint's listening process must
+  additionally be exactly the SDK `adb` executable. No server
+  listening means the client may start its own.
   Retry semantics (3 attempts, wireless reconnect by address) mirror
   `Invoke-AdbRetry`; failures are formatted like `Format-AdbFailure`.
 - **`device`** prints the device parameters (`Get-AndroidDeviceParameters`

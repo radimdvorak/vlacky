@@ -94,6 +94,84 @@ _RETRYABLE_RE = re.compile(
     r"daemon not running|failed to start daemon|device offline|"
     r"device .* not found|connection reset")
 _DEVICE_ROW_RE = re.compile(r"^(\S+)\s+device$")
+_DEVICE_L_ROW_RE = re.compile(r"^(\S+)\s+(\S+)(?:\s+(.*))?$")
+
+
+def _parse_device_rows(lines: Sequence[str]) -> List[dict]:
+    """Parse `adb devices -l` rows into serial/state/attrs dicts."""
+    rows = []
+    for line in lines:
+        match = _DEVICE_L_ROW_RE.match(line.strip())
+        if not match:
+            continue
+        attrs = {}
+        for token in (match.group(3) or "").split():
+            if ":" in token:
+                key, value = token.split(":", 1)
+                attrs[key] = value
+        rows.append({"serial": match.group(1), "state": match.group(2),
+                     "attrs": attrs})
+    return rows
+
+
+def _pid_alive_any(pid: int, platform_name: str) -> bool:
+    if pid <= 0:
+        return False
+    if platform_name == "win32":
+        try:
+            proc = subprocess.run(
+                ["tasklist", "/FI", "PID eq %d" % pid],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                timeout=15, env=runner.scrubbed_environ(os.environ))
+            return str(pid).encode() in (proc.stdout or b"")
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+    return android_mod._pid_alive(pid)
+
+
+def _lock_held_by_live_process(temp_root: Path, serial: str,
+                               platform_name: str) -> bool:
+    """True when a lock record for ``serial`` belongs to a live PID."""
+    path = lock_path_for(temp_root, serial)
+    record = _read_lock_record(path) if path.exists() else None
+    if record is None:
+        return False
+    pid = record["pid"]
+    if pid == os.getpid():
+        return True
+    if platform_name == "win32":
+        return _pid_alive_any(pid, platform_name)
+    return _owner_alive(pid, record["start_time"])
+
+
+def _refuse_locked_alias(device: str, rows: Sequence[dict],
+                         environ: Mapping[str, str], platform_name: str,
+                         lock_temp_root: Optional[Path]) -> None:
+    """Fix D2-9: refuse when another transport of the same physical
+    device (same product+model+device in `devices -l`) is locked."""
+    ours = next((r for r in rows if r["serial"] == device), None)
+    if ours is None:
+        return
+    triple = tuple(ours["attrs"].get(k) for k in
+                   ("product", "model", "device"))
+    if not all(triple):
+        return
+    root = Path(lock_temp_root) if lock_temp_root else \
+        android_mod.temp_root(environ)
+    for row in rows:
+        if row["serial"] == device or row["state"] != "device":
+            continue
+        other = tuple(row["attrs"].get(k) for k in
+                      ("product", "model", "device"))
+        if other != triple:
+            continue
+        if _lock_held_by_live_process(root, row["serial"], platform_name):
+            raise DeviceError(
+                "device '%s' also appears as '%s' (same "
+                "product/model/device) and that transport is locked "
+                "for measurement by another process; refusing to "
+                "lock only one name of the same physical device"
+                % (device, row["serial"]))
 _SERVER_RE = re.compile(r"^([A-Za-z0-9._-]+):(\d+)$")
 _WIRELESS_RE = re.compile(r":\d+$")
 
@@ -233,6 +311,9 @@ class DeviceLock:
         self.temp_root = Path(temp_root)
         self.records: List[LockRecord] = []
         self._released = False
+        # False when release could not be confirmed (fix D2-10):
+        # the command must then exit non-zero.
+        self.release_ok = True
 
     def assert_alive(self) -> None:
         raise NotImplementedError
@@ -359,14 +440,20 @@ class NativeDeviceLock(DeviceLock):
             try:
                 guard = self._guard(record.path, timeout=5.0)
             except Exception:
+                self.release_ok = False
                 continue
             try:
                 current = _read_lock_record(record.path)
-                if current is None or current["token"] == record.token:
+                if current is not None and \
+                        current["token"] != record.token:
+                    # The record is no longer ours: the lock was
+                    # lost during the run (fix D2-10).
+                    self.release_ok = False
+                elif current is None or current["token"] == record.token:
                     try:
                         record.path.unlink()
                     except OSError:
-                        pass
+                        self.release_ok = False
             finally:
                 try:
                     guard.close()
@@ -375,6 +462,24 @@ class NativeDeviceLock(DeviceLock):
 
 
 # PowerShell holder lock (Windows Python and WSL Python).
+
+def _local_lock_path(path) -> Optional[Path]:
+    """Local filesystem view of a lock record path.
+
+    Holder records carry Windows paths; from WSL a drive-letter
+    path maps to /mnt/<drive>/... UNC paths cannot be checked
+    locally (None: process liveness still applies).
+    """
+    text = str(path)
+    if os.name == "posix":
+        match = re.match(r"^([A-Za-z]):[\\/]+(.*)$", text)
+        if match:
+            rest = match.group(2).replace("\\", "/")
+            return Path("/mnt/%s/%s" % (match.group(1).lower(), rest))
+        if text.startswith("\\\\"):
+            return None
+    return Path(text)
+
 
 class HolderDeviceLock(DeviceLock):
     def __init__(self, serials, temp_root, proc, records):
@@ -393,6 +498,17 @@ class HolderDeviceLock(DeviceLock):
             raise DeviceLockLost(
                 "ADB lock holder process (PID %d) exited during the run; "
                 "refusing to continue unlocked" % self.holder_pid)
+        # Fix D2-10: the on-disk record must still carry our token.
+        for record in self.records:
+            path = _local_lock_path(record.path)
+            if path is None:
+                continue
+            current = _read_lock_record(path) if path.exists() else None
+            if current is None or current["token"] != record.token:
+                raise DeviceLockLost(
+                    "ADB lock record for '%s' changed or vanished "
+                    "(%s); refusing to continue unlocked"
+                    % (record.serial, path))
 
     def release(self) -> None:
         if self._released:
@@ -412,9 +528,14 @@ class HolderDeviceLock(DeviceLock):
                     self._proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     self._proc.kill()
-                    self._proc.wait(timeout=5)
+                    try:
+                        self._proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        self.release_ok = False
+            if self._proc.poll() is None:
+                self.release_ok = False
         except Exception:
-            pass
+            self.release_ok = False
         for stream in (self._proc.stdout, self._proc.stderr):
             try:
                 if stream is not None:
@@ -708,6 +829,9 @@ class AdbClient:
             return AdbResult(None, ["adb timed out after %gs" % timeout])
         except OSError as exc:
             return AdbResult(None, [str(exc)])
+        # Fix D2-10: verify the lock is still ours right after the
+        # command (catches holder death during the command itself).
+        self._check_lock()
         text = proc.stdout.decode("utf-8", errors="replace") \
             if proc.stdout else ""
         lines = [line for line in text.splitlines()]
@@ -1171,6 +1295,7 @@ def parse_dumpsys_version(lines: Sequence[str]) -> Tuple[str, str]:
 class InstalledEvidence:
     pm_path_ok: bool = False
     pm_path_error: str = ""
+    absent: bool = False
     paths: List[str] = field(default_factory=list)
     installed_version_code: str = ""
     installed_version_name: str = ""
@@ -1181,6 +1306,7 @@ class InstalledEvidence:
     def to_dict(self) -> dict:
         return {
             "PmPathOk": self.pm_path_ok, "PmPathError": self.pm_path_error,
+            "Absent": self.absent,
             "Paths": list(self.paths),
             "InstalledVersionCode": self.installed_version_code,
             "InstalledVersionName": self.installed_version_name,
@@ -1194,6 +1320,20 @@ def get_installed_evidence(client: AdbClient, package: str,
     evidence = InstalledEvidence()
     pm = client.retry(["shell", "pm", "path", package])
     if pm.code != 0:
+        # Fix D2-11: `pm path` exits 1 for a missing package. Confirm
+        # absence with a successful exact-match-free list; any other
+        # failure stays inconclusive.
+        listing = client.retry(
+            ["shell", "pm", "list", "packages", package])
+        if listing.code == 0:
+            listed = {line.strip() for line in listing.output
+                      if line.strip() == "package:" + package}
+            if not listed:
+                evidence.absent = True
+                evidence.pm_path_error = (
+                    "package %s is not installed (pm path failed and "
+                    "pm list packages has no exact match)" % package)
+                return evidence
         evidence.pm_path_error = format_adb_failure(
             ["shell", "pm", "path", package], pm)
         return evidence
@@ -1596,18 +1736,21 @@ class DeviceSession:
     platform_name: str = ""
     sleep: Callable[[float], None] = time.sleep
     monotonic: Callable[[], float] = time.monotonic
+    release_failed: bool = False
 
-    def close(self) -> None:
+    def close(self) -> bool:
+        """Release the lock; True only when release was confirmed."""
         try:
             self.lock.release()
         except Exception:
-            pass
+            return False
+        return bool(getattr(self.lock, "release_ok", True))
 
     def __enter__(self) -> "DeviceSession":
         return self
 
     def __exit__(self, exc_type, exc, tb) -> bool:
-        self.close()
+        self.release_failed = not self.close()
         return False
 
 
@@ -1669,29 +1812,40 @@ def open_device_session(*, device: str, server: Optional[str] = None,
         str(tools.adb), device, server=server,
         environ=environ, retry_delay=retry_delay, sleep=sleep,
         server_probe=(lambda: checker(str(tools.adb), server, environ)))
-    devices = client.run_raw(["devices"], with_device=False, timeout=30)
+    devices = client.run_raw(["devices", "-l"], with_device=False,
+                             timeout=30)
     if devices.code != 0:
         raise DeviceError(
             "adb devices failed: %s" % " ".join(devices.output))
-    present = set()
-    for line in filtered_lines(devices.output):
-        match = _DEVICE_ROW_RE.match(line.strip())
-        if match:
-            present.add(match.group(1))
+    rows = _parse_device_rows(filtered_lines(devices.output))
+    present = {row["serial"] for row in rows if row["state"] == "device"}
     if device not in present:
         raise DeviceError(
             "Device '%s' is not an authorized online device. Unlock the "
             "tablet/phone and allow USB/wireless debugging, or pass a "
             "different --device." % device)
+    # Fix D2-9: an alias transport of the same physical device
+    # (identical product+model+device) that is locked by someone
+    # else must refuse before we lock only our own transport name.
+    _refuse_locked_alias(device, rows, environ, platform_name,
+                         lock_temp_root)
     serials = [device]
-    if _WIRELESS_RE.search(device):
+    if _WIRELESS_RE.search(device) or device.startswith("adb-"):
         result = client.run_raw(["shell", "getprop", "ro.serialno"],
                                 timeout=30)
-        if result.code == 0:
+        hardware = ""
+        if result.code == 0 and filtered_lines(result.output):
             hardware = " ".join(filtered_lines(result.output)).strip() \
-                .split()[0] if filtered_lines(result.output) else ""
-            if hardware and hardware != device:
-                serials.append(hardware)
+                .split()[0]
+        if not hardware:
+            # Fix D2-9: without the hardware serial we cannot lock
+            # the physical device under both names; refuse.
+            raise DeviceError(
+                "cannot read ro.serialno for wireless device '%s'; "
+                "refusing: the hardware serial cannot be locked "
+                "alongside the transport address" % device)
+        if hardware != device:
+            serials.append(hardware)
     lock = acquire_device_lock(
         serials, environ=environ, platform_name=platform_name, which=which,
         temp_root=lock_temp_root, backend=lock_backend,
@@ -1872,8 +2026,13 @@ def run_device(*, device: str, server: Optional[str] = None,
                 "AdbServer": server,
                 "InstalledBenchmark": evidence.to_dict(),
             }
+            session.lock.assert_alive()  # before publishing (D2-10)
             print(json.dumps(payload, ensure_ascii=False, indent=2))
-            return EXIT_PASS
+        if getattr(session, "release_failed", False):
+            print("Error: device lock release could not be confirmed",
+                  file=sys.stderr)
+            return 1
+        return EXIT_PASS
     except (KeyboardInterrupt, runner._Interrupted):
         print("Interrupted.", file=sys.stderr)
         return EXIT_INTERRUPTED
@@ -1923,9 +2082,14 @@ def run_install(*, device: str, apk: str, server: Optional[str] = None,
                                          session.tools, platform_name,
                                          temp_root, tool_runner)
             install_benchmark_apk(session.client, apk_path)
+            session.lock.assert_alive()  # before publishing (D2-10)
             print("Installed benchmark APK in place (user data kept): %s"
                   % apk_path)
-            return EXIT_PASS
+        if getattr(session, "release_failed", False):
+            print("Error: device lock release could not be confirmed",
+                  file=sys.stderr)
+            return 1
+        return EXIT_PASS
     except (KeyboardInterrupt, runner._Interrupted):
         print("Interrupted.", file=sys.stderr)
         return EXIT_INTERRUPTED
@@ -2067,6 +2231,7 @@ def _run_performance_probe(session: DeviceSession, *, directory: Path,
         configuration=configuration, device=device_params,
         apk_identity=identity)
     add_provenance(results, provenance)
+    session.lock.assert_alive()  # before publishing (fix D2-10)
     _write_json(directory / "results.json", results)
     profiles = []
     for line in log_lines:
@@ -2768,6 +2933,7 @@ def _run_view3d(session: DeviceSession, *, directory: Path, apk: Path,
         configuration=configuration, device=device_params,
         apk_identity=identity)
     add_provenance(entries, provenance)
+    session.lock.assert_alive()  # before publishing (fix D2-10)
     print("Provenance: %s%s" % (provenance["Status"],
           (" (%s)" % provenance["Reason"]) if provenance["Reason"] else ""))
     if entries:
@@ -2962,7 +3128,7 @@ def run_benchmark(*, root, kind: str, device: str,
             lock_temp_root=lock_temp_root, server_checker=server_checker)
         try:
             if kind == "performance":
-                return _run_performance_probe(
+                result_code = _run_performance_probe(
                     session, directory=directory, apk=apk_path,
                     identity=identity, timeout_seconds=timeout_seconds,
                     expected_cases=expected_cases,
@@ -2971,18 +3137,27 @@ def run_benchmark(*, root, kind: str, device: str,
                     source_start=source_start, git_runner=git_runner,
                     root=root, started_at=started_at, environ=scrubbed,
                     tool_runner=tool_runner)
-            return _run_view3d(
-                session, directory=directory, apk=apk_path,
-                identity=identity, fixture=fixture, profiles=profiles,
-                hitch=hitch, timeout_seconds=timeout_seconds,
-                reuse_installed=reuse_installed, signing=signing,
-                build_type=build_type,
-                rendering_method=rendering_method or "",
-                picture_factor=picture_factor, source_start=source_start,
-                git_runner=git_runner, root=root, started_at=started_at,
-                environ=scrubbed, tool_runner=tool_runner)
+            else:
+                result_code = _run_view3d(
+                    session, directory=directory, apk=apk_path,
+                    identity=identity, fixture=fixture, profiles=profiles,
+                    hitch=hitch, timeout_seconds=timeout_seconds,
+                    reuse_installed=reuse_installed, signing=signing,
+                    build_type=build_type,
+                    rendering_method=rendering_method or "",
+                    picture_factor=picture_factor,
+                    source_start=source_start,
+                    git_runner=git_runner, root=root,
+                    started_at=started_at,
+                    environ=scrubbed, tool_runner=tool_runner)
         finally:
             _force_stop_if_locked(session)
+        if not session.close():
+            # Fix D2-10: an unconfirmed release is a failed run.
+            print("Error: device lock release could not be confirmed",
+                  file=sys.stderr)
+            return 1
+        return result_code
     except (KeyboardInterrupt, runner._Interrupted):
         print("Interrupted; the benchmark app was force-stopped while "
               "the lock was held.", file=sys.stderr)
@@ -2993,4 +3168,4 @@ def run_benchmark(*, root, kind: str, device: str,
     finally:
         restore_signals()
         if session is not None:
-            session.close()
+            session.close()  # idempotent; release already confirmed
