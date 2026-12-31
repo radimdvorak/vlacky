@@ -1371,7 +1371,8 @@ def _run_backend_step(backend, argv: Sequence[str], cwd: Path,
                       env: Mapping[str, str], log_dir: Path, step: str,
                       base_name: str, timeout_seconds: int,
                       log_file: Optional[Path],
-                      platform_name: str) -> _StepOutcome:
+                      platform_name: str,
+                      attempts: Optional[int] = None) -> _StepOutcome:
     """One backend run with the Invoke-Checked guard for Godot calls.
 
     Godot calls (log_file given) run up to two attempts: a timeout or a
@@ -1381,7 +1382,8 @@ def _run_backend_step(backend, argv: Sequence[str], cwd: Path,
     raises _Interrupted.
     """
     guarded = log_file is not None
-    attempts = 2 if guarded else 1
+    attempts = attempts if attempts is not None else (2 if guarded else 1)
+    attempts = max(1, attempts)
     outcome = _StepOutcome()
     started_all = time.monotonic()
     interrupted = False
@@ -1395,10 +1397,12 @@ def _run_backend_step(backend, argv: Sequence[str], cwd: Path,
               % (datetime.now().astimezone().strftime(
                   "%Y-%m-%dT%H:%M:%S.%f%z"), step, attempt, attempts))
         try:
-            handle = backend.launch_command(
-                list(argv), cwd, env, out_path, err_path,
-                timeout_seconds=timeout_seconds if guarded else 0,
-                spec_dir=log_dir, base_name=base_name)
+            with runner._deferred_interruptions():
+                handle = backend.launch_command(
+                    list(argv), cwd, env, out_path, err_path,
+                    timeout_seconds=timeout_seconds if guarded else 0,
+                    spec_dir=log_dir, base_name=base_name)
+            runner._raise_if_interrupt_pending()
             backend.update_tracking(handle)
             last_track = time.monotonic()
             while not backend.poll(handle):
@@ -1439,7 +1443,7 @@ def _run_backend_step(backend, argv: Sequence[str], cwd: Path,
                     was_forced = getattr(backend, "was_forced", None)
                     if was_forced is not None and was_forced(handle):
                         outcome.timed_out = True
-        except (_Interrupted, KeyboardInterrupt):
+        except (_Interrupted, runner._Interrupted, KeyboardInterrupt):
             interrupted = True
         finally:
             if handle is not None:
@@ -1504,10 +1508,11 @@ def _run_backend_step(backend, argv: Sequence[str], cwd: Path,
 def _checked(backend, argv: Sequence[str], cwd: Path,
              env: Mapping[str, str], log_dir: Path, step: str,
              base_name: str, timeout_seconds: int,
-             log_file: Optional[Path], platform_name: str) -> None:
+             log_file: Optional[Path], platform_name: str,
+             attempts: Optional[int] = None) -> None:
     outcome = _run_backend_step(backend, argv, cwd, env, log_dir, step,
                                 base_name, timeout_seconds, log_file,
-                                platform_name)
+                                platform_name, attempts=attempts)
     tool = Path(argv[0]).name if argv else step
     if outcome.timed_out:
         raise AndroidError(
@@ -1529,6 +1534,136 @@ def _checked(backend, argv: Sequence[str], cwd: Path,
         raise AndroidError(
             "%s failed: the process tree could not be confirmed stopped"
             % step)
+
+
+def _surviving_gradle_pids(stage: Path, platform_name: str, backend
+                           ) -> List[int]:
+    """PIDs of Gradle processes still referencing the export stage.
+
+    ``org.gradle.daemon=false`` still forks a single-use daemon that
+    can outlive the Godot process and escape tree tracking; a survivor
+    is a failed cleanup, not a detail.
+    """
+    marker = str(stage)
+    pids: List[int] = []
+    scanner = getattr(backend, "scan_processes", None)
+    if callable(scanner):
+        try:
+            result = scanner(stage, os.getpid())
+            processes = result[2] if isinstance(result, tuple) else []
+        except Exception:
+            processes = []
+        for proc in processes or []:
+            pid = getattr(proc, "pid", None)
+            command = str(getattr(proc, "command_line", "") or "")
+            if pid and int(pid) != os.getpid() and (
+                    marker in command or "gradle" in command.lower()):
+                pids.append(int(pid))
+        return pids
+    if platform_name.startswith("linux"):
+        proc_root = Path("/proc")
+        try:
+            entries = [p for p in proc_root.iterdir() if p.name.isdigit()]
+        except OSError:
+            return pids
+        for entry in entries:
+            pid = int(entry.name)
+            if pid == os.getpid():
+                continue
+            try:
+                command = (entry / "cmdline").read_bytes() \
+                    .replace(b"\x00", b" ").decode("utf-8", errors="replace")
+            except OSError:
+                continue
+            if marker in command or "GradleDaemon" in command or \
+                    "org.gradle" in command:
+                pids.append(pid)
+    return pids
+
+
+def _kill_pids(pids: Sequence[int], platform_name: str) -> None:
+    if platform_name == "win32":
+        for pid in pids:
+            try:
+                subprocess.run(["taskkill", "/PID", str(pid), "/F"],
+                               stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, timeout=30,
+                               env=sanitized_environ(os.environ))
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        return
+    import signal as _signal
+    for pid in pids:
+        try:
+            os.kill(pid, _signal.SIGTERM)
+        except OSError:
+            continue
+    deadline = time.monotonic() + 3
+    remaining = [p for p in pids if _pid_alive(p)]
+    while remaining and time.monotonic() < deadline:
+        time.sleep(0.05)
+        remaining = [p for p in pids if _pid_alive(p)]
+    for pid in remaining:
+        try:
+            os.kill(pid, _signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def check_no_gradle_survivors(stage: Path, platform_name: str,
+                              backend) -> None:
+    pids = _surviving_gradle_pids(stage, platform_name, backend)
+    if not pids:
+        return
+    print("Warning: Gradle process(es) %s survived the Godot run and "
+          "reference the export stage; stopping them." % pids)
+    _kill_pids(pids, platform_name)
+    remaining = _surviving_gradle_pids(stage, platform_name, backend)
+    if remaining:
+        raise AndroidError(
+            "surviving Gradle process(es) %s reference the export stage "
+            "(%s); treating the cleanup as failed" % (remaining, stage))
+
+
+def _assert_apk_has_no_desktop_sentry_libs(apk: Path) -> None:
+    """Desktop Sentry libraries are staged for the editor only; they
+    must never end up inside the exported APK."""
+    if not zipfile.is_zipfile(apk):
+        return
+    with zipfile.ZipFile(apk) as zf:
+        bad = [name for name in zf.namelist()
+               if "/bin/linux/" in name or "/bin/windows/" in name]
+    if bad:
+        raise AndroidError(
+            "exported APK contains desktop Sentry libraries (%s); they "
+            "belong to the editor import only" % ", ".join(sorted(bad)))
+
+
+def _checked_godot(backend, argv, cwd, env, log_dir, step, base_name,
+                   timeout_seconds, log_file, platform_name, stage,
+                   attempts=None) -> None:
+    primary: Optional[BaseException] = None
+    try:
+        _checked(backend, argv, cwd, env, log_dir, step, base_name,
+                 timeout_seconds, log_file, platform_name,
+                 attempts=attempts)
+    except BaseException as exc:
+        primary = exc
+    check_no_gradle_survivors(stage, platform_name, backend)
+    if primary is not None:
+        raise primary
 
 
 # --- Portable editor, Android plugin and Sentry SDK ------------------------
@@ -1657,8 +1792,17 @@ def build_android_plugin(tools: AndroidTools, destination: Path, *,
 
 
 def prepare_sentry_sdk(destination: Path, *, dsn: str, temp: Path,
-                       fetcher: Optional[Fetcher] = None) -> None:
-    """Port of tools/sentry-sdk.ps1 (pinned SHA-256, verified cache)."""
+                       fetcher: Optional[Fetcher] = None,
+                       platform_name: Optional[str] = None) -> None:
+    """Port of tools/sentry-sdk.ps1 (pinned SHA-256, verified cache).
+
+    Also stages the Linux editor library when the archive carries it:
+    a Linux/WSL import loads ``bin/linux/x86_64`` and fails without it
+    (the PowerShell script only ever ran the import on Windows). The
+    desktop libraries never belong in the APK; the build asserts that
+    on the exported APK's contents.
+    """
+    platform_name = sys.platform if platform_name is None else platform_name
     destination = Path(destination).resolve()
     cache = temp / "vlacky-sentry-sdk" / SENTRY_SDK_VERSION
     archive = fetch_verified(SENTRY_SDK_URL, cache / "sdk.zip", "sha256",
@@ -1680,6 +1824,15 @@ def prepare_sentry_sdk(destination: Path, *, dsn: str, temp: Path,
             if not src.is_dir():
                 raise AndroidError("Sentry SDK archive is missing %s" % src_rel)
             shutil.copytree(src, target / dst_rel / src.name, dirs_exist_ok=True)
+        linux_src = source / "bin" / "linux" / "x86_64"
+        if linux_src.is_dir():
+            shutil.copytree(linux_src,
+                            target / "bin" / "linux" / "x86_64",
+                            dirs_exist_ok=True)
+        elif platform_name.startswith("linux"):
+            raise AndroidError(
+                "Sentry SDK archive is missing bin/linux/x86_64 (the "
+                "Linux editor import would fail to load the library)")
         license_dir = destination / "diagnostics"
         license_dir.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source / "LICENSE.md",
@@ -1845,7 +1998,7 @@ def run_templates(*, archive: Optional[str] = None,
                     pass
         print("Android export templates (%s): %s" % (version, destination))
         return EXIT_PASS
-    except _Interrupted:  # pragma: no cover - no child runs here
+    except (_Interrupted, runner._Interrupted, KeyboardInterrupt):
         return EXIT_INTERRUPTED
     except AndroidError as exc:
         print("Error: %s" % (exc,), file=sys.stderr)
@@ -2085,6 +2238,9 @@ def run_android_build(
     portable: Optional[Path] = None
     log_dir: Optional[Path] = None
     completed = False
+    # SIGINT and SIGTERM both go through the runner's verified cleanup
+    # (owned trees stopped, then exit 130).
+    restore_signals = runner._install_signal_handlers()
     try:
         validate_build_options(
             variant=variant, signing=signing, architecture=architecture,
@@ -2194,7 +2350,8 @@ def run_android_build(
             platform_name=platform_name, fetcher=fetcher,
             tools_dir=root / "tools")
         prepare_sentry_sdk(stage, dsn=environ.get("SENTRY_DSN") or "",
-                           temp=temp, fetcher=fetcher)
+                           temp=temp, fetcher=fetcher,
+                           platform_name=platform_name)
 
         debug_keystore = debug_keystore_path(environ, platform_name)
         preset_path = stage / "export_presets.cfg"
@@ -2285,24 +2442,25 @@ def run_android_build(
             export_env = _child_env(environ, tools,
                                     extra_signing=_signing_env(
                                         environ, platform_name))
-        _checked(backend,
+        _checked_godot(backend,
                  [str(portable_godot), "--headless", "--path", str(stage),
                   "--editor", "--import", "--quit", "--log-file",
                   str(engine_log)],
                  stage, child_env, log_dir, "Android import", "import",
-                 timeout_seconds, engine_log, platform_name)
+                 timeout_seconds, engine_log, platform_name, stage)
         export_mode = ("--export-release" if signing in ("unsigned", "keystore")
                        else "--export-debug")
-        _checked(backend,
+        _checked_godot(backend,
                  [str(portable_godot), "--headless", "--path", str(stage),
                   "--log-file", str(engine_log), export_mode, "Android",
                   str(out_path)],
                  stage, export_env, log_dir, "Android export", "export",
-                 timeout_seconds, engine_log, platform_name)
+                 timeout_seconds, engine_log, platform_name, stage)
         if not out_path.is_file():
             raise AndroidError(
                 "export did not create the APK %s; engine log: %s"
                 % (out_path, engine_log))
+        _assert_apk_has_no_desktop_sentry_libs(out_path)
         if signing != "unsigned":
             _checked(backend, apksigner_argv(tools, platform_name)
                      + ["verify", "--verbose", str(out_path)],
@@ -2320,7 +2478,7 @@ def run_android_build(
         completed = True
         _write_machine_config(tools, environ, platform_name)
         return EXIT_PASS
-    except _Interrupted:
+    except (_Interrupted, runner._Interrupted):
         print("Interrupted; owned process trees were stopped. "
               + ("Stage kept for inspection: %s" % stage if stage else ""),
               file=sys.stderr)
@@ -2332,6 +2490,7 @@ def run_android_build(
         print("Interrupted; owned process trees were stopped.", file=sys.stderr)
         return EXIT_INTERRUPTED
     finally:
+        restore_signals()
         if stage is not None and completed:
             try:
                 remove_export_stage(stage, temp_root(environ))

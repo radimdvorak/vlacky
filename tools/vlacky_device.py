@@ -1696,6 +1696,7 @@ def run_device(*, device: str, server: Optional[str] = None,
     """`device --device ID`: read-only identity + installed evidence."""
     environ = os.environ if environ is None else environ
     platform_name = sys.platform if platform_name is None else platform_name
+    restore_signals = runner._install_signal_handlers()
     try:
         with open_device_session(
                 device=device, server=server,
@@ -1719,12 +1720,14 @@ def run_device(*, device: str, server: Optional[str] = None,
             }
             print(json.dumps(payload, ensure_ascii=False, indent=2))
             return EXIT_PASS
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, runner._Interrupted):
         print("Interrupted.", file=sys.stderr)
         return EXIT_INTERRUPTED
     except android_mod.AndroidError as exc:
         print("Error: %s" % exc, file=sys.stderr)
         return exc.exit_code
+    finally:
+        restore_signals()
 
 
 def run_install(*, device: str, apk: str, server: Optional[str] = None,
@@ -1738,6 +1741,7 @@ def run_install(*, device: str, apk: str, server: Optional[str] = None,
     """`install --device ID --apk APK`: benchmark package only."""
     environ = os.environ if environ is None else environ
     platform_name = sys.platform if platform_name is None else platform_name
+    restore_signals = runner._install_signal_handlers()
     try:
         tools = _resolve_tools_for_device(
             godot_override=godot_override, jdk_override=jdk_override,
@@ -1765,12 +1769,14 @@ def run_install(*, device: str, apk: str, server: Optional[str] = None,
             print("Installed benchmark APK in place (user data kept): %s"
                   % apk_path)
             return EXIT_PASS
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, runner._Interrupted):
         print("Interrupted.", file=sys.stderr)
         return EXIT_INTERRUPTED
     except android_mod.AndroidError as exc:
         print("Error: %s" % exc, file=sys.stderr)
         return exc.exit_code
+    finally:
+        restore_signals()
 
 
 # --- benchmark: shared helpers ----------------------------------------------
@@ -2662,6 +2668,7 @@ def run_benchmark(*, root, kind: str, device: str,
     root = Path(root)
     hitch = hitch or HitchOptions()
     session = None
+    restore_signals = runner._install_signal_handlers()
     try:
         if not keep_installed:
             raise DeviceUsageError(
@@ -2774,7 +2781,7 @@ def run_benchmark(*, root, kind: str, device: str,
                 environ=environ, tool_runner=tool_runner)
         finally:
             _force_stop_if_locked(session)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, runner._Interrupted):
         print("Interrupted; the benchmark app was force-stopped while "
               "the lock was held.", file=sys.stderr)
         return EXIT_INTERRUPTED
@@ -2782,5 +2789,6 @@ def run_benchmark(*, root, kind: str, device: str,
         print("Error: %s" % exc, file=sys.stderr)
         return exc.exit_code
     finally:
+        restore_signals()
         if session is not None:
             session.close()

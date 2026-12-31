@@ -48,7 +48,7 @@ SECRET_ALIAS = "secret-alias"
 SECRET_KEYSTORE = "/secret/location/release.keystore"
 
 _FAKE_TOOL_CODE = r"""
-import json, os, sys, time, zipfile
+import json, os, subprocess, sys, time, zipfile
 behavior = json.loads(os.environ.get("FAKE_ANDROID", "{}"))
 capture = os.environ.get("FAKE_CAPTURE", "")
 argv = sys.argv[1:]
@@ -101,6 +101,18 @@ if is_apksigner:
 # Godot calls.
 is_import = "--import" in argv
 is_export = any(a.startswith("--export-") for a in argv)
+if behavior.get("spawn_survivor") and (is_import or is_export) and capture:
+    stage_arg = opt_after("--path")
+    kw = {}
+    if os.name == "posix":
+        kw["start_new_session"] = True
+    else:
+        kw["creationflags"] = 0x00000200
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)", stage_arg],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
+    with open(os.path.join(capture, "survivor.pid"), "w") as fh:
+        fh.write(str(child.pid))
 log_lines = list(behavior.get("godot_log_lines", ["INFO ok"]))
 if is_import and behavior.get("import_log_error"):
     log_lines = ["ERROR: fake import error"]
@@ -148,11 +160,34 @@ if is_export:
     code = exits[min(attempt - 1, len(exits) - 1)] if exits else 0
     if code == 0:
         out_apk = argv[-1]
-        with open(out_apk, "wb") as fh:
-            fh.write(b"FAKE-APK-BYTES")
+        if behavior.get("zip_apk"):
+            abi = behavior.get("zip_abi", "arm64-v8a")
+            with zipfile.ZipFile(out_apk, "w") as zf:
+                zf.writestr("AndroidManifest.xml", b"manifest")
+                zf.writestr("lib/%s/libgodot.so" % abi, b"so")
+                if behavior.get("signed_apk"):
+                    zf.writestr("META-INF/CERT.SF", b"sig")
+                if behavior.get("apk_linux"):
+                    zf.writestr("addons/sentry/bin/linux/x86_64/libsentry.so", b"linux")
+        else:
+            with open(out_apk, "wb") as fh:
+                fh.write(b"FAKE-APK-BYTES")
     raise SystemExit(int(code))
 raise SystemExit(int(behavior.get("godot_exit", 0)))
 """
+
+
+def _pid_alive(pid: int) -> bool:
+    if os.name == "posix":
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+    proc = subprocess.run(["tasklist", "/FI", "PID eq %d" % pid],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          timeout=30)
+    return str(pid).encode() in (proc.stdout or b"")
 
 
 class FakeBackend:
@@ -204,6 +239,24 @@ class FakeBackend:
 
     def was_forced(self, handle):
         return False
+
+    def scan_processes(self, root, current_pid):
+        capture = self.behavior.get("capture")
+        if not capture:
+            return True, "", []
+        pidfile = Path(capture) / "survivor.pid"
+        if not pidfile.is_file():
+            return True, "", []
+        try:
+            pid = int(pidfile.read_text(encoding="utf-8").strip() or 0)
+        except (OSError, ValueError):
+            return True, "", []
+        if pid and _pid_alive(pid):
+            from types import SimpleNamespace
+            return True, "", [SimpleNamespace(
+                pid=pid, name="java",
+                command_line="java org.gradle %s" % root)]
+        return True, "", []
 
     def update_tracking(self, handle, final=False):
         return True
@@ -378,6 +431,7 @@ class AndroidFixture:
             "addons/sentry/sentry.gdextension": b"[configuration]\n",
             "addons/sentry/LICENSE.md": b"license\n",
             "addons/sentry/bin/windows/x86_64/sentry.dll": b"dll",
+            "addons/sentry/bin/linux/x86_64/libsentry.so": b"linux-so",
             "addons/sentry/bin/android/arm64-v8a/libsentry.so": b"so",
         })
         self.tpz_bytes = _zip_bytes({
@@ -862,6 +916,9 @@ class BuildIntegrationTests(FixtureTestCase):
         self.assertIn(
             "addons/sentry/bin/android/arm64-v8a/libsentry.so",
             {p.replace("\\", "/") for p in captured["sentry_files"]})
+        self.assertIn(
+            "addons/sentry/bin/linux/x86_64/libsentry.so",
+            {p.replace("\\", "/") for p in captured["sentry_files"]})
         preset = self.fx.captured_text("export_presets.cfg")
         self.assertIn("version/code=22001", preset)  # updates/release.json
         self.assertIn('package/unique_name="cz.vlacky.hra"', preset)
@@ -1024,6 +1081,40 @@ class BuildIntegrationTests(FixtureTestCase):
         stages = [p for p in self.fx.tmp.iterdir()
                   if p.name.startswith("vlacky-export-")]
         self.assertEqual(stages, [])
+
+    def test_gradle_survivor_killed_after_godot(self):
+        code, out, err, _b = self.fx.run_build(
+            behavior={"spawn_survivor": True}, environ=self.env())
+        self.assertEqual(code, 0, err)
+        self.assertIn("survived the Godot run", out + err)
+        pid = int((self.fx.capture / "survivor.pid").read_text(
+            encoding="utf-8").strip())
+        self.assertFalse(_pid_alive(pid))
+
+    def test_sigterm_handler_installed_during_build(self):
+        import signal as signal_mod
+        seen = {}
+
+        class RecordingBackend(FakeBackend):
+            def launch_command(self, *args, **kwargs):
+                seen["handler"] = signal_mod.getsignal(
+                    signal_mod.SIGTERM)
+                return super().launch_command(*args, **kwargs)
+
+        code, _out, err, _b = self.fx.run_build(
+            environ=self.env(), backend=RecordingBackend(
+                {"capture": str(self.fx.capture)}))
+        self.assertEqual(code, 0, err)
+        self.assertIsNotNone(seen.get("handler"))
+        self.assertNotIn(seen["handler"],
+                         (signal_mod.SIG_DFL, signal_mod.SIG_IGN))
+
+    def test_apk_with_desktop_sentry_library_rejected(self):
+        code, _out, err, _b = self.fx.run_build(
+            behavior={"zip_apk": True, "apk_linux": True},
+            environ=self.env())
+        self.assertEqual(code, 1)
+        self.assertIn("desktop Sentry libraries", err)
 
     def test_cleanup_failure_after_verified_apk_is_warning(self):
         with mock.patch.object(android, "remove_export_stage",
