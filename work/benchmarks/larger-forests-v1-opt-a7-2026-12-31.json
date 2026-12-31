@@ -12,6 +12,7 @@
     "change":  "V1 forests (0.22 / 0.0013) plus lossless 3D optimizations: CULL_BACK on far_canopy HLOD materials (summer and winter) and skip culled 2D RoadCar redraws while 3D view culls the map (redraw_after_cull on return)",
     "wish_atlas_note":  "WishSheet mid-drive atlas redraw left untouched: full wish_spec() combinatorics (singles, 6 station flag colours x {bus, trip, boat}, paired transit\u003egoal, |c compact, car\u003estop lifts) exceed the 8x6=48 slot atlas and CLEAR_MODE_NEVER is unsafe on Adreno/PowerVR transparent SubViewports.",
     "verdict":  "village overview, town cab, and waterside overview/cab are all under the 40 ms P95 limit: village overview 35.03 / 35.11 ms (mean 30.03 / 30.00 ms; down from V1 39.9 / 45.4 / 41.8 ms and below base 36.0-37.7 ms), 45s village overview hitch_gameplay P95 35.73 ms / mean 30.00 ms / 2.27% \u003e= 40 ms (down from V1 36.8 ms / 30.38 ms / 3.7%), town cab 39.80 / 39.69 ms (down from V1 40.67 / 40.14 ms), waterside overview 38.49 ms / cab 39.77 ms; village cab 49.01 / 49.95 ms remains over the limit as on base (49.0-49.5 ms); Moto G73 unmeasured",
+    "notes":  "All 7 raw A7 logs (gameplay.log / hitch_gameplay.log) have 0 matching SCRIPT/SHADER/GL/ERROR lines. The earlier draft of this file recorded error_lines: 1 on each run due to a PowerShell summary-script bug: @(Select-String ... | Measure-Object).Count measured the 1-element array wrapping MeasureInfo rather than .Count (which was 0). The earlier V1 hitch_gameplay comparison (mean 30.38 ms, P95 36.8 ms, 3.7% \u003e= 40 ms) came from a diagnostic run cited in the Phase C task brief and is not stored in work/benchmarks/larger-forests-v1-a7-2026-12-31.json. Unverified gaps: Moto G73 5G (PowerVR BXM-8-256, 33.3 ms limit) unmeasured; Full test suite unrun (targeted view_cache, view_core, play_world only).",
     "runs":  [
                  {
                      "session":  "opt-1",
@@ -23,7 +24,7 @@
                      "dirty":  false,
                      "apk_source_commit":  "e2c8006967db6dd497a253700a84e28da5bc65ea",
                      "apk_sha256":  "a92c9aaf90845b770f27fd731f3759878bc16b3a116d082908b0b936f824a297",
-                     "error_lines":  1,
+                     "error_lines":  0,
                      "views":  [
                                    {
                                        "mode":  "map",
@@ -102,7 +103,7 @@
                      "dirty":  false,
                      "apk_source_commit":  "e2c8006967db6dd497a253700a84e28da5bc65ea",
                      "apk_sha256":  "a92c9aaf90845b770f27fd731f3759878bc16b3a116d082908b0b936f824a297",
-                     "error_lines":  1,
+                     "error_lines":  0,
                      "views":  [
                                    {
                                        "mode":  "map",
@@ -181,7 +182,7 @@
                      "dirty":  false,
                      "apk_source_commit":  "e2c8006967db6dd497a253700a84e28da5bc65ea",
                      "apk_sha256":  "a92c9aaf90845b770f27fd731f3759878bc16b3a116d082908b0b936f824a297",
-                     "error_lines":  1,
+                     "error_lines":  0,
                      "views":  [
                                    {
                                        "mode":  "map",
@@ -260,7 +261,7 @@
                      "dirty":  false,
                      "apk_source_commit":  "e2c8006967db6dd497a253700a84e28da5bc65ea",
                      "apk_sha256":  "a92c9aaf90845b770f27fd731f3759878bc16b3a116d082908b0b936f824a297",
-                     "error_lines":  1,
+                     "error_lines":  0,
                      "views":  [
                                    {
                                        "mode":  "preset_chase_1",
@@ -289,7 +290,7 @@
                      "dirty":  false,
                      "apk_source_commit":  "e2c8006967db6dd497a253700a84e28da5bc65ea",
                      "apk_sha256":  "a92c9aaf90845b770f27fd731f3759878bc16b3a116d082908b0b936f824a297",
-                     "error_lines":  1,
+                     "error_lines":  0,
                      "views":  [
                                    {
                                        "mode":  "map",
@@ -368,7 +369,7 @@
                      "dirty":  false,
                      "apk_source_commit":  "e2c8006967db6dd497a253700a84e28da5bc65ea",
                      "apk_sha256":  "a92c9aaf90845b770f27fd731f3759878bc16b3a116d082908b0b936f824a297",
-                     "error_lines":  1,
+                     "error_lines":  0,
                      "views":  [
                                    {
                                        "mode":  "map",
@@ -447,7 +448,7 @@
                      "dirty":  false,
                      "apk_source_commit":  "e2c8006967db6dd497a253700a84e28da5bc65ea",
                      "apk_sha256":  "a92c9aaf90845b770f27fd731f3759878bc16b3a116d082908b0b936f824a297",
-                     "error_lines":  1,
+                     "error_lines":  0,
                      "views":  [
                                    {
                                        "mode":  "overview",

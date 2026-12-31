@@ -759,10 +759,19 @@ static func _road_cars(t) -> void:
 	t._check(cars.all(func(car): return not car.is_in_group(RoadCar.CULLED_DRAWS)) and RoadCarArt.drawn >= drawn_before + cars.size()
 		and atlas._slots.size() > pictures, "Returning to the map draws every vehicle in its current state")
 
-	# A vehicle that did not change keeps being drawn after the round trip.
+	# A vehicle that did not change keeps being drawn after the round trip; force a redraw
+	# while culled so it enters the cull group, then verify return restores it.
 	await t._enter_prepared_3d(world._toolbar)
+	RoadCarArt.skipped_draws = 0
+	drawn_before = RoadCarArt.drawn
+	for car in cars: car.queue_redraw()
+	for i in 2: await t.process_frame
+	t._check(cars.all(func(car): return car.is_in_group(RoadCar.CULLED_DRAWS)) and RoadCarArt.skipped_draws >= cars.size(),
+		"Unchanged vehicles queue for return when redrawn while culled")
 	await t._leave_to_map(world._toolbar)
 	for i in 3: await t.process_frame
+	t._check(cars.all(func(car): return not car.is_in_group(RoadCar.CULLED_DRAWS)) and RoadCarArt.drawn >= drawn_before + cars.size(),
+		"Returning to the map restores unchanged vehicles redrawn while culled")
 	drawn_before = RoadCarArt.drawn
 	cars[0].stopped = false
 	cars[0].refresh_visual()
@@ -770,6 +779,11 @@ static func _road_cars(t) -> void:
 	t._check(RoadCarArt.drawn > drawn_before and not cars[0].is_in_group(RoadCar.CULLED_DRAWS), "A vehicle changed on the map draws at once")
 	world._set_evening(false)
 
+	# Enter 3D and queue a vehicle into the cull group before replacing the world.
+	await t._enter_prepared_3d(world._toolbar)
+	cars[0].queue_redraw()
+	for i in 2: await t.process_frame
+	t._check(cars[0].is_in_group(RoadCar.CULLED_DRAWS), "A vehicle is in the cull group before replacing the world")
 	var tree = world.get_tree()
 	t._world = await Support.fresh_world(t, world)
 	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
