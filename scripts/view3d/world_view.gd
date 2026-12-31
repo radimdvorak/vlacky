@@ -5036,7 +5036,28 @@ func _refresh_walk_slots(dt: float) -> void:
 	# fades out in the loser pass still occupying its slot, and the fill
 	# above hands the freed seat to the nearest challenger in the pass
 	# where the fade released it — never in this one.
-	while true:
+	# Count holders still decaying in `_wc_dec` and pre-mark that many
+	# nearest non-holders as pending, so already-decaying holders satisfy
+	# waiting closer challengers instead of triggering one extra eviction
+	# per frame. Skip eviction while still over the cap (e.g. a live
+	# limit decrease).
+	var still_decaying := 0
+	for did in _wc_dec:
+		if helper.is_holder(did):
+			still_decaying += 1
+	var can_evict: bool = helper.slot_count() <= limit
+	if can_evict:
+		for _v in still_decaying:
+			var pending_i := -1
+			var pending_d := INF
+			for i in count:
+				if _wc_win[i] == 0 and _wc_dist[i] < pending_d:
+					pending_d = _wc_dist[i]
+					pending_i = i
+			if pending_i < 0:
+				break
+			_wc_win[pending_i] = 2
+	while can_evict:
 		var far_i := -1
 		var far_d := -1.0
 		for i in count:

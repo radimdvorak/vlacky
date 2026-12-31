@@ -5845,9 +5845,10 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	ev_challenger.look = 5
 	world._cargo_layer.add_child(ev_challenger)
 	world._cargo.append(ev_challenger)
-	var chat: Vector2 = person.position + Vector2(0, 40)
+	var chat: Vector2 = person.position + Vector2(-40, 40)
+	var chat_end: Vector2 = person.position + Vector2(40, 40)
 	ev_challenger.place(world._cargo_layer, chat, false)
-	ev_challenger.walk_to(person.position, chat.distance_to(person.position) / 70.0)
+	ev_challenger.walk_to(chat_end, chat.distance_to(chat_end) / 70.0)
 	for i in 3:
 		await tree.process_frame
 		view.sync()
@@ -5860,18 +5861,20 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	var ev_blocked: bool = helper.slot_count() == PersonWalk.MAX_ANIMATED_LIMIT \
 		and _count_walk_materials(view, ev_extras) == PersonWalk.MAX_ANIMATED_LIMIT \
 		and ch_part != null and ch_part.material_override == view.vertex_material()
-	# Age the holders past the minimum hold (real sync time). The
-	# challenger keeps relaunching its short walk toward the camera
-	# anchor so it stays the nearest walker instead of drifting east
-	# with the crowd over the seconds the aging takes.
-	deadline = Time.get_ticks_msec() + 5000
+	# Age the holders past the minimum hold (real sync time). Relaunch the
+	# challenger before sync whenever its leg finishes so it is always
+	# walking near the camera anchor instead of drifting east or letting a
+	# 33rd walker take a freed seat. `walk_dt` is clamped to 0.1 s per sync,
+	# so reaching MIN_HOLD_SECONDS needs at least 10 syncs; keep a generous
+	# wall-clock bound for slow frames under parallel CPU load.
+	deadline = Time.get_ticks_msec() + 15000
 	var aged := false
 	while Time.get_ticks_msec() < deadline and not aged:
 		await tree.process_frame
-		view.sync()
 		if not ev_challenger.is_walking_route():
 			ev_challenger.place(world._cargo_layer, chat, false)
-			ev_challenger.walk_to(person.position, chat.distance_to(person.position) / 70.0)
+			ev_challenger.walk_to(chat_end, chat.distance_to(chat_end) / 70.0)
+		view.sync()
 		var holders_now := 0
 		var all_aged := true
 		for extra2 in ev_extras:
@@ -5890,6 +5893,9 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 			if d5 > ev_victim_d:
 				ev_victim_d = d5
 				ev_victim = extra2
+	if not ev_challenger.is_walking_route():
+		ev_challenger.place(world._cargo_layer, chat, false)
+		ev_challenger.walk_to(chat_end, chat.distance_to(chat_end) / 70.0)
 	view.sync()
 	var ev_victim_part: MeshInstance3D = _payload_part(view, ev_victim.get_instance_id()) if ev_victim != null else null
 	var ch_part2: MeshInstance3D = _payload_part(view, ev_challenger.get_instance_id())
@@ -5897,14 +5903,35 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 		and helper.slot_count() == PersonWalk.MAX_ANIMATED_LIMIT \
 		and ev_victim_part != null and ev_victim_part.material_override == view.person_walk_material() \
 		and ch_part2 != null and ch_part2.material_override == view.vertex_material()
+	var ev_max_decaying := 0
+	var ev_cascade := false
+	var ev_spare_stole := false
+	for extra2 in ev_extras:
+		var eid0: int = extra2.get_instance_id()
+		if helper.is_decaying(eid0):
+			ev_max_decaying += 1
+			if extra2 != ev_victim:
+				ev_cascade = true
+	if helper.is_holder(ev_extras[32].get_instance_id()):
+		ev_spare_stole = true
 	var ev_released := false
-	deadline = Time.get_ticks_msec() + 4000
+	deadline = Time.get_ticks_msec() + 10000
 	while Time.get_ticks_msec() < deadline:
 		await tree.process_frame
-		view.sync()
 		if not ev_challenger.is_walking_route():
 			ev_challenger.place(world._cargo_layer, chat, false)
-			ev_challenger.walk_to(person.position, chat.distance_to(person.position) / 70.0)
+			ev_challenger.walk_to(chat_end, chat.distance_to(chat_end) / 70.0)
+		view.sync()
+		var dec_now := 0
+		for extra2 in ev_extras:
+			var eid1: int = extra2.get_instance_id()
+			if helper.is_decaying(eid1):
+				dec_now += 1
+				if extra2 != ev_victim:
+					ev_cascade = true
+		ev_max_decaying = maxi(ev_max_decaying, dec_now)
+		if helper.is_holder(ev_extras[32].get_instance_id()):
+			ev_spare_stole = true
 		if helper.slot_count() > PersonWalk.MAX_ANIMATED_LIMIT:
 			break
 		var ch_now: MeshInstance3D = _payload_part(view, ev_challenger.get_instance_id())
@@ -5912,10 +5939,23 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 			ev_released = true
 			break
 	var ev_victim_after: MeshInstance3D = _payload_part(view, ev_victim.get_instance_id()) if ev_victim != null else null
-	check.call(ev_blocked and aged and ev_started and ev_released \
-		and helper.slot_count() == PersonWalk.MAX_ANIMATED_LIMIT \
-		and ev_victim_after != null and ev_victim_after.material_override == view.vertex_material(),
-		"A fresh challenger cannot evict young holders; the aged farthest holder decays first and only then hands over its slot")
+	var ev_slots_final: int = helper.slot_count()
+	var ev_victim_plain_after: bool = ev_victim_after != null and ev_victim_after.material_override == view.vertex_material()
+	var ev_ok: bool = ev_blocked and aged and ev_started and ev_released \
+		and ev_slots_final == PersonWalk.MAX_ANIMATED_LIMIT and ev_victim_plain_after
+	var ev_label := "A fresh challenger cannot evict young holders; the aged farthest holder decays first and only then hands over its slot"
+	if not ev_ok:
+		ev_label += " (blocked=%s, aged=%s, started=%s, released=%s, slots=%d, victim_plain=%s)" % [
+			ev_blocked, aged, ev_started, ev_released, ev_slots_final, ev_victim_plain_after
+		]
+	check.call(ev_ok, ev_label)
+	var ev_single_ok: bool = not ev_cascade and ev_max_decaying == 1 and not ev_spare_stole
+	var ev_single_label := "A single closer challenger evicts at most one aged holder without cascading during decay"
+	if not ev_single_ok:
+		ev_single_label += " (cascade=%s, max_decaying=%d, spare_stole=%s)" % [
+			ev_cascade, ev_max_decaying, ev_spare_stole
+		]
+	check.call(ev_single_ok, ev_single_label)
 	for extra2 in ev_extras:
 		world._cargo.erase(extra2)
 		extra2.queue_free()
