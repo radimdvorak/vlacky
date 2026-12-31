@@ -269,7 +269,29 @@ jobs:
           case " $* " in
             *" -t "*) exit 0 ;;
           esac
-          if [ "${STUB_SSHD_MODE:-good}" = "bad" ]; then
+          spec=" $* "
+          mode="${STUB_SSHD_MODE:-good}"
+          # matchbare models a Match block needing connection data:
+          # bare -T fails, and -C without laddr/lport fails too.
+          if [ "$mode" = "matchbare" ]; then
+            case "$spec" in
+              *'-C '*laddr=*lport=*) : ;;
+              *) echo 'sshd: Unsupported Match attribute (needs -C)' >&2; exit 255 ;;
+            esac
+          fi
+          if [ "$mode" = "matchweak" ]; then
+            case "$spec" in
+              *'addr=203.0.113.1'*)
+                printf '%s\n' 'port 22' 'passwordauthentication yes' \
+                  'kbdinteractiveauthentication no' 'permitrootlogin no' \
+                  'pubkeyauthentication yes' 'authenticationmethods publickey'
+                for u in ${STUB_ALLOWUSERS:-runner vlackytest}; do
+                  printf 'allowusers %s\n' "$u"
+                done
+                exit 0 ;;
+            esac
+          fi
+          if [ "$mode" = "bad" ]; then
             printf '%s\n' 'port 22' 'passwordauthentication yes' \
               'kbdinteractiveauthentication yes' 'permitrootlogin yes' \
               'pubkeyauthentication yes' 'authenticationmethods publickey'
@@ -277,6 +299,9 @@ jobs:
             printf '%s\n' 'port 22' 'passwordauthentication no' \
               'kbdinteractiveauthentication no' 'permitrootlogin no' \
               'pubkeyauthentication yes' 'authenticationmethods publickey'
+          fi
+          if [ "$mode" = "groups" ]; then
+            printf '%s\n' 'denyusers badguy'
           fi
           # Real sshd -T prints one allowusers line per account.
           for u in ${STUB_ALLOWUSERS:-runner vlackytest}; do
@@ -422,6 +447,10 @@ jobs:
             nopasswd-then-full)
               printf '%s\n' '    (ALL) NOPASSWD: ALL'
               printf '%s\n' '    (ALL : ALL) ALL' ;;
+            multitab-nopasswd)
+              printf '%s\n' '    (ALL : ALL) SETENV: NOPASSWD: ALL' ;;
+            multitab-passwd-last)
+              printf '%s\n' '    (ALL : ALL) NOPASSWD: PASSWD: ALL' ;;
           esac
           STUBEOF
           cat > "$stub_sudo/passwd" <<'STUBEOF'
@@ -457,6 +486,14 @@ jobs:
             nopasswd-then-full L 1
           sudo_case "NOPASSWD full then full + usable password accepted" \
             nopasswd-then-full P 0
+          # Multi-tag rules: all leading tags peel, the last of
+          # NOPASSWD:/PASSWD: decides.
+          sudo_case "SETENV: NOPASSWD: ALL + locked password accepted" \
+            multitab-nopasswd L 0
+          sudo_case "NOPASSWD: PASSWD: ALL + locked password refused" \
+            multitab-passwd-last L 1
+          sudo_case "NOPASSWD: PASSWD: ALL + usable password accepted" \
+            multitab-passwd-last P 0
           # IPv4-mapped peers are normalised; every octet is
           # range-checked (100.64.0.0/10 only).
           (
@@ -498,6 +535,9 @@ jobs:
             disagree)
               printf '%s\n' "$real"
               printf '%s\n' 'ESTAB 0 0 100.64.1.1:22 100.64.1.3:51001 users:(("sshd",pid=4241,fd=6))' ;;
+            prefix)
+              printf '%s\n' 'ESTAB 0 0 203.0.113.9:22 203.0.113.10:51000 users:(("sshd",pid=4241,fd=5))'
+              printf '%s\n' 'ESTAB 0 0 100.64.1.1:22 100.64.1.2:51000 users:(("sshd",pid=424,fd=4))' ;;
           esac
           STUBEOF
           cat > "$stub_sshd/ufw" <<'STUBEOF'
@@ -519,6 +559,20 @@ jobs:
                     'ufw route limit in on eth0 from any to any port 81 proto tcp' ;;
                 showfail)
                   echo 'ERROR: unknown rule' >&2; exit 1 ;;
+                routeout)
+                  printf '%s\n' \
+                    'ufw route allow in on eth0 out on tailscale0 from any to any' ;;
+                commentts)
+                  printf '%s\n' \
+                    'ufw allow 22/tcp comment on tailscale0 rules' ;;
+                ts01)
+                  printf '%s\n' \
+                    'ufw allow in on tailscale01 to any port 22 proto tcp' ;;
+                clean2)
+                  printf '%s\n' \
+                    'ufw allow in on tailscale0 to any port 22 proto tcp' \
+                    'ufw allow out 53/udp' \
+                    'ufw limit out 123/udp' ;;
                 *)
                   printf '%s\n' '(None)' ;;
               esac ;;
@@ -560,6 +614,29 @@ jobs:
           sess_case "forwarded socket alone proves nothing" \
             forward-only ''
           sess_case "disagreeing session sockets refuse" disagree ''
+          # PID prefix collision: ancestor pid=424 must not match
+          # pid=4241's public socket (comma terminator required).
+          stub_sess2="$RUNNER_TEMP/stubs-sess2"
+          mkdir -p "$stub_sess2"
+          cat > "$stub_sess2/ps" <<'STUBEOF'
+          #!/bin/sh
+          for last; do :; done
+          case "$last" in
+            4242) echo " 424 sudo" ;;
+            424) echo " 1 sshd-session" ;;
+            *) echo " 4242 bash" ;;
+          esac
+          STUBEOF
+          chmod +x "$stub_sess2/ps"
+          got="$(env PATH="$stub_sess2:$stub_sess:$stub_sshd:$PATH" \
+            STUB_SS_MODE=prefix \
+            bash -c '. tools/server-setup.sh; session_client_ip' \
+            2>/dev/null || true)"
+          if [ "$got" = "100.64.1.2" ]; then
+            echo "ok: pid=424 does not claim pid=4241's socket"
+          else
+            echo "FAIL: pid prefix collision (got '$got')"; fail=1
+          fi
           # Listen ports: the ssh.socket Listen property (not the
           # nonexistent ListenStream) contributes its port; the
           # sshd -T port line contributes its own.
@@ -571,6 +648,24 @@ jobs:
           else
             echo "FAIL: listen_ports (got: $ports_out)"; fail=1
           fi
+          # sshd -T needs a complete -C when a Match block needs
+          # connection data: bare -T and incomplete -C both fail in
+          # this stub mode; listen_ports and the effective proof
+          # must still work.
+          ports_out="$(env PATH="$stub_sshd:$PATH" STUB_SSHD_MODE=matchbare \
+            bash -c '. tools/server-setup.sh; listen_ports' 2>/dev/null || true)"
+          if printf '%s\n' "$ports_out" | grep -qx '22'; then
+            echo "ok: listen_ports works with a Match-needing sshd -T"
+          else
+            echo "FAIL: listen_ports with matchbare sshd (got: $ports_out)"; fail=1
+          fi
+          (
+            . tools/server-setup.sh
+            export PATH="$stub_sshd:$PATH" STUB_SSHD_MODE=matchbare
+            export STUB_ALLOWUSERS="$me vlackytest"
+            sshd_effective_ok "$me" vlackytest 100.64.1.2
+          ) && echo "ok: effective proof works with a Match-needing sshd -T" \
+            || { echo "FAIL: effective proof with matchbare sshd"; fail=1; }
           # ufw precheck: a stored non-tailscale allow rule refuses
           # (with the delete command printed); tailscale0-only is ok.
           expect_fail "stored ufw rule beyond tailscale0 refused" \
@@ -601,6 +696,24 @@ jobs:
           expect_fail "ufw show added failure refuses" \
             "cannot read stored ufw rules" \
             env PATH="$stub_sshd:$PATH" STUB_UFW_MODE=showfail \
+              bash -c '. tools/server-setup.sh; ufw_precheck'
+          # Substring traps: mentioning tailscale0 is not being on
+          # tailscale0. Only exact inbound-on-tailscale0 and pure
+          # outbound rules pass.
+          expect_fail "route rule out on tailscale0 refused" \
+            "stored ufw rules beyond tailscale0" \
+            env PATH="$stub_sshd:$PATH" STUB_UFW_MODE=routeout \
+              bash -c '. tools/server-setup.sh; ufw_precheck'
+          expect_fail "comment mentioning tailscale0 refused" \
+            "stored ufw rules beyond tailscale0" \
+            env PATH="$stub_sshd:$PATH" STUB_UFW_MODE=commentts \
+              bash -c '. tools/server-setup.sh; ufw_precheck'
+          expect_fail "tailscale01 interface refused" \
+            "stored ufw rules beyond tailscale0" \
+            env PATH="$stub_sshd:$PATH" STUB_UFW_MODE=ts01 \
+              bash -c '. tools/server-setup.sh; ufw_precheck'
+          expect_ok "inbound tailscale0 plus pure outbound rules pass" \
+            env PATH="$stub_sshd:$PATH" STUB_UFW_MODE=clean2 \
               bash -c '. tools/server-setup.sh; ufw_precheck'
           # Node-key expiry fails closed (stub JSON with a real
           # future expiry); --allow-key-expiry proceeds with a
@@ -734,6 +847,37 @@ jobs:
           grep -q "FAILED to verify ufw" "$RUNNER_TEMP/out.txt" \
             && echo "ok: wrong defaults printed the applied state" \
             || { echo "FAIL: wrong-defaults output"; fail=1; }
+          # Effective config from outside: a Match block that
+          # reopens password auth for public addresses must refuse
+          # even though the Tailscale-address dump is clean.
+          rm -f "$dropin_test"
+          expect_fail "Match block weak for public addr refused" \
+            "does not show the expected lockdown" \
+            sudo -n env PATH="$stub_full:$stub_sshd:$PATH" \
+              STUB_SSHD_MODE=matchweak STUB_UFW_MODE=clean \
+              STUB_ALLOWUSERS="$me vlackytest" \
+              VLACKY_SSHD_DROPIN="$dropin_test" \
+              bash tools/server-setup.sh lock-ssh \
+                --user vlackytest --admin "$me"
+          if [ ! -e "$dropin_test" ]; then
+            echo "ok: matchweak rollback left nothing behind"
+          else
+            echo "FAIL: drop-in remained after matchweak refusal"; fail=1
+          fi
+          # DenyUsers in the effective config refuses by name.
+          expect_fail "denyusers in sshd -T refused by name" \
+            "denyusers" \
+            sudo -n env PATH="$stub_full:$stub_sshd:$PATH" \
+              STUB_SSHD_MODE=groups STUB_UFW_MODE=clean \
+              STUB_ALLOWUSERS="$me vlackytest" \
+              VLACKY_SSHD_DROPIN="$dropin_test" \
+              bash tools/server-setup.sh lock-ssh \
+                --user vlackytest --admin "$me"
+          if [ ! -e "$dropin_test" ]; then
+            echo "ok: groups rollback left nothing behind"
+          else
+            echo "FAIL: drop-in remained after groups refusal"; fail=1
+          fi
           rm -f "$dropin_test" "$RUNNER_TEMP/dropin-saved.conf"
           # system refuses symlinked ~/.ssh / authorized_keys of the
           # account (root never follows user-controlled symlinks;
