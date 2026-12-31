@@ -26,6 +26,7 @@ import shlex
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -900,13 +901,63 @@ def in_wsl():
         shutil.which("powershell.exe") is not None
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "needs /proc")
+class BridgeCallerTests(FixtureTestCase):
+    """Who may use the bridge: real sockets and the real /proc/net/tcp."""
+
+    def ask(self):
+        """(answer, whether a helper started, last_error)"""
+        marker = self.base / "started"
+        bridge = device_mod.WindowsAdbBridge(
+            [sys.executable, "-c", "import sys; open(sys.argv[1], 'w'); "
+             "print('answer', end='')", str(marker)], os.environ)
+        self.addCleanup(bridge.close)
+        host, port = bridge.address.split(":")
+        with socket.create_connection((host, int(port)), 20) as connection:
+            answer = connection.recv(100)
+        return answer, marker.exists(), bridge.last_error
+
+    def test_own_user_is_served(self):
+        self.assertEqual(self.ask(), (b"answer", True, ""))
+
+    def test_another_user_is_refused_without_a_helper(self):
+        with unittest.mock.patch.object(os, "getuid",
+                                        return_value=os.getuid() + 1):
+            answer, started, error = self.ask()
+        self.assertEqual((answer, started), (b"", False))
+        self.assertIn("refused", error)
+
+    def test_undeterminable_user_is_refused_without_a_helper(self):
+        empty = self.base / "tcp"
+        empty.write_text("header\n", encoding="ascii")
+        for table in (empty, self.base / "missing"):
+            with unittest.mock.patch.object(device_mod, "PROC_NET_TCP",
+                                            str(table)):
+                answer, started, error = self.ask()
+            self.assertEqual((answer, started), (b"", False), table)
+            self.assertIn("refused", error)
+
+    def test_a_half_closed_client_is_known_and_a_closed_one_is_not(self):
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            client = socket.create_connection(listener.getsockname(), 20)
+            with listener.accept()[0] as connection:
+                client.shutdown(socket.SHUT_WR)
+                self.assertEqual(device_mod._client_uid(connection),
+                                 os.getuid())
+                client.close()
+                self.assertIsNone(device_mod._client_uid(connection))
+
+
 @unittest.skipUnless(WINDOWS or in_wsl(), "needs PowerShell on Windows")
 class BridgeTests(FixtureTestCase):
     """adb-bridge.ps1 for real, against a fake server on a random port."""
 
-    # Echoes what it got, but only after the client ended its direction.
+    # echo: answers with what it got, after the client ended its direction;
+    # slow: then sends six pieces 0.6 s apart; silent: then nothing;
+    # stall: never reads; flood: sends without end.
     SERVER = r"""
-$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+param([string]$Mode, [string]$Address, [int]$Port)
+$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Parse($Address), $Port)
 $listener.Start()
 [Console]::Out.WriteLine($listener.LocalEndpoint.Port)
 [Console]::Out.WriteLine((Get-Process -Id $PID).Path)
@@ -915,10 +966,24 @@ while ($true) {
     $stream = $client.GetStream()
     $memory = [IO.MemoryStream]::new()
     try {
+        if ($Mode -eq 'flood') {
+            $block = [byte[]]::new(65536)
+            while ($true) { $stream.Write($block, 0, $block.Length) }
+        }
+        if ($Mode -eq 'stall') { Start-Sleep 600 }
         $stream.CopyTo($memory, 1048576)
-        $memory.Position = 0
-        $memory.CopyTo($stream, 1048576)
+        if ($Mode -eq 'silent') { Start-Sleep 600 }
+        if ($Mode -eq 'slow') {
+            foreach ($value in 1..6) {
+                Start-Sleep -Milliseconds 600
+                $stream.WriteByte($value)
+            }
+        } else {
+            $memory.Position = 0
+            $memory.CopyTo($stream, 1048576)
+        }
     } catch { }
+    [Console]::Out.WriteLine($memory.Length)
     $client.Close()
 }
 """
@@ -931,24 +996,58 @@ while ($true) {
     def setUp(self):
         super().setUp()
         (self.base / "server.ps1").write_text(self.SERVER, encoding="utf-8")
+        if WINDOWS:  # the class is used in WSL only; no uid here
+            for target, name in ((os, "getuid"), (device_mod, "_client_uid")):
+                patcher = unittest.mock.patch.object(
+                    target, name, return_value=1, create=True)
+                patcher.start()
+                self.addCleanup(patcher.stop)
+
+    def server(self, mode="echo", address="127.0.0.1", port=0, x86=False):
+        """(port, executable, stdout) of a new fake server."""
         with unittest.mock.patch.object(device_mod, "SCRIPTS_DIR",
                                         self.base):
             argv = self.argv("server.ps1")
-        server = subprocess.Popen(argv, stdin=subprocess.DEVNULL,
+        if x86:  # a different executable that runs the same script
+            argv[0] = re.sub("(?i)system32", "SysWOW64", argv[0])
+        server = subprocess.Popen(argv + [mode, address, str(port)],
+                                  stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE)
         self.addCleanup(server.stdout.close)
         self.addCleanup(server.wait)
         self.addCleanup(server.kill)
-        self.port = int(server.stdout.readline())
-        self.executable = server.stdout.readline().decode().strip()
+        return (int(server.stdout.readline()),
+                server.stdout.readline().decode().strip(), server.stdout)
 
-    def bridge(self, executable=None, port=None):
+    def bridge(self, port, executable, *extra):
         bridge = device_mod.WindowsAdbBridge(
             self.argv(device_mod.BRIDGE_SCRIPT_NAME) + [
-                "-TestPort", str(port or self.port), "-TestExecutable",
-                executable or self.executable], os.environ)
+                "-TestPort", str(port), "-TestExecutable", executable,
+                *extra], os.environ)
         self.addCleanup(bridge.close)
         return bridge
+
+    def connect(self, bridge):
+        host, port = bridge.address.split(":")
+        connection = socket.create_connection((host, int(port)), 60)
+        self.addCleanup(connection.close)
+        return connection
+
+    def block_upload(self, bridge):
+        """A client whose upload no longer moves, and its helper."""
+        connection = self.connect(bridge)
+        connection.settimeout(3)
+        with self.assertRaises(socket.timeout):
+            while True:
+                connection.sendall(bytes(1 << 20))
+        helper, = bridge._active
+        return connection, helper
+
+    def assert_idle(self, bridge, seconds):
+        deadline = time.monotonic() + seconds
+        while bridge._active and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(bridge._active, {})
 
     def echo(self, bridge, data):
         host, port = bridge.address.split(":")
@@ -969,7 +1068,7 @@ while ($true) {
         return bytes(answer)
 
     def test_bytes_survive_both_directions_and_half_close(self):
-        bridge = self.bridge()
+        bridge = self.bridge(*self.server()[:2])
         # Every byte value, line ends and ^Z in all pairs, then random.
         every = bytes(b for a in range(256) for c in range(256)
                       for b in (a, c))
@@ -978,16 +1077,77 @@ while ($true) {
         self.assertEqual(bridge.last_error, "")
 
     def test_only_the_sdk_adb_is_accepted(self):
-        bridge = self.bridge(executable=r"C:\sdk\platform-tools\adb.exe")
+        port, _executable, output = self.server()
+        bridge = self.bridge(port, r"C:\sdk\platform-tools\adb.exe")
         with self.assertRaises(ConnectionError):
             if self.echo(bridge, b"host:version") == b"":
                 raise ConnectionError("closed without an answer")
         self.assertIn("is not the Windows SDK adb", bridge.last_error)
+        self.assertEqual(int(output.readline()), 0)  # bytes it received
+
+    def test_a_listener_on_another_address_does_not_matter(self):
+        port, executable, _output = self.server()
+        other = self.server(address="127.0.0.2", port=port, x86=True)[1]
+        self.assertNotEqual(other.lower(), executable.lower())
+        bridge = self.bridge(port, executable)
+        self.assertEqual(self.echo(bridge, b"request"), b"request")
+        self.assertEqual(bridge.last_error, "")
+        # The right executable only listens elsewhere: still refused.
+        bridge = self.bridge(port, other)
+        try:
+            self.assertEqual(self.echo(bridge, b"request"), b"")
+        except ConnectionError:
+            pass
+        self.assertIn("is not the Windows SDK adb", bridge.last_error)
+
+    def test_a_slow_answer_outlasts_the_idle_limit(self):
+        bridge = self.bridge(*self.server("slow")[:2],
+                             "-IdleMilliseconds", "1500")
+        start = time.monotonic()
+        self.assertEqual(self.echo(bridge, b"x"), bytes(range(1, 7)))
+        self.assertGreater(time.monotonic() - start, 3)
+
+    def test_a_silent_server_is_left_after_the_idle_limit(self):
+        bridge = self.bridge(*self.server("silent")[:2],
+                             "-IdleMilliseconds", "1500")
+        start = time.monotonic()
+        self.assertEqual(self.echo(bridge, b"x"), b"")
+        self.assertLess(time.monotonic() - start, 15)
+
+    @unittest.skipIf(WINDOWS, "needs /proc")
+    def test_a_client_gone_during_a_blocked_upload_ends_the_helper(self):
+        for reset in (False, True):
+            bridge = self.bridge(*self.server("stall")[:2])
+            connection, helper = self.block_upload(bridge)
+            if reset:
+                connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                                      struct.pack("ii", 1, 0))
+            connection.close()
+            self.assert_idle(bridge, 5)
+            self.assertIsNotNone(helper.poll())
+
+    def test_close_is_bounded_with_blocked_transfers(self):
+        # On Windows, where the class is not used, a shutdown does not wake
+        # a blocked send.
+        for mode in ("stall",) if WINDOWS else ("stall", "flood"):
+            bridge = self.bridge(*self.server(mode)[:2])
+            if mode == "stall":
+                _connection, helper = self.block_upload(bridge)
+            else:
+                connection = self.connect(bridge)
+                connection.recv(1)
+                time.sleep(2)  # the client reads no more: all buffers fill
+                helper, = bridge._active
+            start = time.monotonic()
+            bridge.close()
+            self.assertLess(time.monotonic() - start, 6, mode)
+            self.assertIsNotNone(helper.poll())
+            self.assert_idle(bridge, 5)
 
     def test_no_server_is_not_started(self):
         with socket.socket() as unused:
             unused.bind(("127.0.0.1", 0))
-            bridge = self.bridge(port=unused.getsockname()[1])
+            bridge = self.bridge(unused.getsockname()[1], "adb.exe")
             try:
                 self.assertEqual(self.echo(bridge, b"x"), b"")
             except ConnectionError:
@@ -995,15 +1155,15 @@ while ($true) {
         self.assertIn("no adb server runs on Windows", bridge.last_error)
 
     def test_close_ends_open_connections_and_helpers(self):
-        bridge = self.bridge()
+        bridge = self.bridge(*self.server()[:2])
         host, port = bridge.address.split(":")
         with socket.create_connection((host, int(port)), 60) as connection:
             connection.sendall(b"never finished")
             for _attempt in range(100):
-                if bridge._helpers:
+                if bridge._active:
                     break
                 time.sleep(0.05)
-            helper, = bridge._helpers
+            helper, = bridge._active
             bridge.close()
             self.assertIsNotNone(helper.poll())
             try:

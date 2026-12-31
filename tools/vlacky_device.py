@@ -1003,12 +1003,42 @@ def probe_adb_server(adb_path: str, server: Optional[str],
 
 # --- The Windows adb server from WSL ----------------------------------------
 
+PROC_NET_TCP = "/proc/net/tcp"
+
+
+def _client_uid(connection: socket.socket) -> Optional[int]:
+    """User of the process at the other end of an accepted loopback
+    connection; None when it is gone or cannot be determined."""
+    def endpoint(address) -> str:
+        return "%08X:%04X" % (int.from_bytes(
+            socket.inet_aton(address[0]), sys.byteorder), address[1])
+
+    try:
+        # Seen from the client: its own address, then ours.
+        wanted = [endpoint(connection.getpeername()),
+                  endpoint(connection.getsockname())]
+        for _attempt in range(3):  # a changing table can skip a row
+            for line in Path(PROC_NET_TCP).read_text().splitlines()[1:]:
+                fields = line.split()
+                if fields[1:3] == wanted:
+                    # A closed socket has no inode and an unreliable uid.
+                    return int(fields[7]) if fields[9] != "0" else None
+            time.sleep(0.05)
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
 class WindowsAdbBridge:
     """``--adb-server windows``: a listener on 127.0.0.1 inside WSL whose
     every connection is relayed by tools/adb-bridge.ps1 on Windows.
 
     The adb client gets ``-H 127.0.0.1``. It starts its own server only for
     "localhost" (AOSP socket_spec.cpp), so it never does that here.
+
+    Only connections of our own user are relayed. Another process of the
+    same user is not kept out: it could use the device anyway, by starting
+    the Windows adb.exe through WSL interop.
     """
 
     def __init__(self, argv: Sequence[str],
@@ -1016,7 +1046,7 @@ class WindowsAdbBridge:
         self._argv = list(argv)
         self._environ = environ
         self._lock = threading.Lock()
-        self._helpers: set = set()
+        self._active: Dict[subprocess.Popen, socket.socket] = {}
         self._closed = False
         self.last_error = ""
         self._listener = socket.create_server(("127.0.0.1", 0))
@@ -1034,6 +1064,10 @@ class WindowsAdbBridge:
 
     def _serve(self, connection: socket.socket) -> None:
         with connection:
+            if _client_uid(connection) != os.getuid():
+                self.last_error = ("refused a connection of another or "
+                                   "unknown user")
+                return
             with self._lock:
                 if self._closed:
                     return
@@ -1045,28 +1079,53 @@ class WindowsAdbBridge:
                 except OSError as exc:
                     self.last_error = str(exc)
                     return
-                self._helpers.add(helper)
-            up = threading.Thread(target=self._send, args=(
+                self._active[helper] = connection
+            up, down = (threading.Thread(target=target, args=(
                 connection, helper), daemon=True)
+                for target in (self._send, self._receive))
             up.start()
+            down.start()
+            while down.is_alive():
+                down.join(0.5)
+                # An upload blocked by the server does not notice by itself
+                # that the client is gone. (A client that only finished
+                # sending still has its socket.)
+                if up.is_alive() and _client_uid(connection) is None:
+                    helper.kill()
+                    break
+            self._shutdown(connection)  # ends a waiting _send
             try:
-                while True:
-                    data = helper.stdout.read(65536)
-                    if not data:
-                        break
-                    connection.sendall(data)
-                error = helper.stderr.read().decode("utf-8", "replace")
-                if error.strip():
-                    self.last_error = error.strip()
-            except (OSError, ValueError):
-                pass  # the client is gone or the bridge is closing
-            finally:
-                try:
-                    connection.shutdown(socket.SHUT_RDWR)  # ends _send
-                except OSError:
-                    pass
-                up.join()
-                self._end(helper)
+                helper.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                helper.kill()
+                helper.wait()
+            # Only now: without the helper no write to it can block.
+            up.join()
+            down.join()
+            helper.stdout.close()
+            helper.stderr.close()
+            with self._lock:
+                del self._active[helper]
+
+    @staticmethod
+    def _shutdown(connection: socket.socket) -> None:
+        try:
+            connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def _receive(self, connection: socket.socket, helper) -> None:
+        try:
+            while True:
+                data = helper.stdout.read(65536)
+                if not data:
+                    break
+                connection.sendall(data)
+            error = helper.stderr.read().decode("utf-8", "replace").strip()
+            if error:
+                self.last_error = error
+        except (OSError, ValueError):
+            helper.kill()  # the client is gone
 
     @staticmethod
     def _send(connection: socket.socket, helper) -> None:
@@ -1086,30 +1145,21 @@ class WindowsAdbBridge:
             except OSError:
                 pass
 
-    def _end(self, helper) -> None:
-        try:
-            helper.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            helper.kill()
-            helper.wait()
-        helper.stdout.close()
-        helper.stderr.close()
-        with self._lock:
-            self._helpers.discard(helper)
-
     def close(self) -> None:
         with self._lock:
             self._closed = True
-            helpers = list(self._helpers)
-        try:
-            self._listener.shutdown(socket.SHUT_RDWR)  # wakes accept()
-        except OSError:
-            pass
+            active = list(self._active.items())
+        self._shutdown(self._listener)  # wakes accept()
         self._listener.close()
-        for helper in helpers:
+        for helper, connection in active:
             helper.kill()
-        for helper in helpers:
-            helper.wait()
+            self._shutdown(connection)
+        deadline = time.monotonic() + 5
+        for helper, _connection in active:
+            try:
+                helper.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                pass
 
 
 # --- Local tools (aapt / apksigner) -----------------------------------------

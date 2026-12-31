@@ -697,8 +697,9 @@ real Galaxy Tab A7 (Android 12) on 2026-12-31: `device`, `benchmark
 --kind view3d --profile preset_build` from Windows (in-place install of
 an APK built in WSL) and from WSL (`--reuse-installed`), `--kind
 performance` from WSL with all 15 cases, and a lock held from WSL that
-refused both Windows Python and the PowerShell scripts. The final form
-of `--adb-server windows` has only been tested against a fake server.
+refused both Windows Python and the PowerShell scripts. `device
+--adb-server windows` has read a phone and the tablet through the Windows
+adb server; `install` and `benchmark` have not been run that way.
 
 ```bash
 python3 tools/vlacky.py device --device SERIAL
@@ -776,12 +777,17 @@ python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
   opening a network port. The command listens on a random port of
   127.0.0.1 inside WSL and relays every connection through
   `tools/adb-bridge.ps1` to `127.0.0.1:5037` on Windows. That script
-  accepts only a listener that is the `adb.exe` of the Windows SDK
-  (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, then
+  accepts only a connection whose server end is owned by the `adb.exe`
+  of the Windows SDK (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, then
   `%LOCALAPPDATA%\Android\Sdk`) and never starts a server; the client in
   WSL does not start one either, because it does so only for `localhost`.
-  The listener and all helper processes end with the command. Measured
-  against a fake server: 130 MiB there and back in 1.4 s, but about 0.6 s
+  Only connections of the user who runs the command are relayed
+  (`/proc/net/tcp`); others, or undeterminable ones, are closed. Another
+  process of the same user is not kept out: it could reach the device
+  anyway by starting the Windows `adb.exe` through WSL interop.
+  The listener and all helper processes end with the command. After the
+  client finished sending, a server silent for 30 s is given up. Measured
+  against a fake server: 130 MiB there and back in 1.4 s, but about 0.5 s
   for every connection (one PowerShell start), and an adb command opens
   about two. Commands are therefore slower; the measured frame times
   come from the app on the device.
