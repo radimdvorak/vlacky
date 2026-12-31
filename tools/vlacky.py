@@ -1222,9 +1222,11 @@ def build_parser() -> argparse.ArgumentParser:
                            "view3d: 30-900 (default per profile)")
     benchmark.add_argument("--expected-cases",
                            type=_ranged_int_type("expected cases", 1, 100),
-                           default=15, metavar="N",
-                           help="performance only: expected BENCH cases "
-                           "(default 15)")
+                           default=None, metavar="N",
+                           help="performance only, for an APK with another "
+                           "probe scene: check only this number of cases "
+                           "(default: exactly the cases and metrics of "
+                           "tools/performance_scene.gd)")
     benchmark.add_argument("--signing",
                            choices=list(vlacky_android.SIGNING_MODES),
                            default="debug",

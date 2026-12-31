@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
 """Shared Python Android device tooling (opt-in, standard library only).
 
-Stage D2 ports the device side of the PowerShell Android tooling:
-the per-device ADB lock, SDK-adb-only device commands, benchmark
-install with a signing-certificate guard, and the performance-probe
-and 3D benchmark runs. The PowerShell scripts stay the default and
-stay byte-identical; sources of truth are ``tools/adb-lock-common.ps1``,
-``tools/android-common.ps1`` (Invoke-AdbRetry, Get-AdbTarget,
-Get-InstalledApkEvidence, Get-AndroidDeviceParameters,
-Get-ApkReuseDecision), ``tools/performance_android.ps1``,
-``tools/experiment-3d-android.ps1`` and ``tools/install-android.ps1``.
+Stage D2 ports the device side of the PowerShell Android tooling: the
+per-device ADB lock, install of the benchmark package, the performance
+probe and the 3D benchmark. The PowerShell scripts stay the default and
+unchanged; sources of truth are ``tools/adb-lock-common.ps1``,
+``tools/android-common.ps1``, ``tools/performance_android.ps1`` and
+``tools/experiment-3d-android.ps1``.
 
 Commands (wired in ``tools/vlacky.py``):
 
@@ -21,38 +18,33 @@ Commands (wired in ``tools/vlacky.py``):
         [--timeout-seconds S] [--expected-cases N] [--signing MODE]
         [--profile NAME ...] [--fixture NAME] [hitch options]
 
-Device lock: one physical device can appear as a USB serial and as
-``ip:port``; both names are locked (address and hardware serial, in
-deterministic sorted order, all-or-nothing). The PowerShell scripts
-lock only the address — that gap is documented, not mirrored. Windows
-Python and WSL Python (through ``powershell.exe`` interop) both use
-``tools/adb-lock-holder.ps1``, which dot-sources the unchanged
-PowerShell lock code and is the recorded owner process; if the holder
-dies mid-run the run fails instead of continuing unlocked. Native
-Linux uses a local lock with the same record semantics (`fcntl` guard,
-PID + start time). The lock is acquired before any other device
-command; only ``adb devices`` and the single ``getprop ro.serialno``
-read for an ``ip:port`` address may precede full ownership.
+Device lock: a wireless device is locked under its address and under its
+hardware serial. A live lock on any other adb address of the same device
+(``adb devices -l``) refuses the run, because the PowerShell scripts lock
+only the address they were given. Windows and WSL Python hold the lock in
+``tools/adb-lock-holder.ps1``, a process around the unchanged PowerShell
+lock code; native Linux has a local lock with the same record. Only
+``adb devices -l`` and ``getprop ro.serialno`` of a wireless device run
+before the lock is held, and every later adb call checks it.
 
-ADB rules: only the SDK adb from D1 tool resolution is used (never a
-PATH adb), never ``kill-server``/``start-server``, never ``uninstall``,
-never ``pm clear``, and benchmark commands never touch the game
-package ``cz.vlacky.hra``. ``--device`` is required for every device
-command. An optional ``--adb-server HOST:PORT`` is passed explicitly
-with ``-H/-P`` and never inherited from ``ADB_SERVER_SOCKET`` or
-``ANDROID_ADB_SERVER_*``; before it is used, its version is compared
-with the client over the smart-socket ``host:version`` request without
-starting or killing anything, because a mismatched client kills the
-server and drops other people's wireless connections.
+ADB rules: only the SDK adb (never one from PATH), never ``kill-server``,
+``start-server``, ``uninstall`` or ``pm clear``, and never the game
+package ``cz.vlacky.hra``. An ``--adb-server HOST:PORT`` is passed with
+``-H/-P``, never inherited from the environment, and its version is
+compared before use, because a mismatched client kills the server and
+drops other people's wireless connections. After a wireless reconnect the
+hardware serial is read again; another device ends the run.
 
-Exit codes: 0 = success, 1 = failure, 2 = usage error, 130 =
-interrupted (the app is force-stopped first, while the lock is held).
-A failed run never exits 0.
+Exit codes: 0 = success, 1 = failure, 2 = usage error, 130 = interrupted.
+A run whose app could not be confirmed stopped, or whose lock was lost or
+not released, never exits 0.
+
+Accepted residual risks are listed in ``docs/dev/linux-wsl.md``.
 """
 from __future__ import annotations
 
-import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -62,7 +54,6 @@ import subprocess
 import sys
 import threading
 import time
-import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -81,11 +72,13 @@ EXIT_INTERRUPTED = 130
 
 BENCHMARK_PACKAGE = "cz.vlacky.hra.benchmark"
 GAME_PACKAGE = "cz.vlacky.hra"
+_GAME_RE = re.compile(r"cz\.vlacky\.hra(?!\.benchmark\b)")
 LAUNCHER_COMPONENT = "com.godot.game.GodotAppLauncher"
-# VLACKY_ADB_LOCK_TOKEN is deliberately not a Python-side concept
-# (fix C): the Python lock code ignores it entirely and it is
-# stripped from every child environment, holder included. There is
-# no reentrant/token-inherited acquire.
+REMOTE_FILES = "/sdcard/Android/data/%s/files" % BENCHMARK_PACKAGE
+REQUEST_PATH = REMOTE_FILES + "/vlacky-benchmark-request.json"
+# VLACKY_ADB_LOCK_TOKEN is deliberately not a Python-side concept: it is
+# stripped from every child environment, the holder included, so there is
+# no lock inherited from a parent process.
 HOLDER_SCRIPT_NAME = "adb-lock-holder.ps1"
 
 _SERIAL_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
@@ -94,7 +87,6 @@ _DAEMON_LINE_RE = re.compile(
 _RETRYABLE_RE = re.compile(
     r"daemon not running|failed to start daemon|device offline|"
     r"device .* not found|connection reset")
-_DEVICE_ROW_RE = re.compile(r"^(\S+)\s+device$")
 _DEVICE_L_ROW_RE = re.compile(r"^(\S+)\s+(\S+)(?:\s+(.*))?$")
 
 
@@ -103,7 +95,7 @@ def _parse_device_rows(lines: Sequence[str]) -> List[dict]:
     rows = []
     for line in lines:
         match = _DEVICE_L_ROW_RE.match(line.strip())
-        if not match:
+        if not match or line.startswith("List of devices"):
             continue
         attrs = {}
         for token in (match.group(3) or "").split():
@@ -115,64 +107,6 @@ def _parse_device_rows(lines: Sequence[str]) -> List[dict]:
     return rows
 
 
-def _pid_alive_any(pid: int, platform_name: str) -> bool:
-    if pid <= 0:
-        return False
-    if platform_name == "win32":
-        try:
-            proc = subprocess.run(
-                ["tasklist", "/FI", "PID eq %d" % pid],
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                timeout=15, env=runner.scrubbed_environ(os.environ))
-            return str(pid).encode() in (proc.stdout or b"")
-        except (OSError, subprocess.TimeoutExpired):
-            return False
-    return android_mod._pid_alive(pid)
-
-
-def _lock_held_by_live_process(temp_root: Path, serial: str,
-                               platform_name: str) -> bool:
-    """True when a lock record for ``serial`` belongs to a live PID."""
-    path = lock_path_for(temp_root, serial)
-    record = _read_lock_record(path) if path.exists() else None
-    if record is None:
-        return False
-    pid = record["pid"]
-    if pid == os.getpid():
-        return True
-    if platform_name == "win32":
-        return _pid_alive_any(pid, platform_name)
-    return _owner_alive(pid, record["start_time"])
-
-
-def _refuse_locked_alias(device: str, rows: Sequence[dict],
-                         environ: Mapping[str, str], platform_name: str,
-                         lock_temp_root: Optional[Path]) -> None:
-    """Fix D2-9: refuse when another transport of the same physical
-    device (same product+model+device in `devices -l`) is locked."""
-    ours = next((r for r in rows if r["serial"] == device), None)
-    if ours is None:
-        return
-    triple = tuple(ours["attrs"].get(k) for k in
-                   ("product", "model", "device"))
-    if not all(triple):
-        return
-    root = Path(lock_temp_root) if lock_temp_root else \
-        android_mod.temp_root(environ)
-    for row in rows:
-        if row["serial"] == device or row["state"] != "device":
-            continue
-        other = tuple(row["attrs"].get(k) for k in
-                      ("product", "model", "device"))
-        if other != triple:
-            continue
-        if _lock_held_by_live_process(root, row["serial"], platform_name):
-            raise DeviceError(
-                "device '%s' also appears as '%s' (same "
-                "product/model/device) and that transport is locked "
-                "for measurement by another process; refusing to "
-                "lock only one name of the same physical device"
-                % (device, row["serial"]))
 _SERVER_RE = re.compile(r"^([A-Za-z0-9._-]+):(\d+)$")
 _WIRELESS_RE = re.compile(r":\d+$")
 
@@ -196,11 +130,13 @@ class DeviceLockLost(DeviceError):
 
 
 # --- Device lock ------------------------------------------------------------
-# One lock protocol, three hosts: the PowerShell holder process (Windows
-# Python and WSL Python through interop) and a native local lock with the
-# same record semantics on native Linux. Record keys match
-# tools/adb-lock-common.ps1 exactly: serial, pid, start_time, token,
-# created_at. Start times are ISO-8601 UTC with 7 fractional digits ('o').
+# Windows and WSL Python use the PowerShell holder process, so exactly one
+# implementation (tools/adb-lock-common.ps1) reads and writes the Windows
+# lock files. Native Linux has a local lock with the same record keys
+# (serial, pid, start_time, token, created_at) and an fcntl guard.
+#
+# A lock object is created first and acquired second, so its owner (the
+# session) can always release it, whatever interrupts the acquisition.
 
 
 def safe_serial(serial: str) -> str:
@@ -217,90 +153,21 @@ def lock_path_for(temp_root: Path, serial: str) -> Path:
 
 def _iso_now() -> str:
     now = datetime.now(timezone.utc)
-    return now.strftime("%Y-%m-%dT%H:%M:%S.") + ("%07d" % (now.microsecond * 10)) + "Z"
-
-
-def _parse_iso(text: str) -> Optional[datetime]:
-    # PowerShell writes 7 fractional digits (.NET ticks); strptime
-    # %f accepts at most 6, so normalize the fraction first. (This
-    # was the root cause of the native-lock Linux failure: the
-    # owner's own start time never parsed, so every live lock
-    # looked stale.)
-    match = re.match(r"^(.*T\d\d:\d\d:\d\d)\.(\d+)Z$", text or "")
-    if match:
-        fraction = (match.group(2) + "000000")[:6]
-        text = "%s.%sZ" % (match.group(1), fraction)
-    try:
-        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.%fZ").replace(
-            tzinfo=timezone.utc)
-    except (ValueError, TypeError):
-        return None
+    return now.strftime("%Y-%m-%dT%H:%M:%S.") + \
+        "%07dZ" % (now.microsecond * 10)
 
 
 def _read_lock_record(path: Path) -> Optional[dict]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    try:
         return {
             "serial": str(data.get("serial") or ""),
             "pid": int(data.get("pid") or 0),
             "start_time": str(data.get("start_time") or ""),
             "token": str(data.get("token") or ""),
-            "created_at": str(data.get("created_at") or ""),
         }
-    except (TypeError, ValueError):
+    except (OSError, ValueError, TypeError, AttributeError):
         return None
-
-
-def _proc_start_ticks(pid: int) -> Optional[int]:
-    try:
-        text = Path("/proc/%d/stat" % pid).read_text(
-            encoding="utf-8", errors="replace")
-        return runner.parse_proc_stat(text).starttime
-    except (OSError, ValueError, IndexError):
-        return None
-
-
-def _proc_btime() -> int:
-    try:
-        for line in Path("/proc/stat").read_text(
-                encoding="utf-8", errors="replace").splitlines():
-            if line.startswith("btime "):
-                return int(line.split()[1])
-    except (OSError, ValueError, IndexError):
-        pass
-    return 0
-
-
-def _ticks_to_iso(ticks: int) -> str:
-    try:
-        hz = os.sysconf("SC_CLK_TCK")
-    except (ValueError, OSError, AttributeError):
-        hz = 100
-    moment = datetime.fromtimestamp(
-        _proc_btime() + ticks / float(hz), tz=timezone.utc)
-    return moment.strftime("%Y-%m-%dT%H:%M:%S.") + \
-        ("%07d" % (moment.microsecond * 10)) + "Z"
-
-
-def _owner_alive(pid: int, start_time: str) -> bool:
-    """PID + start-time liveness (the PowerShell rule, ±0.05 s)."""
-    if pid <= 0 or not start_time:
-        return False
-    expected = _parse_iso(start_time)
-    if expected is None:
-        return False
-    ticks = _proc_start_ticks(pid)
-    if ticks is None:
-        return False
-    actual = _parse_iso(_ticks_to_iso(ticks))
-    if actual is None:
-        return False
-    return abs((actual - expected).total_seconds()) <= 0.05
 
 
 @dataclass
@@ -314,46 +181,99 @@ class LockRecord:
 
 
 class DeviceLock:
-    """Base: one held lock set. assert_alive() gates every adb call."""
+    """One all-or-nothing lock set. assert_alive() gates every adb call.
 
-    def __init__(self, serials: Sequence[str], temp_root: Path) -> None:
-        self.serials = list(serials)
-        self.temp_root = Path(temp_root)
+    ``aliases`` are other adb addresses of the same physical device. They
+    are not locked, but a live lock on any of them refuses the acquire,
+    before taking our own names and once more right after.
+    """
+
+    def __init__(self, serials: Sequence[str],
+                 aliases: Sequence[str] = ()) -> None:
+        self.serials = sorted({s for s in serials if s})
+        if not self.serials:
+            raise DeviceUsageError("device lock requires at least one serial")
+        self.aliases = sorted(set(aliases) - set(self.serials))
+        for serial in self.serials + self.aliases:
+            if not _SERIAL_RE.match(serial):
+                raise DeviceUsageError(
+                    "invalid device identifier %r" % (serial,))
         self.records: List[LockRecord] = []
         self._released = False
-        # False when release could not be confirmed (fix D2-10):
-        # the command must then exit non-zero.
-        self.release_ok = True
+
+    def acquire(self) -> None:
+        try:
+            self._acquire()
+        except BaseException:
+            self.release()
+            raise
+
+    def release(self) -> bool:
+        """Release once; True only when the release was confirmed."""
+        if self._released:
+            return True
+        self._released = True
+        # A second Ctrl+C must not stop the release halfway.
+        with runner._deferred_interruptions():
+            return self._release()
 
     def assert_alive(self) -> None:
+        if self._released or not self.records:
+            raise DeviceLockLost("the device lock is not held")
+        self._assert_owner_alive()
+        for record in self.records:
+            if not self._is_ours(record):
+                raise DeviceLockLost(
+                    "ADB lock record for '%s' changed or vanished (%s); "
+                    "refusing to continue unlocked"
+                    % (record.serial, record.path))
+
+    @staticmethod
+    def _is_ours(record: LockRecord) -> bool:
+        current = _read_lock_record(_local_lock_path(record.path))
+        return current is not None and current["token"] == record.token
+
+    def _acquire(self) -> None:
         raise NotImplementedError
 
-    def release(self) -> None:
+    def _release(self) -> bool:
         raise NotImplementedError
 
-    def __enter__(self) -> "DeviceLock":
-        return self
-
-    def __exit__(self, exc_type, exc, tb) -> bool:
-        try:
-            self.release()
-        except Exception:
-            pass
-        return False
+    def _assert_owner_alive(self) -> None:
+        raise NotImplementedError
 
 
-# Native Linux lock (same record semantics, fcntl guard).
+# Native Linux lock.
+
+def _proc_start_time(pid: int) -> str:
+    """Start time in clock ticks since boot ("" when not running).
+
+    Compared exactly. The wall-clock form would need ``btime`` from
+    /proc/stat, which moves by a second when the clock is adjusted and
+    would make a live lock look stale in the middle of a run.
+    """
+    try:
+        text = Path("/proc/%d/stat" % pid).read_text(
+            encoding="utf-8", errors="replace")
+        return "ticks:%d" % runner.parse_proc_stat(text).starttime
+    except (OSError, ValueError, IndexError):
+        return ""
+
+
+def _record_owner_alive(record: Optional[dict]) -> bool:
+    return record is not None and record["pid"] > 0 and \
+        bool(record["start_time"]) and \
+        _proc_start_time(record["pid"]) == record["start_time"]
+
 
 class NativeDeviceLock(DeviceLock):
-    def __init__(self, serials, temp_root, environ):
-        super().__init__(serials, temp_root)
-        self._environ = environ
+    def __init__(self, serials, aliases, temp_root: Path):
+        super().__init__(serials, aliases)
+        self.temp_root = Path(temp_root)
 
     def _guard(self, path: Path, timeout: float = 15.0):
         import fcntl
-        guard_path = Path(str(path) + ".guard")
-        guard_path.parent.mkdir(parents=True, exist_ok=True)
-        handle = open(guard_path, "a+")
+        handle = open(str(path) + ".guard", "a+")
         deadline = time.monotonic() + timeout
         while True:
             try:
@@ -367,191 +287,205 @@ class NativeDeviceLock(DeviceLock):
                         % path)
                 time.sleep(0.025)
 
-    def _acquire_one(self, serial: str) -> LockRecord:
+    def _assert_aliases_unlocked(self) -> None:
+        for alias in self.aliases:
+            path = lock_path_for(self.temp_root, alias)
+            record = _read_lock_record(path)
+            if _record_owner_alive(record):
+                raise DeviceLockError(
+                    "Device '%s' (another connection of the same device) is "
+                    "locked for measurement by another process (PID %d; "
+                    "lock %s)." % (alias, record["pid"], path))
+
+    def _acquire(self) -> None:
+        self.temp_root.mkdir(parents=True, exist_ok=True)
+        self._assert_aliases_unlocked()
+        for serial in self.serials:
+            self._acquire_one(serial)
+        self._assert_aliases_unlocked()
+
+    def _acquire_one(self, serial: str) -> None:
         path = lock_path_for(self.temp_root, serial)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        pid = os.getpid()
-        ticks = _proc_start_ticks(pid)
-        if ticks is None:
+        start_time = _proc_start_time(os.getpid())
+        if not start_time:
             raise DeviceLockError(
-                "cannot read start time of lock owner PID %d" % pid)
-        start_time = _ticks_to_iso(ticks)
-        token = secrets.token_hex(16)
-        guard = self._guard(path)
-        try:
+                "cannot read start time of lock owner PID %d" % os.getpid())
+        with self._guard(path), runner._deferred_interruptions():
             reclaimed: Optional[str] = None
             if path.exists():
                 existing = _read_lock_record(path)
-                # No reentrancy (fix C): a live owner, including this
-                # very process, always refuses a second acquire.
-                if existing is not None and existing["pid"] > 0 and \
-                        (existing["pid"] == pid or
-                         _owner_alive(existing["pid"],
-                                      existing["start_time"])):
+                if _record_owner_alive(existing):
                     raise DeviceLockError(
-                        "Device '%s' is locked for measurement by "
-                        "another process (PID %d started %s; lock %s). "
-                        "Wait for it to finish or choose another device."
-                        % (serial, existing["pid"],
-                           existing["start_time"], path))
+                        "Device '%s' is locked for measurement by another "
+                        "process (PID %d; lock %s). Wait for it to finish or "
+                        "choose another device."
+                        % (serial, existing["pid"], path))
                 reclaimed = "unreadable lock file" if existing is None \
-                    else ("stale lock (PID %d started %s is not alive "
-                          "with that start time)"
-                          % (existing["pid"], existing["start_time"]))
-                try:
-                    path.unlink()
-                except OSError as exc:
-                    raise DeviceLockError(
-                        "cannot reclaim stale ADB lock %s: %s" % (path, exc))
-            record = {
-                "serial": serial, "pid": pid, "start_time": start_time,
-                "token": token, "created_at": _iso_now()}
-            tmp = path.with_name("%s.%s.tmp" % (path.name, token))
-            tmp.write_text(json.dumps(record, separators=(",", ":")),
-                           encoding="utf-8")
+                    else "stale lock (PID %d is not alive)" % existing["pid"]
+                path.unlink()
+            record = LockRecord(serial, path, os.getpid(), start_time,
+                                secrets.token_hex(16), reclaimed)
+            tmp = path.with_name("%s.%s.tmp" % (path.name, record.token))
+            tmp.write_text(json.dumps({
+                "serial": serial, "pid": record.pid,
+                "start_time": start_time, "token": record.token,
+                "created_at": _iso_now()}), encoding="utf-8")
             try:
-                os.link(tmp, path)  # CreateNew semantics, never clobber
-            except FileExistsError:
-                raise DeviceLockError(
-                    "cannot publish ADB lock %s: it appeared concurrently"
-                    % path)
+                os.link(tmp, path)  # never clobbers an existing file
             finally:
-                try:
-                    tmp.unlink()
-                except OSError:
-                    pass
-            return LockRecord(serial=serial, path=path, pid=pid,
-                              start_time=start_time, token=token,
-                              reclaimed=reclaimed)
-        finally:
-            try:
-                guard.close()
-            except OSError:
-                pass
+                tmp.unlink()
+            self.records.append(record)
+        runner._raise_if_interrupt_pending()
 
-    def assert_alive(self) -> None:
-        if self._released:
-            raise DeviceLockLost("device lock already released")
-        for record in self.records:
-            current = _read_lock_record(record.path)
-            if current is None or current["token"] != record.token or \
-                    not _owner_alive(current["pid"],
-                                     current["start_time"]):
-                raise DeviceLockLost(
-                    "ADB lock for '%s' is no longer held (record changed "
-                    "or owner died); refusing to continue unlocked"
-                    % record.serial)
+    def _assert_owner_alive(self) -> None:
+        pass  # this very process
 
-    def release(self) -> None:
-        if self._released:
-            return
-        self._released = True
+    def _release(self) -> bool:
+        ok = True
         for record in reversed(self.records):
             try:
-                guard = self._guard(record.path, timeout=5.0)
-            except Exception:
-                self.release_ok = False
-                continue
-            try:
-                current = _read_lock_record(record.path)
-                if current is not None and \
-                        current["token"] != record.token:
-                    # The record is no longer ours: the lock was
-                    # lost during the run (fix D2-10).
-                    self.release_ok = False
-                elif current is None or current["token"] == record.token:
-                    try:
+                with self._guard(record.path, timeout=5.0):
+                    if self._is_ours(record):
                         record.path.unlink()
-                    except OSError:
-                        self.release_ok = False
-            finally:
-                try:
-                    guard.close()
-                except OSError:
-                    pass
+                    else:
+                        ok = False  # lost during the run; not ours to remove
+            except (OSError, DeviceLockError):
+                ok = False
+        return ok
 
 
 # PowerShell holder lock (Windows Python and WSL Python).
 
-def _local_lock_path(path) -> Optional[Path]:
-    """Local filesystem view of a lock record path.
-
-    Holder records carry Windows paths; from WSL a drive-letter
-    path maps to /mnt/<drive>/... UNC paths cannot be checked
-    locally (None: process liveness still applies).
-    """
-    text = str(path)
-    if os.name == "posix":
-        match = re.match(r"^([A-Za-z]):[\\/]+(.*)$", text)
-        if match:
-            rest = match.group(2).replace("\\", "/")
-            return Path("/mnt/%s/%s" % (match.group(1).lower(), rest))
-        if text.startswith("\\\\"):
-            return None
-    return Path(text)
+def _local_lock_path(path) -> Path:
+    """The holder reports Windows paths; WSL sees C:\\ under /mnt/c."""
+    match = re.match(r"^([A-Za-z]):[\\/]+(.*)$", str(path)) \
+        if os.name == "posix" else None
+    if match:
+        return Path("/mnt/%s/%s" % (match.group(1).lower(),
+                                    match.group(2).replace("\\", "/")))
+    return Path(path)
 
 
 class HolderDeviceLock(DeviceLock):
-    def __init__(self, serials, temp_root, proc, records):
-        super().__init__(serials, temp_root)
-        self._proc = proc
-        self.records = records
+    def __init__(self, serials, aliases, argv_factory, environ,
+                 popen_factory=subprocess.Popen,
+                 startup_timeout: float = 30.0):
+        super().__init__(serials, aliases)
+        self._argv_factory = argv_factory
+        self._environ = environ
+        self._popen_factory = popen_factory
+        self._startup_timeout = startup_timeout
+        self._proc = None
+        self._stderr_tail: List[str] = []
 
-    @property
-    def holder_pid(self) -> int:
-        return int(getattr(self._proc, "pid", 0) or 0)
+    def _acquire(self) -> None:
+        argv = self._argv_factory() + ["-Serial", ",".join(self.serials)]
+        if self.aliases:
+            argv += ["-AliasSerial", ",".join(self.aliases)]
+        # Ctrl+C reaches every process of the console. The holder must
+        # outlive it, or the app could not be stopped under the lock.
+        detach = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} \
+            if os.name == "nt" else {"start_new_session": True}
+        with runner._deferred_interruptions():
+            try:
+                self._proc = self._popen_factory(
+                    argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, env=self._environ, **detach)
+            except OSError as exc:
+                raise DeviceLockError(
+                    "cannot start the ADB lock holder (%s)" % exc)
+        runner._raise_if_interrupt_pending()
+        threading.Thread(target=self._drain_stderr, daemon=True).start()
+        self.records = self._parse_answer(self._read_answer())
 
-    def assert_alive(self) -> None:
-        if self._released:
-            raise DeviceLockLost("device lock already released")
+    def _drain_stderr(self) -> None:
+        try:
+            for raw in self._proc.stderr:
+                self._stderr_tail.append(
+                    raw.decode("utf-8", errors="replace").rstrip())
+                del self._stderr_tail[:-5]
+        except (OSError, ValueError):
+            pass
+
+    def _error(self, message: str) -> DeviceLockError:
+        tail = " | ".join(self._stderr_tail)
+        return DeviceLockError(
+            message + ("; stderr tail: %s" % tail if tail else ""))
+
+    def _read_answer(self) -> str:
+        answer: List[bytes] = []
+
+        def read() -> None:
+            try:
+                answer.append(self._proc.stdout.readline())
+            except (OSError, ValueError):
+                pass
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        # Short joins: a signal is handled between them, also on Windows.
+        deadline = time.monotonic() + self._startup_timeout
+        while reader.is_alive() and time.monotonic() < deadline:
+            reader.join(0.1)
+        if reader.is_alive():
+            raise self._error("ADB lock holder did not answer within %g s"
+                              % self._startup_timeout)
+        return answer[0].decode("utf-8", errors="replace") if answer else ""
+
+    def _parse_answer(self, line: str) -> List[LockRecord]:
+        try:
+            payload = json.loads(line)
+            if not payload["ok"]:
+                raise self._error("ADB lock holder refused the lock: %s"
+                                  % payload.get("error"))
+            records = [LockRecord(
+                serial=entry["serial"], path=Path(entry["path"]),
+                pid=int(entry["pid"]), start_time=entry["start_time"],
+                token=entry["token"], reclaimed=entry.get("reclaimed"))
+                for entry in payload["locks"]]
+            if [r.serial for r in records] != self.serials or \
+                    not all(r.token for r in records):
+                raise ValueError("wrong lock set")
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise self._error("ADB lock holder gave no valid answer (%s: %r)"
+                              % (exc, line[:200]))
+        return records
+
+    def _assert_owner_alive(self) -> None:
         if self._proc.poll() is not None:
             raise DeviceLockLost(
-                "ADB lock holder process (PID %d) exited during the run; "
-                "refusing to continue unlocked" % self.holder_pid)
-        # Fix D2-10: the on-disk record must still carry our token.
-        for record in self.records:
-            path = _local_lock_path(record.path)
-            if path is None:
-                continue
-            current = _read_lock_record(path) if path.exists() else None
-            if current is None or current["token"] != record.token:
-                raise DeviceLockLost(
-                    "ADB lock record for '%s' changed or vanished "
-                    "(%s); refusing to continue unlocked"
-                    % (record.serial, path))
+                "ADB lock holder process exited during the run; refusing "
+                "to continue unlocked")
 
-    def release(self) -> None:
-        if self._released:
-            return
-        self._released = True
+    def _release(self) -> bool:
+        proc = self._proc
+        if proc is None:
+            return True
+        # Not alive or not ours: the lock was lost before now.
+        ok = proc.poll() is None and all(map(self._is_ours, self.records))
         try:
-            if self._proc.stdin is not None:
-                try:
-                    self._proc.stdin.close()
-                except (BrokenPipeError, OSError):
-                    pass
+            proc.stdin.close()  # the holder releases on end of input
+        except OSError:
+            pass
+        for stop, patience in ((None, 10), (proc.terminate, 5),
+                               (proc.kill, 5)):
+            if stop is not None:
+                ok = False
+                stop()
             try:
-                self._proc.wait(timeout=10)
+                proc.wait(timeout=patience)
+                break
             except subprocess.TimeoutExpired:
-                self._proc.terminate()
-                try:
-                    self._proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    self._proc.kill()
-                    try:
-                        self._proc.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        self.release_ok = False
-            if self._proc.poll() is None:
-                self.release_ok = False
-        except Exception:
-            self.release_ok = False
-        for stream in (self._proc.stdout, self._proc.stderr):
+                continue
+        if proc.returncode != 0:
+            ok = False
+        for stream in (proc.stdout, proc.stderr):
             try:
-                if stream is not None:
-                    stream.close()
-            except Exception:
+                stream.close()
+            except OSError:
                 pass
+        # A record left behind by the holder is not a release either.
+        return ok and not any(map(self._is_ours, self.records))
 
 
 def is_wsl(environ: Mapping[str, str], platform_name: str) -> bool:
@@ -559,245 +493,72 @@ def is_wsl(environ: Mapping[str, str], platform_name: str) -> bool:
         return False
     if environ.get("WSL_DISTRO_NAME") or environ.get("WSL_INTEROP"):
         return True
-    for path in ("/proc/sys/kernel/osrelease", "/proc/version"):
-        try:
-            text = Path(path).read_text(encoding="utf-8",
-                                        errors="replace").lower()
-        except OSError:
-            continue
-        if "microsoft" in text:
-            return True
-    return False
-
-
-def _default_wslpath_runner(script: Path, which, environ) -> str:
-    wslpath = which("wslpath") or which("wslpath.exe")
-    if not wslpath:
-        raise DeviceLockError(
-            "WSL interop unavailable: 'wslpath' not found, so the "
-            "PowerShell lock holder cannot be addressed from WSL2; "
-            "refusing device commands")
     try:
-        proc = subprocess.run([wslpath, "-w", str(script)],
-                              stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, timeout=15,
-                              env=dict(environ))
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise DeviceLockError(
-            "WSL interop unavailable: wslpath failed (%s); refusing "
-            "device commands" % exc)
-    win_path = proc.stdout.decode("utf-8", errors="replace").strip()
-    if proc.returncode != 0 or not win_path:
-        raise DeviceLockError(
-            "WSL interop unavailable: wslpath -w %s failed; refusing "
-            "device commands" % script)
-    return win_path
+        return "microsoft" in Path("/proc/sys/kernel/osrelease").read_text(
+            encoding="utf-8", errors="replace").lower()
+    except OSError:
+        return False
 
 
-def _launch_holder(serials, *, temp_root, platform_name, environ, which,
-                   holder_script, powershell_cmd, wslpath_runner,
-                   popen_factory, startup_timeout: float = 30.0) -> HolderDeviceLock:
-    script = Path(holder_script)
-    if powershell_cmd:
-        prefix = list(powershell_cmd)
-    elif platform_name == "win32":
+def _holder_argv(*, environ, platform_name, which, temp_root) -> List[str]:
+    script = str(SCRIPTS_DIR / HOLDER_SCRIPT_NAME)
+    if platform_name == "win32":
         exe = which("powershell") or which("pwsh")
         if not exe:
             raise DeviceLockError(
-                "PowerShell not found: the Windows Python device "
-                "commands need powershell.exe (or pwsh) for the ADB "
-                "lock holder (tools/adb-lock-holder.ps1)")
-        prefix = [exe]
-    else:  # WSL interop
-        exe = which("powershell.exe") or which("powershell") \
-            or which("pwsh.exe")
-        if not exe:
+                "PowerShell not found: the device commands need "
+                "powershell.exe (or pwsh) for tools/adb-lock-holder.ps1")
+    else:
+        exe = which("powershell.exe") or which("pwsh.exe")
+        wslpath = which("wslpath")
+        if not exe or not wslpath:
             raise DeviceLockError(
-                "WSL interop unavailable: powershell.exe not found; "
-                "refusing device commands")
-        prefix = [exe]
-        script = Path(wslpath_runner(script, which, environ))
-    argv = prefix + ["-NoProfile", "-NonInteractive",
-                     "-ExecutionPolicy", "Bypass", "-File", str(script),
-                     "-Serial", ",".join(serials)]
-    if temp_root:
-        argv += ["-TempRoot", str(temp_root)]
-    try:
-        proc = popen_factory(argv, stdin=subprocess.PIPE,
-                             stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE,
-                             env=android_mod.sanitized_environ(environ))
-    except OSError as exc:
-        raise DeviceLockError(
-            "cannot start the ADB lock holder (%s)" % exc)
-    # Fix D2-15: bounded startup (30 s) with stderr drained into a
-    # tail buffer, and teardown guaranteed from spawn on - including
-    # a signal arriving between spawn and session creation, which
-    # surfaces here as an exception and still tears the holder down.
-    stderr_tail: List[str] = []
-
-    def _drain_stderr() -> None:
+                "WSL interop unavailable: powershell.exe or wslpath not "
+                "found; refusing device commands")
         try:
-            if proc.stderr is None:
-                return
-            for raw_line in proc.stderr:
-                text = raw_line.decode("utf-8", errors="replace") \
-                    if isinstance(raw_line, bytes) else str(raw_line)
-                stderr_tail.append(text.rstrip())
-                del stderr_tail[:-200]
-        except (OSError, ValueError):
-            pass
-
-    def _teardown() -> None:
-        try:
-            if proc.stdin is not None:
-                proc.stdin.close()
-        except Exception:
-            pass
-        try:
-            proc.wait(timeout=2)
-        except Exception:
-            try:
-                proc.terminate()
-            except Exception:
-                pass
-            try:
-                proc.wait(timeout=2)
-            except Exception:
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
-                try:
-                    proc.wait(timeout=2)
-                except Exception:
-                    pass
-        for stream in (proc.stdout, proc.stderr):
-            try:
-                if stream is not None:
-                    stream.close()
-            except Exception:
-                pass
-
-    drain = threading.Thread(target=_drain_stderr, daemon=True)
-    drain.start()
-    read_result: List[object] = []
-
-    def _read_first_line() -> None:
-        try:
-            raw = proc.stdout.readline() if proc.stdout is not None else b""
-            read_result.append(raw)
-        except (OSError, ValueError) as exc:
-            read_result.append(exc)
-
-    try:
-        reader = threading.Thread(target=_read_first_line, daemon=True)
-        reader.start()
-        reader.join(startup_timeout)
-        if reader.is_alive():
-            _teardown()
+            proc = subprocess.run([wslpath, "-w", script],
+                                  stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, timeout=15,
+                                  env=environ)
+        except (OSError, subprocess.TimeoutExpired) as exc:
             raise DeviceLockError(
-                "ADB lock holder did not answer within %g s; killed it"
-                " (stderr tail: %s)"
-                % (startup_timeout,
-                   " | ".join(stderr_tail[-5:]) or "(empty)"))
-        raw = read_result[0] if read_result else b""
-        if isinstance(raw, BaseException):
-            raw = b""
-        line = raw.decode("utf-8", errors="replace").strip() \
-            if isinstance(raw, bytes) else str(raw or "").strip()
-        payload = None
-        try:
-            payload = json.loads(line) if line else None
-        except ValueError:
-            payload = None
-        if not isinstance(payload, dict) or not payload.get("ok"):
-            error = ""
-            if isinstance(payload, dict):
-                error = str(payload.get("error") or "")
-            _teardown()
-            raise DeviceLockError(
-                "ADB lock holder refused the lock%s%s"
-                % ((": " + error) if error else " (no JSON response)",
-                   ("; stderr tail: " + " | ".join(stderr_tail[-5:]))
-                   if stderr_tail else ""))
-    except BaseException:
-        # Teardown was already attempted on the refusal paths; this
-        # covers signals/interruption between spawn and session.
-        _teardown()
-        raise
-    records = []
-    for entry in payload.get("locks") or []:
-        records.append(LockRecord(
-            serial=str(entry.get("serial") or ""),
-            path=Path(str(entry.get("path") or "")),
-            pid=int(entry.get("pid") or 0),
-            start_time=str(entry.get("start_time") or ""),
-            token=str(entry.get("token") or ""),
-            reclaimed=entry.get("reclaimed")))
-    return HolderDeviceLock(serials, temp_root or Path("."), proc, records)
+                "WSL interop unavailable: wslpath failed (%s)" % exc)
+        script = proc.stdout.decode("utf-8", errors="replace").strip()
+        if proc.returncode != 0 or not script:
+            raise DeviceLockError("WSL interop unavailable: wslpath -w failed")
+    argv = [exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+            "Bypass", "-File", script]
+    # A Windows path; without it the holder uses the Windows temp
+    # directory, where the PowerShell benchmarks keep their locks.
+    return argv + (["-TempRoot", str(temp_root)] if temp_root else [])
 
 
-def acquire_device_lock(serials: Sequence[str], *,
-                        environ: Optional[Mapping[str, str]] = None,
-                        platform_name: Optional[str] = None,
-                        which: Optional[vlacky.WhichCommand] = None,
-                        temp_root: Optional[Path] = None,
-                        backend: str = "auto",
-                        holder_script: Optional[Path] = None,
-                        powershell_cmd: Optional[Sequence[str]] = None,
-                        wslpath_runner=None,
-                        popen_factory=subprocess.Popen,
-                        holder_startup_timeout: float = 30.0) -> DeviceLock:
-    """Lock every serial (deterministic sorted order, all-or-nothing).
+def create_device_lock(serials: Sequence[str], aliases: Sequence[str] = (), *,
+                       environ: Mapping[str, str], platform_name: str,
+                       which: vlacky.WhichCommand,
+                       temp_root: Optional[Path] = None,
+                       backend: str = "auto") -> DeviceLock:
+    """The lock for this host, not acquired yet.
 
-    backend "auto": holder on Windows and on WSL (interop), native lock
-    on native Linux. Explicit "holder"/"native" exists for tests.
+    "auto" is the holder on Windows and WSL and the native lock on native
+    Linux; "holder" and "native" exist for the tests.
     """
-    environ = os.environ if environ is None else environ
-    platform_name = sys.platform if platform_name is None else platform_name
-    which = vlacky.make_which(environ) if which is None else which
-    ordered = sorted({s for s in serials if s})
-    if not ordered:
-        raise DeviceUsageError("device lock requires at least one serial")
-    for serial in ordered:
-        if not _SERIAL_RE.match(serial):
-            raise DeviceUsageError("invalid device identifier %r" % (serial,))
-    use_holder = backend == "holder" or (
-        backend == "auto" and (platform_name == "win32"
-                               or is_wsl(environ, platform_name)))
-    if use_holder:
-        return _launch_holder(
-            ordered, temp_root=temp_root, platform_name=platform_name,
-            environ=environ, which=which,
-            holder_script=holder_script or (SCRIPTS_DIR / HOLDER_SCRIPT_NAME),
-            powershell_cmd=powershell_cmd,
-            wslpath_runner=wslpath_runner or _default_wslpath_runner,
-            popen_factory=popen_factory,
-            startup_timeout=holder_startup_timeout)
-    if backend == "holder":
-        raise DeviceLockError("holder backend requested off Windows/WSL")
+    if backend == "holder" or (backend == "auto" and (
+            platform_name == "win32" or is_wsl(environ, platform_name))):
+        env = runner.scrubbed_environ(environ)
+        return HolderDeviceLock(
+            serials, aliases, lambda: _holder_argv(
+                environ=env, platform_name=platform_name, which=which,
+                temp_root=temp_root), env)
     if not platform_name.startswith("linux"):
         raise DeviceLockError(
             "device lock is supported on Windows, WSL2 and Linux only "
             "(got %r)" % platform_name)
-    root = Path(temp_root) if temp_root else android_mod.temp_root(environ)
-    lock = NativeDeviceLock(ordered, root, environ)
-    try:
-        for serial in ordered:
-            lock.records.append(lock._acquire_one(serial))
-        return lock
-    except Exception:
-        try:
-            lock.release()
-        except Exception:
-            pass
-        raise
+    return NativeDeviceLock(serials, aliases,
+                            temp_root or android_mod.temp_root(environ))
 
 
 # --- ADB client -------------------------------------------------------------
-
-_STRIP_ENV_PREFIXES = ("ANDROID_ADB_SERVER",)
 
 
 def stripped_adb_env(environ: Mapping[str, str]) -> dict:
@@ -849,7 +610,7 @@ def _assert_allowed(arguments: Sequence[str]) -> None:
         if first == "pm" and second == "clear":
             raise DeviceError(
                 "refusing adb pm clear: app data is never cleared")
-    if GAME_PACKAGE in tokens and BENCHMARK_PACKAGE not in tokens:
+    if any(_GAME_RE.search(token) for token in tokens):
         raise DeviceError(
             "refusing to touch the game package %s in a benchmark "
             "command" % GAME_PACKAGE)
@@ -861,7 +622,8 @@ _HITCH_NAME_RE = re.compile(r"^hitch-[A-Za-z0-9][A-Za-z0-9._-]*\.json$")
 
 
 def _quote_remote_arg(arg: str) -> str:
-    """Quote one shell argument for the device-side shell (D2-14)."""
+    """Quote one argument for the device-side shell. This also disables
+    globs, so remote files are always named one by one."""
     if arg and _REMOTE_SAFE_RE.match(arg):
         return arg
     return "'" + arg.replace("'", "'\\''") + "'"
@@ -893,9 +655,12 @@ class AdbClient:
         self.retry_delay = retry_delay
         self.sleep = sleep
         self.lock = lock
-        # Re-probed before every reconnect retry (fix D2-7); raises
-        # DeviceError on mismatch/unreadable, aborting the retry.
+        # Called before every reconnect; raises DeviceError when the adb
+        # server is not one we may use, which ends the retry.
         self.server_probe = server_probe
+        # ro.serialno of a wireless device, set once it is locked. An
+        # address can belong to another device after a reconnect.
+        self.hardware_serial = ""
 
     def _check_lock(self) -> None:
         if self.lock is not None:
@@ -910,9 +675,7 @@ class AdbClient:
             argv += ["-s", self.device]
         args = [str(a) for a in arguments]
         if args and args[0] == "shell":
-            # Fix D2-14: adb joins shell arguments with spaces on
-            # the device side; quote anything outside a safe
-            # charset so one argument stays one argument.
+            # adb joins shell arguments with spaces on the device side.
             args = [args[0]] + [_quote_remote_arg(a) for a in args[1:]]
         return argv + args
 
@@ -930,62 +693,82 @@ class AdbClient:
             return AdbResult(None, ["adb timed out after %gs" % timeout])
         except OSError as exc:
             return AdbResult(None, [str(exc)])
-        # Fix D2-10: verify the lock is still ours right after the
-        # command (catches holder death during the command itself).
+        # Again after the command: the holder may have died during it.
         self._check_lock()
         text = proc.stdout.decode("utf-8", errors="replace") \
             if proc.stdout else ""
-        lines = [line for line in text.splitlines()]
-        return AdbResult(proc.returncode, lines)
+        return AdbResult(proc.returncode, text.splitlines())
+
+    def read_hardware_serial(self) -> str:
+        """``ro.serialno``, or "" when it cannot be read."""
+        result = self.run_raw(["shell", "getprop", "ro.serialno"],
+                              timeout=30)
+        words = " ".join(filtered_lines(result.output)).split()
+        if result.code == 0 and len(words) == 1 and \
+                _SERIAL_RE.match(words[0]) and words[0] != "unknown":
+            return words[0]
+        return ""
+
+    def _refuse_other_device(self, actual: str) -> None:
+        if actual != self.hardware_serial:
+            raise DeviceError(
+                "the address %s now leads to another device (ro.serialno %s, "
+                "locked %s); stopping"
+                % (self.device, actual, self.hardware_serial))
+
+    def verify_hardware_serial(self) -> None:
+        """Raise unless the address still leads to the locked device."""
+        if self.hardware_serial:
+            self._refuse_other_device(
+                " ".join(self.shell("getprop", "ro.serialno", timeout=30))
+                .strip())
 
     def retry(self, arguments: Sequence[str], *,
               attempts: int = 3, timeout: float = 120) -> AdbResult:
-        """Port of Invoke-AdbRetry (reconnect by address when wireless)."""
-        _assert_allowed(arguments)
+        """Port of Invoke-AdbRetry (reconnect by address when wireless).
+
+        After a reconnect the command is repeated only on the device that
+        is locked: another serial raises, an unreadable one uses up the
+        attempt without running the command.
+        """
         result = AdbResult(None, [])
         reconnect = ""
-        attempt = 1
+        same_device = True
         for attempt in range(1, attempts + 1):
-            result = self.run_raw(arguments, timeout=timeout)
+            if same_device:
+                result = self.run_raw(arguments, timeout=timeout)
             result.attempts = attempt
-            joined = " ".join(result.output)
             if result.code == 0 or attempt >= attempts or \
-                    not _RETRYABLE_RE.search(joined):
+                    not _RETRYABLE_RE.search(" ".join(result.output)):
                 break
             self.sleep(self.retry_delay)
             if self.server_probe is not None:
                 self.server_probe()
             if _WIRELESS_RE.search(self.device):
-                reconnect_args = ["connect", self.device]
-                answer = self.run_raw(reconnect_args, with_device=False,
-                                      timeout=30)
-                shown = reconnect_args
-            elif self.device:
-                reconnect_args = ["reconnect"]
-                answer = self.run_raw(reconnect_args, timeout=30)
-                shown = ["-s", self.device, "reconnect"]
+                shown = ["connect", self.device]
+                answer = self.run_raw(shown, with_device=False, timeout=30)
             else:
-                reconnect_args = ["reconnect"]
-                answer = self.run_raw(reconnect_args, with_device=False,
-                                      timeout=30)
-                shown = reconnect_args
+                shown = ["-s", self.device, "reconnect"]
+                answer = self.run_raw(["reconnect"], timeout=30)
             reconnect = "adb %s (exit %s): %s" % (
                 " ".join(shown), answer.code, " ".join(answer.output))
-        result.attempts = attempt
+            if self.hardware_serial:
+                actual = self.read_hardware_serial()
+                if actual:
+                    self._refuse_other_device(actual)
+                same_device = bool(actual)
         result.reconnect = reconnect
         return result
 
-    def checked(self, arguments: Sequence[str], *, optional: bool = False,
+    def checked(self, arguments: Sequence[str], *,
                 timeout: float = 120) -> List[str]:
         result = self.retry(arguments, timeout=timeout)
-        if result.code != 0 and not optional:
+        if result.code != 0:
             raise DeviceError(format_adb_failure(arguments, result))
         return filtered_lines(result.output)
 
-    def shell(self, *arguments: str, optional: bool = False,
-              timeout: float = 120) -> List[str]:
-        return self.checked(["shell"] + list(arguments),
-                            optional=optional, timeout=timeout)
+    def shell(self, *arguments: str, timeout: float = 120) -> List[str]:
+        return self.checked(["shell"] + list(arguments), timeout=timeout)
 
 
 def filtered_lines(lines: Sequence[str]) -> List[str]:
@@ -1054,45 +837,30 @@ def _client_version_int(client_version: Optional[str]) -> Optional[int]:
 
 def _windows_listening_exe(port: int, environ: Mapping[str, str],
                            which=None) -> Optional[str]:
-    """Executable of the process listening on TCP ``port`` (Windows).
+    """Executable of the one process listening on TCP ``port`` (Windows).
 
-    netstat for the PID, then PowerShell Get-Process for the path.
-    Returns None when either lookup fails (caller refuses).
+    None when it cannot be told (the caller refuses). Not netstat: its
+    state column is translated on a localized Windows.
     """
-    env = stripped_adb_env(environ)
-    try:
-        proc = subprocess.run(["netstat", "-ano", "-p", "TCP"],
-                              stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, timeout=15, env=env)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    pid = None
-    needle = ":%d " % port
-    for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
-        if needle in line and "LISTENING" in line:
-            parts = line.split()
-            if parts:
-                try:
-                    pid = int(parts[-1])
-                except ValueError:
-                    pid = None
-    if not pid:
-        return None
-    if which is None:
-        which = vlacky.make_which(environ)
+    which = which or vlacky.make_which(environ)
     powershell = which("powershell") or which("pwsh")
     if not powershell:
         return None
     try:
         proc = subprocess.run(
             [powershell, "-NoProfile", "-NonInteractive", "-Command",
-             "(Get-Process -Id %d -ErrorAction Stop).Path" % pid],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15,
-            env=env)
+             "$ErrorActionPreference = 'Stop'; "
+             "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+             "Get-NetTCPConnection -State Listen -LocalPort %d | "
+             "Select-Object -ExpandProperty OwningProcess -Unique | "
+             "ForEach-Object { (Get-Process -Id $_).Path }" % port],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30,
+            env=stripped_adb_env(environ))
     except (OSError, subprocess.TimeoutExpired):
         return None
-    path = proc.stdout.decode("utf-8", errors="replace").strip()
-    return path or None
+    paths = proc.stdout.decode("utf-8-sig", errors="replace").splitlines()
+    return paths[0].strip() or None \
+        if proc.returncode == 0 and len(paths) == 1 else None
 
 
 def check_adb_server(adb_path: str, server: str,
@@ -1116,29 +884,6 @@ def check_adb_server(adb_path: str, server: str,
     """
     platform_name = sys.platform if platform_name is None else platform_name
     host, port = parse_adb_server(server)
-    is_default_local = port == 5037 and host.lower() in (
-        "127.0.0.1", "localhost", "::1")
-    if platform_name == "win32" and is_default_local:
-        resolver = process_resolver or (
-            lambda p: _windows_listening_exe(p, environ, which))
-        expected = str(Path(adb_path).resolve())
-        actual = resolver(port)
-        if actual:
-            actual_resolved = str(Path(actual).resolve())
-            if actual_resolved.lower() != expected.lower():
-                raise DeviceError(
-                    "the adb server on the default local endpoint "
-                    "(%s) belongs to a different adb executable (%s "
-                    "!= %s); refusing: a mismatched client kills the "
-                    "server and drops other people's wireless "
-                    "connections" % (server, actual_resolved, expected))
-        else:
-            # No process identified as listening: only acceptable
-            # when nothing is listening at all (probed below). If
-            # something answers, the version check decides - but a
-            # listening socket we cannot attribute stays refused
-            # when the probe below connects successfully.
-            pass
     try:
         conn = connector((host, port), timeout=2)
     except ConnectionRefusedError:
@@ -1147,19 +892,25 @@ def check_adb_server(adb_path: str, server: str,
         raise DeviceError(
             "cannot verify the adb server at %s:%d (%s); refusing to use "
             "it unverified" % (host, port, exc.strerror or exc))
-    if platform_name == "win32" and is_default_local:
-        resolver = process_resolver or (
-            lambda p: _windows_listening_exe(p, environ, which))
-        if not resolver(port):
-            try:
-                conn.close()
-            except Exception:
-                pass
-            raise DeviceError(
-                "cannot identify the process listening on the default "
-                "adb endpoint (%s); refusing to use it unverified"
-                % server)
     try:
+        if platform_name == "win32" and port == 5037 and \
+                host.lower() in ("127.0.0.1", "localhost"):
+            resolver = process_resolver or (
+                lambda p: _windows_listening_exe(p, environ, which))
+            actual = resolver(port)
+            if not actual:
+                raise DeviceError(
+                    "cannot identify the process listening on the default "
+                    "adb endpoint (%s); refusing to use it unverified"
+                    % server)
+            if str(Path(actual).resolve()).lower() != \
+                    str(Path(adb_path).resolve()).lower():
+                raise DeviceError(
+                    "the adb server on the default local endpoint (%s) "
+                    "belongs to a different adb executable (%s != %s); "
+                    "refusing: a mismatched client kills the server and "
+                    "drops other people's wireless connections"
+                    % (server, actual, adb_path))
         request = b"host:version"
         conn.sendall(("%04x" % len(request)).encode("ascii") + request)
         status = b""
@@ -1182,7 +933,7 @@ def check_adb_server(adb_path: str, server: str,
     finally:
         try:
             conn.close()
-        except Exception:
+        except OSError:
             pass
     server_int = _parse_server_version(payload)
     if server_int is None:
@@ -1210,7 +961,7 @@ def check_adb_server(adb_path: str, server: str,
 def probe_adb_server(adb_path: str, server: Optional[str],
                      environ: Mapping[str, str], **kwargs) -> Optional[str]:
     """Probe the effective endpoint (explicit server or the default
-    local 127.0.0.1:5037) before the first client call (fix D2-7)."""
+    local 127.0.0.1:5037) before the first client call."""
     return check_adb_server(adb_path, server or "127.0.0.1:5037",
                             environ, **kwargs)
 
@@ -1396,9 +1147,10 @@ def parse_dumpsys_version(lines: Sequence[str]) -> Tuple[str, str]:
 
 @dataclass
 class InstalledEvidence:
+    """``pm_path_ok`` with empty ``paths`` means confirmed absent; without
+    ``pm_path_ok`` nothing is known and nothing may be installed."""
     pm_path_ok: bool = False
     pm_path_error: str = ""
-    absent: bool = False
     paths: List[str] = field(default_factory=list)
     installed_version_code: str = ""
     installed_version_name: str = ""
@@ -1409,7 +1161,7 @@ class InstalledEvidence:
     def to_dict(self) -> dict:
         return {
             "PmPathOk": self.pm_path_ok, "PmPathError": self.pm_path_error,
-            "Absent": self.absent,
+            "Absent": self.pm_path_ok and not self.paths,
             "Paths": list(self.paths),
             "InstalledVersionCode": self.installed_version_code,
             "InstalledVersionName": self.installed_version_name,
@@ -1422,29 +1174,21 @@ def get_installed_evidence(client: AdbClient, package: str,
     """Port of Get-InstalledApkEvidence (shell sha256sum, pull fallback)."""
     evidence = InstalledEvidence()
     pm = client.retry(["shell", "pm", "path", package])
-    if pm.code != 0:
-        # Fix D2-11: `pm path` exits 1 for a missing package. Confirm
-        # absence with a successful exact-match-free list; any other
-        # failure stays inconclusive.
-        listing = client.retry(
-            ["shell", "pm", "list", "packages", package])
-        if listing.code == 0:
-            listed = {line.strip() for line in listing.output
-                      if line.strip() == "package:" + package}
-            if not listed:
-                evidence.absent = True
-                evidence.pm_path_error = (
-                    "package %s is not installed (pm path failed and "
-                    "pm list packages has no exact match)" % package)
-                return evidence
-        evidence.pm_path_error = format_adb_failure(
-            ["shell", "pm", "path", package], pm)
-        return evidence
+    evidence.paths = parse_pm_paths(pm.output) if pm.code == 0 else []
+    if not evidence.paths:
+        # `pm path` exits 1 without a word for a package that is not
+        # installed, and also when something is wrong. Only a complete
+        # package list without our package confirms the absence.
+        listing = client.retry(["shell", "pm", "list", "packages"])
+        packages = {line.strip() for line in listing.output}
+        if listing.code != 0 or "package:android" not in packages or \
+                "package:" + package in packages:
+            evidence.pm_path_error = format_adb_failure(
+                ["shell", "pm", "path", package], pm)
+            return evidence
     evidence.pm_path_ok = True
-    evidence.paths = parse_pm_paths(pm.output)
     for path in evidence.paths:
         if not _REMOTE_APK_RE.match(path):
-            # Fix D2-14: strict shape for device-reported APK paths.
             evidence.hash_error = (
                 "remote APK path failed strict validation: %s" % path)
             return evidence
@@ -1832,41 +1576,192 @@ def add_provenance(entries: List[dict], provenance: dict) -> None:
             entry["provenance"] = provenance
 
 
-# --- Session: resolve, server check, devices, lock --------------------------
+# --- Session: devices, aliases, lock, cleanup -------------------------------
 
-@dataclass
+def _is_wireless(device: str) -> bool:
+    return bool(_WIRELESS_RE.search(device)) or device.startswith("adb-")
+
+
+def _alias_serials(device: str, rows: Sequence[dict]) -> List[str]:
+    """Other addresses of the same device: equal product+model+device in
+    ``adb devices -l``, or nothing to compare (an offline or unauthorized
+    connection). Two tablets of one model look the same here, which can
+    only refuse a run, never allow one."""
+    def triple(row):
+        return tuple(row["attrs"].get(k) for k in
+                     ("product", "model", "device"))
+
+    ours = next(triple(row) for row in rows if row["serial"] == device)
+    others = [row for row in rows if row["serial"] != device]
+    if others and not all(ours):
+        raise DeviceError(
+            "adb devices -l does not describe '%s', so other connections of "
+            "the same device cannot be recognised; refusing" % device)
+    return [row["serial"] for row in others
+            if triple(row) == ours or not all(triple(row))]
+
+
 class DeviceSession:
-    tools: android_mod.AndroidTools
-    client: AdbClient
-    lock: DeviceLock
-    serials: List[str]
-    device: str
-    server: Optional[str]
-    platform_name: str = ""
-    sleep: Callable[[float], None] = time.sleep
-    monotonic: Callable[[], float] = time.monotonic
-    release_failed: bool = False
+    """One locked device. Create, then open() inside try, finish() in
+    finally: whatever interrupts open(), finish() releases what exists."""
 
-    def close(self) -> bool:
-        """Release the lock; True only when release was confirmed."""
+    def __init__(self, *, device: str, tools: android_mod.AndroidTools,
+                 server: Optional[str] = None,
+                 environ: Mapping[str, str], platform_name: str, which,
+                 retry_delay: float = 0.7,
+                 sleep: Callable[[float], None] = time.sleep,
+                 monotonic: Callable[[], float] = time.monotonic,
+                 lock_backend: str = "auto",
+                 lock_temp_root: Optional[Path] = None,
+                 server_checker=None) -> None:
+        if not device or not _SERIAL_RE.match(device):
+            raise DeviceUsageError(
+                "invalid device identifier %r; pass --device "
+                "<serial-or-ip:port>" % (device,))
+        self.device = device
+        self.tools = tools
+        self.environ = environ
+        self.platform_name = platform_name
+        self.sleep = sleep
+        self.monotonic = monotonic
+        self.temp_root = android_mod.temp_root(environ)
+        self.lock: Optional[DeviceLock] = None
+        self._lock_options = dict(
+            environ=environ, platform_name=platform_name, which=which,
+            temp_root=lock_temp_root, backend=lock_backend)
+        checker = server_checker or probe_adb_server
+        self._probe = lambda: checker(str(tools.adb), server, environ)
+        self.client = AdbClient(
+            str(tools.adb), device, server=server, environ=environ,
+            retry_delay=retry_delay, sleep=sleep, server_probe=self._probe)
+        # Set just before the step that makes it necessary.
+        self.app_started = False
+        self.request_path = ""
+
+    def open(self) -> None:
+        """Only ``adb devices -l`` and, for a wireless address, one
+        ``getprop ro.serialno`` precede the lock."""
+        self._probe()
+        devices = self.client.run_raw(["devices", "-l"], with_device=False,
+                                      timeout=30)
+        if devices.code != 0:
+            raise DeviceError(
+                "adb devices failed: %s" % " ".join(devices.output))
+        rows = _parse_device_rows(filtered_lines(devices.output))
+        if not any(row["serial"] == self.device and row["state"] == "device"
+                   for row in rows):
+            raise DeviceError(
+                "Device '%s' is not an authorized online device. Unlock the "
+                "tablet/phone and allow USB/wireless debugging, or pass a "
+                "different --device." % self.device)
+        serials = [self.device]
+        hardware = ""
+        if _is_wireless(self.device):
+            hardware = self.client.read_hardware_serial()
+            if not hardware:
+                raise DeviceError(
+                    "cannot read ro.serialno for wireless device '%s'; "
+                    "refusing: the hardware serial cannot be locked "
+                    "alongside the transport address" % self.device)
+            serials.append(hardware)
+        self.lock = create_device_lock(
+            serials, _alias_serials(self.device, rows), **self._lock_options)
+        self.lock.acquire()
+        self.client.lock = self.lock
+        self.client.hardware_serial = hardware
+        self.assert_ours()
+
+    def assert_ours(self) -> None:
+        """The lock is held and the address still leads to our device."""
+        self.lock.assert_alive()
+        self.client.verify_hardware_serial()
+
+    def finish(self) -> bool:
+        """Stop the app and release the lock; True only when confirmed.
+
+        Runs to its end also after a second Ctrl+C, which is delivered by
+        the caller afterwards.
+        """
+        with runner._deferred_interruptions():
+            ok = self._stop_app() if self.app_started else True
+            if self.lock is not None and not self.lock.release():
+                print("Error: the device lock was lost or its release could "
+                      "not be confirmed", file=sys.stderr)
+                ok = False
+        return ok
+
+    def _stop_app(self) -> bool:
+        ok = True
         try:
-            self.lock.release()
-        except Exception:
-            return False
-        return bool(getattr(self.lock, "release_ok", True))
-
-    def __enter__(self) -> "DeviceSession":
-        return self
-
-    def __exit__(self, exc_type, exc, tb) -> bool:
-        self.release_failed = not self.close()
+            self.assert_ours()  # never stop anything on another device
+            if self.request_path:
+                # A request left behind would start a measurement by
+                # itself when the app is next opened by hand.
+                try:
+                    self.client.shell("rm", "-f", self.request_path,
+                                      timeout=20)
+                except DeviceLockLost:
+                    raise
+                except DeviceError as exc:
+                    print("Error: the benchmark request may remain on the "
+                          "device: %s" % exc, file=sys.stderr)
+                    ok = False
+            self.client.shell("am", "force-stop", BENCHMARK_PACKAGE,
+                              timeout=20)
+            for _attempt in range(20):
+                if not app_pids(self.client):
+                    print("The benchmark app is stopped.")
+                    return ok
+                time.sleep(0.25)
+            print("Error: the benchmark app still runs after force-stop",
+                  file=sys.stderr)
+        except DeviceLockLost as exc:
+            print("Error: the benchmark app was NOT stopped, another owner "
+                  "may have the device now: %s" % exc, file=sys.stderr)
+        except DeviceError as exc:
+            print("Error: the benchmark app may still run: %s" % exc,
+                  file=sys.stderr)
         return False
+
+
+def _run_command(body: Callable[[], int]) -> int:
+    """Signals, error messages and exit codes shared by the commands."""
+    try:
+        # A character missing in the console code page must not end a run.
+        sys.stdout.reconfigure(errors="backslashreplace")
+    except (AttributeError, ValueError, OSError):
+        pass
+    restore_signals = runner._install_signal_handlers()
+    try:
+        return body()
+    except (KeyboardInterrupt, runner._Interrupted):
+        print("Interrupted.", file=sys.stderr)
+        return EXIT_INTERRUPTED
+    except android_mod.AndroidError as exc:
+        print("Error: %s" % exc, file=sys.stderr)
+        return exc.exit_code
+    except OSError as exc:
+        print("Error: %s" % exc, file=sys.stderr)
+        return EXIT_FAIL
+    finally:
+        restore_signals()
+
+
+def _run_locked(session: DeviceSession,
+                body: Callable[[DeviceSession], int]) -> int:
+    clean = False
+    try:
+        session.open()
+        code = body(session)
+    finally:
+        clean = session.finish()
+    runner._raise_if_interrupt_pending()
+    return code if clean else (code or EXIT_FAIL)
 
 
 def _resolve_tools_for_device(*, godot_override, jdk_override, sdk_override,
                               environ, platform_name, which, user_reader,
-                              version_runner, adb_override,
-                              git_runner_unused=None):
+                              version_runner, adb_override):
     tools = android_mod.resolve_android_tools(
         godot_override, jdk_override, sdk_override, environ=environ,
         platform_name=platform_name, which=which, user_reader=user_reader,
@@ -1882,155 +1777,82 @@ def _resolve_tools_for_device(*, godot_override, jdk_override, sdk_override,
     return tools
 
 
-def open_device_session(*, device: str, server: Optional[str] = None,
-                        godot_override=None, jdk_override=None,
-                        sdk_override=None, environ=None, platform_name=None,
-                        which=None, user_reader=None, version_runner=None,
-                        adb_override=None, retry_delay: float = 0.7,
-                        sleep: Callable[[float], None] = time.sleep,
-                        monotonic: Callable[[], float] = time.monotonic,
-                        lock_backend: str = "auto",
-                        lock_temp_root: Optional[Path] = None,
-                        holder_script: Optional[Path] = None,
-                        server_checker=None) -> DeviceSession:
-    """Resolve tools, verify the device, then lock — in brief order.
+# --- Supplied APK, certificate guard and install ----------------------------
 
-    Only ``adb devices`` and (for ``ip:port``) one ``getprop ro.serialno``
-    read precede the lock; everything else happens under it.
-    """
-    environ = os.environ if environ is None else environ
-    platform_name = sys.platform if platform_name is None else platform_name
-    which = vlacky.make_which(environ) if which is None else which
-    if not device or not _SERIAL_RE.match(device):
-        raise DeviceUsageError(
-            "invalid device identifier %r; pass --device <serial-or-ip:port>"
-            % (device,))
-    tools = _resolve_tools_for_device(
-        godot_override=godot_override, jdk_override=jdk_override,
-        sdk_override=sdk_override, environ=environ,
-        platform_name=platform_name, which=which, user_reader=user_reader,
-        version_runner=version_runner, adb_override=adb_override)
-    if server:
-        parse_adb_server(server)  # validate before anything else
-    # Fix D2-7: probe the effective endpoint (explicit or default
-    # local) before the first adb client call, and re-probe before
-    # every reconnect retry.
-    checker = server_checker or probe_adb_server
-    checker(str(tools.adb), server, environ)
-    client = AdbClient(
-        str(tools.adb), device, server=server,
-        environ=environ, retry_delay=retry_delay, sleep=sleep,
-        server_probe=(lambda: checker(str(tools.adb), server, environ)))
-    devices = client.run_raw(["devices", "-l"], with_device=False,
-                             timeout=30)
-    if devices.code != 0:
+def load_benchmark_apk(apk: Path, tools: android_mod.AndroidTools,
+                       platform_name: str,
+                       tool_runner: Optional[ToolRunner] = None) -> dict:
+    """Identity (hash, badging, build record) of a benchmark APK."""
+    badging = apk_badging(apk, tools, platform_name, tool_runner)
+    if badging is None or badging.get("Package") != BENCHMARK_PACKAGE:
         raise DeviceError(
-            "adb devices failed: %s" % " ".join(devices.output))
-    rows = _parse_device_rows(filtered_lines(devices.output))
-    present = {row["serial"] for row in rows if row["state"] == "device"}
-    if device not in present:
+            "the supplied APK is not the isolated benchmark package %s "
+            "(badging: %s); refusing" % (BENCHMARK_PACKAGE, badging))
+    identity = new_apk_identity(apk, badging)
+    if identity["Status"] != "verified":
         raise DeviceError(
-            "Device '%s' is not an authorized online device. Unlock the "
-            "tablet/phone and allow USB/wireless debugging, or pass a "
-            "different --device." % device)
-    # Fix D2-9: an alias transport of the same physical device
-    # (identical product+model+device) that is locked by someone
-    # else must refuse before we lock only our own transport name.
-    _refuse_locked_alias(device, rows, environ, platform_name,
-                         lock_temp_root)
-    serials = [device]
-    if _WIRELESS_RE.search(device) or device.startswith("adb-"):
-        result = client.run_raw(["shell", "getprop", "ro.serialno"],
-                                timeout=30)
-        hardware = ""
-        if result.code == 0 and filtered_lines(result.output):
-            hardware = " ".join(filtered_lines(result.output)).strip() \
-                .split()[0]
-        if not hardware:
-            # Fix D2-9: without the hardware serial we cannot lock
-            # the physical device under both names; refuse.
-            raise DeviceError(
-                "cannot read ro.serialno for wireless device '%s'; "
-                "refusing: the hardware serial cannot be locked "
-                "alongside the transport address" % device)
-        if hardware != device:
-            serials.append(hardware)
-    lock = acquire_device_lock(
-        serials, environ=environ, platform_name=platform_name, which=which,
-        temp_root=lock_temp_root, backend=lock_backend,
-        holder_script=holder_script)
-    client.lock = lock
-    return DeviceSession(tools=tools, client=client, lock=lock,
-                         serials=lock.serials, device=device, server=server,
-                         platform_name=platform_name, sleep=sleep,
-                         monotonic=monotonic)
+            "supplied APK identity is unverified (%s); refusing"
+            % identity["Reason"])
+    return identity
 
 
-# --- Certificate guard and benchmark install --------------------------------
+def snapshot_benchmark_apk(source: str, directory: Path,
+                           tools: android_mod.AndroidTools,
+                           platform_name: str,
+                           tool_runner: Optional[ToolRunner] = None
+                           ) -> Tuple[Path, dict]:
+    """Copy the supplied APK once into our private directory. Hash,
+    badging, certificate, install and the installed hash all use the
+    copy, so replacing the original meanwhile changes nothing."""
+    original = Path(source).expanduser().resolve()
+    if not original.is_file():
+        raise DeviceUsageError("APK not found: %s" % original)
+    copy = directory / "supplied.apk"
+    shutil.copyfile(original, copy)
+    record = android_mod.apk_build_record_path(original)
+    if record.is_file():
+        shutil.copyfile(record, android_mod.apk_build_record_path(copy))
+    return copy, load_benchmark_apk(copy, tools, platform_name, tool_runner)
 
-def _pull_installed_base(client: AdbClient, remote_path: str,
-                         temp_root: Path) -> Optional[Path]:
-    _validate_remote_apk_path(remote_path)  # fix D2-14
-    local = Path(temp_root) / ("vlacky-installed-apk-%s.apk"
-                               % secrets.token_hex(16))
-    result = client.retry(["pull", remote_path, str(local)], timeout=600)
-    if result.code == 0 and local.is_file() and local.stat().st_size > 0:
-        return local
-    try:
-        local.unlink()
-    except OSError:
-        pass
-    return None
 
-
-def check_certificate_compatible(client: AdbClient, apk: Path,
-                                 tools: android_mod.AndroidTools,
-                                 platform_name: str, temp_root: Path,
-                                 tool_runner: Optional[ToolRunner] = None,
-                                 evidence: Optional[InstalledEvidence] = None
+def check_certificate_compatible(session: DeviceSession, apk: Path,
+                                 evidence: InstalledEvidence,
+                                 tool_runner: Optional[ToolRunner] = None
                                  ) -> None:
     """Refuse (before any install) on cert mismatch or unverifiable cert.
 
-    Only called while the lock is held. A package that is not installed
-    needs no comparison. Nothing is ever uninstalled to work around a
-    mismatch.
+    A package that is confirmed absent needs no comparison. Nothing is
+    ever uninstalled to work around a mismatch.
     """
-    if evidence is None:
-        evidence = get_installed_evidence(client, BENCHMARK_PACKAGE,
-                                          temp_root)
     if not evidence.pm_path_ok:
         raise DeviceError(
             "cannot verify the installed benchmark package before "
             "installing (%s); refusing to install. Nothing was "
             "uninstalled." % evidence.pm_path_error)
     if not evidence.paths:
-        return  # not installed: nothing to be incompatible with
+        return
     if len(evidence.paths) != 1:
         raise DeviceError(
             "installed benchmark package is split across %d APKs; "
             "refusing to install over it (nothing was uninstalled)"
             % len(evidence.paths))
-    supplied = apksigner_cert_digests(Path(apk), tools, platform_name,
-                                      tool_runner)
+    _validate_remote_apk_path(evidence.paths[0])
+    supplied = apksigner_cert_digests(apk, session.tools,
+                                      session.platform_name, tool_runner)
     if supplied is None:
         raise DeviceError(
             "cannot read the signing certificate of the supplied APK "
             "with apksigner; refusing to install unverified. Nothing was "
             "uninstalled.")
-    pulled = _pull_installed_base(client, evidence.paths[0], temp_root)
-    if pulled is None:
-        raise DeviceError(
-            "cannot pull the installed benchmark APK to verify its "
-            "signing certificate; refusing to install unverified. "
-            "Nothing was uninstalled.")
+    pulled = session.temp_root / ("vlacky-installed-apk-%s.apk"
+                                  % secrets.token_hex(16))
     try:
-        installed = apksigner_cert_digests(pulled, tools, platform_name,
-                                           tool_runner)
+        session.client.checked(["pull", evidence.paths[0], str(pulled)],
+                               timeout=600)
+        installed = apksigner_cert_digests(
+            pulled, session.tools, session.platform_name, tool_runner)
     finally:
-        try:
-            pulled.unlink()
-        except OSError:
-            pass
+        pulled.unlink(missing_ok=True)
     if installed is None:
         raise DeviceError(
             "cannot read the signing certificate of the installed "
@@ -2048,56 +1870,35 @@ def check_certificate_compatible(client: AdbClient, apk: Path,
             "key.")
 
 
-def install_benchmark_apk(client: AdbClient, apk: Path) -> None:
-    result = client.retry(["install", "--no-incremental", "-r", str(apk)],
-                          timeout=600)
+def install_benchmark_apk(session: DeviceSession, apk: Path, identity: dict,
+                          tool_runner: Optional[ToolRunner] = None,
+                          evidence: Optional[InstalledEvidence] = None
+                          ) -> InstalledEvidence:
+    """Certificate guard, in-place install, and proof that the device now
+    holds exactly this APK. The only install path of this module."""
+    client = session.client
+    if evidence is None:
+        evidence = get_installed_evidence(client, BENCHMARK_PACKAGE,
+                                          session.temp_root)
+    check_certificate_compatible(session, apk, evidence, tool_runner)
+    arguments = ["install", "--no-incremental", "-r", str(apk)]
+    result = client.retry(arguments, timeout=600)
     if result.code != 0:
         raise DeviceError(
             "installing the supplied benchmark APK failed; no removal "
             "or user-data clear was attempted: %s"
-            % format_adb_failure(
-                ["install", "--no-incremental", "-r", str(apk)], result))
-
-
-def _verify_installed_matches(client: AdbClient, apk: Path,
-                              identity: Optional[dict],
-                              temp_root: Path) -> None:
-    """After install, the installed SHA-256 must equal the copy's
-    SHA-256 before anything is measured (fix D2-8)."""
-    expected = ((identity or {}).get("Sha256") or "").lower() or \
-        android_mod.file_digest(apk, "sha256").lower()
-    evidence = get_installed_evidence(client, BENCHMARK_PACKAGE, temp_root)
-    if not evidence.sha256:
+            % format_adb_failure(arguments, result))
+    after = get_installed_evidence(client, BENCHMARK_PACKAGE,
+                                   session.temp_root)
+    if not after.sha256 or after.sha256 != identity["Sha256"]:
         raise DeviceError(
-            "cannot verify the installed APK hash after install "
-            "(%s); refusing to measure"
-            % (evidence.hash_error or "no installed hash"))
-    if evidence.sha256.lower() != expected:
-        raise DeviceError(
-            "installed APK SHA-256 (%s) does not match the supplied "
-            "copy (%s) after install; refusing to measure"
-            % (evidence.sha256, expected))
-
-
-def _load_supplied_benchmark_apk(apk: Path,
-                                 tools: android_mod.AndroidTools,
-                                 platform_name: str,
-                                 tool_runner: Optional[ToolRunner] = None
-                                 ) -> dict:
-    apk = Path(apk)
-    if not apk.is_file():
-        raise DeviceUsageError("APK not found: %s" % apk)
-    badging = apk_badging(apk, tools, platform_name, tool_runner)
-    if badging is None or badging.get("Package") != BENCHMARK_PACKAGE:
-        raise DeviceError(
-            "the supplied APK is not the isolated benchmark package %s "
-            "(badging: %s); refusing" % (BENCHMARK_PACKAGE, badging))
-    identity = new_apk_identity(apk, badging)
-    if identity["Status"] != "verified":
-        raise DeviceError(
-            "supplied APK identity is unverified (%s); refusing"
-            % identity["Reason"])
-    return identity
+            "the installed APK is not the supplied one after install "
+            "(installed SHA-256 %s, supplied %s); refusing to continue"
+            % (after.sha256 or after.hash_error or after.pm_path_error
+               or "unknown", identity["Sha256"]))
+    print("Installed APK verified after in-place install (SHA-256 %s)."
+          % after.sha256)
+    return after
 
 
 # --- device / install commands ----------------------------------------------
@@ -2110,47 +1911,39 @@ def run_device(*, device: str, server: Optional[str] = None,
                lock_temp_root: Optional[Path] = None,
                retry_delay: float = 0.7, server_checker=None) -> int:
     """`device --device ID`: read-only identity + installed evidence."""
-    environ = os.environ if environ is None else environ
-    environ = runner.scrubbed_environ(environ)  # one scrubbed env (D1-3)
+    environ = runner.scrubbed_environ(
+        os.environ if environ is None else environ)
     platform_name = sys.platform if platform_name is None else platform_name
-    restore_signals = runner._install_signal_handlers()
-    try:
-        with open_device_session(
-                device=device, server=server,
+    which = vlacky.make_which(environ) if which is None else which
+
+    def body() -> int:
+        session = DeviceSession(
+            device=device, server=server, tools=_resolve_tools_for_device(
                 godot_override=godot_override, jdk_override=jdk_override,
                 sdk_override=sdk_override, environ=environ,
                 platform_name=platform_name, which=which,
                 user_reader=user_reader, version_runner=version_runner,
-                adb_override=adb_override, retry_delay=retry_delay,
-                lock_backend=lock_backend, lock_temp_root=lock_temp_root,
-                server_checker=server_checker,
-                ) as session:
-            params = get_device_parameters(session.client)
-            evidence = get_installed_evidence(
+                adb_override=adb_override),
+            environ=environ, platform_name=platform_name, which=which,
+            retry_delay=retry_delay, lock_backend=lock_backend,
+            lock_temp_root=lock_temp_root, server_checker=server_checker)
+        return _run_locked(session, report)
+
+    def report(session: DeviceSession) -> int:
+        payload = {
+            "Device": get_device_parameters(session.client),
+            "RequestedDevice": device,
+            "LockedSerials": session.lock.serials,
+            "AdbServer": server,
+            "InstalledBenchmark": get_installed_evidence(
                 session.client, BENCHMARK_PACKAGE,
-                android_mod.temp_root(environ))
-            payload = {
-                "Device": params,
-                "RequestedDevice": device,
-                "LockedSerials": session.serials,
-                "AdbServer": server,
-                "InstalledBenchmark": evidence.to_dict(),
-            }
-            session.lock.assert_alive()  # before publishing (D2-10)
-            print(json.dumps(payload, ensure_ascii=False, indent=2))
-        if getattr(session, "release_failed", False):
-            print("Error: device lock release could not be confirmed",
-                  file=sys.stderr)
-            return 1
+                session.temp_root).to_dict(),
+        }
+        session.assert_ours()
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
         return EXIT_PASS
-    except (KeyboardInterrupt, runner._Interrupted):
-        print("Interrupted.", file=sys.stderr)
-        return EXIT_INTERRUPTED
-    except android_mod.AndroidError as exc:
-        print("Error: %s" % exc, file=sys.stderr)
-        return exc.exit_code
-    finally:
-        restore_signals()
+
+    return _run_command(body)
 
 
 def run_install(*, device: str, apk: str, server: Optional[str] = None,
@@ -2163,54 +1956,43 @@ def run_install(*, device: str, apk: str, server: Optional[str] = None,
                 tool_runner: Optional[ToolRunner] = None,
                 server_checker=None) -> int:
     """`install --device ID --apk APK`: benchmark package only."""
-    environ = os.environ if environ is None else environ
-    environ = runner.scrubbed_environ(environ)  # one scrubbed env (D1-3)
+    environ = runner.scrubbed_environ(
+        os.environ if environ is None else environ)
     platform_name = sys.platform if platform_name is None else platform_name
-    restore_signals = runner._install_signal_handlers()
-    try:
+    which = vlacky.make_which(environ) if which is None else which
+
+    def body() -> int:
         tools = _resolve_tools_for_device(
             godot_override=godot_override, jdk_override=jdk_override,
             sdk_override=sdk_override, environ=environ,
             platform_name=platform_name, which=which,
             user_reader=user_reader, version_runner=version_runner,
             adb_override=adb_override)
-        apk_path = Path(apk).expanduser().resolve()
-        _load_supplied_benchmark_apk(apk_path, tools, platform_name,
-                                    tool_runner)
-        with open_device_session(
-                device=device, server=server,
-                godot_override=godot_override, jdk_override=jdk_override,
-                sdk_override=sdk_override, environ=environ,
-                platform_name=platform_name, which=which,
-                user_reader=user_reader, version_runner=version_runner,
-                adb_override=adb_override, retry_delay=retry_delay,
-                lock_backend=lock_backend, lock_temp_root=lock_temp_root,
-                server_checker=server_checker,
-                ) as session:
-            temp_root = android_mod.temp_root(environ)
-            check_certificate_compatible(session.client, apk_path,
-                                         session.tools, platform_name,
-                                         temp_root, tool_runner)
-            install_benchmark_apk(session.client, apk_path)
-            session.lock.assert_alive()  # before publishing (D2-10)
-            print("Installed benchmark APK in place (user data kept): %s"
-                  % apk_path)
-        if getattr(session, "release_failed", False):
-            print("Error: device lock release could not be confirmed",
-                  file=sys.stderr)
-            return 1
-        return EXIT_PASS
-    except (KeyboardInterrupt, runner._Interrupted):
-        print("Interrupted.", file=sys.stderr)
-        return EXIT_INTERRUPTED
-    except android_mod.AndroidError as exc:
-        print("Error: %s" % exc, file=sys.stderr)
-        return exc.exit_code
-    finally:
-        restore_signals()
+        session = DeviceSession(
+            device=device, server=server, tools=tools, environ=environ,
+            platform_name=platform_name, which=which,
+            retry_delay=retry_delay, lock_backend=lock_backend,
+            lock_temp_root=lock_temp_root, server_checker=server_checker)
+        directory = _new_run_dir(session.temp_root, "vlacky-install-")
+        try:
+            copy, identity = snapshot_benchmark_apk(
+                apk, directory, tools, platform_name, tool_runner)
+
+            def install(opened: DeviceSession) -> int:
+                install_benchmark_apk(opened, copy, identity, tool_runner)
+                opened.assert_ours()
+                print("Installed benchmark APK in place (user data kept): %s"
+                      % apk)
+                return EXIT_PASS
+
+            return _run_locked(session, install)
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+
+    return _run_command(body)
 
 
-# --- benchmark: shared helpers ----------------------------------------------
+# --- benchmark: the app and its log -----------------------------------------
 
 def _new_run_dir(temp_root: Path, prefix: str) -> Path:
     directory = temp_root / (prefix + secrets.token_hex(16))
@@ -2224,240 +2006,254 @@ def _write_json(path: Path, value) -> None:
                     encoding="utf-8")
 
 
-def _force_stop_if_locked(session: DeviceSession) -> None:
-    try:
-        session.lock.assert_alive()
-    except DeviceLockLost:
-        print("Warning: device lock is lost; not force-stopping the app "
-              "(another owner may have the device now).", file=sys.stderr)
-        return
-    try:
-        session.client.shell("am", "force-stop", BENCHMARK_PACKAGE,
-                             optional=True)
-    except Exception:
-        pass
+def app_pids(client: AdbClient) -> List[str]:
+    """PIDs of the benchmark app; raises when adb cannot tell.
 
-
-def _build_probe_apk(*, root, variant, signing, output, rendering_method,
-                     picture_factor, tools_overrides, environ,
-                     platform_name, which, user_reader, version_runner,
-                     backend, git_runner, fetcher) -> int:
-    return android_mod.run_android_build(
-        root, variant=variant, signing=signing,
-        rendering_method=rendering_method, picture_factor=picture_factor,
-        output=str(output), godot_override=tools_overrides[0],
-        jdk_override=tools_overrides[1], sdk_override=tools_overrides[2],
-        environ=environ, platform_name=platform_name, which=which,
-        user_reader=user_reader, version_runner=version_runner,
-        backend=backend, git_runner=git_runner, fetcher=fetcher,
-        announce=False)
-
-
-def _pidof(client: AdbClient, package: str = BENCHMARK_PACKAGE) -> str:
-    lines = client.shell("pidof", package, optional=True)
-    for line in lines:
-        if re.fullmatch(r"\d+", line.strip()):
-            return line.strip()
-    return ""
-
-
-def _expected_performance_cases(root: Path) -> List[str]:
-    """Case identities derived from tools/performance_scene.gd.
-
-    The literal ``_measure("name", ...)`` calls plus the fixture
-    loop (``fixture_<kind>_wide`` / ``fixture_<kind>_near`` for each
-    kind in the ``for kind in [...]`` list of ``_measure_fixtures``).
+    toybox ``pidof`` prints nothing and exits 1 when nothing runs. An adb
+    failure also exits 1 but prints its error, and must never be read as
+    "the app is stopped".
     """
-    scene = Path(root) / "tools" / "performance_scene.gd"
-    try:
-        text = scene.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+    arguments = ["shell", "pidof", BENCHMARK_PACKAGE]
+    result = client.retry(arguments, timeout=20)
+    words = " ".join(filtered_lines(result.output)).split()
+    if result.code == 0 and words and all(w.isdigit() for w in words):
+        return words
+    if result.code == 1 and not words:
         return []
-    cases: List[str] = []
-    for name in re.findall(r'_measure\("([^"]+)"', text):
-        if name not in cases:
-            cases.append(name)
-    # Insert fixture cases at the _measure_fixtures position: the
-    # literal calls already include lake_transit after the loop, so
-    # append fixture cases before it when present.
-    kinds: List[str] = []
-    fixtures_at = text.find("func _measure_fixtures")
-    if fixtures_at >= 0:
-        loop = re.search(r"for kind in \[([^\]]+)\]",
-                         text[fixtures_at:])
-        if loop:
-            kinds = re.findall(r'"([^"]+)"', loop.group(1))
-    generated = []
-    for kind in kinds:
-        generated.append("fixture_%s_wide" % kind)
-        generated.append("fixture_%s_near" % kind)
-    if generated and "lake_transit" in cases:
-        at = cases.index("lake_transit")
-        cases = cases[:at] + generated + cases[at:]
-    else:
-        for name in generated:
-            if name not in cases:
-                cases.append(name)
-    return cases
+    raise DeviceError(format_adb_failure(arguments, result))
 
 
-_PERF_METRIC_KEYS = ("frame_ms_mean", "frame_ms_p95", "frame_ms_max",
-                     "draw_calls_mean", "update_ms_mean", "render_ms_mean",
-                     "save_ms", "frame_ms", "samples")
+_EPOCH_RE = re.compile(r"^\d{10}\.\d{9}$")
+# `-v threadtime -v epoch`: "%19lld.%03ld %5d %5d %c %-8s: message"
+# (AOSP liblog/logprint.cpp).
+_LOG_LINE_RE = re.compile(r"^\s*(\d{9,})\.(\d{3})\s+\d+\s+\d+\s+[VDIWEF]\s")
+_LOG_ENTRY_RE = re.compile(r"(?:^|\s)[VDIWEF][ /]godot\s*[:(]")
 
 
-def _validate_performance_results(results: List[dict], *,
-                                  expected_cases: int, root: Path,
-                                  directory: Path) -> None:
-    """Exact case set (when the count matches the scene-derived
-    set), no duplicates, finite metrics (fix D2-13)."""
-    import math as _math
-    identities = []
-    for result in results:
-        case = result.get("case") or result.get("mode")
-        if not isinstance(case, str) or not case:
+class AppLog:
+    """The app's log from one launch on, and never anything older.
+
+    ``logcat -T <time>`` alone is not such a boundary: logd starts one
+    entry of the same PID too early (LogReader.cpp, ``sequence = last``),
+    and Android reuses PIDs. Every line therefore carries its epoch time
+    and older ones are dropped here. Lines once seen are kept, because a
+    long run outlives the ring buffer on the device.
+    """
+
+    def __init__(self, session: DeviceSession, path: Path) -> None:
+        self._client = session.client
+        self._path = path
+        self._known: set = set()
+        self.lines: List[str] = []
+        answer = self._client.shell("date", "+%s.%N")
+        if len(answer) != 1 or not _EPOCH_RE.match(answer[0].strip()):
             raise DeviceError(
-                "performance result without a case identity: %s"
-                % directory)
-        identities.append(case)
-        finite_seen = False
-        for key in _PERF_METRIC_KEYS:
-            if key in result:
-                value = result[key]
-                if isinstance(value, bool) or \
-                        not isinstance(value, (int, float)) or \
-                        not _math.isfinite(value):
-                    raise DeviceError(
-                        "performance metric %s of case %s is not "
-                        "finite (%r): %s" % (key, case, value, directory))
-                finite_seen = True
-        if not finite_seen:
-            raise DeviceError(
-                "performance result for case %s carries no finite "
-                "metrics: %s" % (case, directory))
-    if len(set(identities)) != len(identities):
-        raise DeviceError(
-            "duplicate performance cases %s: %s" % (identities, directory))
-    derived = _expected_performance_cases(Path(root))
-    if derived and len(derived) == expected_cases and \
-            set(identities) != set(derived):
-        raise DeviceError(
-            "performance cases do not match the expected set from "
-            "performance_scene.gd (missing %s, unexpected %s): %s"
-            % (sorted(set(derived) - set(identities)),
-               sorted(set(identities) - set(derived)), directory))
+                "the device gave no time with a fraction (date +%%s.%%N "
+                "printed %r), so old log lines cannot be told from new "
+                "ones; refusing to measure" % " ".join(answer))
+        self._since = answer[0].strip()
+        seconds, fraction = self._since.split(".")
+        self._since_ms = int(seconds) * 1000 + int(fraction[:3])
+
+    def poll(self, pid: str) -> List[str]:
+        """All lines so far; raises when the app reported an error."""
+        for line in self._client.checked(
+                ["logcat", "-d", "-T", self._since, "--pid=%s" % pid,
+                 "-v", "threadtime", "-v", "epoch", "-s", "godot:I"]):
+            match = _LOG_LINE_RE.match(line)
+            if match is None and _LOG_ENTRY_RE.search(line):
+                raise DeviceError(
+                    "logcat did not print epoch times (%r); refusing to "
+                    "measure without a log boundary" % line[:120])
+            if match is not None and int(match.group(1)) * 1000 + \
+                    int(match.group(2)) < self._since_ms:
+                continue
+            if line not in self._known:
+                self._known.add(line)
+                self.lines.append(line)
+        self._path.write_text("".join(l + "\n" for l in self.lines),
+                              encoding="utf-8")
+        errors = [l for l in self.lines if "ERROR:" in l]
+        if errors:
+            raise DeviceError("the app reported an error: %s (log %s)"
+                              % (errors[0].strip(), self._path))
+        return self.lines
+
+    def payloads(self, marker: str) -> List[dict]:
+        """The JSON objects printed after ``marker``. Android cuts a line
+        at about 1 KB; a cut result is an error, never silently less."""
+        found = []
+        for line in self.lines:
+            _, separator, text = line.partition(marker + " {")
+            if not separator:
+                continue
+            try:
+                found.append(json.loads("{" + text))
+            except ValueError as exc:
+                raise DeviceError("unreadable %s line, probably cut by "
+                                  "Android (%s): %s"
+                                  % (marker, exc, self._path))
+        return found
 
 
-def _run_performance_probe(session: DeviceSession, *, directory: Path,
-                           apk: Path, identity: dict, timeout_seconds: int,
-                           expected_cases: int, apk_provided: bool,
-                           signing: str, build_type: str = "unknown",
-                           source_start, git_runner, root,
-                           started_at, environ,
-                           tool_runner: Optional[ToolRunner] = None) -> int:
-    """Port of tools/performance_android.ps1's measurement loop."""
-    client = session.client
-    temp_root = android_mod.temp_root(environ)
-    check_certificate_compatible(client, apk, session.tools,
-                                 session.platform_name, temp_root,
-                                 tool_runner)
-    install_benchmark_apk(client, apk)
-    _verify_installed_matches(client, apk, identity, temp_root)
-    client.shell("am", "force-stop", BENCHMARK_PACKAGE)
-    # Fix D2-12: device-side time boundary just before launch, so
-    # logcat only considers this run's lines.
-    log_epoch: Optional[int] = None
-    for line in client.shell("date", "+%s", optional=True):
-        if re.fullmatch(r"\d+", line.strip()):
-            log_epoch = int(line.strip())
-            break
-    client.shell("am", "start", "-n",
-                 "%s/%s" % (BENCHMARK_PACKAGE, LAUNCHER_COMPONENT))
-    app_pid = ""
+def _launch_app(session: DeviceSession) -> None:
+    session.app_started = True
+    session.client.shell("am", "start", "-n", "%s/%s"
+                         % (BENCHMARK_PACKAGE, LAUNCHER_COMPONENT))
+
+
+def _stop_old_app(session: DeviceSession) -> None:
+    session.app_started = True
+    session.client.shell("am", "force-stop", BENCHMARK_PACKAGE)
+    for _attempt in range(40):
+        if not app_pids(session.client):
+            return
+        session.sleep(0.25)
+    raise DeviceError("the old benchmark process did not stop")
+
+
+# --- benchmark: expected cases and metrics ----------------------------------
+# What a complete run contains, taken from the producers and not from the
+# count the app reports about itself. tools/test_vlacky_device.py compares
+# every table with the GDScript source, so a new case fails there first.
+
+PERFORMANCE_CASES: Tuple[str, ...] = (
+    "meadow", "landscape_idle", "landscape_pan", "wide_idle", "wide_pan",
+    "generated_pan", "toys_idle", "toys_without_periodic_redraw",
+    "vehicles_pan", "vehicles_save", "fixture_regular_wide",
+    "fixture_regular_near", "fixture_stress_wide", "fixture_stress_near",
+    "lake_transit")
+PERFORMANCE_METRICS = ("samples", "frame_ms_mean", "frame_ms_p95",
+                       "frame_ms_max", "draw_calls_mean", "update_ms_mean",
+                       "render_ms_mean")
+
+GAMEPLAY_VIEWS: Tuple[str, ...] = (
+    "map", "parking", "depot", "near", "cab", "driver", "driver_fog")
+PRESET_VIEWS: Tuple[str, ...] = ("map", "overview", "near", "cab", "driver")
+PRESET_FIXTURES: Tuple[str, ...] = ("village", "town", "waterside")
+LIFT_ORDER: Tuple[str, ...] = (
+    "cold_1", "lift_1", "nolift_1", "nolift_2", "lift_2", "lift_3",
+    "nolift_3", "nolift_4", "lift_4")
+WASH_ORDER: Tuple[str, ...] = (
+    "cab_cold_0", "cab_wash_1", "cab_clean_1", "cab_clean_2", "cab_wash_2",
+    "behind_wash_1", "behind_clean_1", "behind_clean_2", "behind_wash_2")
+SIGNAL_VIEWS: Tuple[str, ...] = ("map", "near", "cab")
+SIGNAL_ORDER: Tuple[str, ...] = ("off_1", "on_1", "on_2", "off_2")
+
+
+def expected_view3d_modes(setting: str, fixture: str,
+                          hitch_views: str = "both") -> List[str]:
+    if setting == "gameplay":
+        return list(PRESET_VIEWS if fixture in PRESET_FIXTURES
+                    else GAMEPLAY_VIEWS)
+    if setting == "hitch_gameplay":
+        return ["near", "cab"] if hitch_views == "both" else [hitch_views]
+    if setting == "drive_preset":
+        return ["preset_chase_1"]
+    if setting == "preset_build":
+        return ["%s_%d" % (fixture, seed) for seed in (1, 2, 3)]
+    if setting == "train_signals":
+        return ["%s_%s" % (view, variant) for view in SIGNAL_VIEWS
+                for variant in SIGNAL_ORDER]
+    if setting == "drive_lift":
+        return ["roads_chase_" + case for case in LIFT_ORDER]
+    if setting == "drive_wash":
+        return ["road_" + case for case in WASH_ORDER]
+    raise DeviceUsageError("no expected cases for profile %r" % setting)
+
+
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and \
+        not isinstance(value, bool) and math.isfinite(value) and value >= 0
+
+
+def _require_cases(actual: Sequence[str], expected: Sequence[str],
+                   directory: Path) -> None:
+    if sorted(actual) != sorted(expected):
+        raise DeviceError(
+            "incomplete or mismatched measurement: missing %s, unexpected or "
+            "repeated %s: %s"
+            % (sorted(set(expected) - set(actual)),
+               sorted(c for c in set(actual) if c not in expected
+                      or actual.count(c) > 1), directory))
+
+
+def _require_metrics(result: dict, name: str, keys: Sequence[str],
+                     directory: Path) -> None:
+    for key in keys:
+        if not _is_number(result.get(key)):
+            raise DeviceError("metric %s of case %s is missing or not a "
+                              "finite number (%r): %s"
+                              % (key, name, result.get(key), directory))
+
+
+# --- benchmark: performance probe -------------------------------------------
+
+def validate_performance_results(results: List[dict],
+                                 expected_cases: Optional[int],
+                                 directory: Path) -> None:
+    """Without ``expected_cases`` the run must be exactly the performance
+    scene of this checkout. A number is for an APK with another probe
+    scene: its cases and metrics are unknown here, so only the count,
+    unique names and finite numbers can be checked."""
+    names = [str(result.get("case") or "") for result in results]
+    if expected_cases is None:
+        _require_cases(names, PERFORMANCE_CASES, directory)
+        for name, result in zip(names, results):
+            _require_metrics(result, name, PERFORMANCE_METRICS, directory)
+            saves = result.get("save_ms")
+            if not isinstance(saves, list) or \
+                    not all(_is_number(value) for value in saves) or \
+                    bool(saves) != (name == "vehicles_save"):
+                raise DeviceError("save_ms of case %s is not the expected "
+                                  "list of times (%r): %s"
+                                  % (name, saves, directory))
+        return
+    if len(names) != expected_cases or len(set(names)) != len(names) or \
+            not all(names):
+        raise DeviceError("incomplete measurement: %d of %d cases (%s): %s"
+                          % (len(names), expected_cases, ", ".join(names),
+                             directory))
+    for name, result in zip(names, results):
+        numbers = [v for v in result.values() if isinstance(v, (int, float))
+                   and not isinstance(v, bool)]
+        if not numbers or not all(math.isfinite(v) for v in numbers):
+            raise DeviceError("case %s has no finite numbers: %s"
+                              % (name, directory))
+
+
+def _measure_performance(session: DeviceSession, directory: Path,
+                         timeout_seconds: int, expected_cases: Optional[int]
+                         ) -> Tuple[List[dict], List[dict]]:
+    """Port of the measurement loop of tools/performance_android.ps1."""
+    _stop_old_app(session)
+    log = AppLog(session, directory / "godot.log")
+    _launch_app(session)
+    pids: List[str] = []
     for _attempt in range(20):
-        app_pid = _pidof(client)
-        if re.fullmatch(r"\d+", app_pid or ""):
+        pids = app_pids(session.client)
+        if len(pids) == 1:
             break
         session.sleep(0.25)
-    if not re.fullmatch(r"\d+", app_pid):
+    if len(pids) != 1:
         raise DeviceError("measurement app is not running. Logs: %s"
                           % directory)
     deadline = session.monotonic() + timeout_seconds
     seen = 0
-    log_lines: List[str] = []
-    bench_lines: List[str] = []
     while True:
-        logcat_args = ["logcat", "-d"]
-        if log_epoch is not None:
-            logcat_args += ["-T", str(log_epoch)]
-        logcat_args += ["--pid=%s" % app_pid, "-v", "brief", "-s",
-                        "godot:I"]
-        log_lines = client.checked(logcat_args)
-        (directory / "godot.log").write_text(
-            "\n".join(log_lines) + ("\n" if log_lines else ""),
-            encoding="utf-8")
-        bench_lines = [l for l in log_lines if "BENCH {" in l]
-        if len(bench_lines) > seen:
-            for line in bench_lines[seen:]:
-                print(line)
-            seen = len(bench_lines)
-        if any("SCRIPT ERROR:" in l or "ERROR:" in l for l in log_lines):
-            raise DeviceError("measurement reported an error. Logs: %s"
-                              % directory)
-        if any("PROBE_DONE" in l for l in log_lines):
+        bench = [l for l in log.poll(pids[0]) if "BENCH {" in l]
+        for line in bench[seen:]:
+            print(line)
+        seen = len(bench)
+        if any("PROBE_DONE" in l for l in log.lines):
             break
         if session.monotonic() >= deadline:
             raise DeviceError(
                 "measurement exceeded the time limit. Logs: %s" % directory)
         session.sleep(2)
-    # Fix D2-12: errors are checked before completion is accepted.
-    if any("SCRIPT ERROR:" in l or "ERROR:" in l for l in log_lines):
-        raise DeviceError("measurement reported an error. Logs: %s"
-                          % directory)
-    results = []
-    for line in bench_lines:
-        payload = line[line.index("BENCH ") + len("BENCH "):]
-        results.append(json.loads(payload))
-    if len(results) != expected_cases:
-        raise DeviceError(
-            "incomplete measurement: %d/%d cases. Logs: %s"
-            % (len(results), expected_cases, directory))
-    _validate_performance_results(results, expected_cases=expected_cases,
-                                  root=root, directory=directory)
-    configuration = {
-        "Script": "tools/vlacky.py benchmark",
-        "Kind": "performance",
-        "ApkProvided": apk_provided,
-        "Signing": signing,
-        "BuildType": build_type,
-        "ExpectedCases": expected_cases,
-        "TimeoutSeconds": timeout_seconds,
-    }
-    device_params = get_device_parameters(client)
-    effective = runner.get_source_provenance_after_run(
-        source_start, Path(root), git_runner)
-    provenance = build_benchmark_provenance(
-        kind="android-performance-probe", source_start=source_start,
-        source_effective=effective, started_at=started_at,
-        finished_at=datetime.now(timezone.utc),
-        godot_version_text=session.tools.godot_version_text,
-        configuration=configuration, device=device_params,
-        apk_identity=identity)
-    add_provenance(results, provenance)
-    session.lock.assert_alive()  # before publishing (fix D2-10)
-    _write_json(directory / "results.json", results)
-    profiles = []
-    for line in log_lines:
-        if "PROFILE {" in line:
-            payload = line[line.index("PROFILE ") + len("PROFILE "):]
-            profiles.append(json.loads(payload))
-    add_provenance(profiles, provenance)
-    _write_json(directory / "profile.json", profiles)
-    print("Provenance: %s%s" % (provenance["Status"],
-          (" (%s)" % provenance["Reason"]) if provenance["Reason"] else ""))
-    print("Results and logs: %s" % directory)
-    print("Reusable APK: %s" % apk)
-    return EXIT_PASS
+    results = log.payloads("BENCH")
+    validate_performance_results(results, expected_cases, directory)
+    return results, log.payloads("PROFILE")
 
 
 # --- benchmark: 3D experiment ------------------------------------------------
@@ -2474,8 +2270,8 @@ VIEW3D_PROFILE_TIMEOUTS: Dict[str, int] = {
     "drive_wash": 600,
 }
 VIEW3D_DEFAULT_TIMEOUT = 300
-HITCH_PROFILES = ("hitch_gameplay", "drive_lift", "drive_wash",
-                  "drive_hitches", "drive_sheets")
+# Profiles whose recorder saves hitch-*.json files on the device.
+HITCH_PROFILES = ("hitch_gameplay", "drive_lift", "drive_wash")
 
 PS_ONLY_VIEW3D_NOTE = (
     "this profile/option stays PowerShell-only for now (world files, "
@@ -2562,7 +2358,7 @@ def validate_view3d(*, profiles: Sequence[str], fixture: str,
     if timeout_seconds is not None and not 30 <= timeout_seconds <= 900:
         raise DeviceUsageError(
             "--timeout-seconds must be between 30 and 900")
-    # Fix D2-16: the same numeric ranges as the PowerShell
+    # The same numeric ranges as the PowerShell
     # ValidateRange attributes (0/"" remain the unset sentinels).
     if hitch.measure_seconds != 0 and \
             not 1 <= hitch.measure_seconds <= 600:
@@ -2580,6 +2376,11 @@ def validate_view3d(*, profiles: Sequence[str], fixture: str,
             "--hitch-views must be one of near, cab, both, map")
     if hitch.hitch_shadows not in ("", "on", "off"):
         raise DeviceUsageError("--hitch-shadows must be on or off")
+    if hitch.hitch_shadows == "on" and \
+            hitch.hitch_views not in ("both", "cab"):
+        # Only the cab view has shadows, so this could never be confirmed.
+        raise DeviceUsageError(
+            "--hitch-shadows on needs --hitch-views cab or both")
     if hitch.hitch_walk_limit not in ("", "0", "8", "16", "32"):
         raise DeviceUsageError(
             "--hitch-walk-limit must be one of 0, 8, 16, 32")
@@ -2624,342 +2425,160 @@ def build_benchmark_request(*, fixture: str, action: str, request_id: str,
 
 
 def _save_failure_diagnostics(session: DeviceSession, directory: Path) -> None:
-    client = session.client
-    captures = [
-        (["logcat", "-d", "-v", "threadtime"], "failure-logcat.txt"),
-        (["shell", "dumpsys", "activity", "activities"],
-         "failure-activity.txt"),
-        (["shell", "dumpsys", "power"], "failure-power.txt"),
-    ]
-    for arguments, name in captures:
+    for arguments, name in (
+            (["logcat", "-d", "-v", "threadtime"], "failure-logcat.txt"),
+            (["shell", "dumpsys", "activity", "activities"],
+             "failure-activity.txt"),
+            (["shell", "dumpsys", "power"], "failure-power.txt")):
         try:
-            lines = client.checked(arguments, optional=True)
-        except Exception:
-            lines = []
-        (directory / name).write_text(
-            "\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+            lines = session.client.checked(arguments, timeout=60)
+        except DeviceError as exc:
+            lines = ["(not captured: %s)" % exc]
+        (directory / name).write_text("".join(l + "\n" for l in lines),
+                                      encoding="utf-8")
 
 
-def _stop_probe(session: DeviceSession, directory: Path) -> None:
-    session.client.shell("am", "force-stop", BENCHMARK_PACKAGE)
-    for _attempt in range(40):
-        if not _pidof(session.client):
-            return
-        session.sleep(0.25)
-    raise DeviceError(
-        "the benchmark process did not stop before the request: %s"
-        % directory)
-
-
-def _read_log(session: DeviceSession, directory: Path,
-              process_id: str,
-              after_line: Optional[str] = None) -> List[str]:
-    lines = session.client.checked(
-        ["logcat", "-d", "--pid=%s" % process_id, "-v", "brief", "-s",
-         "godot:I"])
-    if after_line is not None and after_line in lines:
-        # Fix D2-12: only this request's lines, from our own
-        # VIEW3D_REQUEST confirm line onward (never stale lines a
-        # reused PID left in the buffer).
-        lines = lines[lines.index(after_line):]
-    if any("SCRIPT ERROR:" in l or "ERROR:" in l for l in lines):
-        (directory / "failure.log").write_text(
-            "\n".join(lines) + "\n", encoding="utf-8")
-        _save_failure_diagnostics(session, directory)
-        raise DeviceError("3D reported an error: %s" % directory)
-    return lines
-
-
-def _start_probe(session: DeviceSession, directory: Path, request_id: str,
-                 process_holder: dict) -> str:
-    """Launch and wait for our request's confirm line; return it
-    (the log boundary for this run, fix D2-12)."""
-    client = session.client
-    client.shell("am", "start", "-n",
-                 "%s/%s" % (BENCHMARK_PACKAGE, LAUNCHER_COMPONENT))
-    started = session.monotonic()
+def _start_view3d(session: DeviceSession, log: AppLog,
+                  request_id: str) -> str:
+    """Launch, wait until the app confirms our request; return its PID."""
+    _launch_app(session)
     menu_since: Optional[float] = None
     for _attempt in range(240):
-        app_id = _pidof(client)
-        if app_id:
-            process_holder["pid"] = app_id
-            lines = _read_log(session, directory, app_id)
-            if menu_since is None and any(
-                    "VIEW3D_READY {" in l for l in lines):
-                menu_since = session.monotonic()
-            if menu_since is not None and \
-                    session.monotonic() - menu_since > 20 and not any(
-                        "VIEW3D_REQUEST {" in l or "VIEW3D_PLAY " in l
-                        for l in lines):
-                break
+        pids = app_pids(session.client)
+        if len(pids) == 1:
+            lines = log.poll(pids[0])
             failed = [l for l in lines if "VIEW3D_FAILED" in l]
             if failed:
-                (directory / "failure.log").write_text(
-                    "\n".join(lines) + "\n", encoding="utf-8")
+                raise DeviceError("the benchmark rejected the request: %s"
+                                  % failed[0].strip())
+            if any(confirm.get("id") == request_id
+                   for confirm in log.payloads("VIEW3D_REQUEST")):
+                return pids[0]
+            if menu_since is None and any("VIEW3D_READY {" in l
+                                          for l in lines):
+                menu_since = session.monotonic()
+            if menu_since is not None and \
+                    session.monotonic() - menu_since > 20:
                 raise DeviceError(
-                    "the benchmark rejected the request: %s (%s)"
-                    % (failed[0], directory))
-            for line in lines:
-                if "VIEW3D_REQUEST {" in line:
-                    payload = line[line.index("VIEW3D_REQUEST ")
-                                   + len("VIEW3D_REQUEST "):]
-                    try:
-                        confirm = json.loads(payload)
-                    except ValueError:
-                        continue
-                    if isinstance(confirm, dict) and \
-                            confirm.get("id") == request_id:
-                        return line
+                    "the installed benchmark APK does not support launch "
+                    "requests (it stayed in the menu); build and install a "
+                    "new one")
         session.sleep(0.3)
-    process_id = process_holder.get("pid", "")
-    lines = []
-    if process_id:
-        try:
-            lines = client.checked(
-                ["logcat", "-d", "--pid=%s" % process_id, "-v", "brief",
-                 "-s", "godot:I"], optional=True)
-        except Exception:
-            lines = []
-    if any("VIEW3D_READY {" in l for l in lines):
-        raise DeviceError(
-            "the installed benchmark APK does not support launch "
-            "requests (it stayed in the menu). Build and install a new "
-            "APK: %s" % directory)
-    raise DeviceError("3D launcher did not start: %s (after %.1f s)"
-                      % (directory, session.monotonic() - started))
+    raise DeviceError("3D launcher did not start")
 
 
 def _write_benchmark_request(session: DeviceSession, directory: Path,
-                             fixture: str, action: str, request_id: str,
-                             hitch: HitchOptions,
-                             request_path: str) -> dict:
-    """Push the request JSON (via a .tmp sibling); returns the dict
-    actually sent so results can record it (fix D2-16)."""
-    request = build_benchmark_request(
-        fixture=fixture, action=action, request_id=request_id, hitch=hitch)
+                             request: dict) -> None:
+    """Push under a temporary name, verify, then rename atomically."""
+    client = session.client
     local = directory / ("request-%s.json" % secrets.token_hex(16))
     local.write_text(json.dumps(request, separators=(",", ":")),
                      encoding="utf-8")
-    temporary = request_path + ".tmp"
+    session.request_path = REQUEST_PATH
+    temporary = REQUEST_PATH + ".tmp"
     try:
-        external = request_path[: request_path.rfind("/")]
-        session.client.shell("mkdir", "-p", external)
-        session.client.checked(["push", str(local), temporary],
-                               timeout=300)
-        remote = session.client.shell("sha256sum", temporary)
-        remote_hash = remote[0].split()[0] if remote and \
-            remote[0].split() else ""
-        local_hash = android_mod.file_digest(local, "sha256")
-        if remote_hash.lower() != local_hash.lower():
+        client.checked(["push", str(local), temporary], timeout=300)
+        remote = parse_sha256sum(client.shell("sha256sum", temporary))
+        if remote != android_mod.file_digest(local, "sha256"):
             raise DeviceError("benchmark request transfer digest mismatch")
-        session.client.shell("mv", temporary, request_path)
+        client.shell("mv", temporary, REQUEST_PATH)
     finally:
-        try:
-            local.unlink()
-        except OSError:
-            pass
-        # Fix D2-16: never leave the remote .tmp request behind.
-        session.client.shell("rm", "-f", temporary, optional=True)
-    return request
+        local.unlink(missing_ok=True)
 
 
-def _clear_hitch_files(session: DeviceSession, remote_files: str,
-                       verify: bool = False) -> None:
-    """Delete old hitch files. Before a run (verify=True) a failed
-    deletion or a leftover file is a hard error (fix D2-13)."""
-    if verify:
-        session.client.shell("rm", "-f", remote_files + "/hitch-*.json")
-        leftovers = [n.strip() for n in
-                     session.client.shell("ls", remote_files,
-                                          optional=True)
-                     if _HITCH_NAME_RE.match(n.strip())]
-        if leftovers:
-            raise DeviceError(
-                "could not delete old hitch files before the run "
-                "(%s still present); refusing to measure"
-                % ", ".join(sorted(leftovers)))
-    else:
-        session.client.shell("rm", "-f", remote_files + "/hitch-*.json",
-                             optional=True)
+def _list_hitch_files(client: AdbClient) -> List[str]:
+    return [name.strip() for name in client.shell("ls", REMOTE_FILES)
+            if _HITCH_NAME_RE.match(name.strip())]
 
 
-def _pull_hitch_files(session: DeviceSession, directory: Path,
-                      remote_files: str, setting: str) -> List[str]:
+def _clear_hitch_files(client: AdbClient) -> None:
+    """Delete each recorder file by its exact name and verify. A glob
+    would be quoted for the device shell and delete nothing."""
+    for name in _list_hitch_files(client):
+        client.shell("rm", "-f", "%s/%s" % (REMOTE_FILES, name))
+    left = _list_hitch_files(client)
+    if left:
+        raise DeviceError("could not delete hitch files on the device: %s"
+                          % ", ".join(left))
+
+
+def _pull_hitch_files(client: AdbClient, directory: Path,
+                      setting: str) -> List[str]:
     pulled = []
-    names = session.client.shell("ls", remote_files, optional=True)
+    for name in _list_hitch_files(client):
+        local = directory / ("%s-%s" % (setting, name))
+        client.checked(["pull", "%s/%s" % (REMOTE_FILES, name), str(local)],
+                       timeout=300)
+        pulled.append(str(local))
     try:
-        for name in names:
-            name = name.strip()
-            if _HITCH_NAME_RE.match(name):
-                local = directory / ("%s-%s" % (setting, name))
-                # Fix D2-14: the destination must stay inside the
-                # run directory (pattern already forbids separators;
-                # verify anyway).
-                if local.resolve().parent != directory.resolve():
-                    raise DeviceError(
-                        "hitch file name %r escapes the run "
-                        "directory; refusing to pull it" % name)
-                session.client.checked(
-                    ["pull", "%s/%s" % (remote_files, name), str(local)],
-                    timeout=300)
-                pulled.append(str(local))
-    except BaseException:
-        # Clean up partial local pulls (fix D2-16).
-        for local in pulled:
-            try:
-                Path(local).unlink()
-            except OSError:
-                pass
+        _clear_hitch_files(client)
+    except DeviceLockLost:
         raise
-    _clear_hitch_files(session, remote_files)
+    except DeviceError as exc:
+        # The measurement is complete, and the next run refuses to start
+        # over leftovers, so this must not throw the results away.
+        print("Warning: %s" % exc, file=sys.stderr)
     return pulled
 
 
-def _validate_hitch_file_contents(hitch_files: Sequence[str],
-                                  results: List[dict],
-                                  directory: Path) -> None:
-    """Pulled hitch files must parse and belong to this run's
-    cases (fix D2-13)."""
-    modes = {r.get("mode") for r in results}
-    for path_text in hitch_files:
-        path = Path(path_text)
+def hitch_file_mode(setting: str, name: str, data) -> str:
+    """The BENCH_3D mode a recorder file belongs to.
+
+    hitch_gameplay writes ``hitch-<view>.json`` with ``scenario`` = view =
+    mode (comparison.gd). drive_lift and drive_wash write
+    ``hitch-NN_<case>.json`` with ``case`` and ``order`` as in the name and
+    the longer ``mode`` of the result (drive_tracks_bench.gd _save_file).
+    """
+    if isinstance(data, dict):
+        if setting == "hitch_gameplay":
+            if name == "hitch-%s.json" % data.get("scenario") and \
+                    data.get("profile") == setting:
+                return data["scenario"]
+        else:
+            match = re.match(r"^hitch-(\d+)_(\w+)\.json$", name)
+            if match and data.get("case") == match.group(2) and \
+                    data.get("order") == int(match.group(1)) and \
+                    isinstance(data.get("mode"), str):
+                return data["mode"]
+    raise DeviceError("hitch file %s does not describe a case of %s"
+                      % (name, setting))
+
+
+def validate_hitch_files(setting: str, paths: Sequence[str],
+                         modes: Sequence[str], directory: Path) -> None:
+    found = []
+    for path in map(Path, paths):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            raise DeviceError(
-                "pulled hitch file %s does not parse as JSON (%s): %s"
-                % (path.name, exc, directory))
-        if not isinstance(data, dict):
-            raise DeviceError(
-                "pulled hitch file %s is not a JSON object: %s"
-                % (path.name, directory))
-        scenario = path.name
-        # Local names are "<setting>-hitch-<scenario>.json".
-        scenario = scenario.split("-hitch-", 1)[-1]
-        if scenario.endswith(".json"):
-            scenario = scenario[:-len(".json")]
-        if scenario not in modes:
-            raise DeviceError(
-                "hitch file %s belongs to case %r, which is not one "
-                "of this run's cases %s: %s"
-                % (path.name, scenario, sorted(str(m) for m in modes),
-                   directory))
-        for key in ("case", "mode", "scenario"):
-            identity = data.get(key)
-            if isinstance(identity, str) and identity not in modes:
-                raise DeviceError(
-                    "hitch file %s declares case %r, not one of "
-                    "this run's cases: %s" % (path.name, identity,
-                                               directory))
+            raise DeviceError("hitch file %s is not readable JSON (%s)"
+                              % (path, exc))
+        found.append(hitch_file_mode(setting, path.name[len(setting) + 1:],
+                                     data))
+    if sorted(found) != sorted(modes):
+        raise DeviceError("%s saved hitch files for %s, not for its cases "
+                          "%s: %s" % (setting, sorted(found), sorted(modes),
+                                      directory))
 
 
-def _json_payloads(lines: Sequence[str], marker: str) -> List[dict]:
-    """JSON objects after a marker like "BENCH_3D {" (the brace stays in
-    the payload, so "BENCH_3D_WORST {...}" and "VIEW3D_META_TEXT {...}"
-    do not match the shorter markers)."""
-    if marker.endswith(" {"):
-        marker = marker[:-2] + " "
-    payloads = []
-    for line in lines:
-        if marker in line:
-            payload = line[line.index(marker) + len(marker):]
-            if not payload.startswith("{"):
-                continue
-            try:
-                value = json.loads(payload)
-            except ValueError:
-                continue
-            if isinstance(value, dict):
-                payloads.append(value)
-    return payloads
-
-
-def _validate_view3d_results(*, setting: str, fixture: str,
-                             results: List[dict], metadata: dict,
-                             hitch_files: List[str], hitch: HitchOptions,
-                             directory: Path) -> None:
-    modes = [r.get("mode") for r in results]
-    if len(results) != metadata.get("cases") or \
-            len(set(modes)) != metadata.get("cases") or \
-            any(r.get("profile") != setting for r in results) or \
-            metadata.get("fixture") != fixture:
+def validate_view3d_results(*, setting: str, fixture: str,
+                            results: List[dict], metadata: dict,
+                            hitch: HitchOptions, directory: Path) -> None:
+    modes = [str(r.get("mode")) for r in results]
+    _require_cases(modes, expected_view3d_modes(setting, fixture,
+                                                hitch.hitch_views), directory)
+    if metadata.get("cases") != len(results) or \
+            metadata.get("fixture") != fixture or \
+            any(r.get("profile") != setting or r.get("fixture") != fixture
+                for r in results):
         raise DeviceError("incomplete or mismatched 3D comparison: %s"
                           % directory)
-    if hitch_files:
-        _validate_hitch_file_contents(hitch_files, results, directory)
-    if setting in ("drive_lift", "drive_wash") and \
-            len(hitch_files) != len(results):
-        raise DeviceError(
-            "%s saved %d of %d case files: %s"
-            % (setting, len(hitch_files), len(results), directory))
+    metrics = ("build_ms", "frame_max_ms") if setting == "preset_build" \
+        else ("frames", "measured_seconds", "mean_ms", "p95_ms", "max_ms")
+    for mode, result in zip(modes, results):
+        _require_metrics(result, mode, metrics, directory)
     if setting == "hitch_gameplay":
-        expected = 2 if hitch.hitch_views == "both" else 1
-        hitch_meta = metadata.get("hitch") or {}
-        if len(results) != expected:
-            raise DeviceError(
-                "hitch_gameplay expected %d cases, got %d: %s"
-                % (expected, len(results), directory))
-        if metadata.get("frame_guard") != "on":
-            raise DeviceError(
-                "hitch_gameplay did not run frame guard on: %s" % directory)
-        if hitch.hitch_no_probes and hitch_meta.get("no_probes") is not True:
-            raise DeviceError(
-                "hitch_gameplay did not run the probe-free recorder: %s"
-                % directory)
-        if not hitch.hitch_no_probes and \
-                hitch_meta.get("no_probes") is True:
-            raise DeviceError(
-                "hitch_gameplay unexpectedly ran the probe-free "
-                "recorder: %s" % directory)
-        if len(hitch_files) != expected:
-            raise DeviceError(
-                "hitch_gameplay saved %d of %d hitch JSON files: %s"
-                % (len(hitch_files), expected, directory))
-        if not hitch.hitch_traffic_off and any(
-                (r.get("car_distance_world") or 0) <= 0
-                or (r.get("train_distance_world") or 0) <= 0
-                for r in results):
-            raise DeviceError(
-                "hitch_gameplay did not move the vehicles: %s" % directory)
-        if hitch.hitch_shadows == "off" and any(
-                r.get("shadows") is not False for r in results):
-            raise DeviceError(
-                "hitch_gameplay shadows were not off: %s" % directory)
-        if hitch.hitch_shadows == "on" and not any(
-                r.get("mode") == "cab" and r.get("shadows") is True
-                for r in results):
-            raise DeviceError(
-                "hitch_gameplay shadows were not on in the cab view: %s"
-                % directory)
-        if (hitch.hitch_traffic_off or hitch.hitch_viewport_scale < 1.0
-                or hitch.hitch_walk_limit != "") and \
-                "traffic_paused" not in hitch_meta:
-            raise DeviceError(
-                "installed APK does not support the VII-A hitch switches; "
-                "rebuild it: %s" % directory)
-        if hitch.hitch_walk_limit != "" and \
-                hitch_meta.get("walk_limit") != int(hitch.hitch_walk_limit):
-            raise DeviceError(
-                "hitch_gameplay did not run walk limit %s: %s"
-                % (hitch.hitch_walk_limit, directory))
-        if "traffic_paused" in hitch_meta and \
-                bool(hitch_meta.get("traffic_paused")) != \
-                bool(hitch.hitch_traffic_off):
-            raise DeviceError(
-                "hitch_gameplay traffic pause mismatch: %s" % directory)
-        if "viewport_scale" in hitch_meta and abs(
-                float(hitch_meta.get("viewport_scale") or 0)
-                - hitch.hitch_viewport_scale) > 0.001:
-            raise DeviceError(
-                "hitch_gameplay did not run viewport scale %s: %s"
-                % (hitch.hitch_viewport_scale, directory))
-        if hitch.hitch_threshold > 0 and abs(
-                float(hitch_meta.get("threshold_ms") or 0)
-                - hitch.hitch_threshold) > 0.001:
-            raise DeviceError(
-                "hitch_gameplay used threshold %s, not %s: %s"
-                % (hitch_meta.get("threshold_ms"), hitch.hitch_threshold,
-                   directory))
+        _validate_hitch_switches(results, metadata, hitch, directory)
     blank = [str(r.get("mode")) for r in results
              if isinstance(r.get("picture_colors"), (int, float))
              and 0 <= r["picture_colors"] < 12]
@@ -2969,302 +2588,206 @@ def _validate_view3d_results(*, setting: str, fixture: str,
             "are meaningless: %s" % (", ".join(blank), directory))
 
 
-def _run_view3d_profile(session: DeviceSession, *, directory: Path,
-                        fixture: str, setting: str, hitch: HitchOptions,
-                        timeout_seconds: Optional[int],
-                        request_path: str,
-                        remote_files: str) -> dict:
-    process_holder: dict = {}
-    request_id = secrets.token_hex(16)
-    _stop_probe(session, directory)
-    if setting in HITCH_PROFILES:
-        _clear_hitch_files(session, remote_files, verify=True)
-    sent_request = _write_benchmark_request(
-        session, directory, fixture, setting, request_id, hitch,
-        request_path)
-    boundary_line = _start_probe(session, directory, request_id,
-                                 process_holder)
-    profile_timeout = timeout_seconds if timeout_seconds is not None else \
-        VIEW3D_PROFILE_TIMEOUTS.get(setting, VIEW3D_DEFAULT_TIMEOUT)
+def _validate_hitch_switches(results: List[dict], metadata: dict,
+                             hitch: HitchOptions, directory: Path) -> None:
+    """The run really used the requested hitch_gameplay switches."""
+    meta = metadata.get("hitch")
+    if not isinstance(meta, dict) or "traffic_paused" not in meta:
+        raise DeviceError(
+            "the APK reports no hitch switches; rebuild it: %s" % directory)
+
+    def require(ok: bool, what: str) -> None:
+        if not ok:
+            raise DeviceError("hitch_gameplay %s: %s" % (what, directory))
+
+    require(metadata.get("frame_guard") == "on", "did not run frame guard on")
+    require(bool(meta.get("no_probes")) == hitch.hitch_no_probes,
+            "ran the wrong recorder (probe-free or not)")
+    require(bool(meta.get("traffic_paused")) == hitch.hitch_traffic_off,
+            "traffic pause mismatch")
+    require(abs(float(meta.get("viewport_scale") or 0)
+                - hitch.hitch_viewport_scale) <= 0.001,
+            "did not run viewport scale %s" % hitch.hitch_viewport_scale)
+    if hitch.hitch_walk_limit != "":
+        require(meta.get("walk_limit") == int(hitch.hitch_walk_limit),
+                "did not run walk limit %s" % hitch.hitch_walk_limit)
+    if hitch.hitch_threshold > 0:
+        require(abs(float(meta.get("threshold_ms") or 0)
+                    - hitch.hitch_threshold) <= 0.001,
+                "used threshold %s" % meta.get("threshold_ms"))
+    if not hitch.hitch_traffic_off:
+        require(all((r.get("car_distance_world") or 0) > 0
+                    and (r.get("train_distance_world") or 0) > 0
+                    for r in results), "did not move the vehicles")
+    if hitch.hitch_shadows == "off":
+        require(all(r.get("shadows") is False for r in results),
+                "shadows were not off")
+    if hitch.hitch_shadows == "on":
+        require(any(r.get("mode") == "cab" and r.get("shadows") is True
+                    for r in results), "shadows were not on in the cab view")
+
+
+def _wait_for_view3d(session: DeviceSession, log: AppLog, pid: str,
+                     fixture: str, setting: str,
+                     profile_timeout: int) -> None:
     deadline = session.monotonic() + profile_timeout
-    seen_bench = 0
-    seen_cases = 0
-    captured: List[str] = []
-    known = set()
-    lines: List[str] = []
+    seen = 0
+    done = re.compile(r"VIEW3D_DONE %s %s\s*$" % (fixture, setting))
     while True:
-        for line in _read_log(session, directory,
-                              process_holder.get("pid", ""),
-                              after_line=boundary_line):
-            if line not in known:
-                known.add(line)
-                captured.append(line)
-        lines = list(captured)
-        (directory / ("%s.log" % setting)).write_text(
-            "\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+        lines = log.poll(pid)
         bench = [l for l in lines if "BENCH_3D {" in l]
-        if len(bench) > seen_bench:
-            for line in bench[seen_bench:]:
-                print(line)
-            seen_bench = len(bench)
-        cases = [l for l in lines
-                 if "HLOD_CASE {" in l or "RAILSIDE_CASE {" in l]
-        if len(cases) > seen_cases:
-            for line in cases[seen_cases:]:
-                print(line)
-            seen_cases = len(cases)
-        # MODEL_CAPTURE/MODEL_MEM screenshots stay PowerShell-only.
-        if any("VIEW3D_DONE %s %s" % (fixture, setting) in l for l in lines):
-            break
+        for line in bench[seen:]:
+            print(line)
+        seen = len(bench)
         if any("VIEW3D_FAILED" in l for l in lines):
-            _save_failure_diagnostics(session, directory)
-            raise DeviceError("3D measurement failed: %s" % directory)
+            raise DeviceError("3D measurement failed")
+        if any(done.search(l) for l in lines):
+            return
         if session.monotonic() >= deadline:
-            _save_failure_diagnostics(session, directory)
             raise DeviceError(
-                "3D measurement timed out after %d s (%d cases captured): "
-                "%s" % (profile_timeout, len(bench), directory))
-        if not _pidof(session.client):
-            _save_failure_diagnostics(session, directory)
-            raise DeviceError(
-                "3D application exited during %s; full logcat is in %s"
-                % (setting, directory))
+                "3D measurement timed out after %d s (%d cases captured)"
+                % (profile_timeout, seen))
+        if pid not in app_pids(session.client):
+            raise DeviceError("3D application exited during %s" % setting)
         session.sleep(2)
-    hitch_files: List[str] = []
-    if setting in HITCH_PROFILES:
-        hitch_files = _pull_hitch_files(session, directory, remote_files,
-                                        setting)
-    results = _json_payloads(lines, "BENCH_3D {")
-    worst = _json_payloads(lines, "BENCH_3D_WORST {")
-    steady = _json_payloads(lines, "BENCH_3D_STEADY {")
-    memory_reports = _json_payloads(lines, "BENCH_3D_MEM {")
-    field_reports = _json_payloads(lines, "BENCH_FIELD {")
-    for result in results:
-        field_entries = [f for f in field_reports
-                         if f.get("mode") == result.get("mode")]
-        if field_entries:
-            result["field"] = field_entries[-1]
-        entries = [w for w in worst
-                   if w.get("mode") == result.get("mode")
-                   and w.get("profile") == result.get("profile")]
-        if entries:
-            result["worst_frame"] = entries[-1].get("frame")
-        steady_entries = [s for s in steady
-                          if s.get("mode") == result.get("mode")
-                          and s.get("profile") == result.get("profile")]
-        if steady_entries:
-            result["steady"] = steady_entries[-1].get("steady")
-        memory_entries = [m for m in memory_reports
-                          if m.get("mode") == result.get("mode")
-                          and m.get("profile") == result.get("profile")]
-        if memory_entries:
-            result["memory"] = memory_entries[-1]
-    meta_lines = _json_payloads(lines, "VIEW3D_META {")
-    if not meta_lines:
-        raise DeviceError(
-            "incomplete 3D result: no VIEW3D_META line: %s" % directory)
-    metadata = dict(meta_lines[-1])
-    for name, value in (_json_payloads(lines, "VIEW3D_META_TEXT {")[-1]
-                        if _json_payloads(lines, "VIEW3D_META_TEXT {")
-                        else {}).items():
-        metadata[name] = value
-    _validate_view3d_results(setting=setting, fixture=fixture,
-                             results=results, metadata=metadata,
-                             hitch_files=hitch_files, hitch=hitch,
-                             directory=directory)
-    activity = _json_payloads(lines, "BENCH_3D_ACTIVITY {")
-    counters = _json_payloads(lines, "BENCH_3D_ACTIVITY_COUNTERS {")
+
+
+def collect_view3d_entry(log: AppLog) -> dict:
+    """The results.json entry of experiment-3d-android.ps1 from the log."""
+    results = log.payloads("BENCH_3D")
+    memory = log.payloads("BENCH_3D_MEM")
+    for marker, target, value in (
+            ("BENCH_FIELD", "field", None),
+            ("BENCH_3D_WORST", "worst_frame", "frame"),
+            ("BENCH_3D_STEADY", "steady", "steady"),
+            ("BENCH_3D_MEM", "memory", None)):
+        by_mode = {entry.get("mode"): entry for entry in log.payloads(marker)}
+        for result in results:
+            extra = by_mode.get(result.get("mode"))
+            if extra is not None:
+                result[target] = extra.get(value) if value else extra
+    metadata: dict = {}
+    # The long fields (also "hitch") travel on a line of their own.
+    for marker in ("VIEW3D_META", "VIEW3D_META_TEXT"):
+        found = log.payloads(marker)
+        if not found:
+            raise DeviceError("incomplete 3D result: no %s line" % marker)
+        metadata.update(found[-1])
+    activity = log.payloads("BENCH_3D_ACTIVITY")
+    counters = {entry.get("mode"): entry.get("counters")
+                for entry in log.payloads("BENCH_3D_ACTIVITY_COUNTERS")}
     for entry in activity:
-        extra = [c for c in counters if c.get("mode") == entry.get("mode")]
-        if extra:
-            entry["counters"] = extra[-1].get("counters")
-    if any(entry.get("ok") is False for entry in activity):
-        (directory / ("%s.log" % setting)).write_text(
-            "\n".join(lines) + "\n", encoding="utf-8")
-        raise DeviceError(
-            "scenario activity did not happen in %s: %s"
-            % (setting, directory))
+        if entry.get("mode") in counters:
+            entry["counters"] = counters[entry["mode"]]
     return {
-        # Fix D2-16: the request parameters actually sent.
-        "request": sent_request,
         "metadata": metadata,
         "results": results,
-        "windows": _json_payloads(lines, "BENCH_3D_WINDOW {"),
-        "hitches": _json_payloads(lines, "BENCH_HITCH {"),
-        "cpu": _json_payloads(lines, "BENCH_3D_CPU {"),
-        "people": _json_payloads(lines, "BENCH_3D_PEOPLE {"),
-        "prep": _json_payloads(lines, "BENCH_3D_PREP {"),
-        "memory": memory_reports,
-        "mesh": _json_payloads(lines, "BENCH_3D_MESH {"),
-        "draws_2d": _json_payloads(lines, "BENCH_2D_DRAWS {"),
-        "queues_2d": _json_payloads(lines, "BENCH_2D_QUEUES {"),
-        "switch_diag": _json_payloads(lines, "BENCH_3D_SWITCH {"),
+        "windows": log.payloads("BENCH_3D_WINDOW"),
+        "hitches": log.payloads("BENCH_HITCH"),
+        "cpu": log.payloads("BENCH_3D_CPU"),
+        "people": log.payloads("BENCH_3D_PEOPLE"),
+        "prep": log.payloads("BENCH_3D_PREP"),
+        "memory": memory,
+        "mesh": log.payloads("BENCH_3D_MESH"),
+        "draws_2d": log.payloads("BENCH_2D_DRAWS"),
+        "queues_2d": log.payloads("BENCH_2D_QUEUES"),
+        "switch_diag": log.payloads("BENCH_3D_SWITCH"),
         "activity": activity,
         "character_variant": "D",
-        "hitch_files": hitch_files,
     }
 
 
-def _run_view3d(session: DeviceSession, *, directory: Path, apk: Path,
-                identity: dict, fixture: str, profiles: Sequence[str],
-                hitch: HitchOptions, timeout_seconds: Optional[int],
-                reuse_installed: bool, signing: str, build_type: str = "unknown",
-                rendering_method: str, picture_factor: float,
-                source_start, git_runner, root, started_at,
-                environ,
-                tool_runner: Optional[ToolRunner] = None) -> int:
-    """Port of tools/experiment-3d-android.ps1's measurement flow."""
+def _run_view3d_profile(session: DeviceSession, *, directory: Path,
+                        fixture: str, setting: str, hitch: HitchOptions,
+                        timeout_seconds: Optional[int]) -> dict:
     client = session.client
-    temp_root = android_mod.temp_root(environ)
-    reuse_evidence = None
-    reuse_decision = None
-    after_evidence = None
+    _stop_old_app(session)
+    client.shell("mkdir", "-p", REMOTE_FILES)
+    if setting in HITCH_PROFILES:
+        _clear_hitch_files(client)
+    request = build_benchmark_request(
+        fixture=fixture, action=setting, request_id=secrets.token_hex(16),
+        hitch=hitch)
+    _write_benchmark_request(session, directory, request)
+    log = AppLog(session, directory / ("%s.log" % setting))
+    try:
+        pid = _start_view3d(session, log, request["id"])
+        _wait_for_view3d(
+            session, log, pid, fixture, setting,
+            timeout_seconds if timeout_seconds is not None else
+            VIEW3D_PROFILE_TIMEOUTS.get(setting, VIEW3D_DEFAULT_TIMEOUT))
+    except DeviceLockLost:
+        raise
+    except DeviceError as exc:
+        _save_failure_diagnostics(session, directory)
+        raise DeviceError("%s. Logs: %s" % (exc, directory))
+    hitch_files = _pull_hitch_files(client, directory, setting) \
+        if setting in HITCH_PROFILES else []
+    entry = collect_view3d_entry(log)
+    entry["request"] = request  # what was really asked for
+    entry["hitch_files"] = hitch_files
+    validate_view3d_results(
+        setting=setting, fixture=fixture, results=entry["results"],
+        metadata=entry["metadata"], hitch=hitch, directory=directory)
+    if setting in HITCH_PROFILES:
+        validate_hitch_files(setting, hitch_files,
+                             [r["mode"] for r in entry["results"]], directory)
+    if any(item.get("ok") is False for item in entry["activity"]):
+        raise DeviceError("scenario activity did not happen in %s: %s"
+                          % (setting, directory))
+    return entry
+
+
+def _reuse_decision(identity: dict, evidence: InstalledEvidence) -> dict:
+    return get_apk_reuse_decision(
+        supplied_sha256=identity.get("Sha256") or "",
+        supplied_version_code=identity.get("VersionCode") or "",
+        supplied_version_name=identity.get("VersionName") or "",
+        installed_paths=evidence.paths,
+        installed_sha256=evidence.sha256,
+        hash_source=evidence.hash_source,
+        installed_version_code=evidence.installed_version_code,
+        installed_version_name=evidence.installed_version_name,
+        pm_path_failed=not evidence.pm_path_ok,
+        pm_path_error=evidence.pm_path_error,
+        hash_error=evidence.hash_error)
+
+
+def _prepare_installed_apk(session: DeviceSession, apk: Path, identity: dict,
+                           reuse_installed: bool,
+                           tool_runner: Optional[ToolRunner]) -> dict:
+    """Install or reuse; returns the ``Reuse`` record of the provenance."""
+    before = after = None
+    reason, action = "not-requested", "installed"
     if reuse_installed:
-        reuse_evidence = get_installed_evidence(client, BENCHMARK_PACKAGE,
-                                                temp_root)
-        reuse_decision = get_apk_reuse_decision(
-            supplied_sha256=identity.get("Sha256") or "",
-            supplied_version_code=identity.get("VersionCode") or "",
-            supplied_version_name=identity.get("VersionName") or "",
-            installed_paths=reuse_evidence.paths,
-            installed_sha256=reuse_evidence.sha256,
-            hash_source=reuse_evidence.hash_source,
-            installed_version_code=reuse_evidence.installed_version_code,
-            installed_version_name=reuse_evidence.installed_version_name,
-            pm_path_failed=not reuse_evidence.pm_path_ok,
-            pm_path_error=reuse_evidence.pm_path_error,
-            hash_error=reuse_evidence.hash_error)
-        print(reuse_decision["Message"])
-        if reuse_decision["Action"] == "Fail":
+        before = get_installed_evidence(session.client, BENCHMARK_PACKAGE,
+                                        session.temp_root)
+        decision = _reuse_decision(identity, before)
+        print(decision["Message"])
+        if decision["Action"] == "Fail":
             raise DeviceError(
                 "installed APK identity could not be verified for "
-                "--reuse-installed: %s" % reuse_decision["Message"])
-    install_required = (not reuse_installed) or \
-        (reuse_decision is not None and reuse_decision["Action"] == "Install")
-    if install_required:
-        check_certificate_compatible(client, apk, session.tools,
-                                     session.platform_name, temp_root,
-                                     tool_runner, evidence=reuse_evidence)
-        install_benchmark_apk(client, apk)
-        if not reuse_installed:
-            _verify_installed_matches(client, apk, identity, temp_root)
-        if reuse_installed:
-            after_evidence = get_installed_evidence(
-                client, BENCHMARK_PACKAGE, temp_root)
-            after = get_apk_reuse_decision(
-                supplied_sha256=identity.get("Sha256") or "",
-                supplied_version_code=identity.get("VersionCode") or "",
-                supplied_version_name=identity.get("VersionName") or "",
-                installed_paths=after_evidence.paths,
-                installed_sha256=after_evidence.sha256,
-                hash_source=after_evidence.hash_source,
-                installed_version_code=
-                after_evidence.installed_version_code,
-                installed_version_name=after_evidence.installed_version_name,
-                pm_path_failed=not after_evidence.pm_path_ok,
-                pm_path_error=after_evidence.pm_path_error,
-                hash_error=after_evidence.hash_error)
-            if after["Action"] != "Reuse":
-                raise DeviceError(
-                    "installed APK identity could not be verified after "
-                    "installing the supplied APK: %s" % after["Message"])
-            print("Installed APK verified after in-place install "
-                  "(SHA-256 %s)." % after_evidence.sha256)
+                "--reuse-installed: %s" % decision["Message"])
+        reason = decision["Reason"]
+        action = "reused" if decision["Action"] == "Reuse" \
+            else "installed-correct-apk"
+    if action != "reused":
+        after = install_benchmark_apk(session, apk, identity, tool_runner,
+                                      evidence=before)
     if not reuse_installed:
-        reuse_action = "installed"
-    elif reuse_decision["Action"] == "Reuse":
-        reuse_action = "reused"
-    else:
-        reuse_action = "installed-correct-apk"
-    identity = dict(identity)
-    identity["Reuse"] = {
-        "Requested": bool(reuse_installed),
-        "Decision": reuse_decision["Reason"] if reuse_decision
-        else "not-requested",
-        "Action": reuse_action,
-        "HashSource": (after_evidence.hash_source if after_evidence
-                       and after_evidence.hash_source
-                       else reuse_evidence.hash_source
-                       if reuse_evidence else None) or None,
-        "InstalledSha256Before": (reuse_evidence.sha256
-                                  if reuse_evidence
-                                  and reuse_evidence.sha256 else None),
-        "InstalledSha256AfterInstall": (after_evidence.sha256
-                                        if after_evidence
-                                        and after_evidence.sha256 else None),
-        "InstalledVersionCodeBefore": (
-            reuse_evidence.installed_version_code
-            if reuse_evidence
-            and reuse_evidence.installed_version_code else None),
-        "VerifiedAfterInstall": (True if reuse_installed and
-                                 (reuse_decision["Action"] == "Reuse"
-                                  or after_evidence) else None),
+        after = None  # the PowerShell record leaves these fields empty
+    return {
+        "Requested": reuse_installed,
+        "Decision": reason,
+        "Action": action,
+        "HashSource": ((after or before).hash_source or None)
+        if before else None,
+        "InstalledSha256Before": (before.sha256 or None) if before else None,
+        "InstalledSha256AfterInstall": after.sha256 if after else None,
+        "InstalledVersionCodeBefore":
+            (before.installed_version_code or None) if before else None,
+        "VerifiedAfterInstall": True if reuse_installed else None,
     }
-    remote_files = "/sdcard/Android/data/%s/files" % BENCHMARK_PACKAGE
-    request_path = remote_files + "/vlacky-benchmark-request.json"
-    entries = []
-    try:
-        for setting in profiles:
-            entries.append(_run_view3d_profile(
-                session, directory=directory, fixture=fixture,
-                setting=setting, hitch=hitch,
-                timeout_seconds=timeout_seconds,
-                request_path=request_path, remote_files=remote_files))
-    finally:
-        try:
-            client.shell("rm", "-f", request_path, optional=True)
-        except Exception:
-            pass
-    device_params = get_device_parameters(client)
-    if entries:
-        meta = entries[0].get("metadata") or {}
-        for device_key, meta_key in (("Gpu", "device"),
-                                     ("Renderer", "renderer"),
-                                     ("GodotOs", "os"),
-                                     ("GodotModel", "model"),
-                                     ("Viewport", "viewport")):
-            if meta.get(meta_key) is not None:
-                device_params[device_key] = meta[meta_key]
-    configuration = {
-        "Script": "tools/vlacky.py benchmark",
-        "Kind": "view3d",
-        "Fixture": fixture,
-        "Profiles": list(profiles),
-        "FrameGuard": "on",
-        "RenderingMethod": rendering_method,
-        "PictureFactor": picture_factor,
-        "ReuseInstalled": bool(reuse_installed),
-        "Signing": signing,
-        "BuildType": build_type,
-        "TimeoutSeconds": timeout_seconds,
-        "MeasureSeconds": hitch.measure_seconds,
-        "HitchThreshold": hitch.hitch_threshold,
-        "HitchViews": hitch.hitch_views,
-        "HitchNoProbes": bool(hitch.hitch_no_probes),
-        "HitchShadows": hitch.hitch_shadows,
-        "HitchWalkLimit": hitch.hitch_walk_limit,
-        "HitchTrafficOff": bool(hitch.hitch_traffic_off),
-        "HitchViewportScale": hitch.hitch_viewport_scale,
-    }
-    effective = runner.get_source_provenance_after_run(
-        source_start, Path(root), git_runner)
-    provenance = build_benchmark_provenance(
-        kind="android-3d", source_start=source_start,
-        source_effective=effective, started_at=started_at,
-        finished_at=datetime.now(timezone.utc),
-        godot_version_text=session.tools.godot_version_text,
-        configuration=configuration, device=device_params,
-        apk_identity=identity)
-    add_provenance(entries, provenance)
-    session.lock.assert_alive()  # before publishing (fix D2-10)
-    print("Provenance: %s%s" % (provenance["Status"],
-          (" (%s)" % provenance["Reason"]) if provenance["Reason"] else ""))
-    if entries:
-        _write_json(directory / "results.json", entries)
-    print("Results: %s" % directory)
-    print("Reusable APK: %s" % apk)
-    print("The benchmark remains installed; the normal game is untouched.")
-    return EXIT_PASS
 
 
 def _assert_project_not_busy(root: Path, platform_name: str, backend,
@@ -3296,7 +2819,7 @@ def run_benchmark(*, root, kind: str, device: str,
                   apk: Optional[str] = None,
                   reuse_installed: bool = False,
                   timeout_seconds: Optional[int] = None,
-                  expected_cases: int = 15,
+                  expected_cases: Optional[int] = None,
                   signing: str = "debug",
                   rendering_method: str = "",
                   picture_factor: float = 0.0,
@@ -3317,18 +2840,17 @@ def run_benchmark(*, root, kind: str, device: str,
                   server_checker=None) -> int:
     """`benchmark --device ID --kind performance|view3d` (lock held inside)."""
     environ = os.environ if environ is None else environ
-    # One scrubbed environment for every device-side child (fix
-    # D1-3), created once here. The D1 build below receives the raw
-    # environment so it can extract signing inputs itself (it then
-    # scrubs before any child of its own).
+    # Every device-side child gets the scrubbed environment. The D1 build
+    # receives the raw one, because it extracts the signing inputs itself.
     scrubbed = runner.scrubbed_environ(environ)
     platform_name = sys.platform if platform_name is None else platform_name
     which = vlacky.make_which(scrubbed) if which is None else which
     root = Path(root)
     hitch = hitch or HitchOptions()
-    session = None
-    restore_signals = runner._install_signal_handlers()
-    try:
+    fixture = (fixture or "").lower()
+    profiles = tuple(str(p).lower() for p in profiles)
+
+    def validate() -> None:
         if not keep_installed:
             raise DeviceUsageError(
                 "--keep-installed is required (Family Link policy): the "
@@ -3337,7 +2859,6 @@ def run_benchmark(*, root, kind: str, device: str,
         if kind not in ("performance", "view3d"):
             raise DeviceUsageError(
                 "unknown --kind %r (known: performance, view3d)" % (kind,))
-        # Fix D2-16: PowerShell ValidateSet/ValidateRange values.
         if rendering_method and rendering_method not in \
                 android_mod.RENDERING_METHODS:
             raise DeviceUsageError(
@@ -3345,102 +2866,72 @@ def run_benchmark(*, root, kind: str, device: str,
                 % (rendering_method,
                    ", ".join(android_mod.RENDERING_METHODS)))
         if not 0 <= picture_factor <= 4:
-            raise DeviceUsageError(
-                "--picture-factor must be between 0 and 4")
-        if kind == "performance":
-            if reuse_installed:
+            raise DeviceUsageError("--picture-factor must be between 0 and 4")
+        if kind == "view3d":
+            if expected_cases is not None:
                 raise DeviceUsageError(
-                    "--reuse-installed is only supported for "
-                    "--kind view3d")
-            if profiles and tuple(profiles) != ("gameplay",):
-                raise DeviceUsageError(
-                    "--profile applies only to --kind view3d")
-            if fixture != "demo":
-                raise DeviceUsageError(
-                    "--fixture applies only to --kind view3d")
-            if timeout_seconds is None:
-                timeout_seconds = 180
-            if not 30 <= timeout_seconds <= 300:
-                raise DeviceUsageError(
-                    "--timeout-seconds for performance must be between "
-                    "30 and 300")
-            if not 1 <= expected_cases <= 100:
-                raise DeviceUsageError(
-                    "--expected-cases must be between 1 and 100")
-        else:
+                    "--expected-cases applies only to --kind performance")
             validate_view3d(
                 profiles=profiles, fixture=fixture, hitch=hitch,
-                reuse_installed=reuse_installed,
-                apk_provided=bool(apk), timeout_seconds=timeout_seconds)
-            fixture = fixture.lower()
-            profiles = tuple(str(p).lower() for p in profiles)
-        if git_runner is None:
-            git_runner = runner.make_default_git_runner(
-                root, which, env=scrubbed)
+                reuse_installed=reuse_installed, apk_provided=bool(apk),
+                timeout_seconds=timeout_seconds)
+            return
+        if reuse_installed:
+            raise DeviceUsageError(
+                "--reuse-installed is only supported for --kind view3d")
+        if profiles != ("gameplay",):
+            raise DeviceUsageError("--profile applies only to --kind view3d")
+        if fixture != "demo":
+            raise DeviceUsageError("--fixture applies only to --kind view3d")
+        if hitch != HitchOptions():
+            raise DeviceUsageError(
+                "the hitch and measure options apply only to --kind view3d")
+        if timeout_seconds is not None and not 30 <= timeout_seconds <= 300:
+            raise DeviceUsageError(
+                "--timeout-seconds for performance must be between "
+                "30 and 300")
+        if expected_cases is not None and not 1 <= expected_cases <= 100:
+            raise DeviceUsageError(
+                "--expected-cases must be between 1 and 100")
+
+    def body() -> int:
+        validate()
+        git = git_runner or runner.make_default_git_runner(
+            root, which, env=scrubbed)
         started_at = datetime.now(timezone.utc)
-        source_start = runner.get_source_provenance(root, git_runner)
+        source_start = runner.get_source_provenance(root, git)
         _assert_project_not_busy(root, platform_name, backend, which)
-        temp_root = android_mod.temp_root(scrubbed)
-        temp_root.mkdir(parents=True, exist_ok=True)
-        if kind == "performance":
-            directory = _new_run_dir(temp_root, "vlacky-tablet-probe-")
-            variant = "performance-probe"
-        else:
-            directory = _new_run_dir(temp_root, "vlacky-tablet-3d-")
-            variant = "view3d-probe"
+        performance = kind == "performance"
+        variant = "performance-probe" if performance else "view3d-probe"
+        directory = _new_run_dir(
+            android_mod.temp_root(scrubbed),
+            "vlacky-tablet-probe-" if performance else "vlacky-tablet-3d-")
         print("Benchmark directory: %s" % directory)
-        apk_provided = bool(apk)
-        if apk:
-            # Fix D2-8: copy the supplied APK once into the private
-            # run directory; hash, badging, certificate, engine
-            # check, install and provenance all use only this copy.
-            source_apk = Path(apk).expanduser().resolve()
-            apk_path = directory / "supplied.apk"
-            shutil.copyfile(source_apk, apk_path)
-            source_record = android_mod.apk_build_record_path(source_apk)
-            if source_record.is_file():
-                shutil.copyfile(
-                    source_record,
-                    android_mod.apk_build_record_path(apk_path))
-            tools = _resolve_tools_for_device(
+        if not apk:
+            built = directory / ("performance.apk" if performance
+                                 else "view3d.apk")
+            build_code = android_mod.run_android_build(
+                root, variant=variant, signing=signing,
+                rendering_method=rendering_method,
+                picture_factor=picture_factor, output=str(built),
                 godot_override=godot_override, jdk_override=jdk_override,
-                sdk_override=sdk_override, environ=scrubbed,
+                sdk_override=sdk_override, environ=environ,
                 platform_name=platform_name, which=which,
                 user_reader=user_reader, version_runner=version_runner,
-                adb_override=adb_override)
-            identity = _load_supplied_benchmark_apk(
-                apk_path, tools, platform_name, tool_runner)
-        else:
-            apk_path = directory / ("performance.apk"
-                                    if kind == "performance"
-                                    else "view3d.apk")
-            build_code = _build_probe_apk(
-                root=root, variant=variant, signing=signing,
-                output=apk_path, rendering_method=rendering_method,
-                picture_factor=picture_factor,
-                tools_overrides=(godot_override, jdk_override, sdk_override),
-                environ=environ, platform_name=platform_name, which=which,
-                user_reader=user_reader, version_runner=version_runner,
-                backend=backend, git_runner=git_runner, fetcher=fetcher)
+                backend=backend, git_runner=git, fetcher=fetcher,
+                announce=False)
             if build_code != 0:
                 return build_code
-            tools = _resolve_tools_for_device(
-                godot_override=godot_override, jdk_override=jdk_override,
-                sdk_override=sdk_override, environ=scrubbed,
-                platform_name=platform_name, which=which,
-                user_reader=user_reader, version_runner=version_runner,
-                adb_override=adb_override)
-            identity = _load_supplied_benchmark_apk(
-                apk_path, tools, platform_name, tool_runner)
-        # Item 18: measurement kinds need the release engine
-        # template. A supplied APK with debug engine libraries is
-        # refused before any device session (and lock) is taken; a
-        # built probe is release by construction.
-        detected_type = android_mod.apk_build_type(apk_path)
+        tools = _resolve_tools_for_device(
+            godot_override=godot_override, jdk_override=jdk_override,
+            sdk_override=sdk_override, environ=scrubbed,
+            platform_name=platform_name, which=which,
+            user_reader=user_reader, version_runner=version_runner,
+            adb_override=adb_override)
         if apk:
-            build_type = detected_type
-            # Fix D1-6: only positive release-engine evidence is
-            # accepted; debug libraries and unknown APKs refuse.
+            apk_path, identity = snapshot_benchmark_apk(
+                apk, directory, tools, platform_name, tool_runner)
+            build_type = android_mod.apk_build_type(apk_path)
             if build_type != "release":
                 raise DeviceError(
                     "refusing to benchmark an APK without positive "
@@ -3450,55 +2941,87 @@ def run_benchmark(*, root, kind: str, device: str,
                     "the release template whatever key signs it."
                     % (build_type, apk_path))
         else:
+            apk_path = built
+            identity = load_benchmark_apk(apk_path, tools, platform_name,
+                                          tool_runner)
             build_type = android_mod.export_build_type(variant, signing)
-        session = open_device_session(
-            device=device, server=server, godot_override=godot_override,
-            jdk_override=jdk_override, sdk_override=sdk_override,
-            environ=scrubbed, platform_name=platform_name, which=which,
-            user_reader=user_reader, version_runner=version_runner,
-            adb_override=adb_override, retry_delay=retry_delay, sleep=sleep,
-            monotonic=monotonic, lock_backend=lock_backend,
-            lock_temp_root=lock_temp_root, server_checker=server_checker)
-        try:
-            if kind == "performance":
-                result_code = _run_performance_probe(
-                    session, directory=directory, apk=apk_path,
-                    identity=identity, timeout_seconds=timeout_seconds,
-                    expected_cases=expected_cases,
-                    apk_provided=apk_provided, signing=signing,
-                    build_type=build_type,
-                    source_start=source_start, git_runner=git_runner,
-                    root=root, started_at=started_at, environ=scrubbed,
-                    tool_runner=tool_runner)
+        configuration = {
+            "Script": "tools/vlacky.py benchmark", "Kind": kind,
+            "ApkProvided": bool(apk), "Signing": signing,
+            "BuildType": build_type,
+        }
+
+        def measure(session: DeviceSession) -> int:
+            profile_entries: List[dict] = []
+            record = dict(identity)
+            if performance:
+                install_benchmark_apk(session, apk_path, identity,
+                                      tool_runner)
+                limit = 180 if timeout_seconds is None else timeout_seconds
+                entries, profile_entries = _measure_performance(
+                    session, directory, limit, expected_cases)
+                configuration.update(ExpectedCases=len(entries),
+                                     TimeoutSeconds=limit)
             else:
-                result_code = _run_view3d(
-                    session, directory=directory, apk=apk_path,
-                    identity=identity, fixture=fixture, profiles=profiles,
-                    hitch=hitch, timeout_seconds=timeout_seconds,
-                    reuse_installed=reuse_installed, signing=signing,
-                    build_type=build_type,
-                    rendering_method=rendering_method or "",
-                    picture_factor=picture_factor,
-                    source_start=source_start,
-                    git_runner=git_runner, root=root,
-                    started_at=started_at,
-                    environ=scrubbed, tool_runner=tool_runner)
-        finally:
-            _force_stop_if_locked(session)
-        if not session.close():
-            # Fix D2-10: an unconfirmed release is a failed run.
-            print("Error: device lock release could not be confirmed",
-                  file=sys.stderr)
-            return 1
-        return result_code
-    except (KeyboardInterrupt, runner._Interrupted):
-        print("Interrupted; the benchmark app was force-stopped while "
-              "the lock was held.", file=sys.stderr)
-        return EXIT_INTERRUPTED
-    except android_mod.AndroidError as exc:
-        print("Error: %s" % exc, file=sys.stderr)
-        return exc.exit_code
-    finally:
-        restore_signals()
-        if session is not None:
-            session.close()  # idempotent; release already confirmed
+                record["Reuse"] = _prepare_installed_apk(
+                    session, apk_path, identity, reuse_installed,
+                    tool_runner)
+                entries = [_run_view3d_profile(
+                    session, directory=directory, fixture=fixture,
+                    setting=setting, hitch=hitch,
+                    timeout_seconds=timeout_seconds) for setting in profiles]
+                configuration.update(
+                    Fixture=fixture, Profiles=list(profiles),
+                    FrameGuard="on", RenderingMethod=rendering_method,
+                    PictureFactor=picture_factor,
+                    ReuseInstalled=reuse_installed,
+                    TimeoutSeconds=timeout_seconds,
+                    MeasureSeconds=hitch.measure_seconds,
+                    HitchThreshold=hitch.hitch_threshold,
+                    HitchViews=hitch.hitch_views,
+                    HitchNoProbes=hitch.hitch_no_probes,
+                    HitchShadows=hitch.hitch_shadows,
+                    HitchWalkLimit=hitch.hitch_walk_limit,
+                    HitchTrafficOff=hitch.hitch_traffic_off,
+                    HitchViewportScale=hitch.hitch_viewport_scale)
+            device_params = get_device_parameters(session.client)
+            if not performance:
+                for key, name in (("Gpu", "device"), ("Renderer", "renderer"),
+                                  ("GodotOs", "os"), ("GodotModel", "model"),
+                                  ("Viewport", "viewport")):
+                    if entries[0]["metadata"].get(name) is not None:
+                        device_params[key] = entries[0]["metadata"][name]
+            provenance = build_benchmark_provenance(
+                kind="android-performance-probe" if performance
+                else "android-3d",
+                source_start=source_start,
+                source_effective=runner.get_source_provenance_after_run(
+                    source_start, root, git),
+                started_at=started_at,
+                finished_at=datetime.now(timezone.utc),
+                godot_version_text=tools.godot_version_text,
+                configuration=configuration, device=device_params,
+                apk_identity=record)
+            add_provenance(entries, provenance)
+            add_provenance(profile_entries, provenance)
+            session.assert_ours()  # nothing is published after a lost lock
+            _write_json(directory / "results.json", entries)
+            if performance:
+                _write_json(directory / "profile.json", profile_entries)
+            print("Provenance: %s%s" % (
+                provenance["Status"], (" (%s)" % provenance["Reason"])
+                if provenance["Reason"] else ""))
+            print("Results and logs: %s" % directory)
+            print("Reusable APK: %s" % apk_path)
+            print("The benchmark remains installed; the normal game is "
+                  "untouched.")
+            return EXIT_PASS
+
+        return _run_locked(DeviceSession(
+            device=device, server=server, tools=tools, environ=scrubbed,
+            platform_name=platform_name, which=which,
+            retry_delay=retry_delay, sleep=sleep, monotonic=monotonic,
+            lock_backend=lock_backend, lock_temp_root=lock_temp_root,
+            server_checker=server_checker), measure)
+
+    return _run_command(body)

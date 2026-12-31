@@ -1,33 +1,38 @@
 #!/usr/bin/env python3
 """Offline tests for the Stage D2 Python device tooling.
 
-Uses a scriptable fake adb (state + scenario JSON in a temp directory),
-fake aapt/apksigner tools, a fake smart-socket server, fake JDK/SDK/
-Godot fixtures and a canned git runner. No real adb, device, network
-or signing directory is involved. On Windows the real PowerShell lock
-code (tools/adb-lock-common.ps1 via tools/adb-lock-holder.ps1) is
-exercised against temp lock directories with fake serials, in both
-directions. Run from the repository root:
+No real adb, device, network or signing directory is involved. FakeDevice
+answers adb commands the way Android does, as read from its sources (logd
+and liblog for logcat, toybox for pidof and date, the shell for quoting)
+and from real benchmark logs. ``testdata/vlacky_device_view3d.json`` is
+reduced from real tablet runs. On Windows the real PowerShell lock code
+runs against temporary lock directories with fake serials. Run from the
+repository root:
 
     python tools/test_vlacky_device.py
 """
 from __future__ import annotations
 
+import _thread
 import contextlib
+import fnmatch
 import hashlib
 import io
 import json
 import os
 import re
+import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
+import zipfile
 from pathlib import Path
-from types import SimpleNamespace
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -43,357 +48,257 @@ HEAD_SHA = d1t.HEAD_SHA
 GODOT_VERSION_LINE = d1t.GODOT_VERSION_LINE
 WINDOWS = sys.platform == "win32"
 POSIX = os.name == "posix"
+WIRELESS = "192.168.1.50:5555"
+FILES = "/sdcard/Android/data/cz.vlacky.hra.benchmark/files"
+REAL = json.loads((Path(__file__).resolve().parent / "testdata" /
+                   "vlacky_device_view3d.json").read_text(
+                       encoding="utf-8"))["profiles"]
+REAL_RUN = subprocess.run
 
-_FAKE_ADB_CODE = r"""
-import fnmatch, hashlib, json, os, subprocess, sys
-state = os.environ.get("FAKE_ADB_STATE", "")
-argv = sys.argv[1:]
-def load(name, default):
-    try:
-        with open(os.path.join(state, name), encoding="utf-8") as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return default
-def save(name, value):
-    with open(os.path.join(state, name), "w", encoding="utf-8") as fh:
-        json.dump(value, fh)
-os.makedirs(state, exist_ok=True)
-with open(os.path.join(state, "log.jsonl"), "a", encoding="utf-8") as fh:
-    fh.write(json.dumps({"argv": argv}) + "\n")
-scenario = load("scenario.json", {})
-counters = load("counters.json", {})
-def bump(key):
-    counters[key] = int(counters.get(key, 0)) + 1
-    save("counters.json", counters)
-    return counters[key]
-runtime = load("runtime.json", {"stopped": True})
-store = load("store.json", {})
-def out(*lines):
-    for line in lines:
-        print(line)
-# Strip global -H/-P/-s options.
-rest = list(argv)
-while rest and rest[0] in ("-H", "-P", "-s"):
-    rest = rest[2:]
-if not rest:
-    raise SystemExit(0)
-cmd = rest[0]
-kill_on = scenario.get("kill_holder_on")
-if kill_on == cmd:
-    lock_dir = os.environ.get("FAKE_LOCK_DIR", "")
-    try:
-        import glob
-        for path in glob.glob(os.path.join(lock_dir, "vlacky-adb-lock-*")):
-            if path.endswith(".guard") or ".tmp" in path:
-                continue
-            with open(path, encoding="utf-8") as fh:
-                record = json.load(fh)
-            pid = int(record.get("pid") or 0)
-            if pid and pid != os.getpid():
-                if sys.platform == "win32":
-                    subprocess.run(["taskkill", "/PID", str(pid), "/F"],
-                                   capture_output=True)
-                else:
-                    os.kill(pid, 9)
-    except Exception:
-        pass
-if cmd == "devices":
-    out("List of devices attached")
-    for entry in scenario.get("devices", [["FAKE-001", "device"]]):
-        serial, st = entry[0], entry[1]
-        attrs = entry[2] if len(entry) > 2 else ""
-        line = "%s\t%s" % (serial, st)
-        if attrs:
-            line += " " + attrs
-        out(line)
-    out("")
-    raise SystemExit(int(scenario.get("devices_exit", 0)))
-if cmd == "version":
-    for line in scenario.get("client_version_lines",
-            ["Android Debug Bridge version 1.0.41", "Version 34.0.0"]):
-        out(line)
-    raise SystemExit(0)
-if cmd == "connect":
-    out("connected to %s" % rest[1])
-    raise SystemExit(int(scenario.get("connect_exit", 0)))
-if cmd == "reconnect":
-    out("[%s] restart adbd" % (rest[-1] if len(rest) > 1 else "device"))
-    raise SystemExit(int(scenario.get("reconnect_exit", 0)))
-if cmd == "install":
-    code = int(scenario.get("install_exit", 0))
-    if code == 0:
-        try:
-            with open(rest[-1], "rb") as fh:
-                data = fh.read()
-            with open(os.path.join(state, "installed.bin"), "wb") as fh:
-                fh.write(data)
-        except (OSError, IndexError):
-            pass
-    out("Success")
-    raise SystemExit(code)
-if cmd == "push":
-    with open(rest[1], "rb") as fh:
-        data = fh.read()
-    with open(os.path.join(state, "requests.jsonl"), "a", encoding="utf-8") as fh:
-        fh.write(json.dumps({"path": rest[2],
-                             "text": data.decode("utf-8", errors="replace")}) + "\n")
-    store[rest[2]] = data.decode("utf-8", errors="replace")
-    save("store.json", store)
-    out("%s: 1 file pushed." % rest[1])
-    raise SystemExit(0)
-if cmd == "pull":
-    remote, local = rest[1], rest[2]
-    content = None
-    if remote in store:
-        content = store[remote].encode("utf-8")
-    elif remote in scenario.get("device_files", {}):
-        entry = scenario["device_files"][remote]
-        content = entry.encode("utf-8") if isinstance(entry, str) else b""
-    elif remote.endswith("base.apk"):
-        installed_path = os.path.join(state, "installed.bin")
-        if os.path.isfile(installed_path):
-            with open(installed_path, "rb") as fh:
-                content = fh.read()
-        else:
-            content = scenario.get("installed_apk_text", "installed-bytes").encode("utf-8")
-    if content is None or scenario.get("pull_exit"):
-        print("adb: error: failed to stat remote object", file=sys.stderr)
-        raise SystemExit(int(scenario.get("pull_exit", 1)))
-    with open(local, "wb") as fh:
-        fh.write(content)
-    out("%s: 1 file pulled." % remote)
-    raise SystemExit(0)
-if cmd == "logcat":
-    count = bump("logcat")
-    if count <= int(scenario.get("logcat_fail_first", 0)):
-        print("error: device offline", file=sys.stderr)
-        raise SystemExit(1)
-    log_cfg = scenario.get("log", {})
-    if "--pid" in " ".join(rest):
-        pass
-    # Performance probe has no request file; view3d picks by stored action.
-    request_path = scenario.get("request_path", "")
-    request_raw = store.get(request_path)
-    if request_raw and "performance" not in scenario.get("log_mode", ""):
-        try:
-            request = json.loads(request_raw)
-        except ValueError:
-            request = {}
-        action = str(request.get("action") or "")
-        lines = list(log_cfg.get("run", {}).get(action, []))
-        if scenario.get("echo_request", True):
-            confirm = {"id": request.get("id")}
-            ready = ["I godot: VIEW3D_REQUEST " + json.dumps(confirm)]
-            lines = ready + lines
-        for line in lines:
-            out(line)
-        raise SystemExit(0)
-    if log_cfg.get("ready") is not None and request_raw is None and \
-            scenario.get("log_mode") == "view3d":
-        for line in log_cfg.get("ready", []):
-            out(line)
-        raise SystemExit(0)
-    for line in log_cfg.get("performance", []):
-        out(line)
-    raise SystemExit(0)
-if cmd == "shell":
-    sub = rest[1:]
-    if not sub:
-        raise SystemExit(0)
-    if sub[0] == "getprop" and len(sub) == 1:
-        out(scenario.get("getprop",
-            "[ro.product.manufacturer]: [Fake]\n"
-            "[ro.product.model]: [Fake Tablet]\n"
-            "[ro.product.device]: [fake]\n"
-            "[ro.build.version.release]: [14]\n"
-            "[ro.build.version.sdk]: [34]\n"
-            "[ro.product.cpu.abi]: [arm64-v8a]\n"
-            "[ro.hardware]: [fakehw]\n"))
-        raise SystemExit(0)
-    if sub[0] == "date":
-        out(str(scenario.get("device_epoch", 1893456000)))
-        raise SystemExit(0)
-    if sub[0] == "getprop":
-        if scenario.get("hw_serial_exit"):
-            raise SystemExit(int(scenario["hw_serial_exit"]))
-        out(scenario.get("hw_serial", "FAKE-HW-1"))
-        raise SystemExit(0)
-    if sub[0] == "pidof":
-        if runtime.get("stopped"):
-            raise SystemExit(1)
-        seq = scenario.get("pidof_sequence")
-        if seq:
-            count = bump("pidof")
-            value = seq[min(count - 1, len(seq) - 1)]
-            if value:
-                out(value)
-                raise SystemExit(0)
-            raise SystemExit(1)
-        out("4242")
-        raise SystemExit(0)
-    if sub[0] == "pm" and len(sub) > 2 and sub[1] == "list":
-        if scenario.get("pm_list_exit"):
-            print("error: closed", file=sys.stderr)
-            raise SystemExit(int(scenario["pm_list_exit"]))
-        if scenario.get("installed", True):
-            out("package:" + sub[3])
-        raise SystemExit(0)
-    if sub[0] == "pm" and len(sub) > 1 and sub[1] == "path":
-        if scenario.get("pm_exit"):
-            print("error: closed", file=sys.stderr)
-            raise SystemExit(int(scenario["pm_exit"]))
-        if scenario.get("pm_path_text") is not None:
-            out(scenario["pm_path_text"])
-        elif scenario.get("installed", True):
-            extra = scenario.get("extra_paths", [])
-            out("package:/data/app/~~fake/base.apk")
-            for p in extra:
-                out("package:" + p)
-        raise SystemExit(0)
-    if sub[0] == "dumpsys" and len(sub) > 1 and sub[1] == "package":
-        out(scenario.get("dumpsys_package", "  versionCode=22001\n  versionName=0.22.1\n"))
-        raise SystemExit(0)
-    if sub[0] == "dumpsys" and len(sub) > 1 and sub[1] == "SurfaceFlinger":
-        out(scenario.get("gles", "GLES: ARM, Mali-G710, OpenGL ES 3.2\n"))
-        raise SystemExit(0)
-    if sub[0] == "dumpsys":
-        out(scenario.get("dumpsys_other", "fake dumpsys\n"))
-        raise SystemExit(0)
-    if sub[0] == "sha256sum":
-        target = sub[1]
-        if scenario.get("sha256sum_exit"):
-            raise SystemExit(int(scenario["sha256sum_exit"]))
-        if target in store:
-            digest = hashlib.sha256(store[target].encode("utf-8")).hexdigest()
-        elif target.endswith("base.apk"):
-            installed_path = os.path.join(state, "installed.bin")
-            if scenario.get("installed_sha_override"):
-                digest = scenario["installed_sha_override"]
-            elif os.path.isfile(installed_path):
-                with open(installed_path, "rb") as fh:
-                    digest = hashlib.sha256(fh.read()).hexdigest()
+
+class FakeDevice:
+    """One Android device behind one adb server; ``s`` is plain JSON data."""
+
+    def __init__(self, state=None):
+        self.s = {
+            "rows": [["FAKE-001", "device",
+                      "product:gta4 model:SM_T500 device:gta4l"]],
+            "hw_serial": "FAKE-HW-1",
+            "hw_serial_after_connect": None,
+            "now_ms": 1893456000000,
+            "date_output": None,    # instead of a time with a fraction
+            "epoch_format": True,
+            "installed": None,      # bytes of the APK as latin-1 text
+            "packages": ["android", "cz.vlacky.hra"],
+            "pm_broken": False,
+            "sha256sum_exit": 0,
+            "remote_sha": None,
+            "pull_exit": 0,
+            "files": {},
+            "undeletable": [],
+            "log": [],              # [time_ms, pid, priority, message]
+            "running": [],
+            "next_pid": 4242,
+            "starts": True,
+            "force_stop_exit": 0,
+            "force_stop_works": True,
+            "supports_requests": True,
+            "performance": [],      # messages of the performance scene
+            "runs": {},             # action -> {"log": [], "hitch_files": {}}
+            "failures": [],         # [text in the command, output, times]
+            "calls": [],
+        }
+        self.s.update(state or {})
+        self.hooks = []             # [text in the command, function]
+
+    # The app.
+
+    def _write_log(self, pid, messages):
+        for message in messages:
+            priority = "I"
+            if isinstance(message, list):
+                priority, message = message
+            self.s["now_ms"] += 5
+            self.s["log"].append([self.s["now_ms"], pid, priority, message])
+
+    def _start_app(self):
+        if not self.s["starts"]:
+            return
+        pid = self.s["next_pid"]
+        self.s["running"] = [pid]
+        raw = self.s["files"].pop(device_mod.REQUEST_PATH, None) \
+            if self.s["supports_requests"] else None
+        if raw is None:
+            self._write_log(pid, self.s["performance"] or
+                            ['VIEW3D_READY {"gameplay":[138,300]}'])
+            return
+        request = json.loads(raw)
+        run = self.s["runs"].get(request["action"], {})
+        self._write_log(pid, ['VIEW3D_READY {"gameplay":[138,300]}',
+                              "VIEW3D_REQUEST " + json.dumps(
+                                  {k: request[k] for k in
+                                   ("action", "fixture", "id")})])
+        self._write_log(pid, run.get("log", []))
+        for name, data in run.get("hitch_files", {}).items():
+            self.s["files"]["%s/%s" % (FILES, name)] = \
+                data if isinstance(data, str) else json.dumps(data)
+        if run.get("exits"):
+            self.s["running"] = []
+
+    # adb.
+
+    def adb(self, argv):
+        """(exit code, output) of one adb call."""
+        self.s["calls"].append(list(argv))
+        self.s["now_ms"] += 40
+        args = list(argv)
+        while args and args[0] in ("-H", "-P", "-s"):
+            args = args[2:]
+        text = " ".join(args)
+        for hook in list(self.hooks):
+            if hook[0] in text:
+                self.hooks.remove(hook)
+                hook[1]()
+        for failure in self.s["failures"]:
+            if failure[0] in text and failure[2] > 0:
+                failure[2] -= 1
+                return 1, failure[1]
+        if args[0] == "shell":
+            return self._shell(" ".join(args[1:]))
+        return getattr(self, "_" + args[0])(args[1:])
+
+    def _devices(self, _args):
+        return 0, "List of devices attached\n%s\n\n" % "\n".join(
+            "%-22s %s %s transport_id:%d" % (*row, i + 1)
+            for i, row in enumerate(self.s["rows"]))
+
+    def _version(self, _args):
+        return 0, "Android Debug Bridge version 1.0.41\nVersion 36.0.0\n"
+
+    def _connect(self, args):
+        if self.s["hw_serial_after_connect"] is not None:
+            self.s["hw_serial"] = self.s["hw_serial_after_connect"]
+        return 0, "connected to %s\n" % args[0]
+
+    def _reconnect(self, _args):
+        return 0, "reconnecting\n"
+
+    def _install(self, args):
+        self.s["installed"] = Path(args[-1]).read_bytes().decode("latin-1")
+        self.s["packages"].append(device_mod.BENCHMARK_PACKAGE)
+        return 0, "Performing Streamed Install\nSuccess\n"
+
+    def _push(self, args):
+        self.s["files"][args[1]] = Path(args[0]).read_text(encoding="utf-8")
+        return 0, "%s: 1 file pushed.\n" % args[0]
+
+    def _pull(self, args):
+        data = self.s["installed"] if args[0].endswith("/base.apk") \
+            else self.s["files"].get(args[0])
+        if data is None or self.s["pull_exit"]:
+            return 1, "adb: error: failed to stat remote object\n"
+        Path(args[1]).write_bytes(data.encode("latin-1"))
+        return 0, "%s: 1 file pulled.\n" % args[0]
+
+    def _logcat(self, args):
+        since, pid, minimum = None, None, "V"
+        for i, arg in enumerate(args):
+            if arg == "-T":
+                since = args[i + 1]
+            if arg.startswith("--pid="):
+                pid = int(arg[6:])
+        entries = [e for e in self.s["log"] if pid is None or e[1] == pid]
+        if since is not None and since.isdigit():
+            entries = entries[-int(since):]  # digits are a line count
+        elif since is not None:
+            seconds, fraction = since.split(".")
+            start = int(seconds) * 1000 + int(fraction[:3])
+            newer = [i for i, e in enumerate(entries) if e[0] >= start]
+            # logd starts one entry too early.
+            entries = entries[max(newer[0] - 1, 0):] if newer else []
+        lines = ["--------- beginning of main"] if entries else []
+        for time_ms, owner, priority, message in entries:
+            if self.s["epoch_format"]:
+                lines.append("%19d.%03d %5d %5d %s %-8s: %s" % (
+                    time_ms // 1000, time_ms % 1000, owner, owner + 18,
+                    priority, "godot", message))
             else:
-                digest = hashlib.sha256(scenario.get("installed_apk_text", "installed-bytes").encode("utf-8")).hexdigest()
-        else:
-            digest = hashlib.sha256(target.encode("utf-8")).hexdigest()
-        out("%s  %s" % (digest, target))
-        raise SystemExit(0)
-    if sub[0] == "am" and len(sub) > 1 and sub[1] == "force-stop":
-        runtime["stopped"] = True
-        save("runtime.json", runtime)
-        raise SystemExit(0)
-    if sub[0] == "am" and len(sub) > 1 and sub[1] == "start":
-        runtime["stopped"] = False
-        save("runtime.json", runtime)
-        out("Starting: Intent")
-        raise SystemExit(0)
-    if sub[0] == "mkdir":
-        raise SystemExit(0)
-    if sub[0] == "mv":
-        if sub[1] in store:
-            store[sub[2]] = store.pop(sub[1])
-            save("store.json", store)
-        raise SystemExit(int(scenario.get("mv_exit", 0)))
-    if sub[0] == "rm":
-        pattern = sub[-1]
-        if len(pattern) >= 2 and pattern[0] == "'" and pattern[-1] == "'":
-            pattern = pattern[1:-1].replace("'\\''", "'")
-        for key in list(store.keys()):
-            if fnmatch.fnmatch(key, pattern):
-                del store[key]
-        save("store.json", store)
-        raise SystemExit(0)
-    if sub[0] == "ls":
-        directory = sub[-1].rstrip("/")
-        # Scenario device_files model files the app produces during
-        # the run: visible only while the app is running, so the
-        # pre-run deletion check sees a clean directory.
-        scenario_files = [] if runtime.get("stopped", True) else \
-            list(scenario.get("device_files", {}).keys())
-        names = set()
-        for key in list(store.keys()) + scenario_files:
-            if key.startswith(directory + "/"):
-                rest_name = key[len(directory) + 1:]
-                if "/" not in rest_name:
-                    names.add(rest_name)
-        for name in sorted(names):
-            out(name)
-        raise SystemExit(0)
-    raise SystemExit(0)
-raise SystemExit(0)
-"""
+                lines.append("12-31 08:00:00.123 %5d %5d %s %-8s: %s" % (
+                    owner, owner + 18, priority, "godot", message))
+        return 0, "".join(line + "\n" for line in lines)
 
-_FAKE_AAPT_CODE = r"""
-import json, os, sys
-state = os.environ.get("FAKE_ADB_STATE", "")
-try:
-    with open(os.path.join(state, "scenario.json"), encoding="utf-8") as fh:
-        scenario = json.load(fh)
-except (OSError, ValueError):
-    scenario = {}
-with open(os.path.join(state, "log.jsonl"), "a", encoding="utf-8") as fh:
-    fh.write(json.dumps({"argv": sys.argv[1:], "tool": "aapt"}) + "\n")
-if scenario.get("aapt_exit"):
-    raise SystemExit(int(scenario["aapt_exit"]))
-print("package: name='%s' versionCode='%s' versionName='%s'" % (
-    scenario.get("badging_package", "cz.vlacky.hra.benchmark"),
-    scenario.get("badging_version_code", "22001"),
-    scenario.get("badging_version_name", "0.22.1")))
-"""
+    def _shell(self, command):
+        words = shlex.split(command)
+        name = " ".join(words[:2])
+        if name == "getprop ro.serialno":
+            return 0, self.s["hw_serial"] + "\n"
+        if words[0] == "getprop":
+            return 0, ("[ro.product.manufacturer]: [Fake]\n"
+                       "[ro.product.model]: [Fake Tablet]\n"
+                       "[ro.product.device]: [fake]\n"
+                       "[ro.build.version.release]: [14]\n"
+                       "[ro.build.version.sdk]: [34]\n"
+                       "[ro.product.cpu.abi]: [arm64-v8a]\n"
+                       "[ro.hardware]: [fakehw]\n")
+        if words[0] == "date":
+            return 0, (self.s["date_output"] or "%d.%03d456789" % divmod(
+                self.s["now_ms"], 1000)) + "\n"
+        if words[0] == "pidof":
+            pids = self.s["running"]
+            return (0, " ".join(map(str, pids)) + "\n") if pids else (1, "")
+        if name == "pm path":
+            if self.s["installed"] is None or self.s["pm_broken"]:
+                return 1, ""  # says nothing in both cases
+            return 0, "package:/data/app/~~fA1==/%s-Zz==/base.apk\n" % words[2]
+        if name == "pm list":
+            if self.s["pm_broken"]:
+                return 0, ""
+            return 0, "".join("package:%s\n" % p for p in self.s["packages"])
+        if name == "dumpsys package":
+            return 0, "  versionCode=22001 minSdk=24\n  versionName=0.22.1\n"
+        if name == "dumpsys SurfaceFlinger":
+            return 0, "GLES: ARM, Mali-G710, OpenGL ES 3.2\n"
+        if words[0] == "dumpsys":
+            return 0, "fake dumpsys\n"
+        if words[0] == "sha256sum":
+            data = self.s["installed"] if words[1].endswith("/base.apk") \
+                else self.s["files"].get(words[1])
+            if self.s["sha256sum_exit"] or data is None:
+                return 1, "sha256sum: %s: No such file\n" % words[1]
+            digest = hashlib.sha256(data.encode("latin-1")).hexdigest()
+            return 0, "%s  %s\n" % (self.s["remote_sha"] or digest, words[1])
+        if name == "am start":
+            self._start_app()
+            return 0, "Starting: Intent { cmp=... }\n"
+        if name == "am force-stop":
+            if self.s["force_stop_exit"]:
+                return self.s["force_stop_exit"], "Error: closed\n"
+            if self.s["force_stop_works"]:
+                self.s["running"] = []
+            return 0, ""
+        if words[0] == "mkdir":
+            return 0, ""
+        if words[0] == "mv":
+            self.s["files"][words[2]] = self.s["files"].pop(words[1])
+            return 0, ""
+        if words[0] == "ls":
+            return 0, "".join(sorted(
+                path[len(words[-1]) + 1:] + "\n" for path in self.s["files"]
+                if path.startswith(words[-1] + "/")))
+        if words[0] == "rm":
+            # A quoted pattern is a plain name; only a bare one expands.
+            for path in list(self.s["files"]):
+                if path not in self.s["undeletable"] and (
+                        path == words[-1] or "'" not in command and
+                        fnmatch.fnmatch(path, words[-1])):
+                    del self.s["files"][path]
+            return 0, ""
+        raise AssertionError("unexpected shell command: " + command)
 
-_FAKE_APKSIGNER_CODE = r"""
-import json, os, sys
-state = os.environ.get("FAKE_ADB_STATE", "")
-try:
-    with open(os.path.join(state, "scenario.json"), encoding="utf-8") as fh:
-        scenario = json.load(fh)
-except (OSError, ValueError):
-    scenario = {}
-with open(os.path.join(state, "log.jsonl"), "a", encoding="utf-8") as fh:
-    fh.write(json.dumps({"argv": sys.argv[1:], "tool": "apksigner"}) + "\n")
-args = sys.argv[1:]
-target = args[-1] if args else ""
-if "vlacky-installed-apk" in target and scenario.get("installed_cert_exit"):
-    raise SystemExit(int(scenario["installed_cert_exit"]))
-if scenario.get("apksigner_exit"):
-    raise SystemExit(int(scenario["apksigner_exit"]))
-if "--print-certs" in args:
-    cert = scenario.get("installed_cert", "11" * 32) \
-        if "vlacky-installed-apk" in target else \
-        scenario.get("supplied_cert", "11" * 32)
-    print("Signer #1 certificate SHA-256 digest: %s" % cert)
-raise SystemExit(0)
-"""
+    def commands(self, text):
+        """Indexes of the calls that contain ``text``."""
+        return [i for i, argv in enumerate(self.s["calls"])
+                if text in " ".join(argv)]
 
 
-def _write_executable(path: Path, code: str) -> Path:
-    if WINDOWS:
-        shim = path.with_suffix(".cmd")
-        script = path.with_name(path.stem + "_impl.py")
-        script.write_text(code, encoding="utf-8")
-        shim.write_text('@echo off\r\n"%s" "%s" %%*\r\n'
-                        % (sys.executable, script), encoding="utf-8")
-        return shim
-    path.write_text("#!%s\n%s" % (sys.executable, code), encoding="utf-8")
-    path.chmod(0o755)
-    return path
+def fake_adb_main(state_path, argv):
+    """The fake as a real program, for the end-to-end test."""
+    device = FakeDevice(json.loads(Path(state_path).read_text("utf-8")))
+    code, output = device.adb(argv)
+    Path(state_path).write_text(json.dumps(device.s), encoding="utf-8")
+    sys.stdout.write(output)
+    return code
 
 
 class FakeClock:
     def __init__(self):
-        self.now_value = 0.0
-        self.sleeps = 0
-        self.interrupt_on_sleep = None
+        self.now = 0.0
 
     def monotonic(self):
-        return self.now_value
+        return self.now
 
     def sleep(self, seconds):
-        self.sleeps += 1
-        if self.interrupt_on_sleep is not None and \
-                self.sleeps >= self.interrupt_on_sleep:
-            raise KeyboardInterrupt
-        self.now_value += float(seconds)
+        self.now += float(seconds)
 
 
 class FakeScanBackend:
@@ -406,765 +311,763 @@ class FakeScanBackend:
         return True, "", list(self._conflicts)
 
 
-class DeviceFixture:
-    def __init__(self, base: Path):
-        self.base = base
-        self.platform = "win32" if WINDOWS else "linux"
-        self.root = base / "repo"
-        self.root.mkdir(parents=True, exist_ok=True)
-        (self.root / "updates").mkdir(exist_ok=True)
-        (self.root / "updates" / "release.json").write_text(
-            json.dumps({"version": "0.22.1", "version_code": 22001}),
-            encoding="utf-8")
-        self.jdk = d1t.make_jdk(base / "jdk17", self.platform)
-        self.sdk = d1t.make_sdk(base / "sdk", self.platform)
-        self.appdata = base / "appdata"
-        self.localappdata = base / "localappdata"
-        self.home = base / "home"
-        self.xdg = base / "xdg-data"
-        for path in (self.appdata, self.localappdata, self.home, self.xdg):
-            path.mkdir(parents=True, exist_ok=True)
-        self.godot = base / "godot"
-        self.godot.write_bytes(b"fake-godot")
-        self.tmp = base / "tmp"
-        self.tmp.mkdir(parents=True, exist_ok=True)
-        self.locktemp = base / "locktemp"
-        self.locktemp.mkdir(parents=True, exist_ok=True)
-        self.state = base / "adb-state"
-        self.state.mkdir(parents=True, exist_ok=True)
-        (self.state / "runtime.json").write_text(
-            json.dumps({"stopped": True}), encoding="utf-8")
-        (base / "fakebin").mkdir(parents=True, exist_ok=True)
-        self.adb = _write_executable(base / "fakebin" / "adb",
-                                     _FAKE_ADB_CODE)
-        self.aapt = _write_executable(base / "fakebin" / "aapt",
-                                      _FAKE_AAPT_CODE)
-        self.apksigner = _write_executable(
-            base / "fakebin" / "apksigner", _FAKE_APKSIGNER_CODE)
-        self.write_scenario({})
-        self.clock = FakeClock()
-
-    def which(self, cmd):
-        if cmd in ("powershell", "pwsh", "powershell.exe", "pwsh.exe",
-                   "wslpath", "wslpath.exe"):
-            return shutil.which(cmd)
-        return None
-
-    def environ(self, **extra):
-        # Based on the real environment (SystemRoot & friends are needed
-        # for powershell.exe to load its CLR); fixture values override.
-        env = dict(os.environ)
-        env.update({
-            "APPDATA": str(self.appdata),
-            "LOCALAPPDATA": str(self.localappdata),
-            "HOME": str(self.home),
-            "XDG_DATA_HOME": str(self.xdg),
-            "ProgramFiles": str(self.base / "Program Files"),
-            "TMPDIR": str(self.tmp),
-            "TEMP": str(self.tmp),
-            "TMP": str(self.tmp),
-            "GODOT_CONSOLE": str(self.godot),
-            "JAVA_HOME": str(self.jdk),
-            "ANDROID_HOME": str(self.sdk),
-            "FAKE_ADB_STATE": str(self.state),
-            "FAKE_LOCK_DIR": str(self.locktemp),
-        })
-        env.update(extra)
-        return env
-
-    def write_scenario(self, overrides: dict) -> dict:
-        scenario = {
-            "getprop": ("[ro.product.manufacturer]: [Fake]\n"
-                        "[ro.product.model]: [Fake Tablet]\n"
-                        "[ro.product.device]: [fake]\n"
-                        "[ro.build.version.release]: [14]\n"
-                        "[ro.build.version.sdk]: [34]\n"
-                        "[ro.product.cpu.abi]: [arm64-v8a]\n"
-                        "[ro.hardware]: [fakehw]\n"),
-            "gles": "GLES: ARM, Mali-G710, OpenGL ES 3.2\n",
-            "log": {"performance": [], "ready": [], "run": {}},
-            "request_path": ("/sdcard/Android/data/"
-                             "cz.vlacky.hra.benchmark/files/"
-                             "vlacky-benchmark-request.json"),
-        }
-        scenario.update(overrides)
-        (self.state / "scenario.json").write_text(
-            json.dumps(scenario), encoding="utf-8")
-        return scenario
-
-    def version_runner(self, godot):
-        return 0, GODOT_VERSION_LINE + "\n", ""
-
-    def tool_runner(self, argv):
-        argv = list(argv)
-        exe = Path(argv[0]).name.lower()
-        if exe.startswith("aapt"):
-            argv[0] = str(self.aapt)
-        elif exe.startswith("apksigner") or \
-                any("apksigner.jar" in str(a) for a in argv):
-            # Route java -jar apksigner.jar (and the .bat) to the fake.
-            rest = [a for a in argv[1:]
-                    if "apksigner.jar" not in str(a) and str(a) != "-jar"]
-            argv = [str(self.apksigner)] + rest
-        try:
-            proc = subprocess.run(argv, stdout=subprocess.PIPE,
-                                  stderr=subprocess.STDOUT, timeout=120,
-                                  env=self.environ())
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            return None, [str(exc)]
-        text = proc.stdout.decode("utf-8", errors="replace") \
-            if proc.stdout else ""
-        return proc.returncode, text.splitlines()
-
-    def adb_log(self):
-        path = self.state / "log.jsonl"
-        if not path.is_file():
-            return []
-        return [json.loads(line) for line in
-                path.read_text(encoding="utf-8").splitlines() if line.strip()]
-
-    def adb_argv(self):
-        return [entry["argv"] for entry in self.adb_log()]
-
-    def reset_log(self):
-        (self.state / "counters.json").write_text("{}", encoding="utf-8")
-        (self.state / "log.jsonl").write_text("", encoding="utf-8")
-        (self.state / "store.json").write_text("{}", encoding="utf-8")
-        installed = self.state / "installed.bin"
-        if installed.exists():
-            installed.unlink()
-        (self.state / "deleted.json").write_text("[]", encoding="utf-8")
-        (self.state / "runtime.json").write_text(
-            json.dumps({"stopped": True}), encoding="utf-8")
-
-    def supplied_apk(self, name="supplied.apk", content=None,
-                     sidecar=True):
-        if content is None:
-            # Default: a release-template zip (positive release
-            # evidence, fix D1-6).
-            import zipfile as _zipfile
-            buf = io.BytesIO()
-            with _zipfile.ZipFile(buf, "w") as zf:
-                zf.writestr("AndroidManifest.xml", b"manifest")
-                zf.writestr("lib/arm64-v8a/libsentry.android.release.so",
-                            b"so")
-                zf.writestr("lib/arm64-v8a/libgodot.so", b"so")
-            content = buf.getvalue()
-        apk = self.base / name
-        apk.write_bytes(content)
-        if sidecar:
-            android_mod.write_apk_build_record(
-                apk, runner.Provenance(commit=HEAD_SHA, dirty=False,
-                                       status="verified"),
-                GODOT_VERSION_LINE)
-        return apk
-
-    def run_kwargs(self, **extra):
-        kwargs = dict(
-            environ=self.environ(), platform_name=self.platform,
-            which=self.which, user_reader=lambda: "",
-            version_runner=self.version_runner, adb_override=str(self.adb),
-            lock_temp_root=self.locktemp, retry_delay=0.0,
-            tool_runner=self.tool_runner,
-            server_checker=lambda adb, server, environ: None)
-        kwargs.update(extra)
-        return kwargs
-
-    def run_device(self, device="FAKE-001", **extra):
-        kwargs = self.run_kwargs(**extra)
-        kwargs.pop("tool_runner", None)  # device command takes no tool runner
-        return device_mod.run_device(device=device, **kwargs)
-
-    def capture(self, fn):
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), \
-                contextlib.redirect_stderr(err):
-            code = fn()
-        return code, out.getvalue(), err.getvalue()
+def release_apk(marker=b"", library="libsentry.android.release.so"):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        # ZipInfo has a fixed time, so equal contents give equal bytes.
+        archive.writestr(zipfile.ZipInfo("AndroidManifest.xml"),
+                         b"manifest" + marker)
+        archive.writestr(zipfile.ZipInfo("lib/arm64-v8a/" + library), b"so")
+    return buffer.getvalue()
 
 
 class FixtureTestCase(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory(prefix="vlacky-device-test-")
-        self.addCleanup(self._tmp.cleanup)
-        self.base = Path(self._tmp.name).resolve()
-        self.fx = DeviceFixture(self.base)
+        temporary = tempfile.TemporaryDirectory(prefix="vlacky-device-test-")
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name).resolve()
+        self.platform = "win32" if WINDOWS else "linux"
+        self.root = self.base / "repo"
+        (self.root / "updates").mkdir(parents=True)
+        (self.root / "updates" / "release.json").write_text(
+            json.dumps({"version": "0.22.1", "version_code": 22001}),
+            encoding="utf-8")
+        self.jdk = d1t.make_jdk(self.base / "jdk17", self.platform)
+        self.sdk = d1t.make_sdk(self.base / "sdk", self.platform)
+        self.tmp = self.base / "tmp"
+        self.locktemp = self.base / "locktemp"
+        for path in (self.tmp, self.locktemp, self.base / "home"):
+            path.mkdir()
+        self.godot = self.base / "godot"
+        self.godot.write_bytes(b"fake-godot")
+        self.adb = self.base / "fake-adb"
         self.git = d1t.FakeGit(tracked=["project.godot"])
+        self.clock = FakeClock()
+        self.device = FakeDevice()
+        self.package = device_mod.BENCHMARK_PACKAGE
+        self.supplied_cert = self.installed_cert = "11" * 32
+        patcher = unittest.mock.patch.object(subprocess, "run", self._run)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _run(self, argv, **kwargs):
+        if argv[0] != str(self.adb):
+            return REAL_RUN(argv, **kwargs)
+        self.assertNotIn("ANDROID_ADB_SERVER_PORT", kwargs["env"])
+        self.assertNotIn("VLACKY_ADB_LOCK_TOKEN", kwargs["env"])
+        code, output = self.device.adb(argv[1:])
+        return subprocess.CompletedProcess(argv, code, output.encode("utf-8"))
+
+    def which(self, command):
+        return shutil.which(command) if command in (
+            "powershell", "pwsh", "powershell.exe", "wslpath") else None
+
+    def environ(self, **extra):
+        env = dict(os.environ)
+        env.update({
+            "APPDATA": str(self.base), "LOCALAPPDATA": str(self.base),
+            "HOME": str(self.base / "home"),
+            "XDG_DATA_HOME": str(self.base),
+            "TMPDIR": str(self.tmp), "TEMP": str(self.tmp),
+            "TMP": str(self.tmp), "GODOT_CONSOLE": str(self.godot),
+            "JAVA_HOME": str(self.jdk), "ANDROID_HOME": str(self.sdk),
+        })
+        env.update(extra)
+        return env
+
+    def tool_runner(self, argv):
+        """aapt and apksigner; the installed APK is known by its name."""
+        text = " ".join(map(str, argv))
+        if "badging" in argv:
+            return 0, ["package: name='%s' versionCode='22001' "
+                       "versionName='0.22.1'" % self.package]
+        self.assertIn("--print-certs", argv)
+        cert = self.installed_cert if "vlacky-installed-apk" in text \
+            else self.supplied_cert
+        return (0, ["Signer #1 certificate SHA-256 digest: " + cert]) \
+            if cert else (1, ["DOES NOT VERIFY"])
+
+    def supplied_apk(self, content=None):
+        apk = self.base / "my build.apk"
+        apk.write_bytes(release_apk() if content is None else content)
+        android_mod.write_apk_build_record(
+            apk, runner.Provenance(commit=HEAD_SHA, dirty=False,
+                                   status="verified"), GODOT_VERSION_LINE)
+        return apk
+
+    def kwargs(self, **extra):
+        kwargs = dict(
+            device="FAKE-001", environ=self.environ(),
+            platform_name=self.platform, which=self.which,
+            user_reader=lambda: "",
+            version_runner=lambda godot: (0, GODOT_VERSION_LINE + "\n", ""),
+            adb_override=str(self.adb), lock_temp_root=self.locktemp,
+            retry_delay=0.0, server_checker=lambda *_args: None)
+        # Under WSL "auto" means the Windows holder, which has its own
+        # tests; the commands are tested with the lock of this system.
+        kwargs["lock_backend"] = "holder" if WINDOWS else "native"
+        kwargs.update(extra)
+        return kwargs
+
+    def capture(self, function, **kwargs):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            code = function(**kwargs)
+        self.assert_no_forbidden()
+        return code, out.getvalue(), err.getvalue()
+
+    def assert_no_forbidden(self):
+        for argv in self.device.s["calls"]:
+            text = " ".join(argv)
+            self.assertNotRegex(
+                text, r"kill-server|start-server|uninstall|pm clear|"
+                r"cz\.vlacky\.hra(?!\.benchmark)")
+
+    def lock(self, serials=("FAKE-001",), aliases=(), **extra):
+        options = dict(environ=self.environ(), platform_name=self.platform,
+                       which=self.which, temp_root=self.locktemp,
+                       backend="holder" if WINDOWS else "native")
+        options.update(extra)
+        lock = device_mod.create_device_lock(serials, aliases, **options)
+        self.addCleanup(lock.release)
+        return lock
+
+    def lock_files(self):
+        return sorted(p.name for p in self.locktemp.iterdir()
+                      if not p.name.endswith(".guard"))
+
+    def steal_lock(self):
+        """Another owner replaces our record behind our back."""
+        for name in self.lock_files():
+            path = self.locktemp / name
+            record = json.loads(path.read_text(encoding="utf-8-sig"))
+            record["token"] = "someone-else"
+            path.write_text(json.dumps(record), encoding="utf-8")
 
 
-def assert_no_forbidden(case, fx: DeviceFixture):
-    for argv in fx.adb_argv():
-        tokens = [str(a) for a in argv]
-        case.assertNotIn("kill-server", tokens)
-        case.assertNotIn("start-server", tokens)
-        case.assertNotIn("uninstall", tokens)
-        case.assertNotIn("cz.vlacky.hra", tokens)
-        for first, second in zip(tokens, tokens[1:]):
-            case.assertFalse(first == "pm" and second == "clear",
-                             str(tokens))
+def with_signals(function):
+    """Run with the handlers of a command, as every session does."""
+    restore = runner._install_signal_handlers()
+    try:
+        return function()
+    finally:
+        restore()
 
 
-class LockBehaviourTests(FixtureTestCase):
-    def test_holder_startup_timeout_tears_down(self):
-        # Fix D2-15: a holder that never answers is killed after
-        # the bounded startup window, stderr drained into the error.
-        import threading as _threading
+class LockTests(FixtureTestCase):
+    """The lock of this system: the holder on Windows, else native."""
 
-        class BlockingStdout:
-            def readline(self):
-                _threading.Event().wait(30)
-                return b""
+    def test_second_owner_refused_until_release(self):
+        first = self.lock()
+        first.acquire()
+        first.assert_alive()
+        with self.assertRaisesRegex(device_mod.DeviceLockError,
+                                    "locked for measurement"):
+            self.lock().acquire()
+        first.assert_alive()
+        self.assertTrue(first.release())
+        self.assertEqual(self.lock_files(), [])
+        self.lock().acquire()
 
-            def close(self):
-                pass
+    def test_all_or_nothing(self):
+        self.lock(["FAKE-HW-1"]).acquire()
+        with self.assertRaises(device_mod.DeviceLockError):
+            self.lock(["FAKE-001", "FAKE-HW-1"]).acquire()
+        self.assertEqual(self.lock_files(), ["vlacky-adb-lock-FAKE-HW-1"])
 
-        class FakeProc:
-            def __init__(self):
-                self.stdin = io.BytesIO()
-                self.stdout = BlockingStdout()
-                self.stderr = io.BytesIO(b"holder-boom\n")
-                self.terminated = False
-                self.killed = False
-
-            def wait(self, timeout=None):
-                return 0
-
-            def poll(self):
-                return 0
-
-            def terminate(self):
-                self.terminated = True
-
-            def kill(self):
-                self.killed = True
-
-        proc = FakeProc()
-
-        def factory(argv, **kwargs):
-            return proc
-
-        with self.assertRaises(device_mod.DeviceLockError) as caught:
-            device_mod.acquire_device_lock(
-                ["FAKE-001"], environ=self.fx.environ(),
-                platform_name="win32", temp_root=self.fx.locktemp,
-                backend="holder", which=lambda name: "powershell",
-                popen_factory=factory, holder_startup_timeout=0.5)
-        self.assertIn("did not answer within 0.5 s",
-                      str(caught.exception))
-        self.assertIn("holder-boom", str(caught.exception))
-
-    def test_second_acquire_refused_while_held(self):
-        first = device_mod.acquire_device_lock(
-            ["FAKE-001"], environ=self.fx.environ(),
-            platform_name=self.fx.platform, temp_root=self.fx.locktemp)
-        try:
-            with self.assertRaises(device_mod.DeviceLockError) as caught:
-                device_mod.acquire_device_lock(
-                    ["FAKE-001"], environ=self.fx.environ(),
-                    platform_name=self.fx.platform,
-                    temp_root=self.fx.locktemp)
-            self.assertIn("locked for measurement", str(caught.exception))
-        finally:
-            first.release()
-        # Released: a fresh acquire succeeds and cleans up.
-        again = device_mod.acquire_device_lock(
-            ["FAKE-001"], environ=self.fx.environ(),
-            platform_name=self.fx.platform, temp_root=self.fx.locktemp)
-        again.release()
-
-    def test_stale_lock_record_taken_over(self):
-        path = device_mod.lock_path_for(self.fx.locktemp, "FAKE-001")
-        path.write_text(json.dumps({
-            "serial": "FAKE-001", "pid": 4194303,
-            "start_time": "2020-01-01T00:00:00.0000000Z",
-            "token": "deadbeef", "created_at": "2020-01-01T00:00:00.0000000Z",
-        }), encoding="utf-8")
-        lock = device_mod.acquire_device_lock(
-            ["FAKE-001"], environ=self.fx.environ(),
-            platform_name=self.fx.platform, temp_root=self.fx.locktemp)
-        try:
-            record = lock.records[0]
-            self.assertTrue(record.reclaimed)
-            self.assertIn("stale", str(record.reclaimed))
-        finally:
-            lock.release()
-
-    def test_unreadable_lock_record_taken_over(self):
-        path = device_mod.lock_path_for(self.fx.locktemp, "FAKE-001")
-        path.write_text("not json", encoding="utf-8")
-        lock = device_mod.acquire_device_lock(
-            ["FAKE-001"], environ=self.fx.environ(),
-            platform_name=self.fx.platform, temp_root=self.fx.locktemp)
-        try:
+    def test_stale_and_unreadable_records_are_replaced(self):
+        for content in ("not json", json.dumps({
+                "serial": "FAKE-001", "pid": 4194303,
+                "start_time": "2020-01-01T00:00:00.0000000Z",
+                "token": "dead"})):
+            path = device_mod.lock_path_for(self.locktemp, "FAKE-001")
+            path.write_text(content, encoding="utf-8")
+            lock = self.lock()
+            lock.acquire()
             self.assertTrue(lock.records[0].reclaimed)
-        finally:
-            lock.release()
+            self.assertTrue(lock.release())
 
-    def test_wireless_locks_both_address_and_hardware_serial(self):
-        self.fx.write_scenario({"hw_serial": "FAKE-HW-9",
-                                "devices": [["192.168.1.50:5555", "device"]]})
-        code, out, err = self.fx.capture(
-            lambda: self.fx.run_device(device="192.168.1.50:5555"))
-        self.assertEqual(code, 0, err)
-        payload = json.loads(out)
-        self.assertEqual(payload["LockedSerials"],
-                         sorted(["192.168.1.50:5555", "FAKE-HW-9"]))
-        # Exactly one unlocked getprop ro.serialno preceded the lock; the
-        # second getprop (full dump inside the lock) is a different call.
-        serial_reads = [a for a in self.fx.adb_argv()
-                        if "shell" in a and "ro.serialno" in a]
-        self.assertEqual(len(serial_reads), 1)
+    def test_live_alias_refuses_and_leaves_nothing(self):
+        other = self.lock([WIRELESS])
+        other.acquire()
+        with self.assertRaisesRegex(device_mod.DeviceLockError,
+                                    "another connection of the same device"):
+            self.lock(aliases=[WIRELESS]).acquire()
+        self.assertEqual(len(self.lock_files()), 1)
+        other.release()
+        self.lock(aliases=[WIRELESS]).acquire()  # free alias: no obstacle
+        self.assertEqual(self.lock_files(), ["vlacky-adb-lock-FAKE-001"])
+
+    def test_dead_alias_record_does_not_refuse(self):
+        device_mod.lock_path_for(self.locktemp, "OTHER").write_text(
+            json.dumps({"serial": "OTHER", "pid": 4194303, "token": "dead",
+                        "start_time": "2020-01-01T00:00:00.0000000Z"}),
+            encoding="utf-8")
+        self.lock(aliases=["OTHER"]).acquire()
+
+    def test_changed_record_is_a_lost_lock(self):
+        lock = self.lock()
+        lock.acquire()
+        self.steal_lock()
+        with self.assertRaises(device_mod.DeviceLockLost):
+            lock.assert_alive()
+        self.assertFalse(lock.release())
+        self.assertEqual(len(self.lock_files()), 1)  # not ours to remove
+
+    def test_invalid_serial_rejected(self):
+        for serials, aliases in ((["bad serial"], []), ([], []),
+                                 (["FAKE-001"], ["a,b"])):
+            with self.assertRaises(device_mod.DeviceUsageError):
+                self.lock(serials, aliases)
 
     def test_wsl_without_interop_refused(self):
-        if WINDOWS:
-            self.skipTest("WSL refusal is a Linux-path behaviour")
-        env = self.fx.environ(WSL_DISTRO_NAME="Ubuntu")
-        with self.assertRaises(device_mod.DeviceLockError) as caught:
-            device_mod.acquire_device_lock(
-                ["FAKE-001"], environ=env, platform_name="linux",
-                which=lambda cmd: None, temp_root=self.fx.locktemp,
-                backend="holder")
-        self.assertIn("WSL interop unavailable", str(caught.exception))
-
-    def test_invalid_lock_serial_rejected(self):
-        with self.assertRaises(device_mod.DeviceUsageError):
-            device_mod.acquire_device_lock(
-                ["bad serial"], environ=self.fx.environ(),
-                platform_name=self.fx.platform, temp_root=self.fx.locktemp)
+        lock = self.lock(environ=self.environ(WSL_DISTRO_NAME="Ubuntu"),
+                         platform_name="linux", which=lambda _name: None,
+                         backend="auto")
+        with self.assertRaisesRegex(device_mod.DeviceLockError,
+                                    "WSL interop unavailable"):
+            lock.acquire()
 
 
-@unittest.skipUnless(WINDOWS, "real holder cross-checks are Windows-only")
-class PowerShellLockCrossTests(FixtureTestCase):
-    def _spawn_ps_holder(self, serials):
-        script = REPO_ROOT / "tools" / "adb-lock-holder.ps1"
-        proc = subprocess.Popen(
-            ["powershell", "-NoProfile", "-NonInteractive",
-             "-ExecutionPolicy", "Bypass", "-File", str(script),
-             "-Serial", ",".join(serials), "-TempRoot",
-             str(self.fx.locktemp)],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE)
-        line = proc.stdout.readline().decode("utf-8", errors="replace")
-        payload = json.loads(line)
-        self.assertTrue(payload.get("ok"), line)
-        return proc
+class HolderProcessTests(FixtureTestCase):
+    """HolderDeviceLock against real child processes that misbehave."""
 
-    def test_python_refused_while_powershell_holds_lock(self):
-        proc = self._spawn_ps_holder(["FAKE-001"])
-        try:
-            with self.assertRaises(device_mod.DeviceLockError) as caught:
-                device_mod.acquire_device_lock(
-                    ["FAKE-001"], environ=self.fx.environ(),
-                    platform_name="win32", temp_root=self.fx.locktemp)
-            self.assertIn("locked for measurement", str(caught.exception))
-        finally:
-            proc.stdin.close()
-            proc.wait(timeout=15)
-            proc.stdout.close()
-            proc.stderr.close()
+    ANSWER = ("import json,sys\n"
+              "path = %r\n"
+              "json.dump({'serial':'FAKE-001','pid':1,'start_time':'x',"
+              "'token':'T'}, open(path,'w'))\n"
+              "print(json.dumps({'ok':True,'locks':[{'serial':'FAKE-001',"
+              "'path':path,'pid':1,'start_time':'x','token':'T'}]}),"
+              "flush=True)\n")
 
-    def test_powershell_refused_while_python_holds_lock(self):
-        lock = device_mod.acquire_device_lock(
-            ["FAKE-001"], environ=self.fx.environ(), platform_name="win32",
-            temp_root=self.fx.locktemp)
-        try:
-            script = self.base / "trylock.ps1"
-            script.write_text(
-                ". $env:VLACKY_TEST_COMMON\n"
-                "Enter-AdbDeviceLock -Serial FAKE-001 "
-                "-TempRoot $env:VLACKY_TEST_TEMP | Out-Null\n"
-                "Write-Output ACQUIRED\n", encoding="utf-8")
-            env = dict(os.environ)
-            env["VLACKY_TEST_COMMON"] = str(
-                REPO_ROOT / "tools" / "adb-lock-common.ps1")
-            env["VLACKY_TEST_TEMP"] = str(self.fx.locktemp)
-            proc = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-File",
-                 str(script)], stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, timeout=60, env=env)
-            self.assertNotEqual(proc.returncode, 0)
-            combined = (proc.stdout + proc.stderr).decode(
-                "utf-8", errors="replace")
-            self.assertIn("locked for measurement", combined)
-            self.assertNotIn("ACQUIRED", combined)
-        finally:
-            lock.release()
+    def holder(self, code, timeout=20.0, after_spawn=None):
+        code = code.replace("ANSWER", self.ANSWER % str(
+            device_mod.lock_path_for(self.locktemp, "FAKE-001")))
+        self.spawned = []
 
-    def test_holder_death_detected_and_lock_stale(self):
-        lock = device_mod.acquire_device_lock(
-            ["FAKE-001"], environ=self.fx.environ(), platform_name="win32",
-            temp_root=self.fx.locktemp)
+        def spawn(_argv, **kwargs):
+            self.spawned.append(subprocess.Popen(
+                [sys.executable, "-c", code], **kwargs))
+            if after_spawn:
+                after_spawn()
+            return self.spawned[0]
+
+        lock = device_mod.HolderDeviceLock(
+            ["FAKE-001"], (), lambda: ["holder"], self.environ(), spawn,
+            timeout)
+        self.addCleanup(lock.release)
+        return lock
+
+    def assert_ended(self):
+        self.assertEqual(len(self.spawned), 1)
+        self.assertIsNotNone(self.spawned[0].poll())
+
+    def test_silent_holder_times_out(self):
+        lock = self.holder("import sys,time\n"
+                           "print('boom', file=sys.stderr, flush=True)\n"
+                           "sys.stdin.read()", timeout=1.5)
+        with self.assertRaisesRegex(device_mod.DeviceLockError,
+                                    "did not answer within 1.5 s.*boom"):
+            lock.acquire()
+        self.assert_ended()
+
+    def test_invalid_answers_end_the_holder(self):
+        for answer in ("'hello'", "'null'", "'{\"ok\":true}'",
+                       "'{\"ok\":true,\"locks\":[]}'", "''"):
+            lock = self.holder("import sys\nprint(%s, flush=True)\n"
+                               "sys.stdin.read()" % answer)
+            with self.assertRaisesRegex(device_mod.DeviceLockError,
+                                        "no valid answer"):
+                lock.acquire()
+            self.assert_ended()
+
+    def test_interrupt_right_after_spawn_ends_the_holder(self):
+        lock = self.holder("import sys\nsys.stdin.read()",
+                           after_spawn=lambda: signal.raise_signal(
+                               signal.SIGINT))
+        with self.assertRaises(runner._Interrupted):
+            with_signals(lock.acquire)
+        self.assert_ended()
+
+    def test_interrupt_while_waiting_ends_the_holder(self):
+        lock = self.holder("import sys\nsys.stdin.read()")
+        timer = threading.Timer(0.5, _thread.interrupt_main)
+        timer.start()
+        with self.assertRaises(runner._Interrupted):
+            with_signals(lock.acquire)
+        self.assert_ended()
+
+    def test_good_release_is_confirmed(self):
+        lock = self.holder("import os\nANSWER\nsys.stdin.read()\n"
+                           "os.unlink(path)")
+        lock.acquire()
         lock.assert_alive()
+        self.assertTrue(lock.release())
+        self.assert_ended()
+
+    def test_unconfirmed_releases_are_reported(self):
+        for end in ("",  # the record stays behind
+                    "os.unlink(path); sys.exit(1)"):
+            lock = self.holder("import os\nANSWER\nsys.stdin.read()\n" + end)
+            lock.acquire()
+            self.assertFalse(lock.release(), end)
+            self.assert_ended()
+
+    def test_holder_death_is_a_lost_lock(self):
+        lock = self.holder("ANSWER\nsys.stdin.read()")
+        lock.acquire()
+        self.spawned[0].kill()
+        self.spawned[0].wait(10)
+        with self.assertRaises(device_mod.DeviceLockLost):
+            lock.assert_alive()
+        self.assertFalse(lock.release())
+
+    def test_holder_is_detached_from_console_interrupts(self):
+        seen = {}
+
+        def spawn(_argv, **kwargs):
+            seen.update(kwargs)
+            raise OSError("stop here")
+
+        with self.assertRaises(device_mod.DeviceLockError):
+            device_mod.HolderDeviceLock(["A"], (), lambda: [], {},
+                                        spawn).acquire()
+        if WINDOWS:
+            self.assertEqual(seen["creationflags"],
+                             subprocess.CREATE_NEW_PROCESS_GROUP)
+        else:
+            self.assertTrue(seen["start_new_session"])
+
+
+@unittest.skipUnless(WINDOWS, "real PowerShell lock code is Windows-only")
+class PowerShellLockTests(FixtureTestCase):
+    def powershell(self, code, **popen):
+        script = self.base / "script.ps1"
+        script.write_text(
+            "$ErrorActionPreference = 'Stop'\n. '%s'\n%s\n"
+            % (REPO_ROOT / "tools" / "adb-lock-common.ps1", code),
+            encoding="utf-8")
+        process = subprocess.Popen(
+            ["powershell", "-NoProfile", "-NonInteractive",
+             "-ExecutionPolicy", "Bypass", "-File", str(script)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait, 30)
+        self.addCleanup(process.stdin.close)
+        return process
+
+    def enter(self, serial):
+        return "$lock = Enter-AdbDeviceLock -Serial '%s' -TempRoot '%s'" % (
+            serial, self.locktemp)
+
+    def hold(self, serial):
+        process = self.powershell(
+            self.enter(serial) + "\nWrite-Output HELD\n"
+            "[Console]::In.ReadLine() | Out-Null\nExit-AdbDeviceLock $lock")
+        self.assertEqual(process.stdout.readline().strip(), b"HELD")
+        return process
+
+    def test_python_refused_by_a_powershell_script(self):
+        self.hold("FAKE-001")
+        with self.assertRaisesRegex(device_mod.DeviceLockError,
+                                    "locked for measurement"):
+            self.lock().acquire()
+
+    def test_powershell_script_refused_by_python(self):
+        self.lock().acquire()
+        process = self.powershell(self.enter("FAKE-001"))
+        output, _ = process.communicate(timeout=60)
+        self.assertNotEqual(process.returncode, 0)
+        self.assertIn(b"locked for measurement", output)
+
+    def test_device_locked_by_powershell_under_its_other_address(self):
+        attributes = "product:gta4 model:SM_T500 device:gta4l"
+        self.device.s["rows"] = [["FAKE-001", "device", attributes],
+                                 [WIRELESS, "device", attributes]]
+        self.hold(WIRELESS)
+        code, _out, err = self.capture(device_mod.run_device,
+                                       **self.kwargs())
+        self.assertEqual(code, 1)
+        self.assertIn("another connection of the same device", err)
+        self.assertEqual(self.device.commands("shell"), [])
+
+    def test_alias_locked_during_the_acquire(self):
+        scripts = self.base / "scripts"
+        scripts.mkdir()
+        shutil.copy(REPO_ROOT / "tools" / "adb-lock-holder.ps1", scripts)
+        common = (REPO_ROOT / "tools" / "adb-lock-common.ps1").read_text(
+            encoding="utf-8-sig")
+        (scripts / "adb-lock-common.ps1").write_text(common + r"""
+$script:original = ${function:Enter-AdbDeviceLock}
+function Enter-AdbDeviceLock {
+    param([string]$Serial, [string]$TempRoot)
+    $lock = & $script:original -Serial $Serial -TempRoot $TempRoot
+    $text = [IO.File]::ReadAllText($lock.Path)
+    [IO.File]::WriteAllText((Get-AdbLockPath -Serial 'OTHER' -TempRoot $TempRoot), $text)
+    return $lock
+}
+""", encoding="utf-8-sig")
+        with unittest.mock.patch.object(device_mod, "SCRIPTS_DIR", scripts):
+            with self.assertRaisesRegex(device_mod.DeviceLockError,
+                                        "'OTHER' .another connection"):
+                self.lock(aliases=["OTHER"]).acquire()
+        self.assertEqual(self.lock_files(), ["vlacky-adb-lock-OTHER"])
+
+    def test_killed_holder_leaves_a_replaceable_record(self):
+        lock = self.lock()
+        lock.acquire()
         lock._proc.kill()
         lock._proc.wait(timeout=10)
         with self.assertRaises(device_mod.DeviceLockLost):
             lock.assert_alive()
-        lock.release()  # must not hang or raise
-        # The stale record is reclaimable by the next contender.
-        again = device_mod.acquire_device_lock(
-            ["FAKE-001"], environ=self.fx.environ(), platform_name="win32",
-            temp_root=self.fx.locktemp)
-        try:
-            self.assertTrue(again.records[0].reclaimed)
-        finally:
-            again.release()
+        self.assertFalse(lock.release())
+        again = self.lock()
+        again.acquire()
+        self.assertTrue(again.records[0].reclaimed)
+
+    def test_path_with_diacritics(self):
+        self.locktemp = self.base / "zámek ěšč"
+        self.locktemp.mkdir()
+        lock = self.lock()
+        lock.acquire()
+        lock.assert_alive()
+        self.assertTrue(lock.release())
 
 
-@unittest.skipUnless(POSIX, "native fcntl lock is POSIX-only")
+@unittest.skipUnless(POSIX, "the native lock is POSIX-only")
 class NativeLockTests(FixtureTestCase):
-    def test_native_lock_second_acquire_refused_even_with_token_env(self):
-        # Fix C: no reentrancy and no token inheritance on the
-        # Python side; VLACKY_ADB_LOCK_TOKEN is ignored outright.
-        env = self.fx.environ()
-        first = device_mod.acquire_device_lock(
-            ["FAKE-001"], environ=env, platform_name="linux",
-            temp_root=self.fx.locktemp, backend="native")
-        try:
-            with self.assertRaises(device_mod.DeviceLockError):
-                device_mod.acquire_device_lock(
-                    ["FAKE-001"], environ=env, platform_name="linux",
-                    temp_root=self.fx.locktemp, backend="native")
-            token_env = dict(env)
-            token_env["VLACKY_ADB_LOCK_TOKEN"] = first.records[0].token
-            with self.assertRaises(device_mod.DeviceLockError):
-                device_mod.acquire_device_lock(
-                    ["FAKE-001"], environ=token_env, platform_name="linux",
-                    temp_root=self.fx.locktemp, backend="native")
-            first.assert_alive()
-        finally:
-            first.release()
-        self.assertFalse(
-            device_mod.lock_path_for(self.fx.locktemp, "FAKE-001").exists())
+    def test_no_token_inheritance(self):
+        first = self.lock()
+        first.acquire()
+        with self.assertRaises(device_mod.DeviceLockError):
+            self.lock(environ=self.environ(
+                VLACKY_ADB_LOCK_TOKEN=first.records[0].token)).acquire()
+
+    def test_alias_locked_during_the_acquire(self):
+        lock = self.lock(aliases=["OTHER"])
+        original = lock._acquire_one
+
+        def acquire_one(serial):
+            original(serial)
+            self.lock(["OTHER"]).acquire()
+
+        lock._acquire_one = acquire_one
+        with self.assertRaisesRegex(device_mod.DeviceLockError, "'OTHER'"):
+            lock.acquire()
+        self.assertEqual(self.lock_files(), ["vlacky-adb-lock-OTHER"])
+
+    def test_owner_is_compared_by_exact_start_ticks(self):
+        start = device_mod._proc_start_time(os.getpid())
+        self.assertRegex(start, r"^ticks:\d+$")
+        record = {"pid": os.getpid(), "start_time": start}
+        self.assertTrue(device_mod._record_owner_alive(record))
+        record["start_time"] = start + "1"
+        self.assertFalse(device_mod._record_owner_alive(record))
 
 
 class AdbClientTests(FixtureTestCase):
     def client(self, device="FAKE-001", **kwargs):
-        return device_mod.AdbClient(str(self.fx.adb), device,
-                                    environ=self.fx.environ(),
+        return device_mod.AdbClient(str(self.adb), device,
+                                    environ=self.environ(),
                                     retry_delay=0.0, **kwargs)
 
     def test_forbidden_commands_refused_before_execution(self):
-        client = self.client()
-        for arguments in (["kill-server"], ["start-server"],
-                          ["uninstall", "cz.vlacky.hra.benchmark"],
-                          ["shell", "pm", "clear", "cz.vlacky.hra.benchmark"],
-                          ["shell", "pm", "path", "cz.vlacky.hra"]):
+        for arguments in (
+                ["kill-server"], ["start-server"],
+                ["uninstall", "cz.vlacky.hra.benchmark"],
+                ["shell", "pm", "clear", "cz.vlacky.hra.benchmark"],
+                ["shell", "pm", "path", "cz.vlacky.hra"],
+                ["shell", "am", "start", "-n", "cz.vlacky.hra/x"],
+                ["shell", "ls", "/sdcard/Android/data/cz.vlacky.hra/files"],
+                ["shell", "echo", "cz.vlacky.hra.benchmark",
+                 "cz.vlacky.hra"]):
             with self.assertRaises(device_mod.DeviceError,
                                    msg=str(arguments)):
-                client.run_raw(arguments)
-        self.assertEqual(self.fx.adb_log(), [])
+                self.client().run_raw(arguments)
+        self.assertEqual(self.device.s["calls"], [])
 
-    def test_server_env_never_inherited(self):
-        env = self.fx.environ(ADB_SERVER_SOCKET="tcp:9.9.9.9:1",
-                              ANDROID_ADB_SERVER_HOST="9.9.9.9",
-                              ANDROID_ADB_SERVER_PORT="1")
-        client = device_mod.AdbClient(str(self.fx.adb), "FAKE-001",
-                                      environ=env, retry_delay=0.0)
-        result = client.run_raw(["devices"], with_device=False)
-        self.assertEqual(result.code, 0)
-        self.assertNotIn("-H", self.fx.adb_argv()[-1])
-
-    def test_explicit_server_flags_passed(self):
-        client = self.client(server="192.168.1.9:5037")
+    def test_server_is_explicit_and_never_inherited(self):
+        client = device_mod.AdbClient(
+            str(self.adb), "FAKE-001", environ=self.environ(
+                ADB_SERVER_SOCKET="tcp:9.9.9.9:1",
+                ANDROID_ADB_SERVER_PORT="1", VLACKY_ADB_LOCK_TOKEN="x"))
         client.run_raw(["devices"], with_device=False)
-        self.assertEqual(self.fx.adb_argv()[-1][:4],
-                         ["-H", "192.168.1.9", "-P", "5037"])
-
-    def test_invalid_server_rejected(self):
+        self.assertEqual(self.device.s["calls"][-1], ["devices"])
+        self.client(server="192.168.1.9:5037").run_raw(["version"])
+        self.assertEqual(self.device.s["calls"][-1], [
+            "-H", "192.168.1.9", "-P", "5037", "-s", "FAKE-001", "version"])
         for bad in ("localhost", "host:0", "host:70000", ":5037", "a:b:c"):
             with self.assertRaises(device_mod.DeviceUsageError, msg=bad):
                 device_mod.parse_adb_server(bad)
 
-    def test_retry_reprobes_server_before_reconnect(self):
-        # Fix D2-7: the endpoint is re-probed before each reconnect.
-        self.fx.write_scenario({"logcat_fail_first": 1})
+    def test_shell_arguments_quoted_for_device(self):
+        argv = self.client().build_argv(
+            ["shell", "rm", "-f", "/data/x y/hitch-*.json", "/a/~~b+c/d.apk"])
+        self.assertEqual(argv[-2:], ["'/data/x y/hitch-*.json'",
+                                     "/a/~~b+c/d.apk"])
+
+    def test_retry_probes_the_server_and_reconnects_by_address(self):
+        self.device.s["failures"] = [["logcat", "error: device offline", 1]]
         probes = []
-        client = device_mod.AdbClient(
-            str(self.fx.adb), "192.168.1.50:5555",
-            environ=self.fx.environ(), retry_delay=0.0,
-            server_probe=lambda: probes.append(1))
-        result = client.retry(["logcat", "-d"])
-        self.assertEqual(result.code, 0)
-        self.assertEqual(len(probes), 1)
+        result = self.client(WIRELESS, server_probe=lambda: probes.append(
+            len(self.device.s["calls"]))).retry(["logcat", "-d"])
+        self.assertEqual((result.code, result.attempts), (0, 2))
+        self.assertIn("connect " + WIRELESS, result.reconnect)
+        self.assertEqual(probes, [1])  # before the reconnect
 
-    def test_retry_reconnects_wireless_by_address(self):
-        self.fx.write_scenario({"logcat_fail_first": 1})
-        client = self.client(device="192.168.1.50:5555",
-                             server=None)
-        result = client.retry(["logcat", "-d"])
-        self.assertEqual(result.code, 0)
-        self.assertEqual(result.attempts, 2)
-        self.assertIn("connect 192.168.1.50:5555", result.reconnect)
-        assert_no_forbidden(self, self.fx)
+    def test_reconnect_to_another_device_stops(self):
+        self.device.s.update(
+            failures=[["date", "error: device offline", 1]],
+            hw_serial_after_connect="FAKE-HW-2")
+        client = self.client(WIRELESS)
+        client.hardware_serial = "FAKE-HW-1"
+        client.verify_hardware_serial()
+        with self.assertRaisesRegex(device_mod.DeviceError,
+                                    "leads to another device"):
+            client.shell("date", "+%s")
+        self.assertEqual(len(self.device.commands("date")), 1)
+
+    def test_unreadable_serial_after_reconnect_runs_nothing(self):
+        self.device.s["failures"] = [
+            ["date", "error: device offline", 1],
+            ["ro.serialno", "error: device offline", 9]]
+        client = self.client(WIRELESS)
+        client.hardware_serial = "FAKE-HW-1"
+        with self.assertRaisesRegex(device_mod.DeviceError, "offline"):
+            client.shell("date", "+%s")
+        self.assertEqual(len(self.device.commands("date")), 1)
 
 
-class _FakeSmartServer:
-    """Real adb smart-socket wire format: raw OKAY status, then a
-    4-hex length frame whose payload is the version as hex
-    (``0029`` = 41)."""
+class FakeSmartServer:
+    """Real adb wire format: a raw OKAY status, then a 4-hex length frame
+    whose payload is the version as hex (``0029`` = 41)."""
 
-    def __init__(self, version_int):
-        self.version = version_int
+    def __init__(self, version):
+        self.version = version
         self.requests = []
-        self._sock = socket.socket()
-        self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self._sock.bind(("127.0.0.1", 0))
-        self.port = self._sock.getsockname()[1]
-        self._sock.listen(4)
+        self._socket = socket.socket()
+        self._socket.bind(("127.0.0.1", 0))
+        self._socket.listen(4)
+        self._socket.settimeout(10)
+        self.address = "127.0.0.1:%d" % self._socket.getsockname()[1]
         self._thread = threading.Thread(target=self._serve, daemon=True)
 
     def __enter__(self):
         self._thread.start()
         return self
 
-    def __exit__(self, *args):
-        try:
-            self._sock.close()
-        except OSError:
-            pass
-
-    def _frame(self, payload: bytes) -> bytes:
-        return ("%04x" % len(payload)).encode("ascii") + payload
+    def __exit__(self, *_args):
+        self._socket.close()
 
     def _serve(self):
-        self._sock.settimeout(10)
         try:
             while True:
-                conn, _addr = self._sock.accept()
-                with conn:
-                    conn.settimeout(5)
-                    header = conn.recv(4)
+                connection, _address = self._socket.accept()
+                with connection:
+                    header = connection.recv(4)
+                    if not header:
+                        continue  # refused before it asked anything
                     length = int(header.decode("ascii"), 16)
-                    payload = b""
-                    while len(payload) < length:
-                        payload += conn.recv(length - len(payload))
-                    self.requests.append(payload)
-                    if payload == b"host:version":
-                        body = ("%04x" % self.version).encode("ascii")
-                        conn.sendall(b"OKAY" + self._frame(body))
-                    else:
-                        conn.sendall(b"FAIL" + self._frame(b"unknown"))
+                    self.requests.append(connection.recv(length))
+                    connection.sendall(b"OKAY0004%04x" % self.version)
         except (OSError, ValueError):
             pass
 
 
-class ServerVersionTests(FixtureTestCase):
-    def test_mismatch_refuses_and_sends_only_host_version(self):
-        with _FakeSmartServer(9) as server:
-            with self.assertRaises(device_mod.DeviceError) as caught:
-                device_mod.check_adb_server(
-                    str(self.fx.adb), "127.0.0.1:%d" % server.port,
-                    self.fx.environ())
-            self.assertIn("version 1.0.9", str(caught.exception))
-            self.assertIn("client is 1.0.41", str(caught.exception))
-            self.assertEqual(server.requests, [b"host:version"])
-        commands = [a for a in self.fx.adb_argv()
-                    if a and a[0] != "version"]
-        self.assertEqual(commands, [])
+class ServerTests(FixtureTestCase):
+    def check(self, address, **kwargs):
+        return device_mod.check_adb_server(str(self.adb), address,
+                                           self.environ(), **kwargs)
 
-    def test_matching_server_accepted(self):
-        with _FakeSmartServer(41) as server:
-            version = device_mod.check_adb_server(
-                str(self.fx.adb), "127.0.0.1:%d" % server.port,
-                self.fx.environ())
-            self.assertEqual(version, "1.0.41")
+    def test_versions_must_match(self):
+        with FakeSmartServer(41) as server:
+            self.assertEqual(self.check(server.address), "1.0.41")
+        with FakeSmartServer(9) as server:
+            with self.assertRaisesRegex(device_mod.DeviceError,
+                                        "version 1.0.9 .*client is 1.0.41"):
+                self.check(server.address)
             self.assertEqual(server.requests, [b"host:version"])
+        self.assertEqual(self.device.s["calls"], [["version"]] * 2)
 
     def test_no_server_means_client_may_start_one(self):
-        def refused(address, timeout=None):
+        def refused(_address, timeout=None):
             raise ConnectionRefusedError("refused")
 
-        self.assertIsNone(device_mod.check_adb_server(
-            str(self.fx.adb), "127.0.0.1:5037", self.fx.environ(),
-            connector=refused, platform_name="linux"))
-
-    def test_locked_alias_transport_refused(self):
-        # Fix D2-9: same product/model/device under another
-        # transport name with a live lock record refuses the session.
-        self.fx.write_scenario({"devices": [
-            ["FAKE-001", "device", "usb:1-1 product:x model:y device:z"],
-            ["USB-002", "device", "product:x model:y device:z"]]})
-        alias_path = device_mod.lock_path_for(self.fx.locktemp, "USB-002")
-        alias_path.parent.mkdir(parents=True, exist_ok=True)
-        alias_path.write_text(json.dumps({
-            "serial": "USB-002", "pid": os.getpid(),
-            "start_time": "2026-01-01T00:00:00.0000000Z",
-            "token": "other-token"}), encoding="utf-8")
-        kwargs = self.fx.run_kwargs()
-        kwargs.pop("tool_runner", None)
-        with self.assertRaises(device_mod.DeviceError) as caught:
-            device_mod.open_device_session(device="FAKE-001", **kwargs)
-        self.assertIn("also appears as 'USB-002'", str(caught.exception))
-
-    def test_wireless_without_serialno_refused(self):
-        # Fix D2-9: ip:port without a readable ro.serialno refuses.
-        self.fx.write_scenario({
-            "devices": [["192.168.1.50:5555", "device"]],
-            "hw_serial_exit": 1})
-        kwargs = self.fx.run_kwargs()
-        kwargs.pop("tool_runner", None)
-        with self.assertRaises(device_mod.DeviceError) as caught:
-            device_mod.open_device_session(
-                device="192.168.1.50:5555", **kwargs)
-        self.assertIn("cannot read ro.serialno", str(caught.exception))
-
-    def test_holder_record_token_change_detected(self):
-        # Fix D2-10: assert_alive re-reads the on-disk record.
-        path = device_mod.lock_path_for(self.fx.locktemp, "FAKE-001")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({
-            "serial": "FAKE-001", "pid": os.getpid(),
-            "start_time": "2026-01-01T00:00:00.0000000Z",
-            "token": "our-token"}), encoding="utf-8")
-
-        class FakeProc:
-            pid = 424242
-
-            def poll(self):
-                return None
-
-        record = device_mod.LockRecord(
-            serial="FAKE-001", path=path, pid=os.getpid(),
-            start_time="2026-01-01T00:00:00.0000000Z", token="our-token")
-        lock = device_mod.HolderDeviceLock(
-            ["FAKE-001"], self.fx.locktemp, FakeProc(), [record])
-        lock.assert_alive()
-        path.write_text(json.dumps({
-            "serial": "FAKE-001", "pid": os.getpid(),
-            "start_time": "2026-01-01T00:00:00.0000000Z",
-            "token": "tampered"}), encoding="utf-8")
-        with self.assertRaises(device_mod.DeviceLockLost):
-            lock.assert_alive()
+        self.assertIsNone(self.check(
+            "127.0.0.1:5037", connector=refused, platform_name="win32",
+            process_resolver=lambda port: self.fail("nothing listens")))
 
     def test_windows_default_endpoint_requires_our_adb_executable(self):
-        # Fix D2-7: on Windows the default local endpoint's listening
-        # process must be exactly our SDK adb; anything else (or an
-        # unattributable listener) refuses before any client call.
-        class FakeConn:
-            def __init__(self):
-                self.buf = b"OKAY" + b"0004" + b"0029"
-                self.sent = []
+        with FakeSmartServer(41) as server:
+            def connect(_address, timeout=None):
+                host, port = server.address.split(":")
+                return socket.create_connection((host, int(port)), 5)
 
-            def sendall(self, data):
-                self.sent.append(data)
+            def check(path):
+                return self.check("127.0.0.1:5037", connector=connect,
+                                  platform_name="win32",
+                                  process_resolver=lambda port: path)
 
-            def recv(self, n):
-                chunk, self.buf = self.buf[:n], self.buf[n:]
-                return chunk
+            with self.assertRaisesRegex(device_mod.DeviceError,
+                                        "different adb executable"):
+                check(r"C:\other\adb.exe")
+            with self.assertRaisesRegex(device_mod.DeviceError,
+                                        "cannot identify"):
+                check(None)
+            self.assertEqual(check(str(self.adb)), "1.0.41")
 
-            def close(self):
-                pass
+    @unittest.skipUnless(WINDOWS, "Windows process lookup")
+    def test_listening_process_lookup(self):
+        with FakeSmartServer(41) as server:
+            path = device_mod._windows_listening_exe(
+                int(server.address.split(":")[1]), self.environ(), self.which)
+        self.assertRegex(path or "", r"(?i)python[\d.]*\.exe$")
 
-        def check(resolver):
-            conn = FakeConn()
-            return device_mod.check_adb_server(
-                str(self.fx.adb), "127.0.0.1:5037", self.fx.environ(),
-                connector=lambda address, timeout=None: conn,
-                platform_name="win32", process_resolver=resolver)
 
-        with self.assertRaises(device_mod.DeviceError) as caught:
-            check(lambda port: r"C:\other\adb.exe")
-        self.assertIn("different adb executable", str(caught.exception))
-        with self.assertRaises(device_mod.DeviceError) as caught:
-            check(lambda port: None)
-        self.assertIn("cannot identify", str(caught.exception))
-        self.assertEqual(check(lambda port: str(self.fx.adb)), "1.0.41")
+class SessionTests(FixtureTestCase):
+    def run_device(self, **extra):
+        return self.capture(device_mod.run_device, **self.kwargs(**extra))
 
-    def test_session_probes_before_first_client_call(self):
-        calls = []
+    def test_device_command(self):
+        self.device.s["installed"] = "bytes"
+        code, out, err = self.run_device()
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["Device"]["Status"], "verified")
+        self.assertEqual(payload["Device"]["Gpu"], "Mali-G710")
+        self.assertEqual(payload["LockedSerials"], ["FAKE-001"])
+        self.assertEqual(payload["InstalledBenchmark"]["Sha256"],
+                         hashlib.sha256(b"bytes").hexdigest())
+        self.assertEqual(self.lock_files(), [])
 
-        def checker(adb, server, environ):
-            calls.append((adb, server))
+    def test_offline_device_refused(self):
+        for rows in ([["OTHER-1", "device", "product:x"]],
+                     [["FAKE-001", "unauthorized", ""]]):
+            self.device.s["rows"] = rows
+            code, _out, err = self.run_device()
+            self.assertEqual(code, 1)
+            self.assertIn("not an authorized online device", err)
 
-        kwargs = self.fx.run_kwargs(server_checker=checker)
-        kwargs.pop("tool_runner", None)
-        session = device_mod.open_device_session(
-            device="FAKE-001", **kwargs)
-        try:
-            self.assertEqual(len(calls), 1)
-            self.assertIsNone(calls[0][1])  # default endpoint probed
-        finally:
-            session.close()
+    def test_wireless_locks_address_and_hardware_serial(self):
+        self.device.s["rows"][0][0] = WIRELESS
+        code, out, err = self.run_device(device=WIRELESS)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["LockedSerials"],
+                         sorted([WIRELESS, "FAKE-HW-1"]))
 
-    def test_session_refuses_on_probe_mismatch_before_devices(self):
-        def checker(adb, server, environ):
-            raise device_mod.DeviceError("version mismatch (test)")
+    def test_wireless_without_serialno_refused(self):
+        self.device.s["rows"][0][0] = WIRELESS
+        for serial in ("", "unknown", "two words"):
+            self.device.s["hw_serial"] = serial
+            code, _out, err = self.run_device(device=WIRELESS)
+            self.assertEqual(code, 1)
+            self.assertIn("cannot read ro.serialno", err)
 
-        kwargs = self.fx.run_kwargs(server_checker=checker)
-        kwargs.pop("tool_runner", None)
+    def test_device_changed_while_locking_is_refused(self):
+        self.device.s["rows"][0][0] = WIRELESS
+        original = device_mod.DeviceLock.acquire
+
+        def acquire(lock):
+            original(lock)
+            self.device.s["hw_serial"] = "FAKE-HW-2"
+
+        with unittest.mock.patch.object(device_mod.DeviceLock, "acquire",
+                                        acquire):
+            code, _out, err = self.run_device(device=WIRELESS)
+        self.assertEqual(code, 1)
+        self.assertIn("leads to another device", err)
+
+    def test_aliases_of_the_same_device(self):
+        def row(serial, model="b", state="device"):
+            return {"serial": serial, "state": state, "attrs": {
+                "product": "a", "model": model, "device": "c"}}
+
+        offline = {"serial": "OFF", "state": "offline", "attrs": {}}
+        self.assertEqual(device_mod._alias_serials(
+            "ME", [row("ME"), row("SAME"), row("OTHER", "x"), offline]),
+            ["SAME", "OFF"])
+        bare = {"serial": "ME", "state": "device", "attrs": {}}
+        self.assertEqual(device_mod._alias_serials("ME", [bare]), [])
         with self.assertRaises(device_mod.DeviceError):
-            device_mod.open_device_session(device="FAKE-001", **kwargs)
-        self.assertEqual(self.fx.adb_argv(), [])
+            device_mod._alias_serials("ME", [bare, row("SAME")])
+
+    def test_server_probe_comes_first(self):
+        def checker(_adb, server, _environ):
+            self.assertIsNone(server)
+            raise device_mod.DeviceError("version mismatch")
+
+        code, _out, err = self.run_device(server_checker=checker)
+        self.assertEqual(code, 1)
+        self.assertIn("version mismatch", err)
+        self.assertEqual(self.device.s["calls"], [])
+
+    def test_unconfirmed_release_fails_a_good_run(self):
+        self.device.hooks = [["pm list", lambda: None]]
+        original = device_mod.DeviceLock.release
+
+        def release(lock):
+            original(lock)
+            return False
+
+        with unittest.mock.patch.object(device_mod.DeviceLock, "release",
+                                        release):
+            code, _out, err = self.run_device()
+        self.assertEqual(code, 1)
+        self.assertIn("release could not be confirmed", err)
+
+    def test_interrupts_during_the_acquire_leave_no_lock(self):
+        for text in ("devices", "getprop"):
+            self.device.hooks = [
+                [text, lambda: signal.raise_signal(signal.SIGINT)]]
+            code, _out, _err = self.run_device()
+            self.assertEqual(code, 130)
+            self.assertEqual(self.lock_files(), [])
 
 
 class EvidenceAndReuseTests(FixtureTestCase):
-    def client(self):
-        return device_mod.AdbClient(str(self.fx.adb), "FAKE-001",
-                                    environ=self.fx.environ(),
-                                    retry_delay=0.0)
+    def evidence(self):
+        return device_mod.get_installed_evidence(
+            device_mod.AdbClient(str(self.adb), "FAKE-001",
+                                 environ=self.environ(), retry_delay=0.0),
+            device_mod.BENCHMARK_PACKAGE, self.tmp)
 
-    def test_evidence_parsing(self):
-        evidence = device_mod.get_installed_evidence(
-            self.client(), device_mod.BENCHMARK_PACKAGE, self.fx.tmp)
+    def test_installed(self):
+        self.device.s["installed"] = "bytes"
+        evidence = self.evidence()
         self.assertTrue(evidence.pm_path_ok)
-        self.assertEqual(evidence.paths, ["/data/app/~~fake/base.apk"])
+        self.assertEqual(len(evidence.paths), 1)
         self.assertEqual(evidence.installed_version_code, "22001")
         self.assertEqual(evidence.installed_version_name, "0.22.1")
         self.assertEqual(evidence.hash_source, "adb-shell-sha256sum")
-        self.assertEqual(
-            evidence.sha256,
-            hashlib.sha256(b"installed-bytes").hexdigest())
+        self.device.s["sha256sum_exit"] = 1
+        pulled = self.evidence()
+        self.assertEqual(pulled.hash_source, "adb-pull-sha256")
+        self.assertEqual(pulled.sha256, evidence.sha256)
+        self.assertEqual(list(self.tmp.iterdir()), [])
 
-    def test_evidence_not_installed(self):
-        self.fx.write_scenario({"installed": False})
-        evidence = device_mod.get_installed_evidence(
-            self.client(), device_mod.BENCHMARK_PACKAGE, self.fx.tmp)
+    def test_absence_needs_a_complete_package_list(self):
+        evidence = self.evidence()
         self.assertTrue(evidence.pm_path_ok)
-        self.assertEqual(evidence.paths, [])
-        self.assertEqual(evidence.sha256, "")
-
-    def test_evidence_rejects_nonconforming_remote_apk_path(self):
-        # Fix D2-14: device-reported paths must match the strict shape.
-        self.fx.write_scenario({"pm_path_text": "package:/etc/passwd"})
-        evidence = device_mod.get_installed_evidence(
-            self.client(), device_mod.BENCHMARK_PACKAGE, self.fx.tmp)
-        self.assertTrue(evidence.pm_path_ok)
-        self.assertIn("strict validation", evidence.hash_error)
-        self.assertEqual(evidence.sha256, "")
-
-    def test_shell_arguments_quoted_for_device(self):
-        # Fix D2-14.
-        client = self.client()
-        argv = client.build_argv(
-            ["shell", "rm", "-f", "/data/app/x y/hitch-*.json"])
-        self.assertIn("'/data/app/x y/hitch-*.json'", argv)
-        safe = client.build_argv(
-            ["shell", "sha256sum", "/data/app/~~a+b/base.apk"])
-        self.assertIn("/data/app/~~a+b/base.apk", safe)
-
-    def test_evidence_absent_confirmed_by_pm_list(self):
-        # Fix D2-11: pm path exit 1 + successful empty exact-match
-        # list means confirmed absent, not inconclusive.
-        self.fx.write_scenario({"pm_exit": 1, "installed": False})
-        evidence = device_mod.get_installed_evidence(
-            self.client(), device_mod.BENCHMARK_PACKAGE, self.fx.tmp)
-        self.assertTrue(evidence.absent)
-        self.assertFalse(evidence.pm_path_ok)
         self.assertTrue(evidence.to_dict()["Absent"])
+        broken = (dict(pm_broken=True),
+                  dict(packages=["android", device_mod.BENCHMARK_PACKAGE]),
+                  dict(packages=[]),
+                  dict(failures=[["pm list", "Error: closed", 9]]))
+        for state in broken:
+            self.device = FakeDevice(state)
+            evidence = self.evidence()
+            self.assertFalse(evidence.pm_path_ok, state)
+            self.assertFalse(evidence.to_dict()["Absent"])
 
-    def test_evidence_absent_inconclusive_when_list_fails(self):
-        self.fx.write_scenario({"pm_exit": 1, "pm_list_exit": 1})
-        evidence = device_mod.get_installed_evidence(
-            self.client(), device_mod.BENCHMARK_PACKAGE, self.fx.tmp)
-        self.assertFalse(evidence.absent)
-
-    def test_evidence_pull_fallback(self):
-        self.fx.write_scenario({"sha256sum_exit": 1})
-        evidence = device_mod.get_installed_evidence(
-            self.client(), device_mod.BENCHMARK_PACKAGE, self.fx.tmp)
-        self.assertEqual(evidence.hash_source, "adb-pull-sha256")
-        self.assertEqual(evidence.sha256,
-                         hashlib.sha256(b"installed-bytes").hexdigest())
+    def test_unexpected_remote_apk_path_is_not_used(self):
+        self.device.s["installed"] = "bytes"
+        with unittest.mock.patch.object(
+                device_mod, "parse_pm_paths", lambda _l: ["/etc/passwd"]):
+            evidence = self.evidence()
+        self.assertIn("strict validation", evidence.hash_error)
+        self.assertEqual(self.device.commands("sha256sum"), [])
 
     def test_reuse_decision_table_python(self):
         sha_a = "a" * 64
@@ -1283,322 +1186,460 @@ class EvidenceAndReuseTests(FixtureTestCase):
                              case["name"])
 
 
-class InstallAndDeviceTests(FixtureTestCase):
-    def run_install(self, apk, **extra):
-        return self.fx.capture(lambda: device_mod.run_install(
-            device="FAKE-001", apk=str(apk), **self.fx.run_kwargs(**extra)))
+class InstallTests(FixtureTestCase):
+    def install(self, apk=None, **extra):
+        return self.capture(
+            device_mod.run_install, apk=str(apk or self.supplied_apk()),
+            tool_runner=self.tool_runner, **self.kwargs(**extra))
 
-    def test_device_command_json(self):
-        code, out, err = self.fx.capture(lambda: self.fx.run_device())
+    def assert_not_installed(self):
+        self.assertEqual(self.device.commands("install --no-incr"), [])
+
+    def test_first_install_on_a_device_without_the_package(self):
+        code, out, err = self.install()
         self.assertEqual(code, 0, err)
-        payload = json.loads(out)
-        self.assertEqual(payload["Device"]["Status"], "verified")
-        self.assertEqual(payload["Device"]["Model"], "Fake Tablet")
-        self.assertEqual(payload["Device"]["Gpu"], "Mali-G710")
-        self.assertEqual(payload["InstalledBenchmark"]["Paths"],
-                         ["/data/app/~~fake/base.apk"])
-        assert_no_forbidden(self, self.fx)
+        self.assertIn("Installed APK verified", out)
+        self.assertEqual(len(self.device.commands(
+            "install --no-incremental -r")), 1)
+        self.assertEqual(self.device.commands("pull"), [])
+        self.assertEqual(list(self.tmp.iterdir()), [])
 
-    def test_device_not_online_refused(self):
-        self.fx.write_scenario({"devices": [["OTHER-1", "device"]]})
-        code, _out, err = self.fx.capture(lambda: self.fx.run_device())
-        self.assertEqual(code, 1)
-        self.assertIn("not an authorized online device", err)
-
-    def test_install_happy_path(self):
-        self.fx.write_scenario({"installed_apk_text": "installed-bytes"})
-        apk = self.fx.supplied_apk()
-        code, _out, err = self.run_install(apk)
+    def test_update_in_place(self):
+        self.device.s["installed"] = "older build"
+        code, _out, err = self.install()
         self.assertEqual(code, 0, err)
-        installs = [a for a in self.fx.adb_argv() if "install" in a]
-        self.assertEqual(len(installs), 1)
-        self.assertIn("--no-incremental", installs[0])
-        self.assertIn("-r", installs[0])
-        assert_no_forbidden(self, self.fx)
+        self.assertEqual(self.device.s["installed"].encode("latin-1"),
+                         release_apk())
 
-    def test_install_cert_mismatch_refused_before_install(self):
-        self.fx.write_scenario({"supplied_cert": "11" * 32,
-                                "installed_cert": "22" * 32})
-        apk = self.fx.supplied_apk()
-        code, _out, err = self.run_install(apk)
+    def test_replaced_original_changes_nothing(self):
+        """The APK path is rebuilt by another thread after our checks."""
+        self.device.s["installed"] = "older build"
+        apk = self.supplied_apk()
+        original = apk.read_bytes()
+        for moment in ("devices", "pm path", "pull", "install"):
+            apk.write_bytes(original)
+            self.device.hooks = [
+                [moment, lambda: apk.write_bytes(b"another build")]]
+            code, _out, err = self.install(apk)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(apk.read_bytes(), b"another build")
+            self.assertEqual(self.device.s["installed"].encode("latin-1"),
+                             original)
+
+    def test_unknown_state_refuses(self):
+        self.device.s["pm_broken"] = True
+        code, _out, err = self.install()
         self.assertEqual(code, 1)
-        self.assertIn("signing certificate mismatch", err)
-        self.assertIn("nothing was uninstalled", err.lower())
-        self.assertFalse([a for a in self.fx.adb_argv()
-                          if "install" in a])
-        assert_no_forbidden(self, self.fx)
+        self.assertIn("cannot verify the installed benchmark package", err)
+        self.assert_not_installed()
 
-    def test_install_unverifiable_installed_cert_refused(self):
-        self.fx.write_scenario({"installed_cert_exit": 1})
-        apk = self.fx.supplied_apk()
-        code, _out, err = self.run_install(apk)
+    def test_certificates_must_match_and_be_readable(self):
+        self.device.s["installed"] = "older build"
+        for supplied, installed, message in (
+                ("11" * 32, "22" * 32, "signing certificate mismatch"),
+                ("11" * 32, "", "certificate of the installed"),
+                ("", "11" * 32, "certificate of the supplied")):
+            self.supplied_cert, self.installed_cert = supplied, installed
+            code, _out, err = self.install()
+            self.assertEqual(code, 1)
+            self.assertIn(message, err)
+            self.assertIn("nothing was uninstalled", err.lower())
+        self.assert_not_installed()
+
+    def test_wrong_bytes_after_install_fail(self):
+        self.device.s["remote_sha"] = "0" * 64
+        code, _out, err = self.install()
         self.assertEqual(code, 1)
-        self.assertIn("cannot read the signing certificate of the "
-                      "installed", err)
-        self.assertFalse([a for a in self.fx.adb_argv()
-                          if "install" in a])
+        self.assertIn("is not the supplied one after install", err)
 
-    def test_install_game_package_apk_refused(self):
-        self.fx.write_scenario({"badging_package": "cz.vlacky.hra"})
-        apk = self.fx.supplied_apk()
-        code, _out, err = self.run_install(apk)
+    def test_game_package_refused_before_any_adb(self):
+        self.package = "cz.vlacky.hra"
+        code, _out, err = self.install()
         self.assertEqual(code, 1)
         self.assertIn("isolated benchmark package", err)
-        adb_only = [e["argv"] for e in self.fx.adb_log()
-                    if "tool" not in e]
-        self.assertEqual(adb_only, [])
+        self.assertEqual(self.device.s["calls"], [])
+
+    def test_missing_apk_is_a_usage_error(self):
+        code, _out, err = self.install(self.base / "none.apk")
+        self.assertEqual(code, 2)
+        self.assertIn("APK not found", err)
 
 
-def _bench_line(**overrides):
-    entry = {"mode": "near", "profile": "gameplay", "frame_ms": 20.0,
-             "picture_colors": 100}
-    entry.update(overrides)
-    return "I godot: BENCH " + json.dumps(entry)
+def performance_log(cases=device_mod.PERFORMANCE_CASES, **changes):
+    """BENCH lines with the keys written by tools/performance_scene.gd."""
+    lines = []
+    for case in cases:
+        result = {
+            "case": case, "renderer": "current", "samples": 90,
+            "frame_ms_mean": 16.7, "frame_ms_p95": 17.1,
+            "frame_ms_max": 21.5, "frames_over_33ms": 0,
+            "draw_calls_mean": 210.5, "update_ms_mean": 0, "render_ms_mean":
+            2.5, "save_ms": [31.2, 28.9] if case == "vehicles_save" else [],
+            "background_save": True, "slow_frames": []}
+        result.update(changes.get(case, {}))
+        lines.append("BENCH " + json.dumps(result))
+    return lines + ['PROFILE {"case":"fixed_traffic","samples":240}',
+                    "PROBE_DONE"]
 
 
-class BenchmarkTests(FixtureTestCase):
-    def run_perf(self, apk=None, **extra):
-        kwargs = dict(root=self.fx.root, kind="performance",
-                      device="FAKE-001", keep_installed=True,
-                      expected_cases=2, git_runner=self.git,
-                      backend=FakeScanBackend(),
-                      sleep=self.fx.clock.sleep,
-                      monotonic=self.fx.clock.monotonic,
-                      **self.fx.run_kwargs())
-        kwargs.update(extra)
-        if apk is None:
-            apk = kwargs.pop("apk", None)
-        if apk is not None:
-            kwargs["apk"] = str(apk)
-        return self.fx.capture(
-            lambda: device_mod.run_benchmark(**kwargs))
+class BenchmarkTestCase(FixtureTestCase):
+    def benchmark(self, **extra):
+        options = dict(
+            root=self.root, keep_installed=True, git_runner=self.git,
+            backend=FakeScanBackend(), sleep=self.clock.sleep,
+            monotonic=self.clock.monotonic, tool_runner=self.tool_runner)
+        options.update(self.kwargs())
+        options.update(extra)
+        if "apk" not in options:
+            options["apk"] = str(self.supplied_apk())
+        return self.capture(device_mod.run_benchmark, **options)
 
-    def perf_scenario(self, snapshots, **extra):
-        scenario = {"log": {"performance": snapshots}}
-        scenario.update(extra)
-        return self.fx.write_scenario(scenario)
+    def run_directory(self):
+        return next(self.tmp.glob("vlacky-tablet-*"))
 
-    def test_performance_happy_path(self):
-        self.perf_scenario([
-            _bench_line(mode="near"),
-            _bench_line(mode="cab"),
-            "I godot: PROFILE {\"cpu\": 1}",
-            "I godot: PROBE_DONE",
-        ])
-        apk = self.fx.supplied_apk()
-        code, out, err = self.run_perf(apk)
-        self.assertEqual(code, 0, err)
-        directory = None
-        for line in (out + err).splitlines():
-            if line.startswith("Results and logs: "):
-                directory = Path(line.split(": ", 1)[1])
-        self.assertIsNotNone(directory)
-        results = json.loads((directory / "results.json").read_text(
+    def results(self):
+        return json.loads((self.run_directory() / "results.json").read_text(
             encoding="utf-8"))
-        self.assertEqual(len(results), 2)
+
+    def assert_no_results(self):
+        self.assertEqual(list(self.tmp.glob("*/results.json")), [])
+
+    def assert_failed(self, result, message, code=1):
+        self.assertEqual(result[0], code, result)
+        self.assertRegex(result[2], message)
+        self.assert_no_results()
+
+
+class PerformanceTests(BenchmarkTestCase):
+    def setUp(self):
+        super().setUp()
+        self.device.s["performance"] = performance_log()
+
+    def performance(self, **extra):
+        return self.benchmark(kind="performance", **extra)
+
+    def test_expected_cases_are_those_of_the_scene(self):
+        source = (REPO_ROOT / "tools" / "performance_scene.gd").read_text(
+            encoding="utf-8")
+        cases = []
+        for name in re.findall(r'^\t+await _measure\((".*?), [\d.f]',
+                               source, re.M):
+            cases += [json.loads('"%s"' % name.replace('" + kind + "', kind)
+                                 .strip('"'))
+                      for kind in (("regular", "stress") if "kind" in name
+                                   else ("",))]
+        self.assertEqual(sorted(cases), sorted(device_mod.PERFORMANCE_CASES))
+        self.assertIn('for kind in ["regular", "stress"]', source)
+        result = re.search(r"var result := (\{.*\})", source).group(1)
+        self.assertEqual(
+            re.findall(r'"(\w+)":', result),
+            list(json.loads(performance_log()[0][6:])))
+
+    def test_complete_run(self):
+        code, out, err = self.performance()
+        self.assertEqual(code, 0, err)
+        results = self.results()
+        self.assertEqual([r["case"] for r in results],
+                         list(device_mod.PERFORMANCE_CASES))
         provenance = results[0]["provenance"]
         self.assertEqual(provenance["Format"],
                          "vlacky-benchmark-provenance/1")
-        self.assertEqual(provenance["Status"], "verified")
+        self.assertEqual(provenance["Status"], "verified",
+                         provenance["Reason"])
         self.assertEqual(provenance["Kind"], "android-performance-probe")
         self.assertEqual(provenance["Apk"]["Build"]["Status"], "verified")
-        self.assertTrue((directory / "profile.json").is_file())
-        self.assertTrue(any("force-stop" in a for a in self.fx.adb_argv()))
-        assert_no_forbidden(self, self.fx)
+        self.assertEqual(provenance["Configuration"]["BuildType"], "release")
+        self.assertEqual(provenance["Configuration"]["ExpectedCases"], 15)
+        profile = json.loads((self.run_directory() / "profile.json")
+                             .read_text(encoding="utf-8"))
+        self.assertEqual(profile[0]["case"], "fixed_traffic")
+        self.assertIn("The benchmark app is stopped.", out)
+        self.assertEqual(self.device.s["running"], [])
+        self.assertEqual(self.lock_files(), [])
 
-    def _zip_apk(self, entries):
-        import io as _io
-        import zipfile as _zipfile
-        buf = _io.BytesIO()
-        with _zipfile.ZipFile(buf, "w") as zf:
-            zf.writestr("AndroidManifest.xml", b"manifest")
-            for name in entries:
-                zf.writestr(name, b"so")
-        return buf.getvalue()
+    def test_incomplete_or_wrong_cases_fail(self):
+        names = device_mod.PERFORMANCE_CASES
+        for cases, message in (
+                (names[:-1], r"missing \['lake_transit'\]"),
+                (names + ("extra",), r"unexpected or repeated \['extra'\]"),
+                (names + ("meadow",), r"unexpected or repeated \['meadow'\]"),
+                (names[1:] + ("other",), "missing .*meadow")):
+            self.device.s["performance"] = performance_log(cases)
+            self.assert_failed(self.performance(), message)
 
-    def test_benchmark_refuses_debug_template_apk(self):
-        # Fix item 18: a supplied debug-template APK is refused
-        # before any device session, lock or adb command.
-        apk = self.fx.supplied_apk(content=self._zip_apk(
-            ["lib/arm64-v8a/libgodot.android.debug.so"]))
-        code, _out, err = self.run_perf(apk)
-        self.assertEqual(code, 1)
-        self.assertIn("detected build type: debug", err)
-        # No device command ran (the aapt identity probe through the
-        # fake tool runner is the only launch allowed).
-        device_calls = [a for a in self.fx.adb_argv()
-                        if "-s" in [str(x) for x in a]
-                        or "shell" in [str(x) for x in a]
-                        or "install" in [str(x) for x in a]]
-        self.assertEqual(device_calls, [])
+    def test_metrics_must_be_numbers(self):
+        for case, change, message in (
+                ("meadow", {"frame_ms_p95": None}, "frame_ms_p95 of case"),
+                ("meadow", {"frame_ms_max": float("nan")}, "frame_ms_max"),
+                ("meadow", {"samples": "90"}, "samples of case meadow"),
+                ("meadow", {"save_ms": [1.0]}, "save_ms of case meadow"),
+                ("meadow", {"save_ms": 0}, "save_ms of case meadow"),
+                ("vehicles_save", {"save_ms": []}, "save_ms of case veh"),
+                ("vehicles_save", {"save_ms": [1.0, None]}, "save_ms of")):
+            self.device.s["performance"] = performance_log(**{case: change})
+            self.assert_failed(self.performance(), message)
 
-    def test_benchmark_refuses_unknown_build_type_apk(self):
-        # Fix D1-6: no positive release evidence, no benchmark.
-        apk = self.fx.supplied_apk(content=b"plain-bytes-not-a-zip")
-        code, _out, err = self.run_perf(apk)
-        self.assertEqual(code, 1)
-        self.assertIn("detected build type: unknown", err)
-        self.assertEqual([a for a in self.fx.adb_argv()
-                          if "install" in [str(x) for x in a]], [])
-
-    def test_supplied_apk_is_copied_into_run_directory(self):
-        # Fix D2-8: install and provenance use the private copy.
-        self.perf_scenario([
-            _bench_line(mode="near"),
-            _bench_line(mode="cab"),
-            "I godot: PROBE_DONE",
-        ])
-        apk = self.fx.supplied_apk()
-        code, _out, err = self.run_perf(apk)
+    def test_another_scene_is_checked_by_count(self):
+        """Cases as in the real probe logs of other scenes."""
+        self.device.s["performance"] = [
+            'BENCH {"case":"road_off","frame_ms_mean":12.5}',
+            'BENCH {"case":"road_on","frame_ms_mean":13.5}',
+            "PROBE_DONE cases=2 modes=2"]
+        self.assert_failed(self.performance(), "missing")
+        self.assert_failed(self.performance(expected_cases=3), "2 of 3")
+        code, _out, err = self.performance(expected_cases=2)
         self.assertEqual(code, 0, err)
-        installs = [a for a in self.fx.adb_argv()
-                    if "install" in [str(x) for x in a]]
-        self.assertTrue(installs)
-        installed_path = [str(x) for x in installs[0]][-1]
-        self.assertTrue(installed_path.replace("\\", "/")
-                        .endswith("/supplied.apk"))
-        self.assertNotEqual(installed_path, str(apk))
 
-    def test_performance_records_apk_build_type(self):
-        # Fix item 18: the build type lands in the benchmark
-        # Configuration data without touching the sidecar schema.
-        self.perf_scenario([
-            _bench_line(mode="near"),
-            _bench_line(mode="cab"),
-            "I godot: PROBE_DONE",
-        ])
-        apk = self.fx.supplied_apk(content=self._zip_apk(
-            ["lib/arm64-v8a/libsentry.android.release.so"]))
-        code, _out, err = self.run_perf(apk)
+    def test_script_error_fails(self):
+        self.device.s["performance"].insert(3, ["E", "SCRIPT ERROR: boom"])
+        self.assert_failed(self.performance(), "reported an error.*boom")
+
+    def test_app_that_never_starts(self):
+        self.device.s["starts"] = False
+        self.assert_failed(self.performance(), "app is not running")
+
+    def test_time_limit(self):
+        self.device.s["performance"].pop()
+        self.assert_failed(self.performance(), "exceeded the time limit")
+
+    def test_older_lines_of_a_reused_pid_are_not_ours(self):
+        self.device.s["log"] = [
+            [self.device.s["now_ms"] - 5000, 4242, "E", "ERROR: old"],
+            [self.device.s["now_ms"] - 4000, 4242, "I", "PROBE_DONE"]]
+        code, _out, err = self.performance()
         self.assertEqual(code, 0, err)
-        directory = None
-        for line in (_out + err).splitlines():
-            if line.startswith("Results and logs: "):
-                directory = Path(line.split(": ", 1)[1])
-        results = json.loads((directory / "results.json").read_text(
-            encoding="utf-8"))
-        self.assertEqual(
-            results[0]["provenance"]["Configuration"]["BuildType"],
-            "release")
+        self.device.s["performance"] = ["starting"]
+        self.assert_failed_again(self.performance(), "time limit")
 
-    def test_performance_duplicate_cases_fail(self):
-        # Fix D2-13: duplicate case identities refuse.
-        self.perf_scenario([
-            _bench_line(mode="near"),
-            _bench_line(mode="near"),
-            "I godot: PROBE_DONE",
-        ])
-        apk = self.fx.supplied_apk()
-        code, _out, err = self.run_perf(apk)
-        self.assertEqual(code, 1)
-        self.assertIn("duplicate performance cases", err)
+    def assert_failed_again(self, result, message):
+        self.assertEqual(result[0], 1)
+        self.assertRegex(result[2], message)
 
-    def test_performance_nonfinite_metric_fails(self):
-        # Fix D2-13: non-finite metrics refuse.
-        self.perf_scenario([
-            _bench_line(mode="near", frame_ms=float("inf")),
-            _bench_line(mode="cab"),
-            "I godot: PROBE_DONE",
-        ])
-        apk = self.fx.supplied_apk()
-        code, _out, err = self.run_perf(apk)
-        self.assertEqual(code, 1)
-        self.assertIn("not finite", err)
+    def test_no_log_boundary_no_measurement(self):
+        for output in ("1893456000", "1893456000.%N", "1893456000.N", ""):
+            self.device.s["date_output"] = output or "\n"
+            self.assert_failed(self.performance(), "no time with a fraction")
+            self.assertEqual(self.device.commands("am start"), [])
+        self.device.s.update(date_output=None, epoch_format=False)
+        self.assert_failed(self.performance(), "did not print epoch times")
 
-    def test_performance_incomplete_cases_fail(self):
-        self.perf_scenario([_bench_line(mode="near"), "I godot: PROBE_DONE"])
-        apk = self.fx.supplied_apk()
-        code, _out, err = self.run_perf(apk)
-        self.assertEqual(code, 1)
-        self.assertIn("incomplete measurement: 1/2", err)
+    def test_lines_lost_from_the_ring_buffer_are_kept(self):
+        done = self.device.s["performance"].pop()
+        device = self.device
 
-    def test_performance_script_error_fails(self):
-        self.perf_scenario([
-            "E godot: SCRIPT ERROR: boom", "I godot: PROBE_DONE"])
-        apk = self.fx.supplied_apk()
-        code, _out, err = self.run_perf(apk)
-        self.assertEqual(code, 1)
-        self.assertIn("measurement reported an error", err)
+        def rotate():
+            device.s["log"].clear()
+            device._write_log(4242, [done])
 
-    def test_performance_app_never_starts(self):
-        self.perf_scenario(["I godot: PROBE_DONE"], pidof_sequence=[""])
-        apk = self.fx.supplied_apk()
-        code, _out, err = self.run_perf(apk)
-        self.assertEqual(code, 1)
-        self.assertIn("measurement app is not running", err)
+        original = self.clock.sleep
 
-    def test_busy_project_refused_before_device(self):
-        apk = self.fx.supplied_apk()
-        busy = FakeScanBackend(conflicts=[
-            runner.Conflict(pid=777, name="Godot.exe", command_line="x")])
-        code, _out, err = self.run_perf(apk, backend=busy)
-        self.assertEqual(code, 1)
-        self.assertIn("Refusing measurement", err)
-        self.assertIn("PID 777", err)
-        self.assertEqual(self.fx.adb_log(), [])
+        def sleep(seconds):
+            original(seconds)
+            if len(device.commands("logcat")) == 2 and device.s["log"]:
+                rotate()
 
-    def test_keep_installed_required(self):
-        apk = self.fx.supplied_apk()
-        code, _out, err = self.run_perf(apk, keep_installed=False)
-        self.assertEqual(code, 2)
-        self.assertIn("--keep-installed is required", err)
+        self.clock.sleep = sleep
+        code, _out, err = self.performance()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.results()), 15)
+
+    def test_supplied_apk_must_be_a_release_template(self):
+        for content, kind in (
+                (release_apk(library="libgodot.android.debug.so"), "debug"),
+                (b"not a zip", "unknown")):
+            self.assert_failed(
+                self.performance(apk=str(self.supplied_apk(content))),
+                "detected build type: " + kind)
+        self.assertEqual(self.device.s["calls"], [])
+
+    def test_first_install_and_the_private_copy(self):
+        apk = self.supplied_apk()
+        self.device.hooks = [["devices", lambda: apk.write_bytes(b"other")]]
+        code, _out, err = self.performance(apk=str(apk))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.device.s["installed"].encode("latin-1"),
+                         release_apk())
+        self.assertEqual(self.results()[0]["provenance"]["Apk"]["Sha256"],
+                         hashlib.sha256(release_apk()).hexdigest())
 
     def test_build_through_d1_when_no_apk(self):
-        self.perf_scenario([
-            _bench_line(mode="near"), _bench_line(mode="cab"),
-            "I godot: PROBE_DONE"])
         calls = []
 
-        def fake_build(root_arg, **kwargs):
-            kwargs["root"] = root_arg
+        def build(_root, **kwargs):
             calls.append(kwargs)
-            out = Path(kwargs["output"])
-            out.write_bytes(b"built-bytes")
+            Path(kwargs["output"]).write_bytes(release_apk(b"built"))
             android_mod.write_apk_build_record(
-                out, runner.Provenance(commit=HEAD_SHA, dirty=False,
-                                       status="verified"),
+                Path(kwargs["output"]), runner.Provenance(
+                    commit=HEAD_SHA, dirty=False, status="verified"),
                 GODOT_VERSION_LINE)
             return 0
 
-        with unittest.mock.patch.object(
-                android_mod, "run_android_build", fake_build):
-            code, _out, err = self.run_perf(signing="unsigned")
+        with unittest.mock.patch.object(android_mod, "run_android_build",
+                                        build):
+            code, _out, err = self.performance(apk=None, signing="unsigned")
         self.assertEqual(code, 0, err)
         self.assertEqual(calls[0]["variant"], "performance-probe")
         self.assertEqual(calls[0]["signing"], "unsigned")
+        self.assertEqual(self.device.s["installed"].encode("latin-1"),
+                         release_apk(b"built"))
 
-    def test_interruption_force_stops_while_locked(self):
-        self.perf_scenario([_bench_line(mode="near")])  # never PROBE_DONE
-        apk = self.fx.supplied_apk()
-        self.fx.clock.interrupt_on_sleep = 3
-        code, _out, err = self.run_perf(apk, timeout_seconds=120)
-        self.assertEqual(code, 130)
-        self.assertIn("Interrupted", err)
-        self.assertTrue(any("force-stop" in a for a in self.fx.adb_argv()))
-        # Lock was released afterwards.
-        self.assertFalse(
-            device_mod.lock_path_for(self.fx.locktemp, "FAKE-001").exists())
+    def test_refusals_before_any_adb(self):
+        busy = FakeScanBackend([runner.Conflict(
+            pid=777, name="Godot.exe", command_line="x")])
+        self.assert_failed(self.performance(backend=busy), "PID 777")
+        for options, message in (
+                (dict(keep_installed=False), "--keep-installed is required"),
+                (dict(expected_cases=0), "--expected-cases"),
+                (dict(timeout_seconds=301), "--timeout-seconds"),
+                (dict(reuse_installed=True), "only supported for"),
+                (dict(fixture="town"), "--fixture"),
+                (dict(kind="other"), "unknown --kind")):
+            options = {"kind": "performance", **options}
+            self.assert_failed(self.benchmark(**options), message, code=2)
+        self.assertEqual(self.device.s["calls"], [])
 
-    def test_holder_death_mid_run_fails_without_touching_device(self):
-        if not WINDOWS:
-            self.skipTest("holder exists only on Windows/WSL")
-        self.perf_scenario([_bench_line(mode="near")],
-                            kill_holder_on="install")
-        apk = self.fx.supplied_apk()
-        code, _out, err = self.run_perf(apk)
+
+class CleanupTests(BenchmarkTestCase):
+    """Whatever happens, the exit code and the messages tell the truth."""
+
+    STOPPED = "The benchmark app is stopped."
+
+    def setUp(self):
+        super().setUp()
+        self.device.s["performance"] = performance_log()
+
+    def performance(self, **extra):
+        return self.benchmark(kind="performance", **extra)
+
+    def assert_not_claimed(self, result, message, code=1):
+        self.assertEqual(result[0], code, result)
+        self.assertNotIn(self.STOPPED, result[1])
+        self.assertRegex(result[2], message)
+
+    def at_end(self, function):
+        """Run ``function`` after the results, before the cleanup."""
+        write = device_mod._write_json
+
+        def write_json(path, value):
+            write(path, value)
+            if path.name == "profile.json":
+                function()
+
+        patcher = unittest.mock.patch.object(device_mod, "_write_json",
+                                             write_json)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_failed_force_stop(self):
+        self.at_end(lambda: self.device.s.update(force_stop_exit=1))
+        self.assert_not_claimed(self.performance(), "app may still run")
+
+    def test_app_running_after_force_stop(self):
+        self.at_end(lambda: self.device.s.update(force_stop_works=False))
+        with unittest.mock.patch.object(device_mod.time, "sleep"):
+            self.assert_not_claimed(self.performance(),
+                                    "still runs after force-stop")
+
+    def test_unreadable_pidof_is_not_stopped(self):
+        self.at_end(lambda: self.device.s["failures"].append(
+            ["pidof", "error: closed", 99]))
+        self.assert_not_claimed(self.performance(), "app may still run")
+
+    def test_lock_lost_at_the_end(self):
+        self.at_end(self.steal_lock)
+        before = []
+        self.at_end(lambda: before.append(len(self.device.s["calls"])))
+        result = self.performance()
+        self.assert_not_claimed(result, "NOT stopped")
+        self.assertIn("lock was lost", result[2])
+        self.assertEqual(len(self.device.s["calls"]), before[0])
+
+    def test_lock_lost_before_the_results(self):
+        self.device.hooks = [["SurfaceFlinger", self.steal_lock]]
+        self.assert_not_claimed(self.performance(), "changed or vanished")
+        self.assert_no_results()
+
+    def test_lock_lost_during_the_install(self):
+        self.device.hooks = [["install --no", self.steal_lock]]
+        self.assert_not_claimed(self.performance(), "changed or vanished")
+        self.assertEqual(self.device.commands("force-stop"), [])
+
+    def test_failed_release(self):
+        lock_class = device_mod.HolderDeviceLock if WINDOWS \
+            else device_mod.NativeDeviceLock
+        release = lock_class._release
+
+        def failing(lock):
+            release(lock)
+            return False
+
+        with unittest.mock.patch.object(lock_class, "_release", failing):
+            code, _out, err = self.performance()
         self.assertEqual(code, 1)
-        self.assertIn("holder process", err)
-        # The install killed the holder; the very next adb call (the
-        # pre-run force-stop) must have been refused by the lock guard.
-        installs = [i for i, a in enumerate(self.fx.adb_argv())
-                    if "install" in a]
-        force_stops = [i for i, a in enumerate(self.fx.adb_argv())
-                       if "force-stop" in a]
-        self.assertTrue(installs)
-        self.assertFalse([i for i in force_stops if i > installs[0]])
+        self.assertIn("release could not be confirmed", err)
+
+    def interrupt(self):
+        signal.raise_signal(signal.SIGINT)
+
+    def test_interrupt_at_any_command_stops_the_app_under_the_lock(self):
+        for text in ("install --no", "force-stop", "am start", "logcat",
+                     "pidof", "getprop"):
+            self.device = FakeDevice({"performance": performance_log()})
+            held = []
+            self.device.hooks = [[text, self.interrupt]]
+            force_stop = self.device._shell
+
+            def shell(command, original=force_stop):
+                if "force-stop" in command:
+                    held.append(len(self.lock_files()))
+                return original(command)
+
+            self.device._shell = shell
+            result = self.performance()
+            self.assertEqual(result[0], 130, (text, result))
+            self.assertEqual(self.device.s["running"], [], text)
+            self.assertEqual(set(held) - {1}, set(), text)
+            self.assertEqual(self.lock_files(), [], text)
+            if text != "install --no":
+                self.assertIn(self.STOPPED, result[1])
+            self.assert_no_results()
+
+    def test_second_interrupt_does_not_break_the_cleanup(self):
+        self.device.hooks = [["logcat", self.interrupt],
+                             ["force-stop", lambda: None],
+                             ["force-stop", self.interrupt]]
+        result = self.performance()
+        self.assertEqual(result[0], 130)
+        self.assertIn(self.STOPPED, result[1])
+        self.assertEqual(self.device.s["running"], [])
+        self.assertEqual(self.lock_files(), [])
+
+    def test_interrupt_with_failed_force_stop(self):
+        def fail():
+            self.device.s["force_stop_exit"] = 1
+            self.interrupt()
+
+        self.device.hooks = [["logcat", fail]]
+        self.assert_not_claimed(self.performance(), "app may still run", 130)
+
+    @unittest.skipUnless(WINDOWS, "the holder needs PowerShell")
+    def test_holder_killed_during_the_run(self):
+        def kill():
+            record = json.loads((self.locktemp / self.lock_files()[0])
+                                .read_text(encoding="utf-8-sig"))
+            os.kill(record["pid"], signal.SIGTERM)
+            for _attempt in range(100):
+                if b"%d" % record["pid"] not in REAL_RUN(
+                        ["tasklist", "/FI", "PID eq %d" % record["pid"],
+                         "/NH"], stdout=subprocess.PIPE).stdout:
+                    return
+
+        self.device.hooks = [["install --no", kill]]
+        self.assert_not_claimed(self.performance(), "holder process exited")
+        self.assertEqual(self.device.commands("force-stop"), [])
 
 
-class View3dRequestTests(unittest.TestCase):
+class View3dOptionTests(unittest.TestCase):
     def test_request_parity_per_profile(self):
         base = {"id": "ID", "reference": False, "people_only": False,
                 "include_crowd": False, "script_diag": False,
@@ -1655,7 +1696,11 @@ class View3dRequestTests(unittest.TestCase):
                  hitch=device_mod.HitchOptions(hitch_traffic_off=True)),
             dict(profiles=("drive_preset",), fixture="village",
                  hitch=device_mod.HitchOptions(measure_seconds=5.0)),
-            # Fix D2-16: PowerShell numeric ranges.
+            # Shadows can only be confirmed in the cab view.
+            dict(profiles=("hitch_gameplay",), fixture="stress",
+                 hitch=device_mod.HitchOptions(hitch_views="near",
+                                               hitch_shadows="on")),
+            # PowerShell numeric ranges.
             dict(profiles=("hitch_gameplay",), fixture="stress",
                  hitch=device_mod.HitchOptions(measure_seconds=601.0)),
             dict(profiles=("hitch_gameplay",), fixture="stress",
@@ -1679,297 +1724,362 @@ class View3dRequestTests(unittest.TestCase):
         self.assertIn("PowerShell-only", str(caught.exception))
 
 
-def _view3d_lines(setting, fixture="regular", modes=("near", "cab"),
-                  **result_overrides):
-    lines = []
-    for mode in modes:
-        entry = {"mode": mode, "profile": setting, "frame_ms": 20.0,
-                 "picture_colors": 100}
-        entry.update(result_overrides)
-        entry["mode"] = mode
-        lines.append("I godot: BENCH_3D " + json.dumps(entry))
-    meta = {"fixture": fixture, "cases": len(modes), "frame_guard": "on"}
-    if setting == "hitch_gameplay":
-        meta["hitch"] = {"threshold_ms": 33.0, "no_probes": False}
-    lines.append("I godot: VIEW3D_META " + json.dumps(meta))
-    lines.append("I godot: VIEW3D_DONE %s %s" % (fixture, setting))
-    return lines
+class View3dTests(BenchmarkTestCase):
+    def prepare(self, key="gameplay", **device_state):
+        real = json.loads(json.dumps(REAL[key]))  # a copy to change
+        self.log, self.hitch_files = real["log"], real["hitch_files"]
+        self.setting = key.replace("_preset", "") \
+            if key == "gameplay_preset" else key
+        self.fixture = self.log[-1].split()[1]
+        self.device = FakeDevice(device_state)
+        self.device.s["runs"][self.setting] = {
+            "log": self.log, "hitch_files": self.hitch_files}
 
+    def view3d(self, **extra):
+        options = dict(kind="view3d", fixture=self.fixture,
+                       profiles=(self.setting,))
+        if self.setting == "hitch_gameplay":
+            options["hitch"] = device_mod.HitchOptions(hitch_views="cab")
+        options.update(extra)
+        return self.benchmark(**options)
 
-class View3dRunTests(FixtureTestCase):
-    def run_view3d(self, apk=None, **extra):
-        kwargs = dict(root=self.fx.root, kind="view3d", device="FAKE-001",
-                      keep_installed=True, fixture="regular",
-                      profiles=("gameplay",), git_runner=self.git,
-                      backend=FakeScanBackend(),
-                      sleep=self.fx.clock.sleep,
-                      monotonic=self.fx.clock.monotonic,
-                      **self.fx.run_kwargs())
-        kwargs.update(extra)
-        if apk is not None:
-            kwargs["apk"] = str(apk)
-        return self.fx.capture(lambda: device_mod.run_benchmark(**kwargs))
+    def change_payload(self, marker, index, change):
+        lines = [i for i, line in enumerate(self.log)
+                 if line.startswith(marker + " {")]
+        data = json.loads(self.log[lines[index]][len(marker) + 1:])
+        change(data)
+        self.log[lines[index]] = marker + " " + json.dumps(data)
 
-    def scenario_for(self, setting, lines, **extra):
-        scenario = {
-            "log": {"ready": ["I godot: VIEW3D_READY {}"],
-                    "run": {setting: lines}},
-            "device_files": {},
-        }
-        scenario.update(extra)
-        return self.fx.write_scenario(scenario)
+    def test_expected_modes_are_those_of_the_scenes(self):
+        def source(name):
+            return (REPO_ROOT / "experiments" / "view3d" / name).read_text(
+                encoding="utf-8")
 
-    def test_gameplay_happy_and_request_pushed(self):
-        apk = self.fx.supplied_apk()
-        self.scenario_for("gameplay", _view3d_lines("gameplay"))
-        code, out, err = self.run_view3d(apk)
+        comparison = source("comparison.gd")
+        cases = [re.findall(r'\["(\w+)", \d, "(?:train|car)"', block)
+                 for block in re.findall(
+                     r"\telif gameplay_cases.*?:\n.*?cases = \[\n(.*?)\n"
+                     r"\t\t\]", comparison, re.S)]
+        self.assertEqual(cases, [list(device_mod.PRESET_VIEWS),
+                                 list(device_mod.GAMEPLAY_VIEWS)])
+        self.assertIn('hitch_gameplay_views: Array = ["near", "cab"]',
+                      comparison)
+        self.assertIn('"seeds": [1, 2, 3]', comparison)
+        self.assertIn('"mode": "%s_%d" % [fixture, seed_value]', comparison)
+        signals = source("train_signals_bench.gd")
+        self.assertIn("VIEW_ORDER := " + json.dumps(
+            list(device_mod.SIGNAL_VIEWS)), signals)
+        self.assertIn("VARIANT_ORDER := " + json.dumps(
+            [c.split("_")[0] for c in device_mod.SIGNAL_ORDER]), signals)
+        tracks = source("drive_tracks_bench.gd")
+        self.assertIn("lift_order := " + json.dumps(
+            [c.split("_")[0] for c in device_mod.LIFT_ORDER]), tracks)
+        self.assertIn("wash_order := " + json.dumps(
+            [c.split("_")[1::-1] for c in device_mod.WASH_ORDER]), tracks)
+        for text in ('"roads_chase_%s_%d"', '"road_%s_%s_%d"',
+                     '"preset_chase_%d"', '"%shitch-%02d_%s.json"',
+                     'report.merge({"case": name, "order": _recorded})'):
+            self.assertIn(text, tracks)
+
+    def test_real_runs_of_every_profile(self):
+        self.assertEqual({k.replace("gameplay_preset", "gameplay")
+                          for k in REAL}, set(device_mod.VIEW3D_PROFILES))
+        for key in REAL:
+            with self.subTest(key):
+                shutil.rmtree(self.tmp)
+                self.tmp.mkdir()
+                self.prepare(key)
+                code, out, err = self.view3d()
+                self.assertEqual(code, 0, err)
+                entry, = self.results()
+                self.assertEqual(
+                    [r["mode"] for r in entry["results"]],
+                    device_mod.expected_view3d_modes(
+                        self.setting, self.fixture, "cab"))
+                self.assertEqual(entry["provenance"]["Status"], "verified",
+                                 entry["provenance"]["Reason"])
+                self.assertEqual(entry["provenance"]["Kind"], "android-3d")
+                self.assertEqual(entry["request"]["action"], self.setting)
+                self.assertIn("method_revision", entry["metadata"])
+                self.assertEqual(
+                    [Path(p).name for p in entry["hitch_files"]],
+                    ["%s-%s" % (self.setting, name)
+                     for name in sorted(self.hitch_files)])
+                self.assertEqual(self.device.s["files"], {})
+                self.assertEqual(self.device.s["running"], [])
+                self.assertIn("The benchmark app is stopped.", out)
+
+    def test_every_missing_case_fails(self):
+        for key in REAL:
+            with self.subTest(key):
+                self.prepare(key)
+                last = max(i for i, line in enumerate(self.log)
+                           if line.startswith("BENCH_3D {"))
+                del self.log[last]
+                # The app claims that this is all there is.
+                self.change_payload("VIEW3D_META", 0, lambda data:
+                                    data.update(cases=data["cases"] - 1))
+                self.assert_failed(self.view3d(), "missing")
+
+    def test_wrong_contents_fail(self):
+        for marker, change, message in (
+                ("BENCH_3D", {"p95_ms": None}, "metric p95_ms of case map"),
+                ("BENCH_3D", {"profile": "other"}, "mismatched 3D"),
+                ("BENCH_3D", {"picture_colors": 3}, "looks blank"),
+                ("VIEW3D_META", {"fixture": "town"}, "mismatched 3D"),
+                ("VIEW3D_META", {"cases": 3}, "mismatched 3D")):
+            self.prepare()
+            self.change_payload(marker, 0, lambda d: d.update(change))
+            self.assert_failed(self.view3d(), message)
+        self.prepare()
+        self.log[5] = self.log[5][:len(self.log[5]) // 2]
+        self.assert_failed(self.view3d(), "unreadable .* line, probably cut")
+        self.prepare()
+        self.log.insert(5, 'BENCH_3D_ACTIVITY {"mode":"map","ok":false}')
+        self.assert_failed(self.view3d(), "activity did not happen")
+
+    def test_errors_win_over_done(self):
+        for line, message in (
+                (["E", "SCRIPT ERROR: boom"], "reported an error.*boom"),
+                ("VIEW3D_FAILED town gameplay", "3D measurement failed")):
+            self.prepare()
+            self.log.append(line)
+            # Not before the request is confirmed.
+            self.device.s["runs"][self.setting]["log"] = []
+            log = self.log
+
+            def later(device=self.device):
+                device._write_log(4242, log)
+
+            original = self.clock.sleep
+            self.clock.sleep = lambda s: (later(), original(s))
+            self.assert_failed(self.view3d(), message)
+            self.clock.sleep = original
+            names = {p.name for p in self.run_directory().iterdir()}
+            self.assertLessEqual({"failure-logcat.txt", "gameplay.log",
+                                  "failure-activity.txt"}, names)
+            shutil.rmtree(self.run_directory())
+
+    def test_done_of_another_run_is_not_ours(self):
+        self.prepare()
+        self.log[-1] += "_cost"
+        self.assert_failed(self.view3d(), "timed out")
+
+    def test_older_log_of_a_reused_pid_is_not_ours(self):
+        self.prepare()
+        now = self.device.s["now_ms"]
+        self.device.s["log"] = [
+            [now - 3000, 4242, "E", "ERROR: old"],
+            [now - 2000, 4242, "I", "VIEW3D_FAILED regular gameplay"]]
+        code, _out, err = self.view3d()
         self.assertEqual(code, 0, err)
-        directory = None
-        for line in (out + err).splitlines():
-            if line.startswith("Results: "):
-                directory = Path(line.split(": ", 1)[1])
-        self.assertIsNotNone(directory)
-        entries = json.loads((directory / "results.json").read_text(
-            encoding="utf-8"))
-        self.assertEqual(len(entries), 1)
-        self.assertEqual(entries[0]["provenance"]["Status"], "verified")
-        self.assertEqual(entries[0]["provenance"]["Kind"], "android-3d")
-        self.assertEqual(entries[0]["metadata"]["fixture"], "regular")
-        pushed = [json.loads(line) for line in
-                  (self.fx.state / "requests.jsonl").read_text(
-                      encoding="utf-8").splitlines() if line.strip()]
-        self.assertEqual(len(pushed), 1)
-        request = json.loads(pushed[0]["text"])
-        self.assertEqual(request["action"], "gameplay")
-        self.assertEqual(request["fixture"], "regular")
-        self.assertEqual(request["frame_guard"], "on")
-        self.assertTrue(any("force-stop" in a for a in self.fx.adb_argv()))
-        assert_no_forbidden(self, self.fx)
+        for argv in self.device.s["calls"]:
+            if "logcat" in argv and "threadtime" in argv and "-T" not in argv:
+                self.fail("full log dump: %s" % argv)
 
-    def test_incomplete_results_fail(self):
-        apk = self.fx.supplied_apk()
-        lines = _view3d_lines("gameplay")[:1] + \
-            _view3d_lines("gameplay")[2:]  # drop second BENCH_3D
-        self.scenario_for("gameplay", lines)
-        code, _out, err = self.run_view3d(apk)
-        self.assertEqual(code, 1)
-        self.assertIn("incomplete or mismatched", err)
+    def test_app_problems(self):
+        self.prepare(starts=False)
+        self.assert_failed(self.view3d(), "did not start")
+        self.prepare(supports_requests=False)
+        self.assert_failed(self.view3d(), "does not support launch requests")
+        self.assertEqual(self.device.s["files"], {})  # no request left
+        self.prepare()
+        del self.log[6:]
+        self.device.s["runs"][self.setting]["exits"] = True
+        self.assert_failed(self.view3d(), "did not start|exited during")
 
-    def test_script_error_in_log_fails_with_diagnostics(self):
-        apk = self.fx.supplied_apk()
-        lines = ["E godot: SCRIPT ERROR: boom"] + \
-            _view3d_lines("gameplay")
-        self.scenario_for("gameplay", lines)
-        code, out, err = self.run_view3d(apk)
-        self.assertEqual(code, 1)
-        self.assertIn("3D reported an error", err)
-        directory = None
-        for line in (out + err).splitlines():
-            m = re.search(r"(\S*vlacky-tablet-3d-[0-9a-f]+)", line)
-            if m:
-                directory = Path(m.group(1))
-        self.assertIsNotNone(directory)
-        self.assertTrue((directory / "failure.log").is_file())
-        self.assertTrue((directory / "failure-logcat.txt").is_file())
+    def test_request_is_checked_before_the_launch(self):
+        self.prepare(remote_sha="0" * 64)
+        self.assert_failed(self.view3d(), "after install|digest mismatch")
+        self.assertEqual(self.device.commands("am start"), [])
 
-    def test_app_never_starts(self):
-        apk = self.fx.supplied_apk()
-        self.scenario_for("gameplay", [])
-        self.fx.write_scenario({
-            "log": {"ready": [], "run": {}},
-            "pidof_sequence": [""],
-        })
-        code, _out, err = self.run_view3d(apk)
-        self.assertEqual(code, 1)
-        self.assertIn("did not start", err)
-
-    def test_hitch_stationary_vehicle_fails(self):
-        apk = self.fx.supplied_apk()
-        remote_dir = ("/sdcard/Android/data/cz.vlacky.hra.benchmark/files")
-        lines = _view3d_lines(
-            "hitch_gameplay", fixture="stress", modes=("near", "cab"),
-            car_distance_world=0.0, train_distance_world=5.0,
-            shadows=True)
-        self.scenario_for(
-            "hitch_gameplay", lines,
-            device_files={
-                remote_dir + "/hitch-near.json": "{}",
-                remote_dir + "/hitch-cab.json": "{}",
-            })
-        code, _out, err = self.run_view3d(
-            apk, profiles=("hitch_gameplay",), fixture="stress")
-        self.assertEqual(code, 1)
-        self.assertIn("did not move the vehicles", err)
-
-    def test_hitch_corrupt_file_fails(self):
-        # Fix D2-13: pulled hitch files must parse as JSON.
-        apk = self.fx.supplied_apk()
-        remote_dir = ("/sdcard/Android/data/cz.vlacky.hra.benchmark/files")
-        lines = _view3d_lines(
-            "hitch_gameplay", fixture="stress", modes=("near", "cab"),
-            car_distance_world=5.0, train_distance_world=5.0,
-            shadows=True)
-        self.scenario_for(
-            "hitch_gameplay", lines,
-            device_files={
-                remote_dir + "/hitch-near.json": "not json",
-                remote_dir + "/hitch-cab.json": "{}",
-            })
-        code, _out, err = self.run_view3d(
-            apk, profiles=("hitch_gameplay",), fixture="stress")
-        self.assertEqual(code, 1)
-        self.assertIn("does not parse", err)
-
-    def test_hitch_unknown_case_file_fails(self):
-        # Fix D2-13: a hitch file outside this run's cases refuses.
-        apk = self.fx.supplied_apk()
-        remote_dir = ("/sdcard/Android/data/cz.vlacky.hra.benchmark/files")
-        lines = _view3d_lines(
-            "hitch_gameplay", fixture="stress", modes=("near", "cab"),
-            car_distance_world=5.0, train_distance_world=5.0,
-            shadows=True)
-        self.scenario_for(
-            "hitch_gameplay", lines,
-            device_files={
-                remote_dir + "/hitch-near.json": "{}",
-                remote_dir + "/hitch-cab.json": "{}",
-                remote_dir + "/hitch-other.json": "{}",
-            })
-        code, _out, err = self.run_view3d(
-            apk, profiles=("hitch_gameplay",), fixture="stress")
-        self.assertEqual(code, 1)
-        self.assertIn("not one of this run's cases", err)
-
-    def test_hitch_happy_pulls_files(self):
-        apk = self.fx.supplied_apk()
-        remote_dir = ("/sdcard/Android/data/cz.vlacky.hra.benchmark/files")
-        lines = _view3d_lines(
-            "hitch_gameplay", fixture="stress", modes=("near", "cab"),
-            car_distance_world=5.0, train_distance_world=5.0,
-            shadows=True)
-        self.scenario_for(
-            "hitch_gameplay", lines,
-            device_files={
-                remote_dir + "/hitch-near.json": "{}",
-                remote_dir + "/hitch-cab.json": "{}",
-            })
-        code, out, err = self.run_view3d(
-            apk, profiles=("hitch_gameplay",), fixture="stress")
+    def test_stale_hitch_files_are_deleted_first(self):
+        self.prepare("hitch_gameplay")
+        self.device.s["files"] = {FILES + "/hitch-old.json": "{}",
+                                  FILES + "/settings.cfg": "keep"}
+        code, _out, err = self.view3d()
         self.assertEqual(code, 0, err)
-        directory = None
-        for line in (out + err).splitlines():
-            if line.startswith("Results: "):
-                directory = Path(line.split(": ", 1)[1])
-        self.assertIsNotNone(directory)
-        pulled = sorted(p.name for p in directory.glob("hitch_gameplay-*"))
-        self.assertEqual(len(pulled), 2)
+        self.assertEqual(self.device.s["files"],
+                         {FILES + "/settings.cfg": "keep"})
+        self.prepare("hitch_gameplay")
+        stale = FILES + "/hitch-old.json"
+        self.device.s.update(files={stale: "{}"}, undeletable=[stale])
+        result = self.view3d()
+        self.assertEqual(result[0], 1)
+        self.assertIn("could not delete hitch files", result[2])
+        self.assertEqual(self.device.commands("am start"), [])
 
-    def test_reuse_installed_identical_skips_install(self):
-        apk = self.fx.supplied_apk()
-        (self.fx.state / "installed.bin").write_bytes(apk.read_bytes())
-        self.fx.write_scenario({
-            "log": {"ready": ["I godot: VIEW3D_READY {}"],
-                    "run": {"gameplay": _view3d_lines("gameplay")}},
-        })
-        code, _out, err = self.run_view3d(apk, reuse_installed=True)
+    def test_leftover_after_the_pull_keeps_the_results(self):
+        self.prepare("hitch_gameplay",
+                     undeletable=[FILES + "/hitch-cab.json"])
+        code, _out, err = self.view3d()
+        self.assertEqual(code, 0)
+        self.assertIn("Warning: could not delete hitch files", err)
+
+    def test_hitch_files_must_match_the_cases(self):
+        def drop(files):
+            files.pop(sorted(files)[0])
+
+        def swap(files):
+            first, second = sorted(files)[:2]
+            files[first], files[second] = files[second], files[first]
+
+        def broken(files):
+            files[sorted(files)[0]] = "not json"
+
+        def extra(files):
+            files["hitch-10_lift_9.json"] = {
+                "case": "lift_9", "order": 10, "mode": "roads_chase_lift_9"}
+
+        for change, message in ((drop, "saved hitch files for"),
+                                (swap, "does not describe a case"),
+                                (broken, "not readable JSON"),
+                                (extra, "saved hitch files for")):
+            self.prepare("drive_lift")
+            change(self.hitch_files)
+            self.assert_failed(self.view3d(), message)
+        self.prepare("hitch_gameplay")
+        self.hitch_files["hitch-cab.json"]["scenario"] = "near"
+        self.assert_failed(self.view3d(), "does not describe a case")
+
+    def test_hitch_switches_must_be_confirmed(self):
+        options = device_mod.HitchOptions
+        for hitch, message in (
+                (options(hitch_no_probes=True), "wrong recorder"),
+                (options(hitch_traffic_off=True), "traffic pause"),
+                (options(hitch_viewport_scale=0.5), "viewport scale"),
+                (options(hitch_walk_limit="8"), "walk limit"),
+                (options(hitch_threshold=77.0), "used threshold")):
+            hitch.hitch_views = "cab"
+            self.prepare("hitch_gameplay")
+            self.assert_failed(self.view3d(hitch=hitch), message)
+        self.prepare("hitch_gameplay")
+        shadows = json.loads(next(
+            line for line in self.log if line.startswith("BENCH_3D {"))[9:]
+        )["shadows"]
+        self.assert_failed(self.view3d(hitch=options(
+            hitch_views="cab", hitch_shadows="off" if shadows else "on")),
+            "shadows were not")
+        self.prepare("hitch_gameplay")
+        self.change_payload("BENCH_3D", 0,
+                            lambda d: d.update(car_distance_world=0))
+        self.assert_failed(self.view3d(), "did not move the vehicles")
+        self.prepare("hitch_gameplay")
+        self.change_payload("VIEW3D_META", 0,
+                            lambda d: d.update(frame_guard="off"))
+        self.assert_failed(self.view3d(), "did not run frame guard on")
+
+    def test_reuse_installed(self):
+        apk = release_apk().decode("latin-1")
+        for installed, action, installs in ((apk, "reused", 0),
+                                            ("older",
+                                             "installed-correct-apk", 1),
+                                            (None,
+                                             "installed-correct-apk", 1)):
+            self.prepare(installed=installed)
+            code, _out, err = self.view3d(reuse_installed=True)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(
+                self.results()[0]["provenance"]["Apk"]["Reuse"]["Action"],
+                action)
+            self.assertEqual(len(self.device.commands("install --no")),
+                             installs)
+            shutil.rmtree(self.run_directory())
+        for state in (dict(installed="x", sha256sum_exit=1, pull_exit=1),
+                      dict(pm_broken=True)):
+            self.prepare(**state)
+            self.assert_failed(self.view3d(reuse_installed=True),
+                               "identity could not be verified")
+            self.assertEqual(self.device.commands("install --no"), [])
+
+    def test_another_device_after_a_reconnect_is_left_alone(self):
+        self.prepare(rows=[[WIRELESS, "device", "model:x"]],
+                     hw_serial_after_connect="FAKE-HW-2",
+                     failures=[["logcat", "error: device offline", 1]])
+        result = self.view3d(device=WIRELESS)
+        self.assert_failed(result, "leads to another device")
+        self.assertNotIn("is stopped", result[1])
+        self.assertIn("may still run", result[2])
+        self.assertEqual(
+            [i for i in self.device.commands("force-stop")
+             if i > self.device.commands("connect")[0]], [])
+
+
+class CommandLineTests(FixtureTestCase):
+    def main(self, *argv):
+        options = self.kwargs()
+        return self.capture(
+            vlacky.main, argv=list(argv), environ=options["environ"],
+            platform_name=self.platform, which=self.which,
+            user_reader=lambda: "",
+            android_version_runner=options["version_runner"],
+            android_git_runner=self.git,
+            android_backend=FakeScanBackend(),
+            device_adb_override=str(self.adb),
+            device_lock_backend=options["lock_backend"],
+            device_lock_temp_root=self.locktemp,
+            device_tool_runner=self.tool_runner,
+            device_sleep=self.clock.sleep,
+            device_monotonic=self.clock.monotonic,
+            device_server_checker=options["server_checker"])
+
+    def test_commands_end_to_end(self):
+        apk = str(self.supplied_apk())
+        code, out, err = self.main("device", "--device", "FAKE-001")
         self.assertEqual(code, 0, err)
-        self.assertFalse([a for a in self.fx.adb_argv()
-                          if "install" in a])
+        self.assertIn('"Absent": true', out)
+        code, _out, err = self.main("install", "--device", "FAKE-001",
+                                    "--apk", apk)
+        self.assertEqual(code, 0, err)
+        self.device.s["performance"] = performance_log()
+        code, _out, err = self.main(
+            "benchmark", "--device", "FAKE-001", "--kind", "performance",
+            "--keep-installed", "--root", str(self.root), "--apk", apk)
+        self.assertEqual(code, 0, err)
+        self.device.s["runs"] = {"drive_lift": REAL["drive_lift"]}
+        code, _out, err = self.main(
+            "benchmark", "--device", "FAKE-001", "--kind", "view3d",
+            "--keep-installed", "--root", str(self.root), "--apk", apk,
+            "--reuse-installed", "--profile", "drive_lift",
+            "--fixture", "regular")
+        self.assertEqual(code, 0, err)
 
-    def test_reuse_installed_unverifiable_refused(self):
-        apk = self.fx.supplied_apk()
-        self.fx.write_scenario({"sha256sum_exit": 1, "pull_exit": 1})
-        code, _out, err = self.run_view3d(apk, reuse_installed=True)
-        self.assertEqual(code, 1)
-        self.assertIn("identity could not be verified", err)
-
-
-class CliWiringTests(FixtureTestCase):
-    def test_parser_accepts_device_commands(self):
-        args = vlacky.build_parser().parse_args(
-            ["benchmark", "--device", "X", "--kind", "view3d",
-             "--keep-installed", "--profile", "gameplay,drive_lift",
-             "--fixture", "village", "--hitch-walk-limit", "8"])
-        self.assertEqual(args.kind, "view3d")
-        self.assertEqual(args.profile, ["gameplay,drive_lift"])
-        args = vlacky.build_parser().parse_args(
-            ["install", "--device", "X", "--apk", "a.apk"])
-        self.assertEqual(args.apk, "a.apk")
-
-    def test_main_benchmark_without_keep_installed_is_usage_error(self):
-        apk = self.fx.supplied_apk()
-        cwd = Path.cwd()
-        os.chdir(REPO_ROOT)
-        try:
-            err = io.StringIO()
-            with contextlib.redirect_stderr(err), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                code = vlacky.main(
-                    ["benchmark", "--device", "FAKE-001", "--kind",
-                     "performance", "--apk", str(apk)],
-                    environ=self.fx.environ(), platform_name=self.fx.platform,
-                    which=lambda cmd: None, user_reader=lambda: "",
-                    android_version_runner=self.fx.version_runner,
-                    android_git_runner=self.git,
-                    device_adb_override=str(self.fx.adb),
-                    device_lock_temp_root=self.fx.locktemp,
-                    device_tool_runner=self.fx.tool_runner,
-                    device_sleep=self.fx.clock.sleep,
-                    device_monotonic=self.fx.clock.monotonic)
-        finally:
-            os.chdir(cwd)
-        self.assertEqual(code, 2)
-        self.assertIn("--keep-installed is required", err.getvalue())
-
-    def _main_kwargs(self):
-        return dict(
-            environ=self.fx.environ(), platform_name=self.fx.platform,
-            which=self.fx.which, user_reader=lambda: "",
-            android_version_runner=self.fx.version_runner,
-            device_adb_override=str(self.fx.adb),
-            device_lock_temp_root=self.fx.locktemp,
-            device_tool_runner=self.fx.tool_runner,
-            device_sleep=self.fx.clock.sleep,
-            device_server_checker=lambda adb, server, environ: None,
-            device_monotonic=self.fx.clock.monotonic)
-
-    def test_main_device_reports_identity(self):
-        # Fix item 15: device through main() end to end.
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), \
-                contextlib.redirect_stderr(err):
-            code = vlacky.main(["device", "--device", "FAKE-001"],
-                               **self._main_kwargs())
-        self.assertEqual(code, 0, err.getvalue())
-        self.assertIn("FAKE-001", out.getvalue())
-        assert_no_forbidden(self, self.fx)
-
-    def test_main_install_benchmark_apk(self):
-        # Fix item 15: install through main() end to end.
-        apk = self.fx.supplied_apk()
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), \
-                contextlib.redirect_stderr(err):
-            code = vlacky.main(
-                ["install", "--device", "FAKE-001", "--apk", str(apk)],
-                **self._main_kwargs())
-        self.assertEqual(code, 0, err.getvalue())
-        installs = [a for a in self.fx.adb_argv()
-                    if "install" in [str(x) for x in a]]
-        self.assertTrue(installs)
-        flat = [str(x) for argv in installs for x in argv]
-        self.assertIn("--no-incremental", flat)
-        self.assertIn(str(apk), flat)
-        assert_no_forbidden(self, self.fx)
-
-    def test_main_device_requires_device_flag(self):
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err), \
-                contextlib.redirect_stdout(io.StringIO()):
+    def test_usage_errors(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
             with self.assertRaises(SystemExit) as caught:
-                vlacky.main(["device"], **self._main_kwargs())
+                vlacky.main(["device"])
         self.assertEqual(caught.exception.code, 2)
         self.assertIn("--device", err.getvalue())
+        code, _out, err = self.main(
+            "benchmark", "--device", "FAKE-001", "--kind", "performance",
+            "--apk", str(self.supplied_apk()))
+        self.assertEqual(code, 2)
+        self.assertIn("--keep-installed is required", err)
+
+    def test_adb_as_a_real_program(self):
+        """Real processes, argument passing and output decoding."""
+        state = self.base / "device.json"
+        state.write_text(json.dumps(self.device.s), encoding="utf-8")
+        script = 'import sys; sys.path.insert(0, %r); ' \
+            'import test_vlacky_device as t; ' \
+            'sys.exit(t.fake_adb_main(%r, sys.argv[1:]))' % (
+                str(REPO_ROOT / "tools"), str(state))
+        launcher = self.base / "launch.py"
+        launcher.write_text(script, encoding="utf-8")
+        if WINDOWS:
+            self.adb = self.base / "adb.cmd"
+            self.adb.write_text('@"%s" "%s" %%*\r\n' % (
+                sys.executable, launcher), encoding="utf-8")
+        else:
+            self.adb = self.base / "adb"
+            self.adb.write_text("#!/bin/sh\nexec '%s' '%s' \"$@\"\n" % (
+                sys.executable, launcher), encoding="utf-8")
+            self.adb.chmod(0o755)
+        with unittest.mock.patch.object(subprocess, "run", REAL_RUN):
+            code, out, err = self.capture(device_mod.run_device,
+                                          **self.kwargs())
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["Device"]["Model"], "Fake Tablet")
 
 
 if __name__ == "__main__":
