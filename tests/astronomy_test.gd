@@ -1034,32 +1034,49 @@ func _real_now_checks() -> void:
 	for i in 900:
 		await process_frame
 		if not view.preparing: break
+	var mode_ready: bool = not view.preparing
+	_check(mode_ready, "Mode switch finishes preparing before the 3D popover tap (preparing=%s)" % view.preparing)
 	_world._set_season("summer")
 	for i in 900:
 		await process_frame
 		if not view.preparing: break
-	_tap(view._env_button.get_global_rect().get_center())
-	await process_frame
-	var settled_rect: Rect2 = view._env_now_button.get_global_rect()
-	for i in 900:
+	var season_ready: bool = not view.preparing
+	_check(season_ready, "Season switch finishes preparing before the 3D popover tap (preparing=%s)" % view.preparing)
+	# Dependent input only runs once its wait actually succeeded; a
+	# timeout above has already been recorded as its own failure.
+	var popover_opened := false
+	if mode_ready and season_ready:
+		_tap(view._env_button.get_global_rect().get_center())
 		await process_frame
-		var rect_now: Rect2 = view._env_now_button.get_global_rect()
-		if rect_now == settled_rect and view._env_now_button.is_visible_in_tree(): break
-		settled_rect = rect_now
-	_check(view._env_open and view._env_now_button.is_visible_in_tree(), "3D Environment popover carries the Teď button")
-	_tap(view._env_now_button.get_global_rect().get_center())
-	# Activation itself is synchronous once the tap reaches the button
-	# (the toolbar check above needs no frame at all), but the pushed
-	# press/release plus the popover container layout can take more
-	# than the single resumed frame on a slow core. Wait for the
-	# condition under a bounded deadline; a tap that never activates
-	# still fails the check below.
-	var now_deadline := Time.get_ticks_msec() + 5000
-	while not _world.is_real_now_active() and Time.get_ticks_msec() < now_deadline:
-		await process_frame
+		if view._env_now_button == null:
+			_check(false, "3D Environment popover carries the Teď button (button missing)")
+		else:
+			var settled_rect: Rect2 = view._env_now_button.get_global_rect()
+			var rect_settled := false
+			for i in 900:
+				await process_frame
+				var rect_now: Rect2 = view._env_now_button.get_global_rect()
+				if rect_now == settled_rect and rect_now.size.x > 0.0 and rect_now.size.y > 0.0 and view._env_now_button.is_visible_in_tree():
+					rect_settled = true
+					break
+				settled_rect = rect_now
+			popover_opened = view._env_open and view._env_now_button.is_visible_in_tree() and rect_settled
+			_check(popover_opened, "3D Environment popover carries the Teď button (open=%s, visible=%s, settled=%s, rect=%s)" % [view._env_open, view._env_now_button.is_visible_in_tree(), rect_settled, view._env_now_button.get_global_rect()])
+	if popover_opened:
+		_tap(view._env_now_button.get_global_rect().get_center())
+		# Activation itself is synchronous once the tap reaches the button
+		# (the toolbar check above needs no frame at all), but the pushed
+		# press/release plus the popover container layout can take more
+		# than the single resumed frame on a slow core. Wait for the
+		# condition under a bounded deadline; a tap that never activates
+		# still fails the check below.
+		var now_deadline := Time.get_ticks_msec() + 5000
+		while not _world.is_real_now_active() and Time.get_ticks_msec() < now_deadline:
+			await process_frame
 	_check(_world.is_real_now_active(), "3D popover Teď tap activates real-now")
-	_tap(view._env_button.get_global_rect().get_center())
-	await process_frame
+	if popover_opened:
+		_tap(view._env_button.get_global_rect().get_center())
+		await process_frame
 	# Undo persistence: game -> Teď -> Undo reloads "game" from the
 	# config file (the mode change persists; the offset never does).
 	var GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")

@@ -74,14 +74,16 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	# guaranteed by construction instead of by where traffic happens
 	# to be under the current frame rate.
 	var car_spot := Vector2(400, 633)
+	var found_spot := false
 	for spot_y in [633.0, 607.0]:
 		for spot_x in range(400, 1150, 50):
 			var spot := Vector2(spot_x, spot_y)
 			if world._car_placement(spot).valid:
 				car_spot = spot
+				found_spot = true
 				break
-		if world._car_placement(car_spot).valid: break
-	world._place_car(car_spot)
+		if found_spot: break
+	if found_spot: world._place_car(car_spot)
 	world.world_state.landscape_cells[Vector2i(30, 20)] = "forest"
 	for x in range(12, 16):
 		for y in range(2, 5): world.world_state.landscape_cells[Vector2i(x, y)] = "forest"
@@ -655,6 +657,17 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	check.call(view.scenery.railside_cache_hits > 0 and view.scenery.railside_count > 0, "Returning to the previous railside style reuses its cached batches")
 	var car_kind: Array = world._cars.filter(func(car): return car.kind == "car")
 	check.call(not car_kind.is_empty(), "The painted fixture carries a car-kind vehicle for the LOD checks (%d road vehicles)" % world._cars.size())
+	if car_kind.is_empty():
+		# Fail fast instead of indexing an empty array: a script error
+		# here would abort run() and leak this second world into the
+		# host suite (its disposal at the end of run() would never
+		# run). Railside.style is already restored above, so the same
+		# teardown as the end of run() applies: free the view, then
+		# dispose the world.
+		view.queue_free()
+		await tree.process_frame
+		await Support.dispose_world(tree, world, 0.1)
+		return
 	var vehicle = car_kind[0]
 	var id: int = vehicle.get_instance_id()
 	var model: Node3D = view.models[id]
