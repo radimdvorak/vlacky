@@ -2102,6 +2102,123 @@ class LinuxBuildTests(LinuxFixtureTestCase):
                              for l in backend.launches for a in l["argv"]))
 
 
+@unittest.skipUnless(sys.platform.startswith("linux")
+                     and all(shutil.which(tool) for tool in
+                             ("bash", "jq", "sha256sum", "curl")),
+                     "tools/sentry-sdk.sh is the Linux staging script")
+class LinuxSentryStagingTests(unittest.TestCase):
+    """tools/sentry-sdk.sh against a synthetic cached archive (offline)."""
+
+    LIBRARY = "addons/sentry/bin/linux/x86_64/"
+    DSN = "https://public@o1.ingest.example.invalid/42"
+
+    def setUp(self):
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.base = Path(self._temp.name)
+        self.project = self.base / "project"
+        (self.project / "diagnostics").mkdir(parents=True)
+        self.config = self.project / "diagnostics" / "sentry.json"
+        self.config.write_text('{"dsn":"kept"}', encoding="utf-8")
+        self.script = (REPO_ROOT / "tools" / "sentry-sdk.sh") \
+            .read_text(encoding="utf-8")
+
+    def entries(self):
+        return {name: name.encode() for name in (
+            "addons/sentry/sentry.gdextension",
+            "addons/sentry/LICENSE.md",
+            self.LIBRARY + "libsentry.linux.debug.x86_64.so",
+            self.LIBRARY + "libsentry.linux.release.x86_64.so",
+            self.LIBRARY + "crashpad_handler",
+            "addons/sentry/bin/linux/arm64/libsentry.so",
+            "addons/sentry/bin/windows/x86_64/sentry.dll",
+            "addons/sentry/bin/android/libsentry.android.so")}
+
+    def run_script(self, archive, dsn="", pin_archive=True):
+        """Run the script with `archive` already in its cache; a test
+        copy carries the synthetic archive's hash instead of the pin."""
+        cache = self.base / "vlacky-sentry-sdk" / android.SENTRY_SDK_VERSION
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / "sdk.zip").write_bytes(archive)
+        script = self.script
+        if pin_archive:
+            script = script.replace(android.SENTRY_SDK_SHA256,
+                                    hashlib.sha256(archive).hexdigest())
+        copy = self.base / "sentry-sdk.sh"
+        copy.write_text(script, encoding="utf-8")
+        return subprocess.run(
+            ["bash", str(copy), str(self.project)], capture_output=True,
+            text=True, encoding="utf-8", timeout=60,
+            env=dict(os.environ, TMPDIR=str(self.base), SENTRY_DSN=dsn))
+
+    def staged(self):
+        return sorted(p.relative_to(self.project).as_posix()
+                      for p in self.project.rglob("*") if p.is_file())
+
+    def test_pin_matches_python_and_powershell(self):
+        for value in (android.SENTRY_SDK_VERSION, android.SENTRY_SDK_SHA256):
+            self.assertIn(value, self.script)
+        powershell = (REPO_ROOT / "tools" / "sentry-sdk.ps1") \
+            .read_text(encoding="utf-8-sig")
+        self.assertIn(android.SENTRY_SDK_SHA256, powershell)
+        self.assertEqual(
+            android.SENTRY_SDK_URL,
+            re.search(r'^url="([^"]+)"$', self.script, re.M).group(1)
+            .replace("$version", android.SENTRY_SDK_VERSION))
+
+    def test_stages_only_linux_x86_64_and_keeps_project_dsn(self):
+        result = self.run_script(_zip_bytes(self.entries()))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.staged(), sorted([
+            "addons/sentry/LICENSE.md",
+            "addons/sentry/sentry.gdextension",
+            self.LIBRARY + "crashpad_handler",
+            self.LIBRARY + "libsentry.linux.debug.x86_64.so",
+            self.LIBRARY + "libsentry.linux.release.x86_64.so",
+            "diagnostics/Sentry-LICENSE.txt",
+            "diagnostics/sentry.json"]))
+        self.assertTrue(os.access(
+            self.project / self.LIBRARY / "crashpad_handler", os.X_OK))
+        self.assertEqual(self.config.read_text(encoding="utf-8"),
+                         '{"dsn":"kept"}')
+
+    def test_environment_dsn_replaces_project_dsn(self):
+        result = self.run_script(_zip_bytes(self.entries()), dsn=self.DSN)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")),
+                         {"dsn": self.DSN})
+        self.assertNotIn(self.DSN, result.stdout + result.stderr)
+
+    def assert_refused(self, result, message):
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(message, result.stderr)
+        self.assertEqual(self.staged(), ["diagnostics/sentry.json"])
+        self.assertEqual(self.config.read_text(encoding="utf-8"),
+                         '{"dsn":"kept"}')
+
+    def test_invalid_dsn_rejected(self):
+        for dsn in ("sntrys_access_token", "http://public@host.invalid/1",
+                    self.DSN + "\nextra"):
+            result = self.run_script(_zip_bytes(self.entries()), dsn=dsn)
+            self.assert_refused(result, "SENTRY_DSN")
+            self.assertNotIn(dsn, result.stderr)
+
+    def test_cached_archive_with_wrong_hash_rejected(self):
+        self.assert_refused(
+            self.run_script(_zip_bytes(self.entries()), pin_archive=False),
+            "SHA-256")
+
+    def test_traversal_and_symlink_entries_rejected(self):
+        escaping = dict(self.entries(), **{"addons/../../escape": b"x"})
+        self.assert_refused(self.run_script(_zip_bytes(escaping)), "cesta")
+        buffer = io.BytesIO(_zip_bytes(self.entries()))
+        with zipfile.ZipFile(buffer, "a") as bundle:
+            link = zipfile.ZipInfo("addons/sentry/link")
+            link.external_attr = (stat.S_IFLNK | 0o777) << 16
+            bundle.writestr(link, "/etc/passwd")
+        self.assert_refused(self.run_script(buffer.getvalue()), "odkaz")
+
+
 class _DoctorRunCmd:
     """Minimal run_cmd fake for vlacky.main doctor tests."""
 

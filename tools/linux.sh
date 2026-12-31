@@ -41,8 +41,9 @@ sed -i -e "s/^config\/version=\"[^\"]*\"$/config\/version=\"$version\"/" \
 jq --arg version "$version" --argjson code "$code" \
     '.version = $version | .version_code = $code' "$project/updates/release.json" > "$stage/release.json"
 mv -- "$stage/release.json" "$project/updates/release.json"
-# The SDK installer stages native libraries for Windows and Android only.
-printf '%s\n' '{"dsn":""}' > "$project/diagnostics/sentry.json"
+# Pinned Sentry SDK; keeps the project's DSN unless SENTRY_DSN overrides it.
+# Consent stays off in the game until an adult turns it on.
+bash "$root/tools/sentry-sdk.sh" "$project"
 
 check_log() {
     local log=$1
@@ -58,6 +59,10 @@ check_log "$stage/import.log"
 check_log "$stage/export.log"
 test -x "$package/Vlacky.x86_64" && test -s "$package/Vlacky.pck" || {
     echo 'Export Linuxu není úplný.' >&2
+    exit 1
+}
+test -s "$package/libsentry.linux.release.x86_64.so" && test -x "$package/crashpad_handler" || {
+    echo 'V exportu Linuxu chybí knihovna Sentry nebo spustitelný crashpad_handler.' >&2
     exit 1
 }
 
@@ -90,7 +95,8 @@ test -s "$package/licenses/Godot.txt"
 test -s "$package/licenses/Godot-third-party.txt"
 cp -- "$root/LICENSE" "$package/licenses/Vlacky.txt"
 cp -- "$root/assets/icons/tabler/LICENSE" "$package/licenses/Tabler.txt"
-printf 'Vláčky %s pro Linux x86_64 (OpenGL) – experimentální verze.\nRozbalte archiv a spusťte ./Vlacky.x86_64.\nAktualizace se stahuje ručně; hlášení chyb (Sentry) je vypnuté.\n' "$version" > "$package/CTI-ME.txt"
+cp -- "$project/diagnostics/Sentry-LICENSE.txt" "$package/licenses/Sentry-LICENSE.txt"
+printf 'Vláčky %s pro Linux x86_64 (OpenGL) – experimentální verze.\nRozbalte archiv a spusťte ./Vlacky.x86_64.\nAktualizace se stahuje ručně; hlášení chyb (Sentry) je dobrovolné a ve výchozím stavu vypnuté;\ndospělý ho může zapnout v nabídce ☰ → Pro rodiče → Hlášení chyb.\n' "$version" > "$package/CTI-ME.txt"
 
 mkdir -p "$(dirname -- "$output")"
 tar -C "$stage" -czf "$output" Vlacky

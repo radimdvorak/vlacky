@@ -244,6 +244,13 @@ needs `jq`, listed under Prerequisites):
 bash tools/linux.sh 0.0.2 "$smoke_dir/Vlacky-0.0.2-linux-x86_64.tar.gz"
 ```
 
+The build downloads the pinned Sentry SDK through `tools/sentry-sdk.sh` (cached in
+`${TMPDIR:-/tmp}/vlacky-sentry-sdk/`) and packages it with the public DSN from
+`diagnostics/sentry.json`; `SENTRY_DSN` overrides it. Error reporting stays off in
+the game until an adult turns it on. The smoke run needs the X11 client libraries
+Godot loads at runtime (for example `libxcursor1`, `libxinerama1`, `libxi6`); a
+minimal server may lack them.
+
 Cleanup, once the smoke and export outputs are no longer needed: delete
 `$smoke_dir` and the download temp directories created by the recipes
 above (`vlacky-godot-*` and `vlacky-godot-templates-*` under
@@ -263,7 +270,7 @@ above (`vlacky-godot-*` and `vlacky-godot-templates-*` under
 | `tests/run.ps1`, `tests/godot-import.ps1` | Windows only | Win32 job objects, CIM/WMI, `%TEMP%` | default stays; core ported to the Python runner |
 | `tools/preflight.ps1`, `provenance-common.ps1` | Windows only | CIM process scan, User env scope | provenance + conflict scan ported into the Python runner; the scripts themselves stay for benchmarks |
 | `tools/*_probe.ps1`, `simulate_*.ps1`, captures | Windows only; Python equivalents (Stage C) | shared tracked-process helpers | Stage C opt-in commands below; the scripts stay the default |
-| `tools/android*.ps1` (build half), `build-android-plugin.ps1`, `sentry-sdk.ps1` | Windows only; Python equivalent (Stage D1) | `adb.exe` paths in discovery, `%APPDATA%` templates | opt-in `build --platform android`; scripts stay the default |
+| `tools/android*.ps1` (build half), `build-android-plugin.ps1`, `sentry-sdk.ps1` | Windows only; Python equivalent (Stage D1), `sentry-sdk.sh` for the Linux package | `adb.exe` paths in discovery, `%APPDATA%` templates | opt-in `build --platform android`; scripts stay the default |
 | `install-android.ps1` (benchmark package), `performance_android.ps1`, `experiment-3d-android.ps1` (supported profiles), `adb-lock-common.ps1` | Windows only; Python equivalents (Stage D2) | device lock, `adb` | opt-in `device`/`install`/`benchmark`; scripts stay the default, one lock protocol via `adb-lock-holder.ps1` |
 | `experiment-3d-android.ps1` (remaining profiles/options), `character-walk-android.ps1`, `character-variants-android.ps1` | Windows only | device lock, `adb` | stay PowerShell-only for now (see Stage D2 list) |
 | `tools/windows*.ps1`, `release*.ps1` | Windows only | MSI, `makecab`, Windows Installer | stay Windows-hosted |

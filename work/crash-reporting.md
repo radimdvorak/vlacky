@@ -8,7 +8,7 @@ The current project is [`radim-dvorak/vlacky`](https://radim-dvorak.sentry.io/se
 
 1. Create a Sentry account and a Godot project Vláčky. The free Developer plan is enough to start.
 2. In the project settings, copy Client Keys → DSN. It is a public ingest address, not a personal token. Choose the data storage region and check server-side IP address and sensitive data removal.
-3. Pass the DSN to the build with the `-SentryDsn` parameter or the `SENTRY_DSN` variable. For the editor use `tools/sentry-sdk.ps1 -Destination . -Dsn '<HTTPS DSN>'` and re-import the project. This command overwrites `diagnostics/sentry.json`; the export itself changes only its temporary copy of the project.
+3. Pass the DSN to the build with the `-SentryDsn` parameter or the `SENTRY_DSN` variable. For the editor use `tools/sentry-sdk.ps1 -Destination . -Dsn '<HTTPS DSN>'` and re-import the project. This command overwrites `diagnostics/sentry.json`; the export itself changes only its temporary copy of the project. On Linux use `SENTRY_DSN='<HTTPS DSN>' bash tools/sentry-sdk.sh .` (without the variable it keeps the project's file).
 4. In the game, enable ☰ → Hlášení chyb. Consent is off by default and is stored in `user://crash-report-consent.json`, separately from the world. Without consent or a DSN, the SDK is not initialized and sends nothing.
 5. A custom e-mail rule is not being set up for now, per the user's choice; the `alerts:write` permission is not added. Connecting Codex/Claude via the Sentry MCP is a separate developer login; its access token does not belong in the game.
 
@@ -47,6 +47,20 @@ On the tablet the same diagnostic app can be tried later. During measurement, al
 - Logs, screenshots, the scene tree, source context and GDScript local variables are not attached. The saved world is not serialized into the report. Native diagnostics are processed by the SDK; on the server, the removal of sensitive data must be kept.
 - The SDK manages storage and repeated sending of reports. When disabled, it closes without waiting for sending; an already running network request cannot be taken back. Re-enabling may restore sending of a queue the SDK kept earlier. This procedure needs verification on the device.
 - The seed in the context belongs to the new landscape created in the current run. It does not restore the child's later edits and is not yet stored in the world schema.
+
+## Linux package
+
+`tools/linux.sh` calls `tools/sentry-sdk.sh`, which stages the pinned SDK 2.5.0 (x86_64 only, SHA-256 verified) into the temporary project. The archive is cached in `${TMPDIR:-/tmp}/vlacky-sentry-sdk/2.5.0/`. The DSN comes from `diagnostics/sentry.json` unless `SENTRY_DSN` is set. The export puts `libsentry.linux.release.x86_64.so` and `crashpad_handler` next to the executable; the build fails without them.
+
+Verified 2026-12-31 on the Linux VPS:
+
+- `tools/check-crash-sdk.gd` against the staged project: 0 failures, transport not initialized.
+- A throwaway release export with the production `_configure` options and a fake endpoint on `127.0.0.1` delivered an error message, a session and, after `OS.crash`, a minidump through `crashpad_handler`. Nothing was sent to Sentry.
+- **The minidump contains the process environment** (main thread stack): 50 of 51 variables of the test shell, including `HOME`, `USER` and a token. SDK 2.5.0 exposes no option to disable only native crash capture. `PRIVACY.md` warns about it; the decision whether to ship this is open.
+- The reports carried the SDK's installation ID in `contexts.device.device_unique_identifier` even after `remove_user()`. Not checked on Windows or Android.
+- The SDK writes `user://sentry.dat` (installation ID) when the library loads, also without consent; nothing is sent.
+
+Not verified: delivery to the Sentry project, symbolication of Linux stacks, the project's "Store Native Crash Reports" setting, the offline queue, desktops other than this VPS.
 
 ## Symbols and verification on PC
 

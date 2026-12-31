@@ -10,7 +10,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	if not Engine.has_singleton("SentrySDK"):
-		print("CRASH_SDK_CHECK: SDK missing; run tools/sentry-sdk.ps1 -Destination . then import the project.")
+		print("CRASH_SDK_CHECK: SDK missing; run tools/sentry-sdk.ps1 -Destination . (Linux: bash tools/sentry-sdk.sh .) then import the project.")
 		quit(1)
 		return
 	var world = await Support.fresh_world(self, null)
