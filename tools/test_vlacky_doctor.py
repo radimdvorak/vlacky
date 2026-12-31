@@ -574,7 +574,9 @@ class LinuxNativeFormatTests(DoctorFixture):
         result, _runner = self.doctor(platform="linux", godot_override=str(link_a))
         check = by_name(result, "godot")
         self.assertEqual(check.status, "FAIL")
-        self.assertIn("cannot resolve", check.detail)
+        # Since Python 3.13 resolve() does not raise for a cycle; the path is
+        # then reported as missing.
+        self.assertRegex(check.detail, "cannot resolve|not found")
         data = json.loads(vlacky.format_json(result))
         self.assertEqual(data["result"], "fail")
 

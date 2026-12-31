@@ -175,13 +175,18 @@ jobs:
           persist-credentials: false
 
       # Standard library only; the runner's preinstalled Python is enough.
+      # One failed suite does not hide the results of the others.
       - name: Testy doctoru
         run: python3 tools/test_vlacky_doctor.py
       - name: Testy runneru
+        if: ${{ !cancelled() }}
         run: python3 tools/test_vlacky_runner.py
       - name: Testy Stage C
+        if: ${{ !cancelled() }}
         run: python3 tools/test_vlacky_stagec.py
       - name: Testy Stage D (Android)
+        if: ${{ !cancelled() }}
         run: python3 tools/test_vlacky_android.py
       - name: Testy Stage D2 (device)
+        if: ${{ !cancelled() }}
         run: python3 tools/test_vlacky_device.py
