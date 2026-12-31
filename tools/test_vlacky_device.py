@@ -646,6 +646,8 @@ class PowerShellLockCrossTests(FixtureTestCase):
         finally:
             proc.stdin.close()
             proc.wait(timeout=15)
+            proc.stdout.close()
+            proc.stderr.close()
 
     def test_powershell_refused_while_python_holds_lock(self):
         lock = device_mod.acquire_device_lock(
