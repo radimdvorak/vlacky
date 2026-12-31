@@ -50,7 +50,7 @@ On the tablet the same diagnostic app can be tried later. During measurement, al
 
 ## Linux package
 
-`tools/linux.sh` calls `tools/sentry-sdk.sh`, which stages the pinned SDK 2.5.0 (x86_64 only, SHA-256 verified) into the temporary project. The archive is cached in `${TMPDIR:-/tmp}/vlacky-sentry-sdk/2.5.0/`. The DSN comes from `diagnostics/sentry.json` unless `SENTRY_DSN` is set. The export puts `libsentry.linux.release.x86_64.so` and `crashpad_handler` next to the executable; the build fails without them.
+`tools/linux.sh` calls `tools/sentry-sdk.sh`, which stages the pinned SDK 2.5.0 (x86_64 only, SHA-256 verified) into the temporary project. The archive is cached in `${TMPDIR:-/tmp}/vlacky-sentry-sdk-<uid>/2.5.0/` (one per user). The DSN comes from `diagnostics/sentry.json` unless `SENTRY_DSN` is set. The export puts `libsentry.linux.release.x86_64.so` and `crashpad_handler` next to the executable; the build fails without them.
 
 Verified 2026-12-31 on the Linux VPS:
 

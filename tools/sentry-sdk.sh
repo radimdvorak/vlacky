@@ -29,7 +29,8 @@ if [[ -n $dsn ]]; then
         fail 'SENTRY_DSN není HTTPS DSN projektu Sentry (přístupový token sem nepatří).'
 fi
 
-cache_root=${TMPDIR:-/tmp}/vlacky-sentry-sdk
+# One cache per user: the directory is private and the temp one may be shared.
+cache_root=${TMPDIR:-/tmp}/vlacky-sentry-sdk-$(id -u)
 cache=$cache_root/$version
 # The temp directory may be shared: use only our own real directories.
 for directory in "$cache_root" "$cache"; do
@@ -39,7 +40,12 @@ for directory in "$cache_root" "$cache"; do
 done
 archive=$cache/sdk.zip
 work=$(mktemp -d "$cache/work-XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+config_partial=
+cleanup() {
+    rm -rf -- "$work"
+    if [[ -n $config_partial ]]; then rm -f -- "$config_partial"; fi
+}
+trap cleanup EXIT
 
 matches_pin() {
     printf '%s  %s\n' "$sha256" "$1" | sha256sum --check --status
@@ -61,6 +67,7 @@ import os
 import shutil
 import stat
 import sys
+import tempfile
 import zipfile
 
 archive, destination = sys.argv[1:]
@@ -94,18 +101,25 @@ with zipfile.ZipFile(archive) as bundle:
     for member, relative, mode in files:
         target = os.path.join(destination, relative)
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        partial = target + ".part"
-        if os.path.lexists(partial):
-            os.unlink(partial)
-        with bundle.open(member) as source, open(partial, "xb") as out:
-            shutil.copyfileobj(source, out)
-        os.chmod(partial, mode)
-        os.replace(partial, target)
+        # A name of our own: several runs may stage into one project.
+        partial = tempfile.NamedTemporaryFile(
+            dir=os.path.dirname(target), prefix=".sentry-", delete=False)
+        try:
+            with partial, bundle.open(member) as source:
+                shutil.copyfileobj(source, partial)
+            os.chmod(partial.name, mode)
+            os.replace(partial.name, target)
+        finally:
+            if os.path.lexists(partial.name):
+                os.unlink(partial.name)
 PYTHON
 
 if [[ -n $dsn ]]; then
     mkdir -p -- "$destination/diagnostics"
-    jq -n --arg dsn "$dsn" '{dsn: $dsn}' > "$work/sentry.json"
-    cp -- "$work/sentry.json" "$destination/diagnostics/sentry.json"
+    # Written beside the target, so the rename replaces it in one step.
+    config_partial=$(mktemp "$destination/diagnostics/.sentry-json-XXXXXXXX")
+    jq -n --arg dsn "$dsn" '{dsn: $dsn}' > "$config_partial"
+    chmod 644 -- "$config_partial"
+    mv -f -- "$config_partial" "$destination/diagnostics/sentry.json"
 fi
 echo "Sentry SDK $version připraveno (SHA-256 ověřen)."

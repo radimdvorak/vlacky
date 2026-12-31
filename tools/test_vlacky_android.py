@@ -2134,10 +2134,12 @@ class LinuxSentryStagingTests(unittest.TestCase):
             "addons/sentry/bin/windows/x86_64/sentry.dll",
             "addons/sentry/bin/android/libsentry.android.so")}
 
-    def run_script(self, archive, dsn="", pin_archive=True):
-        """Run the script with `archive` already in its cache; a test
-        copy carries the synthetic archive's hash instead of the pin."""
-        cache = self.base / "vlacky-sentry-sdk" / android.SENTRY_SDK_VERSION
+    def prepare_script(self, archive, dsn="", pin_archive=True):
+        """Put `archive` into the script's cache; a test copy carries the
+        synthetic archive's hash instead of the pin. Returns the command
+        and environment to run it."""
+        cache = self.base / ("vlacky-sentry-sdk-%d" % os.getuid()) \
+            / android.SENTRY_SDK_VERSION
         cache.mkdir(parents=True, exist_ok=True)
         (cache / "sdk.zip").write_bytes(archive)
         script = self.script
@@ -2146,10 +2148,13 @@ class LinuxSentryStagingTests(unittest.TestCase):
                                     hashlib.sha256(archive).hexdigest())
         copy = self.base / "sentry-sdk.sh"
         copy.write_text(script, encoding="utf-8")
-        return subprocess.run(
-            ["bash", str(copy), str(self.project)], capture_output=True,
-            text=True, encoding="utf-8", timeout=60,
-            env=dict(os.environ, TMPDIR=str(self.base), SENTRY_DSN=dsn))
+        return (["bash", str(copy), str(self.project)],
+                dict(os.environ, TMPDIR=str(self.base), SENTRY_DSN=dsn))
+
+    def run_script(self, archive, **kwargs):
+        command, env = self.prepare_script(archive, **kwargs)
+        return subprocess.run(command, capture_output=True, text=True,
+                              encoding="utf-8", timeout=60, env=env)
 
     def staged(self):
         return sorted(p.relative_to(self.project).as_posix()
@@ -2188,6 +2193,34 @@ class LinuxSentryStagingTests(unittest.TestCase):
         self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")),
                          {"dsn": self.DSN})
         self.assertNotIn(self.DSN, result.stdout + result.stderr)
+
+    def test_concurrent_runs_into_one_project(self):
+        # Large members keep the runs writing at the same time.
+        entries = self.entries()
+        for name in list(entries):
+            if name.startswith(self.LIBRARY):
+                entries[name] = os.urandom(1024) * 4096
+        command, env = self.prepare_script(_zip_bytes(entries), dsn=self.DSN)
+        runs = [subprocess.Popen(command, env=env, text=True,
+                                 encoding="utf-8", stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE) for _ in range(8)]
+        for run in runs:
+            _out, err = run.communicate(timeout=120)
+            self.assertEqual(run.returncode, 0, err)
+        self.assertEqual(self.staged(), sorted([
+            "addons/sentry/LICENSE.md",
+            "addons/sentry/sentry.gdextension",
+            self.LIBRARY + "crashpad_handler",
+            self.LIBRARY + "libsentry.linux.debug.x86_64.so",
+            self.LIBRARY + "libsentry.linux.release.x86_64.so",
+            "diagnostics/Sentry-LICENSE.txt",
+            "diagnostics/sentry.json"]))
+        for name, data in entries.items():
+            if name.startswith(self.LIBRARY):
+                self.assertEqual((self.project / name).read_bytes(), data)
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")),
+                         {"dsn": self.DSN})
+        self.assertEqual(stat.S_IMODE(self.config.stat().st_mode), 0o644)
 
     def assert_refused(self, result, message):
         self.assertNotEqual(result.returncode, 0)

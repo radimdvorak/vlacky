@@ -244,8 +244,8 @@ needs `jq`, listed under Prerequisites):
 bash tools/linux.sh 0.0.2 "$smoke_dir/Vlacky-0.0.2-linux-x86_64.tar.gz"
 ```
 
-The build downloads the pinned Sentry SDK through `tools/sentry-sdk.sh` (cached in
-`${TMPDIR:-/tmp}/vlacky-sentry-sdk/`) and packages it with the public DSN from
+The build downloads the pinned Sentry SDK through `tools/sentry-sdk.sh` (cached per user in
+`${TMPDIR:-/tmp}/vlacky-sentry-sdk-<uid>/`) and packages it with the public DSN from
 `diagnostics/sentry.json`; `SENTRY_DSN` overrides it. Error reporting stays off in
 the game until an adult turns it on. The smoke run needs the X11 client libraries
 Godot loads at runtime (for example `libxcursor1`, `libxinerama1`, `libxi6`); a
