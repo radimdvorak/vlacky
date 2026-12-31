@@ -823,11 +823,19 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
     }
 }
 
-function Read-GodotLogText([string]$path) {
+function Read-GodotLogTextState([string]$path) {
+    # Strict read: Ok=$false when the stream still cannot be read after
+    # retries. A readable empty stream is Ok=$true with empty Text;
+    # conflating the two would let completion markers in one stream
+    # mask errors hidden in an unreadable other stream.
     for ($attempt = 0; $attempt -lt 20; $attempt++) {
-        try { return [IO.File]::ReadAllText($path) } catch { Start-Sleep -Milliseconds 50 }
+        try { return [pscustomobject]@{ Text = [IO.File]::ReadAllText($path); Ok = $true } } catch { Start-Sleep -Milliseconds 50 }
     }
-    return ''
+    return [pscustomobject]@{ Text = ''; Ok = $false }
+}
+
+function Read-GodotLogText([string]$path) {
+    return (Read-GodotLogTextState $path).Text
 }
 
 # Starts one import, waits for it, stops only its own tree on timeout, then applies the decision
@@ -841,7 +849,13 @@ function Invoke-GodotImportCache {
         [string]$LogDirectory,
         [ValidateRange(1, 600)][int]$TimeoutSeconds = 90,
         [ValidateRange(0, 5000)][int]$StabilityDelayMilliseconds = 250,
-        [string[]]$EngineArguments
+        [string[]]$EngineArguments,
+        # Optional cooperative cancellation (used by the Python runner's
+        # Windows supervisor): while the import runs, the appearance of
+        # this file stops the import tree through the same verified
+        # sweep as a timeout and marks the decision Cancelled. Default
+        # empty: existing callers (tests/run.ps1) are unchanged.
+        [string]$ControlPath = ''
     )
     $importOut = Join-Path $LogDirectory 'import.out'
     $importErr = Join-Path $LogDirectory 'import.err'
@@ -854,6 +868,7 @@ function Invoke-GodotImportCache {
     $importStartTime = $null
     $trackedEntries = @{}
     $timedOut = $false
+    $cancelled = $false
     $killed = $false
     $processTreeStopped = $true
     $exitCode = $null
@@ -873,6 +888,11 @@ function Invoke-GodotImportCache {
         $lastTrackTick = [Environment]::TickCount
         while ($true) {
             if ($importProcess.HasExited) { break }
+            if ($ControlPath -and (Test-Path -LiteralPath $ControlPath)) {
+                $cancelled = $true
+                $timedOut = $true
+                break
+            }
             $remaining = ([double]$TimeoutSeconds * 1000.0) - $waitWatch.Elapsed.TotalMilliseconds
             if ($remaining -le 0) {
                 $timedOut = $true
@@ -941,7 +961,10 @@ function Invoke-GodotImportCache {
             $importProcess.Dispose()
         }
     }
-    $importText = (Read-GodotLogText $importOut) + "`n" + (Read-GodotLogText $importErr)
+    $importOutState = Read-GodotLogTextState $importOut
+    $importErrState = Read-GodotLogTextState $importErr
+    $logReadOk = [bool]$importOutState.Ok -and [bool]$importErrState.Ok
+    $importText = $importOutState.Text + "`n" + $importErrState.Text
     $missingCache = @(Get-MissingImportCache $ImportPaths $ProjectRoot)
     $cacheStable = $false
     if ($processTreeStopped -and $missingCache.Count -eq 0) {
@@ -953,6 +976,12 @@ function Invoke-GodotImportCache {
         if ($missingAfter.Count -gt 0) { $missingCache = $missingAfter }
     }
     $decision = Get-GodotImportDecision -ExitCode $exitCode -TimedOut $timedOut -Output $importText -MissingCache $missingCache -CacheStable $cacheStable -ProcessTreeStopped $processTreeStopped
+    if (-not $logReadOk) {
+        $decision.Accepted = $false
+        $decision.Reason = 'log-unreadable'
+    }
+    $decision | Add-Member -NotePropertyName LogReadOk -NotePropertyValue $logReadOk
+    $decision | Add-Member -NotePropertyName Cancelled -NotePropertyValue $cancelled
     $decision | Add-Member -NotePropertyName Killed -NotePropertyValue $killed
     $decision | Add-Member -NotePropertyName LogDirectory -NotePropertyValue $LogDirectory
     $decision | Add-Member -NotePropertyName Output -NotePropertyValue $importText

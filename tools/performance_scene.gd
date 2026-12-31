@@ -1,6 +1,18 @@
 extends Node
 ## Synthetic, repeatable camera benchmark; never opens or changes the saved world.
 const Main := preload("res://scripts/main.gd")
+
+
+class ProbeSaveJob extends "res://scripts/world_save_job.gd":
+	## Records the result of every consumed save completion, so the
+	## probe verdict retains a failed measured sample even when a
+	## later save succeeds and resets world._last_save_error.
+	var errors: Array = []
+
+	func finish(wait := false) -> Dictionary:
+		var result: Dictionary = super.finish(wait)
+		if not result.is_empty(): errors.append(result.error)
+		return result
 @onready var root: Window = get_tree().root
 var world
 var samples := 32
@@ -30,6 +42,7 @@ func _run() -> void:
 			world._landscape.free()
 			world._landscape = load(script_path).new()
 			world._landscape.world = world
+			if "model" in world._landscape: world._landscape.model = world.world_state
 			world._landscape.z_index = -5
 			world.add_child(world._landscape)
 			world.draw.connect(world._landscape.queue_redraw)
@@ -79,7 +92,9 @@ func _run() -> void:
 		world.save_path = "user://performance-world.json" if OS.get_name() == "Android" else OS.get_environment("TEMP").path_join("vlacky-performance-world-%d.json" % OS.get_process_id())
 		world.persistence_enabled = true
 		world._persistence_ready = true
+		world._save_job = ProbeSaveJob.new()
 		await _measure("vehicles_save", 0.4, false, true)
+		await _await_probe_save()
 		world.persistence_enabled = false
 		await _profile_building()
 		await _profile_cold_navigation()
@@ -118,6 +133,34 @@ func _build_play_fixture() -> void:
 	for car in world._cars: car.stopped = true
 	world._refresh_station_stops()
 	print("PLAY_FIXTURE ", JSON.stringify({"trains": world._trains.size(), "cars": world._cars.size(), "tunnels": world._features.size(), "switches": world._switches.size(), "cells": world._landscape.cells.size()}))
+
+
+func _await_probe_save() -> void:
+	# The autosave runs on a worker and the game reports its failure
+	# only as a warning (_save_completed), so the probe awaits the
+	# disposable save itself and requires every measured save to
+	# have succeeded before it may report completion. Checking only
+	# _last_save_error at the end is not enough: a later successful
+	# save resets it, so each consumed completion is latched in the
+	# recording save job instead (no waits inside measured frames).
+	for i in 1800:
+		world._poll_save_job()
+		if not world._save_job.active(): break
+		await get_tree().process_frame
+	world._poll_save_job()
+	if _probe_save_failed():
+		push_error("Probe disposable save did not complete successfully (active=%s error=%s path=%s)" % [world._save_job.active(), error_string(world._last_save_error), world.save_path])
+
+
+func _probe_save_failed() -> bool:
+	if world._save_job.active() or world._last_save_error != OK or not FileAccess.file_exists(world.save_path): return true
+	if world.has_method("_autosave_world") and world._save_job is ProbeSaveJob:
+		var errors: Array = world._save_job.errors
+		# _measure requests exactly two background saves.
+		if errors.size() < 2: return true
+		for error in errors:
+			if error != OK: return true
+	return false
 
 
 func _measure(label: String, zoom: float, pan: bool, save := false, center := Vector2.ZERO) -> void:
@@ -486,9 +529,15 @@ func _measure_lake_transit() -> void:
 	var parks: Array = world._features.filter(func(f): return f.kind == "playground")
 	if stops.size() >= 2 and not parks.is_empty():
 		var s1_pt: Vector2 = stops[1].to_global(stops[1].helper_spots()[0])
-		var park_slot: String = parks[0].Art.SLOTS.keys()[0] if parks[0].Art.SLOTS is Dictionary else parks[0].Art.SLOTS[0]
-		var park_pt: Vector2 = parks[0].to_global(parks[0].Art.project(parks[0].slot_pose(park_slot)))
-		world._walkways.paths.append(PackedVector2Array([s1_pt + Vector2(0, 10), park_pt]))
+		# Reach the playground gate from outside its fence: the
+		# fence-aware planner credits a transit goal only when the
+		# hub's fence area holds a node with a clear last link, and
+		# a path drawn straight into the yard crosses the far fence
+		# outside the gate opening, which splits the areas and plans
+		# no journey. Routing west and south around the yard and in
+		# through the gate is the route a real entrance footpath takes.
+		var park_pt: Vector2 = world._walks._yard_gate(parks[0]) + Vector2(0, 115)
+		world._walkways.paths.append(PackedVector2Array([s1_pt + Vector2(0, 10), park_pt + Vector2(-330, 0), park_pt, park_pt + Vector2(0, -115)]))
 		world._walkways.refresh()
 	world._refresh_station_stops()
 	if stops.size() >= 2:

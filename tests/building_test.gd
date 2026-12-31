@@ -654,6 +654,8 @@ func _run() -> void:
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_mouse(false, _screen(Vector2(700, 350)))
 	_check(_world._trains.size() == 1, "Focus loss cancels pending placement")
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
 
 	var button_before := _button_center(Action.TRAIN)
 	_world._pan_world(Vector2(80, 30))
@@ -1483,6 +1485,8 @@ func _grouped_toolbar() -> void:
 	await _click_tool(Action.RAIL_TOOLS)
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_check(not toolbar.picker_open(), "Focus loss dismisses railway picker")
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
 	await TestSupport.select_tool(self, _world, Action.RAIL_TOOLS, true)
 	var previous_tool: int = _world._tool
 	var train_option := _button_center(Action.TRAIN)
@@ -1642,6 +1646,8 @@ func _placement_previews() -> void:
 	_mouse(true, Vector2(700, 430))
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_check(_world._placement_preview.plan.is_empty(), "Focus loss removes pending placement artwork")
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
 	_world._place_train(Vector2(600, 430))
 	TestSupport.settle_animations(self)
 	await _click_tool(Action.TRAIN)

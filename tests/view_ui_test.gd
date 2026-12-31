@@ -3275,6 +3275,7 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	_check(hud.tilt.is_suspended() and hud.steer_value == 0.0 and _world._free_drive.steer_input == 0.0 and not _world._free_drive.gas_held and not _world._free_drive.brake_held, "Losing focus suspends tilt and clears steering and pedal flags")
 	_check(_world._free_drive.drive_speed > 0.0 and _world._free_drive._reverse_armed, "Losing focus preserves drive speed and reverse arming")
 	_world._notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+	_world.set_simulation_paused(false)
 	await process_frame
 	for i in 10: hud.step(1.0 / 60.0)
 	_check(hud.steer_value == 0.0 and is_equal_approx(hud.tilt.neutral_rad(), deg_to_rad(18.0)), "Regaining focus resumes tilt recalibrated at the holding angle")
@@ -4445,6 +4446,8 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 	_world.propagate_notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_touch(61, false, _world._sky_panel.target_rect("twinkle").get_center())
 	_check(_world.sky_state.twinkle_enabled == twinkle_before and _world._sky_panel._pointer == -2, "Sky press discarded by propagated focus-out")
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
 	_world._sky_panel.scroll_body(1200.0)
 	await process_frame
 	_tap(_world._sky_panel.target_rect("season_winter").get_center())
@@ -5602,6 +5605,8 @@ func _input_stress_checks(view: ViewMode) -> void:
 				view.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 				_world.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 				_touch(1, false, a + Vector2(70, 20))
+				_world.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+				_world.set_simulation_paused(false)
 			10:
 				_world.set_simulation_paused(true)
 				_touch_tap(0, Vector2(640, 380))

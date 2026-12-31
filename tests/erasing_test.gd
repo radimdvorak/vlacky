@@ -233,6 +233,8 @@ func _run() -> void:
 	_mouse(true, _screen(Vector2(800, 350)))
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_check(source.curve == curve and not train.editing and not _world._erasing, "Focus loss cancels erase preview")
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
 	_mouse(true, _screen(Vector2(800, 350)))
 	_world._undo_last_track()
 	_check(source.curve == curve and _world._history.size() == 1, "Undo during preview cancels gesture without undoing previous construction")

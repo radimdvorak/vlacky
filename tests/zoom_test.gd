@@ -87,6 +87,8 @@ func _run() -> void:
 	_check(_world._camera.position.is_finite() and _world._camera.zoom.x >= 0.3999 and _world._camera.zoom.x <= 2.5001, "Overlapping fingers safely establish a new pinch baseline")
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_check(_world._touches.is_empty() and not _world._touch_panning, "Focus loss clears pinch state")
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
 
 	_world._return_to_railway()
 	_mouse(true, Vector2(200, 300))
@@ -147,6 +149,8 @@ func _zoom_control() -> void:
 	_check(is_equal_approx(_world._camera.zoom.x, Main.MAX_ZOOM), "Rightmost slider thumb remains clickable at its exact end position")
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_check(not _world._zoom_interacting and not hud._pressed, "Focus loss releases slider input")
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
 	_mouse(true, Vector2(500, 300))
 	_check(not hud.visible, "World interaction immediately dismisses zoom HUD so it cannot cover carried objects or remove target")
 	_mouse(false, Vector2(500, 300))

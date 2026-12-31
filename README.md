@@ -60,6 +60,8 @@ V nabídce ☰ → Pro rodiče → Hlášení chyb může dospělý povolit nebo
 
 Godot 4.7 (Standard): otevři `project.godot` a spusť F5. Pravidla práce a ověřování jsou v [AGENTS.md](AGENTS.md).
 
+**Linux a WSL2:** samostatný klon v `~/git/vlacky`, nativní ověřený Godot 4.7.2 a kontrola prostředí `python3 tools/vlacky.py doctor`: [docs/dev/linux-wsl.md](docs/dev/linux-wsl.md).
+
 ### Diagnostika pádů
 
 Android i Windows export automaticky připraví Sentry SDK 2.5.0 s ověřeným SHA-256 do dočasného pracovního adresáře. Projektovou DSN lze předat přes `-SentryDsn` nebo `SENTRY_DSN`; pro vývoj v editoru připraví SDK `tools/sentry-sdk.ps1 -Destination . -Dsn '<HTTPS DSN>'`. Stažené binární soubory v `addons/sentry/` se necommitují. [Nastavení Sentry a zkouška pádu na telefonu](work/crash-reporting.md).
@@ -91,6 +93,8 @@ Průzkumná simulace stavění používá skutečný vstup myši a dotyku, opako
 .\tools\simulate_building.ps1 -Seeds 2026 -Steps 60 -ProfileRoads
 .\tools\simulate_building.ps1 -SelfTest
 ```
+
+Stejné simulace, PC sondu výkonu a snímky hotových světů s místní HTML galerií lze volitelně spustit i přes Python (`python3 tools/vlacky.py simulate-building`, `simulate-play`, `performance-probe`, `capture`) – podrobnosti v [docs/dev/linux-wsl.md](docs/dev/linux-wsl.md). PowerShell skripty zůstávají výchozí.
 
 `-Render` ověří skutečnou kresbu a uloží PNG nálezů do temp. `-ProfileRoads` přidá `road-profile.json` s časy plánování, kontrol a obnovy silnic pro každou operaci; vnořené časy se nesčítají. Simulace je bez zvuku a má vypnuté ukládání hry. Další stavební situace a pravidla lze doplňovat do `tests/simulation/actions.gd` a `tests/simulation/audit.gd`.
 
@@ -264,6 +268,8 @@ In the **☰ → Pro rodiče → Hlášení chyb** (For parents → Error report
 
 Godot 4.7 (Standard): open `project.godot` and press F5. The rules for work and verification are in [AGENTS.md](AGENTS.md).
 
+**Linux and WSL2:** an independent clone in `~/git/vlacky`, a verified native Godot 4.7.2 install, and the `python3 tools/vlacky.py doctor` environment check: [docs/dev/linux-wsl.md](docs/dev/linux-wsl.md).
+
 #### Crash diagnostics
 
 The Android and Windows exports automatically prepare the Sentry SDK 2.5.0 with a verified SHA-256 in a temporary working directory. The project DSN can be passed with `-SentryDsn` or the `SENTRY_DSN` variable; for development in the editor, `tools/sentry-sdk.ps1 -Destination . -Dsn '<HTTPS DSN>'` prepares the SDK. The downloaded binaries in `addons/sentry/` are not committed. [Sentry setup and a crash test on a phone](work/crash-reporting.md).
@@ -295,6 +301,8 @@ The exploratory building simulation uses real mouse and touch input, repeatable 
 .\tools\simulate_building.ps1 -Seeds 2026 -Steps 60 -ProfileRoads
 .\tools\simulate_building.ps1 -SelfTest
 ```
+
+The same simulations, the PC performance probe and shots of the finished worlds with a local HTML gallery are also available optionally through Python (`python3 tools/vlacky.py simulate-building`, `simulate-play`, `performance-probe`, `capture`) – see [docs/dev/linux-wsl.md](docs/dev/linux-wsl.md). The PowerShell scripts remain the default.
 
 `-Render` checks the real drawing and saves PNGs of the findings to temp. `-ProfileRoads` adds `road-profile.json` with the times of planning, checks and restoration of roads for each operation; nested times are not added together. The simulation has no sound and has saving of the game switched off. Further building situations and rules can be added in `tests/simulation/actions.gd` and `tests/simulation/audit.gd`.
 

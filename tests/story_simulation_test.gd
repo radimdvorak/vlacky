@@ -41,7 +41,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	AudioServer.set_bus_mute(0, true)
-	_output = OS.get_environment("TEMP").path_join("vlacky-stories-%s-%s" % [OS.get_process_id(), Time.get_ticks_usec()])
+	_output = OS.get_temp_dir().path_join("vlacky-stories-%s-%s" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(_output)
 	var only := ""
 	for arg in OS.get_cmdline_user_args():

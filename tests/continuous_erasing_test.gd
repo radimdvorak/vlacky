@@ -238,6 +238,9 @@ func _run() -> void:
 			_mouse(false, _screen(Vector2(1000, 350)))
 		_check(_world._tracks.size() == 1 and source.curve == curve and source.visible and _world._history.size() == 1, "Cancel %s discards entire stroke without history" % mode)
 		_check(not train.editing and not train.stopped and _world._erase_span.is_empty() and not _world._erase_overlay.visible, "Cancel %s clears preview and restores running state" % mode)
+		if mode == "focus":
+			_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+			_world.set_simulation_paused(false)
 
 	for zoom in [Main.MIN_ZOOM, Main.MAX_ZOOM]:
 		await _fresh_world()

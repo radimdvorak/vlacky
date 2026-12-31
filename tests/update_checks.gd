@@ -202,7 +202,7 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), desktop_body)
 	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _sign(desktop_body, key).to_utf8_buffer())
 	var windows = updater._windows
-	windows.cache_directory = OS.get_environment("TEMP").replace("\\", "/").path_join("vlacky update žluťoučký-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	windows.cache_directory = OS.get_temp_dir().replace("\\", "/").path_join("vlacky update žluťoučký-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	var downloads: Array = []
 	windows.request = func(url): downloads.append(url); return OK
 	var launches: Array = []
@@ -251,10 +251,15 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	_write(windows._partial, payload)
 	windows._completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
 	windows.launch = func(executable, arguments): launches.append([executable, arguments]); return 123
+	# The installer builds its executable path from SystemRoot; the mock runs
+	# on every platform, so the fixture provides the Windows value it needs.
+	var system_root := OS.get_environment("SystemRoot")
+	OS.set_environment("SystemRoot", "C:/Windows")
 	_touch_button(tree, updater.panel._primary)
 	var args: PackedStringArray = launches[-1][1]
 	check.call(updater.state == "install" and exits.size() == 1 and launches[-1][0].replace("\\", "/").ends_with("/System32/msiexec.exe")
 		and args == PackedStringArray(["/i", windows.file_path.replace("/", "\\"), "/norestart"]), "Saved game passes Windows Installer a native path with spaces and Unicode, then closes to release game files")
+	OS.set_environment("SystemRoot", system_root)
 	windows._launched = false  # This fixture never launched a real installer.
 	windows._cleanup()
 	await _windows_http(tree, windows, check, payload)
@@ -359,7 +364,7 @@ static func _remove_tree(path: String) -> void:
 ## usable backup): the first Instalovat press only warns, a second press
 ## installs exactly once, and both world files stay byte-identical.
 static func _blocked_save_checks(tree: SceneTree, check: Callable, payload: PackedByteArray) -> void:
-	var directory := OS.get_environment("TEMP").replace("\\", "/").path_join("vlacky-update-blocked-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	var directory := OS.get_temp_dir().replace("\\", "/").path_join("vlacky-update-blocked-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(directory)
 	var hash := HashingContext.new()
 	hash.start(HashingContext.HASH_SHA256)

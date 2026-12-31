@@ -26,7 +26,7 @@ func _run() -> void:
 		if argument.begins_with("--close-probe="):
 			await _close_probe(argument.trim_prefix("--close-probe="))
 			return
-	_directory = OS.get_environment("TEMP").path_join("vlacky-save-test-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	_directory = OS.get_temp_dir().path_join("vlacky-save-test-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	if DirAccess.make_dir_absolute(_directory) != OK:
 		push_error("Cannot create isolated save test directory")
 		quit(1)
