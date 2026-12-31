@@ -76,7 +76,7 @@ environment file (default 4) so agents inherit it.
   mode*: it boots a different system with this server's disk
   attached. Mount the server's root partition, set `ENABLED=no`
   under the mount, unmount, reboot normally; that is case 2. The
-  script prints both cases, and they are repeated in step 9. Keep
+  script prints both cases, and they are repeated in step 6. Keep
   the path you would actually use tested *before* you need it.
 - Nothing secret belongs on the server (see the list below). The
   server builds debug/unsigned APKs only; releases stay in GitHub
@@ -101,7 +101,7 @@ environment file (default 4) so agents inherit it.
   offers a login on this image; you may close the public SSH port
   in the panel after `lock-ssh` as defence in depth. The in-server
   `ufw` rules are the primary control. Knowing in advance whether
-  undo case 1 or case 2 (step 9) is yours matters: on many images
+  undo case 1 or case 2 (step 6) is yours matters: on many images
   no console login survives lockdown, and rescue mode is the way
   back.
 
@@ -129,7 +129,25 @@ cd ~/git/vlacky
 sudo bash tools/server-setup.sh system --user vlacky --admin ubuntu
 ```
 
-**Track B — root-only image:**
+**Track B — root-only image** (for example Contabo). If the order form
+takes no SSH key, the first login uses the root password. Add your key
+before anything else, from the PC:
+
+```powershell
+ssh-keygen -t ed25519          # once; protect it with a passphrase
+scp $HOME\.ssh\id_ed25519.pub root@<server-public-ip>:/root/new-key.pub
+```
+
+then on the server, and prove it from a new terminal with
+`ssh -o PasswordAuthentication=no root@<server-public-ip>`:
+
+```bash
+install -d -m 700 ~/.ssh
+cat ~/new-key.pub >> ~/.ssh/authorized_keys
+chmod 600 ~/.ssh/authorized_keys && rm ~/new-key.pub
+```
+
+If the login banner says "System restart required", reboot now. Then:
 
 ```bash
 ssh root@<server-public-ip>
@@ -183,7 +201,7 @@ inside a rescue system or chroot is not a workable way back. What
 restores access: a console login on the running server if there is
 one — then `sudo tailscale up`, sign in to the same tailnet
 account, disable expiry here, `sudo ufw enable`. Without any
-console login: rescue mode case 2 with only `ENABLED=no` (step 9),
+console login: rescue mode case 2 with only `ENABLED=no` (step 6),
 log in as the admin over the public IP, then the same `sudo
 tailscale up` sequence. The sshd drop-in needs no change for key
 expiry. Unattended upgrades cover security patches only; ordinary
@@ -259,75 +277,18 @@ systemd-run --user --collect --wait --pipe --unit=vlacky-env-probe /usr/bin/env 
 Every line must print. (A login-shell check is not a substitute.)
 
 In this same shell, load the environment now, or reconnect — steps
-6–8 below assume the values are already in the shell (the files
+7–9 below assume the values are already in the shell (the files
 above only apply to *new* login shells and to services):
 
 ```bash
 . ~/.config/vlacky/env.sh
 ```
 
-### 6. Relay and agent CLIs (manual, need you)
+### 6. `lock-ssh` (admin over Tailscale, via sudo)
 
-These need your accounts, so they are documented manual steps, never
-scripted here. Relay's documented install command is
-`curl -fsSL https://relaycode.io/install.sh | sh`. Read the installer
-before you run it (download, look, then execute):
-
-```bash
-curl -fsSL https://relaycode.io/install.sh -o /tmp/relay-install.sh
-less /tmp/relay-install.sh       # skim what it does; then:
-sh /tmp/relay-install.sh
-```
-
-It needs Node 22+ (installed above), git and Tailscale, and installs
-a systemd user service — the service is why the environment.d file
-in step 5 matters. Then sign in as instructed. For the agent CLIs,
-follow each provider's official Linux install and sign-in flow
-(Claude Code, Codex; Muse if it offers a Linux x86_64 build) and
-complete the sign-in interactively. Credentials land in the user's
-profile on the server — they are the credentials to protect by
-keeping this server locked down, and they must never be copied into
-the repository or a clone.
-
-### 7. GitHub access from the server (`gh`)
-
-Agents on the server need to push branches and open pull requests.
-Use a fine-grained personal access token scoped to **this
-repository only**, with the least permissions that work — typically
-Contents (read/write, for branches), Pull requests (read/write) and
-Actions (read; write only if agents must dispatch workflows), plus
-Workflows only if they must edit workflow files through a pull
-request. Then, as `vlacky`:
-
-```bash
-gh auth login        # choose the token option; paste the token
-gh auth status       # must show this repository's account
-```
-
-The token stays in `~/.config/gh` on the server. If the server is
-ever decommissioned or compromised, revoke it (step: removal,
-below). Never give the server your everyday broad token.
-
-### 8. Verify as `vlacky`
-
-After a reconnect the working directory is the home directory;
-from the shell you sourced `env.sh` in (step 5) `cd
-~/git/vlacky` also works. Use full paths so the sequence runs
-verbatim from either shell:
-
-```bash
-bash ~/git/vlacky/tools/server-setup.sh check
-python3 ~/git/vlacky/tools/vlacky.py doctor --android
-python3 ~/git/vlacky/tools/vlacky.py test --profile Quick
-python3 ~/git/vlacky/tools/vlacky.py build --platform android   # debug APK
-```
-
-`check` is read-only and exits non-zero when a required part is
-missing (doctor failure, no Node 22+, no Godot, no clone, no JDK).
-On a slow core, `Quick` is the smoke test; `Full` is the first-month
-measurement below, not a per-change gate.
-
-### 9. `lock-ssh` (admin over Tailscale, via sudo)
+Lock the server **before** signing in to any agent or GitHub: until
+then SSH, on many images with the root password, is open to the whole
+internet.
 
 Run this from a **fresh OpenSSH shell of the admin account over the
 Tailscale address** — not a console, not a detached tmux pane and
@@ -408,6 +369,134 @@ IP, then `sudo tailscale up` (sign in to the same tailnet
 account), disable key expiry in the console, and `sudo ufw
 enable`. The sshd drop-in needs no change for key expiry.
 
+### 7. Relay and agent CLIs (manual, need you)
+
+These need your accounts, so they are manual steps, never scripted
+here. Run them as `vlacky`. Download each installer, read it, then run
+it.
+
+**Agent CLIs first** (only those you use):
+
+```bash
+curl -fsSL https://claude.ai/install.sh -o /tmp/claude-install.sh
+curl -fsSL https://dev.meta.ai/install.sh -o /tmp/muse-install.sh
+less /tmp/claude-install.sh /tmp/muse-install.sh
+bash /tmp/claude-install.sh
+bash /tmp/muse-install.sh
+npm install -g @openai/codex
+
+claude auth login
+codex login --device-auth
+~/.local/bin/muse login
+```
+
+Open the printed links on your PC. Codes and pairing links belong only
+in the terminal or the sign-in page, never in a chat with an agent.
+
+**Relay** needs Node 22+ (installed above), git and Tailscale, and
+installs a systemd user service; the service is why the environment.d
+file in step 5 matters:
+
+```bash
+cd ~/git/vlacky
+curl -fsSL https://relaycode.io/install.sh -o /tmp/relay-install.sh
+less /tmp/relay-install.sh
+sh /tmp/relay-install.sh       # accept the service and the project
+. ~/.profile
+relay pair                     # link for Relay on the PC: Settings > Computers
+relay status
+```
+
+**Antigravity** is different: Relay ignores an `agy` installed by hand
+(snap, `agy login`) and uses its own download and sign-in. Relay 0.34.0
+offers neither for a remote computer ("Antigravity can't run on ...",
+without an Install button), so put the program where Relay looks for
+it. This does what Relay's own installer does, including the checksum:
+
+```bash
+(
+set -euo pipefail
+R=~/.relay/antigravity
+S=$(mktemp -d); trap 'rm -rf "$S"' EXIT
+curl -fsS -o "$S/m.json" https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json
+V=$(jq -r .version "$S/m.json"); U=$(jq -r .url "$S/m.json"); H=$(jq -r .sha512 "$S/m.json")
+[[ $V =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $U == https://storage.googleapis.com/antigravity-public/antigravity-cli/*.tar.gz ]]
+curl -fS -o "$S/a.tar.gz" "$U"
+echo "$H  $S/a.tar.gz" | sha512sum -c -
+mkdir -p "$S/out" "$R"
+tar -xzf "$S/a.tar.gz" -C "$S/out"
+test -f "$S/out/antigravity"
+rm -rf "$R/$V"; mv "$S/out" "$R/$V"; chmod 755 "$R/$V/antigravity"
+jq -nc --arg v "$V" '{version:$v,via:"download",cmd:"antigravity",args:[],env:{}}' > "$R/current.json"
+echo "DONE: Antigravity $V"
+)
+```
+
+After `DONE`, sign in with the command Relay itself uses, then choose
+**Check again** in the agent picker of a thread on the server:
+
+```bash
+AGY=~/.relay/antigravity/$(jq -r .version ~/.relay/antigravity/current.json)/antigravity
+AGY_CLI_DISABLE_AUTO_UPDATE=true AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 "$AGY" \
+    acp --gemini-dir ~/.gemini --app-data-dir antigravity-acp --login
+```
+
+Drop this workaround once Relay can install it on a remote computer.
+
+Credentials land in the user's profile on the server. Keeping the
+server locked down is what protects them; never copy them into the
+repository or a clone.
+
+### 8. GitHub access from the server (`gh`)
+
+Agents on the server need to push branches and open pull requests.
+Use a fine-grained personal access token scoped to **this
+repository only**, valid for 90 days, with Contents (read/write),
+Pull requests (read/write), Actions (read) and Commit statuses (read).
+Leave Workflows off, so agents on the server cannot change workflow
+files. Then, as `vlacky`:
+
+```bash
+gh auth login --hostname github.com --git-protocol https   # paste the token
+gh auth setup-git
+gh auth status       # must show this repository's account
+git config --global user.name "<name>"
+git config --global user.email "<GitHub no-reply address>"
+cd ~/git/vlacky && git push --dry-run origin HEAD:refs/heads/test/server-access
+```
+
+The `protect-main` ruleset accepts changes to `main` only through a
+pull request, for everyone. It needs no approval, so the token can
+technically still merge one: merging without the user's consent stays
+forbidden by [AGENTS.md](../../AGENTS.md).
+
+The token stays in `~/.config/gh` on the server. If the server is
+ever decommissioned or compromised, revoke it (step: removal,
+below). Never give the server your everyday broad token.
+
+### 9. Verify as `vlacky`
+
+After a reconnect the working directory is the home directory;
+from the shell you sourced `env.sh` in (step 5) `cd
+~/git/vlacky` also works. Use full paths so the sequence runs
+verbatim from either shell:
+
+```bash
+bash ~/git/vlacky/tools/server-setup.sh check
+python3 ~/git/vlacky/tools/vlacky.py doctor --android
+python3 ~/git/vlacky/tools/vlacky.py test --profile Quick
+python3 ~/git/vlacky/tools/vlacky.py build --platform android   # debug APK
+```
+
+`check` is read-only and exits non-zero when a required part is
+missing (doctor failure, no Node 22+, no Godot, no clone, no JDK).
+While Muse runs, `doctor` may warn about a dirty worktree with 5
+entries (`.claude`, `.envrc`, `.gemini`, `.mcp.json`,
+`.pre-commit-config.yaml`): its sandbox masks them temporarily, so
+the warning is harmless. Anything else in `git status` is not.
+On a slow core, `Quick` is the smoke test; `Full` is the first-month
+measurement below, not a per-change gate.
+
 ### Reboots and security updates
 
 Kernel security updates land only with a restart; unattended
@@ -451,7 +540,7 @@ restart.
   directories; keep it that way.
 - Your everyday GitHub token, cloud credentials, or any private key
   other than the agent CLIs' own sign-in material in the user
-  profile (step 6).
+  profile (step 7).
 
 If any of these is ever found on the server, treat the server as
 compromised: remove it, rotate the credential, review `gh` and
@@ -530,12 +619,12 @@ To remove the server entirely:
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `lock-ssh` refuses: cannot prove this session | you ran it from a console, a detached tmux pane, `tailscale ssh`, or set `SSH_CONNECTION` by hand (sudo strips it; the script derives the peer from the sshd process tree and fails closed) | run it via `sudo` from a fresh OpenSSH admin shell over the Tailscale address (step 9) |
-| `lock-ssh` refuses: client address is not Tailscale | the session arrived over the public IP | reconnect over `<server-tailscale-ip>` (step 9) |
+| `lock-ssh` refuses: cannot prove this session | you ran it from a console, a detached tmux pane, `tailscale ssh`, or set `SSH_CONNECTION` by hand (sudo strips it; the script derives the peer from the sshd process tree and fails closed) | run it via `sudo` from a fresh OpenSSH admin shell over the Tailscale address (step 6) |
+| `lock-ssh` refuses: client address is not Tailscale | the session arrived over the public IP | reconnect over `<server-tailscale-ip>` (step 6) |
 | `lock-ssh` refuses: admin problems | no `--admin` named, admin is root/`vlacky`, has no usable plain key (forced-command keys do not count), or cannot authenticate full sudo (sudo-group membership alone, or a restricted rule next to a full password rule, is not enough: the refusal prints the exact `passwd <admin>` command) | create/fix the admin account in step 2 (`--admin`, sudo group, plain key, `passwd <admin>`), then prove step 4 (both key logins plus `sudo -k`/`sudo -v`) |
-| `lock-ssh` refuses: node key expiry / unreadable status | key expiry still enabled for this node in the Tailscale admin console, or the status is not a JSON object with `.Self` (invalid JSON fails closed too) | disable expiry there (step 3) before locking down; pass `--allow-key-expiry` only if you accept the node dropping off the tailnet at expiry — restoring it afterwards needs a console login on the running server, or rescue case 2 with only `ENABLED=no`, admin login over the public IP, `sudo tailscale up`, disable expiry, `sudo ufw enable` (step 9) |
+| `lock-ssh` refuses: node key expiry / unreadable status | key expiry still enabled for this node in the Tailscale admin console, or the status is not a JSON object with `.Self` (invalid JSON fails closed too) | disable expiry there (step 3) before locking down; pass `--allow-key-expiry` only if you accept the node dropping off the tailnet at expiry — restoring it afterwards needs a console login on the running server, or rescue case 2 with only `ENABLED=no`, admin login over the public IP, `sudo tailscale up`, disable expiry, `sudo ufw enable` (step 6) |
 | `lock-ssh` refuses: stored ufw rules | `ufw show added` already contains allow rules not limited to `tailscale0` (they exist even while ufw is inactive) | review and remove the listed rules yourself with the printed `ufw delete …` commands (the script never deletes silently and never runs `ufw reset`), then re-run |
-| Server unreachable after an update | a kernel security update completed but the restart in `/var/run/reboot-required` has not happened — or the reboot itself needs a login you may not have | if admin SSH over Tailscale still answers: `sudo systemctl reboot` as admin, then the after-reboot checks in "Reboots and security updates". If no login answers, that fix cannot be typed anywhere: use the provider's rescue mode mount procedure from step 9 (case 2) |
+| Server unreachable after an update | a kernel security update completed but the restart in `/var/run/reboot-required` has not happened — or the reboot itself needs a login you may not have | if admin SSH over Tailscale still answers: `sudo systemctl reboot` as admin, then the after-reboot checks in "Reboots and security updates". If no login answers, that fix cannot be typed anywhere: use the provider's rescue mode mount procedure from step 6 (case 2) |
 | Agents start but `GODOT_CONSOLE` is empty | they were started by the user service before `tools` ran, or `environment.d` was not picked up | re-run `tools` (it applies `set-environment`), restart the user manager session (re-login over Tailscale), redo the probe in step 5 |
 | Suites time out although the scale is set | the agent environment lacks `VLACKY_TIMEOUT_SCALE` (see above), or the suite needs more than the scale allows | probe the service env; pass `--timeout-scale` explicitly for that run and record it in the measuring table |
 | `doctor --android` fails `android-jdk` | JDK 17 headless missing or `JAVA_HOME` points elsewhere | re-run `system` (installs `openjdk-17-jdk-headless`), check the env file |

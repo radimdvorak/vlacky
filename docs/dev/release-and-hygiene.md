@@ -23,7 +23,7 @@ In the response, state the status for each item; mark a missing element as a gap
   1. Move the contents of `Nevydáno` under `## [x.y.z] – RRRR-MM-DD` (with a short summary) and leave the `Nevydáno` section empty. Without that, the workflow and `release.ps1` reject the release.
   2. Tidy `README.md`: verify that it briefly matches the released game; merge overgrown sections and remove outdated information. In a patch version there is usually nothing to change.
   3. Tidy `PLAN.md`: remove completed and invalid items, keep only planned work.
-  4. Commit and push to `main`. The workflow runs only from `main` and takes the commit that `main` is currently at.
+  4. Commit to a branch, open a pull request and merge it into `main` with the user's consent (the `protect-main` ruleset rejects direct pushes). The workflow runs only from `main` and takes the commit that `main` is currently at.
   5. Run the workflow:
      ```powershell
      gh workflow run release.yml --repo radimdvorak/vlacky --ref main -f action=publish -f version=x.y.z
