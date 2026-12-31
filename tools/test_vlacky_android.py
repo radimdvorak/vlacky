@@ -2245,7 +2245,11 @@ class RealSignerToolsTests(unittest.TestCase):
                        "--print-certs", str(signed)])
             self.assertIn(expected, out.lower())
             with zipfile.ZipFile(signed) as zf:
-                self.assertIn("META-INF/CERT.SF", zf.namelist())
+                # Real apksigner names the signature file by alias
+                # (META-INF/TESTKEY.SF), not CERT.SF.
+                self.assertTrue(any(
+                    n.startswith("META-INF/") and n.endswith(".SF")
+                    for n in zf.namelist()))
             # The old literal-password form must fail with the real
             # keytool (the bug this test guards).
             proc = subprocess.run(
