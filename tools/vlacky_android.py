@@ -131,6 +131,8 @@ SENTRY_SDK_URL = (
     "https://github.com/getsentry/sentry-godot/releases/download/"
     "2.5.0/sentry-godot-2.5.0%2B96bfb46.zip")
 GODOT_LIB_SHA256 = {
+    # Verified by the lead against the SHA-256 digest GitHub publishes
+    # for the official Godot 4.7.2 godot-lib release asset.
     "4.7.2": "8791eecfe7c96a4de2d188a0bccfe9b83b92589a5a6825847473416a990e8629",
 }
 # Keep in sync with GODOT_TEMPLATES_SHA512 in .github/workflows/build.yml
@@ -808,7 +810,10 @@ def safe_extract_zip(archive: Path, dest: Path,
 
 def _write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8", newline="")
+    # open() instead of Path.write_text(newline=...): the newline
+    # parameter needs Python 3.10, the declared floor is 3.9.
+    with open(path, "w", encoding="utf-8", newline="") as handle:
+        handle.write(text)
 
 
 # --- Guarded stage cleanup and the APK build sidecar -----------------------

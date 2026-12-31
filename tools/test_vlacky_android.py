@@ -1329,7 +1329,8 @@ class SecretsTests(FixtureTestCase):
         target = self.base / "unit-secret"
         target.write_bytes(b"x")
         group_readable = type("S", (), {
-            "st_mode": stat.S_IFREG | 0o644, "st_uid": 0})()
+            "st_mode": stat.S_IFREG | 0o644,
+            "st_uid": os.getuid() if hasattr(os, "getuid") else 0})()
         with self.assertRaises(android.AndroidError) as caught:
             android._check_secret_file_permissions(
                 str(target), android.KEYSTORE_PASSWORD_FILE_ENV, "linux",

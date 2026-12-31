@@ -1303,7 +1303,7 @@ def main(
 ) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
-    if args.root:
+    if getattr(args, "root", None):
         root = Path(args.root).expanduser().resolve()
     else:
         root = Path(__file__).resolve().parent.parent
