@@ -610,6 +610,7 @@ func _admission_gate(world, car) -> Node2D:
 ## it (`garage`), or in front of its closed door or a shed already taken, where
 ## `garage` is still null and only the shed's own limit tells. is_stopped() would
 ## also include editing and loading holds.
+## Known limit: a child's own stop within DEPOT_STOP_REACH of a closed shed door counts as the shed's.
 func _is_child_stopped_train(train) -> bool:
 	if not train.stopped or train._waiting_station != null or train._end_waiting or train.garage != null: return false
 	var gate: Dictionary = train._gate_ahead()

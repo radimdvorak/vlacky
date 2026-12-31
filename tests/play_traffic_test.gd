@@ -1076,10 +1076,20 @@ func _patience_recovery_checks() -> void:
 	_check(not r5_bus.impatient and r5_bus.offset <= r5_entry + 0.1 and r5_bus.offset >= r5_start - 0.1, "A closed crossing 5 px ahead prevents impatience from entering closed rails (off %.1f -> %.1f, entry %.1f)" % [r5_start, r5_bus.offset, r5_entry])
 
 
-## A red linked zebra on the hairpin where the bus and the car stand nose to nose: while their light is
-## red neither loses patience, however long it takes, and the car stays before the zebra. On green the
-## mutual block is still there, so patience has to clear it, and both drive away.
+## A red linked zebra on the hairpin where a bus and a car meet nose to nose. On red neither loses
+## patience, however long it takes, and the car stays before the zebra; on green both drive away.
+## First the saved stall: the mutual block is still there on green and patience has to clear it. The
+## fold pushes the stop line of the light so far back that it holds the car there as well. So the zebra
+## then lies farther out, where only its own line can stop the car: without the link the car drives
+## over it to its light.
 func _hairpin_red_linked_zebra() -> void:
+	await _hairpin_zebra_scene(26.0, -1.0, true)
+	await _hairpin_zebra_scene(62.0, 110.0, false)
+	await _hairpin_zebra_scene(62.0, 110.0, true)
+
+
+## The zebra lies at `zebra_at` on the car's road; a `car_at` of 0 or more moves the car there first.
+func _hairpin_zebra_scene(zebra_at: float, car_at: float, linked: bool) -> void:
 	await _fresh()
 	var traffic = _world._traffic
 	traffic.set_process(false)
@@ -1094,9 +1104,13 @@ func _hairpin_red_linked_zebra() -> void:
 	var network = _world._roads.network
 	var edge: Dictionary = network.edges[car.edge]
 	var node: int = edge.to if car.direction > 0 else edge.from
-	# The light's own stop line lies before a linked zebra, so both rules hold the car here.
-	var zebra := {"road": 0, "offset": 26.0, "half": 4.0, "stop_half": 4.0, "point": network.curves[0].sample_baked(26.0), "axis": Vector2.RIGHT, "shift": 0.0, "closed": false, "length": network.curves[0].get_baked_length(), "index": 0}
+	var zebra := {"road": 0, "offset": zebra_at, "half": 4.0, "stop_half": 4.0, "point": network.curves[0].sample_baked(zebra_at), "axis": Vector2.RIGHT, "shift": 0.0, "closed": false, "length": network.curves[0].get_baked_length(), "index": 0}
 	_world._walkways.pedestrian_crossings.roads = [zebra]
+	var alone := car_at >= 0.0
+	if alone:
+		car.offset = car_at
+		traffic.bind_car(car)
+		car.pose()
 	# The fold is a cluster of junctions a few px apart, too sharp for the traffic light tool, so its
 	# lights are laid by hand on all of them (the bus and the car come to different ones): every arm is
 	# in group 0, and group 1 stands for the pedestrians' phase. The zebra is linked by the game.
@@ -1116,11 +1130,19 @@ func _hairpin_red_linked_zebra() -> void:
 			traffic._signal_states[id].merge({"phase": phase, "next_phase": phase, "state": TrafficLights.STATE_GREEN, "elapsed": 0.0}, true)
 			traffic._publish_signal(id)
 	show.call(1)
+	var line: float = zebra.offset + zebra.stop_half
+	if not linked:
+		_world._roads.ped_signal_by_node = {}
+		_world._roads.ped_signal_by_crossing = {}
+		for frame in 10 * 60:
+			show.call(1)
+			traffic.step(1.0 / 60.0)
+		_check(car.road == 0 and car.turn.is_empty() and car.waiting and car.offset - car.body_half_length() < line - 1.0, "Without the link the car drives over the zebra to the stop line of its light (front %.1f, line %.1f)" % [car.offset - car.body_half_length(), line])
+		return
 	var links: Array = _world._roads.ped_signal_by_node.get(node, [])
 	_check(links.size() == 1 and links[0].edge == car.edge and traffic.pedestrian_signal_green(0) and traffic._ped_signal_limit(car, true) >= 0.0, "The zebra on the hairpin links to its light and the red holds the car before it (links %d, limit %.1f)" % [links.size(), traffic._ped_signal_limit(car, true)])
 	var car_start: Vector2 = car.position
 	var bus_start: Vector2 = bus.position
-	var line: float = zebra.offset + zebra.stop_half
 	var calm := true
 	var before_line := true
 	var no_turn := true
@@ -1133,10 +1155,13 @@ func _hairpin_red_linked_zebra() -> void:
 	_check(calm and traffic.patience_count == 0, "At the red linked zebra on the hairpin nobody loses patience for 20 s (count %d)" % traffic.patience_count)
 	_check(before_line and no_turn, "Nobody drives over the red zebra or into the junction (car front %.1f, line %.1f, moved %.1f and %.1f px)" % [car.offset - car.body_half_length(), line, bus.position.distance_to(bus_start), car.position.distance_to(car_start)])
 	var limit: float = traffic._ped_signal_limit(car, true)
+	edge = network.edges[car.edge]
+	var to_light: float = edge.length - traffic._trim(car.edge, node) - car.progress
 	_check(car.waiting and bus.waiting and limit >= 0.0 and limit < 2.0, "The car stands at the zebra line and the bus waits as well (%.1f px before the zebra line)" % limit)
+	if alone: _check(to_light > traffic.RULE_SOON, "Only the zebra holds the car, its light is too far ahead (%.1f px)" % to_light)
 	show.call(0)
 	_check(not traffic.pedestrian_signal_green(0) and traffic._ped_signal_limit(car, true) < 0.0, "Green for the vehicles releases the zebra line")
-	var overlap := {"current": 0.0, "longest": 0.0, "unexplained": 0}
+	var overlap := {"current": 0.0, "longest": 0.0, "unexplained": 0, "stall": 0.0}
 	var moved := [0.0, 0.0]
 	var apart := false
 	var took := 0.0
@@ -1146,7 +1171,7 @@ func _hairpin_red_linked_zebra() -> void:
 		took += 0.5
 		for i in 2: moved[i] += drive.moved[i]
 		apart = moved.min() > 100.0 and overlap.current == 0.0 and not bus.impatient and not car.impatient
-	_check(apart and traffic.patience_count >= 1, "After green patience clears the mutual block and both drive away calm (%.1f s, moved %.0f and %.0f px, count %d)" % [took, moved[0], moved[1], traffic.patience_count])
+	_check(apart and (alone or traffic.patience_count >= 1), "After green both drive away calm, out of the saved stall by patience (%.1f s, moved %.0f and %.0f px, count %d)" % [took, moved[0], moved[1], traffic.patience_count])
 	_check(overlap.unexplained == 0 and overlap.longest <= HAIRPIN_PASS_SECONDS and overlap.stall <= HAIRPIN_STALL_SECONDS, "They overlap only while one passes and stand no longer than one patience (overlap %.1f s, %d frames without impatience, stall %.1f s)" % [overlap.longest, overlap.unexplained, overlap.stall])
 
 
