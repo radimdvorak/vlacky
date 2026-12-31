@@ -630,8 +630,21 @@ python3 tools/vlacky.py build --platform android --signing unsigned \
   written on Windows only, and a few validation rules are stricter
   (walk options without `walk-probe`, architecture values in the
   preset) because they fail loudly instead of building the wrong APK.
+- **Build type is independent of signing.** The measurement probes
+  (`performance-probe`, `view3d-probe`, `walk-probe`) always export
+  the **release** engine template (`--export-release`), whatever key
+  signs the APK afterwards; debug-template timings are not
+  comparable with the PowerShell `-Release` builds. `game-benchmark`
+  stays a debug-template export, and `game` exports debug only with
+  `--signing debug`. The build type is printed in the build output
+  (`build type: release`) and recorded as `BuildType` in benchmark
+  results (`Configuration`); the APK sidecar schema is unchanged.
+  `benchmark` refuses a supplied APK that contains debug engine
+  libraries (`libgodot.android.debug`, `libsentry.android.debug`).
 - **Signing.** Default is `--signing debug` (the per-platform Godot
-  debug keystore, created only if missing and never overwritten).
+  debug keystore, created only if missing and never overwritten;
+  creation is atomic, so parallel builds share one debug
+  certificate).
   `--signing unsigned` produces the unsigned release APK with the
   pinned Gradle verification metadata. `--signing keystore` takes the
   keystore path, alias and password **only** from the environment:
@@ -643,7 +656,11 @@ python3 tools/vlacky.py build --platform android --signing unsigned \
   keystore or password file readable by group/others or not owned by
   you (`chmod 600`) is refused. Secrets are never taken from argv,
   never logged, never in results, and are removed from every child
-  environment except the Godot export call. The tool never reads,
+  environment. For `--signing keystore` (and for debug-signed
+  probes) Godot exports unsigned and the APK is zipaligned and
+  signed by the SDK `apksigner` in a separate step, the password
+  passing only as an `env:` reference in that child's environment.
+  The tool never reads,
   copies or looks for the real key or password by itself, and never
   looks into the Windows production signing directory
   (`%LOCALAPPDATA%\Vlacky\signing`); point the variables at your own

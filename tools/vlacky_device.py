@@ -1832,7 +1832,8 @@ def _pidof(client: AdbClient, package: str = BENCHMARK_PACKAGE) -> str:
 def _run_performance_probe(session: DeviceSession, *, directory: Path,
                            apk: Path, identity: dict, timeout_seconds: int,
                            expected_cases: int, apk_provided: bool,
-                           signing: str, source_start, git_runner, root,
+                           signing: str, build_type: str = "unknown",
+                           source_start, git_runner, root,
                            started_at, environ,
                            tool_runner: Optional[ToolRunner] = None) -> int:
     """Port of tools/performance_android.ps1's measurement loop."""
@@ -1892,6 +1893,7 @@ def _run_performance_probe(session: DeviceSession, *, directory: Path,
         "Kind": "performance",
         "ApkProvided": apk_provided,
         "Signing": signing,
+        "BuildType": build_type,
         "ExpectedCases": expected_cases,
         "TimeoutSeconds": timeout_seconds,
     }
@@ -2459,7 +2461,7 @@ def _run_view3d_profile(session: DeviceSession, *, directory: Path,
 def _run_view3d(session: DeviceSession, *, directory: Path, apk: Path,
                 identity: dict, fixture: str, profiles: Sequence[str],
                 hitch: HitchOptions, timeout_seconds: Optional[int],
-                reuse_installed: bool, signing: str,
+                reuse_installed: bool, signing: str, build_type: str = "unknown",
                 rendering_method: str, picture_factor: float,
                 source_start, git_runner, root, started_at,
                 environ,
@@ -2584,6 +2586,7 @@ def _run_view3d(session: DeviceSession, *, directory: Path, apk: Path,
         "PictureFactor": picture_factor,
         "ReuseInstalled": bool(reuse_installed),
         "Signing": signing,
+        "BuildType": build_type,
         "TimeoutSeconds": timeout_seconds,
         "MeasureSeconds": hitch.measure_seconds,
         "HitchThreshold": hitch.hitch_threshold,
@@ -2752,6 +2755,22 @@ def run_benchmark(*, root, kind: str, device: str,
                 adb_override=adb_override)
             identity = _load_supplied_benchmark_apk(
                 apk_path, tools, platform_name, tool_runner)
+        # Item 18: measurement kinds need the release engine
+        # template. A supplied APK with debug engine libraries is
+        # refused before any device session (and lock) is taken; a
+        # built probe is release by construction.
+        detected_type = android_mod.apk_build_type(apk_path)
+        if apk:
+            build_type = detected_type
+        else:
+            build_type = android_mod.export_build_type(variant, signing)
+        if build_type == "debug":
+            raise DeviceError(
+                "refusing to benchmark an APK with debug engine "
+                "libraries (%s): debug-template timings are not "
+                "comparable. Build the probe variant; it exports "
+                "the release template whatever key signs it."
+                % apk_path)
         session = open_device_session(
             device=device, server=server, godot_override=godot_override,
             jdk_override=jdk_override, sdk_override=sdk_override,
@@ -2767,6 +2786,7 @@ def run_benchmark(*, root, kind: str, device: str,
                     identity=identity, timeout_seconds=timeout_seconds,
                     expected_cases=expected_cases,
                     apk_provided=apk_provided, signing=signing,
+                    build_type=build_type,
                     source_start=source_start, git_runner=git_runner,
                     root=root, started_at=started_at, environ=environ,
                     tool_runner=tool_runner)
@@ -2775,6 +2795,7 @@ def run_benchmark(*, root, kind: str, device: str,
                 identity=identity, fixture=fixture, profiles=profiles,
                 hitch=hitch, timeout_seconds=timeout_seconds,
                 reuse_installed=reuse_installed, signing=signing,
+                build_type=build_type,
                 rendering_method=rendering_method or "",
                 picture_factor=picture_factor, source_start=source_start,
                 git_runner=git_runner, root=root, started_at=started_at,

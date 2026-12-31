@@ -1066,6 +1066,76 @@ class BuildIntegrationTests(FixtureTestCase):
         self.assertIn("package/signed=false", preset)
         self.assertIn("version/code=9009009", preset)
 
+    def test_probe_variants_export_release_and_sign_separately(self):
+        # Fix item 18: measurement probes always use the release
+        # engine template; the debug key signs in the separate
+        # apksigner step, never inside Godot/Gradle.
+        for variant in ("performance-probe", "view3d-probe", "walk-probe"):
+            with self.subTest(variant=variant):
+                code, out, err, backend = self.fx.run_build(
+                    environ=self.env(), variant=variant)
+                self.assertEqual(code, 0, err)
+                exports = [l for l in backend.launches
+                           if any(a.startswith("--export-")
+                                  for a in l["argv"])]
+                self.assertTrue(exports)
+                for launch in exports:
+                    self.assertIn("--export-release", launch["argv"])
+                    self.assertNotIn("--export-debug", launch["argv"])
+                signs = [l for l in backend.launches
+                         if "sign" in l["argv"]
+                         and any("apksigner" in a for a in l["argv"])]
+                self.assertTrue(signs, "debug-signed probe must be "
+                                      "signed by the separate step")
+                self.assertIn("build type: release", out)
+                preset = self.fx.captured_text("export_presets.cfg")
+                self.assertIn("package/signed=false", preset)
+                with zipfile.ZipFile(self.base / "out" / "vlacky.apk") as zf:
+                    self.assertIn("META-INF/CERT.SF", zf.namelist())
+
+    def test_game_benchmark_stays_export_debug(self):
+        # Fix item 18: game-benchmark keeps the debug template.
+        code, out, err, backend = self.fx.run_build(
+            environ=self.env(), variant="game-benchmark")
+        self.assertEqual(code, 0, err)
+        exports = [l for l in backend.launches
+                   if any(a.startswith("--export-") for a in l["argv"])]
+        for launch in exports:
+            self.assertIn("--export-debug", launch["argv"])
+        self.assertIn("build type: debug", out)
+
+    def test_debug_keystore_never_overwritten_by_parallel_creator(self):
+        # Fix item 17: when a parallel build publishes its debug
+        # keystore while this build is generating its own, the
+        # existing file wins byte for byte (one certificate for all
+        # debug-signed builds).
+        env = self.fx.environ()
+        keystore = android.debug_keystore_path(env, "win32")
+        if keystore.exists():
+            keystore.unlink()
+        keystore.parent.mkdir(parents=True, exist_ok=True)
+        log_dir = self.base / "logs"
+        log_dir.mkdir()
+
+        class RacingBackend(FakeBackend):
+            def launch_command(self, argv, cwd, env2, out_path, err_path,
+                               timeout_seconds=0, spec_dir=None,
+                               base_name="run"):
+                if "-genkeypair" in argv:
+                    keystore.write_bytes(b"winner-keystore")
+                return super().launch_command(
+                    argv, cwd, env2, out_path, err_path,
+                    timeout_seconds=timeout_seconds, spec_dir=spec_dir,
+                    base_name=base_name)
+
+        from types import SimpleNamespace
+        tools = SimpleNamespace(jdk=str(self.fx.jdk))
+        result = android._ensure_debug_keystore(
+            tools, backend=RacingBackend({}), env={}, log_dir=log_dir,
+            temp=self.fx.tmp, environ=env, platform_name="win32")
+        self.assertEqual(result, keystore)
+        self.assertEqual(keystore.read_bytes(), b"winner-keystore")
+
     def test_attempt_package_mismatch_is_not_published(self):
         # Fix item 8: a validated-attempt mismatch (benchmark package
         # in a game build) must never reach the output path.

@@ -91,6 +91,13 @@ VARIANTS: Tuple[str, ...] = (
     "game", "performance-probe", "view3d-probe", "walk-probe",
     "game-benchmark")
 SIGNING_MODES: Tuple[str, ...] = ("debug", "unsigned", "keystore")
+# Measurement probes always export the release engine template,
+# whatever key signs the APK afterwards (fix item 18): debug-template
+# timings are not comparable with the PowerShell -Release builds.
+PROBE_VARIANTS: Tuple[str, ...] = (
+    "performance-probe", "view3d-probe", "walk-probe")
+DEBUG_KEYSTORE_ALIAS = "androiddebugkey"
+DEBUG_KEYSTORE_PASSWORD = "android"
 WALK_MODES: Tuple[str, ...] = (
     "shader", "rigid", "a7", "a7r", "a7s", "a7x", "a7l", "joint", "jointr",
     "scale", "closeup", "a7wish", "a7wish_live", "a7res", "a7res80",
@@ -195,10 +202,13 @@ def validate_build_options(*, variant: str, signing: str,
     """Mirror the android.ps1 combination rules for the ported variants.
 
     PowerShell expresses release builds with ``-Release`` plus the
-    ``-Unsigned`` switch; here ``signing`` carries that: ``unsigned``
-    and ``keystore`` are the release exports, ``debug`` is the debug
-    export. The crash/shadow/upload probes stay PowerShell-only, so
-    their mutual-exclusion rules have no Python counterpart.
+    ``-Unsigned`` switch; here ``signing`` carries only the signing
+    key. The export build type is decided separately by
+    :func:`export_build_type` (item 18): probes always export the
+    release template, game-benchmark the debug template, game a
+    debug export for debug signing and release otherwise. The
+    crash/shadow/upload probes stay PowerShell-only, so their
+    mutual-exclusion rules have no Python counterpart.
     """
     if variant not in VARIANTS:
         raise AndroidUsageError("unknown variant %r (known: %s)"
@@ -1176,7 +1186,11 @@ def apply_preset_edits(text: str, *, version: str, version_code: int,
     text = _replace_regex_required(
         text, r'version/name="[^"]*"', 'version/name="%s"' % version,
         "version/name")
-    if signing in ("unsigned", "keystore"):
+    if signing in ("unsigned", "keystore") or \
+            (variant in PROBE_VARIANTS and signing == "debug"):
+        # Unsigned export: probes signed with the debug key are also
+        # signed in the separate apksigner step (item 18), never by
+        # Godot/Gradle.
         text = _replace_required(
             text, "package/signed=true", "package/signed=false",
             "package/signed=true")
@@ -1796,6 +1810,52 @@ def _expected_package(variant: str) -> str:
                    "game-benchmark"):
         return BENCHMARK_PACKAGE
     return ANDROID_PACKAGE
+
+
+def export_build_type(variant: str, signing: str) -> str:
+    """Engine-template build type ("release"/"debug"), item 18.
+
+    Independent of the signing key: measurement probes always use
+    the release template, game-benchmark always the debug template
+    (as in PowerShell), and game follows its signing mode.
+    """
+    if variant in PROBE_VARIANTS:
+        return "release"
+    if variant == "game-benchmark":
+        return "debug"
+    return "debug" if signing == "debug" else "release"
+
+
+def _needs_separate_signing(variant: str, signing: str) -> bool:
+    """True when apksigner signs after the export (items 1 and 18)."""
+    return signing == "keystore" or \
+        (variant in PROBE_VARIANTS and signing == "debug")
+
+
+_DEBUG_TEMPLATE_MARKERS = ("libgodot.android.debug", "libsentry.android.debug")
+_RELEASE_TEMPLATE_MARKERS = ("libgodot.android.release",
+                             "libsentry.android.release")
+
+
+def apk_build_type(apk) -> str:
+    """Detect the engine-template build type from APK zip entries.
+
+    Returns "debug", "release" or "unknown" (no template markers, or
+    not a zip). Debug library names are the reliable signal: the
+    debug template ships libsentry.android.debug / debug libgodot.
+    """
+    try:
+        with zipfile.ZipFile(Path(apk)) as zf:
+            names = [n.replace("\\", "/").lower() for n in zf.namelist()]
+    except (OSError, zipfile.BadZipFile):
+        return "unknown"
+    if any(marker in name for marker in _DEBUG_TEMPLATE_MARKERS
+           for name in names):
+        return "debug"
+    if any(marker in name for marker in _RELEASE_TEMPLATE_MARKERS
+           for name in names):
+        return "release"
+    return "unknown"
 
 
 def _zipalign_and_sign(unsigned_apk: Path, attempt_dir: Path, *,
@@ -2426,20 +2486,46 @@ def _ensure_debug_keystore(tools: AndroidTools, *, backend,
                            env: Mapping[str, str], log_dir: Path,
                            temp: Path, environ: Mapping[str, str],
                            platform_name: str) -> Path:
-    """Create the debug keystore only when missing; never overwrite it."""
+    """Create the debug keystore only when missing; never overwrite it.
+
+    Item 17: two builds must produce the same debug certificate, so
+    creation is race-safe for parallel builds: generate into a
+    sibling temp file and publish with a hard link, which fails when
+    a parallel build already published its keystore (the existing
+    file always wins, byte for byte).
+    """
     keystore = debug_keystore_path(environ, platform_name)
     if keystore.is_file():
         return keystore
     keystore.parent.mkdir(parents=True, exist_ok=True)
     keytool = _join_exe(Path(tools.jdk) / "bin", "keytool", platform_name)
-    _checked(backend,
-             [str(keytool), "-genkeypair", "-keystore", str(keystore),
-              "-alias", "androiddebugkey", "-keyalg", "RSA", "-keysize",
-              "2048", "-validity", "10000", "-storepass", "android",
-              "-keypass", "android", "-dname",
-              "CN=Android Debug,O=Android,C=US"],
-             temp, env, log_dir, "debug keystore", "keytool", 0, None,
-             platform_name)
+    tmp_keystore = keystore.parent / (
+        ".debug.keystore.tmp-" + secrets.token_hex(8))
+    try:
+        _checked(backend,
+                 [str(keytool), "-genkeypair", "-keystore",
+                  str(tmp_keystore),
+                  "-alias", DEBUG_KEYSTORE_ALIAS, "-keyalg", "RSA",
+                  "-keysize", "2048", "-validity", "10000", "-storepass",
+                  DEBUG_KEYSTORE_PASSWORD, "-keypass",
+                  DEBUG_KEYSTORE_PASSWORD, "-dname",
+                  "CN=Android Debug,O=Android,C=US"],
+                 temp, env, log_dir, "debug keystore", "keytool", 0, None,
+                 platform_name)
+        try:
+            os.link(tmp_keystore, keystore)
+        except FileExistsError:
+            pass  # a parallel build published first; keep its key
+        except OSError:
+            # Filesystems without hard links: fall back to a plain
+            # copy only when the target is still missing.
+            if not keystore.exists():
+                shutil.copyfile(tmp_keystore, keystore)
+    finally:
+        try:
+            tmp_keystore.unlink()
+        except OSError:
+            pass
     return keystore
 
 
@@ -2705,8 +2791,8 @@ def run_android_build(
                   str(engine_log)],
                  stage, child_env, log_dir, "Android import", "import",
                  timeout_seconds, engine_log, platform_name, stage)
-        export_mode = ("--export-release" if signing in ("unsigned", "keystore")
-                       else "--export-debug")
+        build_type = export_build_type(variant, signing)
+        export_mode = "--export-" + build_type
         # Each export attempt writes to a fresh private path; only a
         # validated attempt is ever published, atomically, under the
         # per-output lock. Godot/Gradle never see signing credentials:
@@ -2749,11 +2835,19 @@ def run_android_build(
                     % (attempt_apk, engine_log))
             _assert_apk_has_no_desktop_sentry_libs(attempt_apk)
             candidate = attempt_apk
-            if signing == "keystore":
+            if _needs_separate_signing(variant, signing):
+                values = signing_values
+                if values is None:  # debug-signed probe (item 18)
+                    values = {
+                        "path": str(debug_keystore_path(
+                            environ, platform_name)),
+                        "alias": DEBUG_KEYSTORE_ALIAS,
+                        "password": DEBUG_KEYSTORE_PASSWORD,
+                    }
                 candidate = _zipalign_and_sign(
                     attempt_apk, attempt_dir, tools=tools,
                     platform_name=platform_name,
-                    signing_values=signing_values, backend=backend,
+                    signing_values=values, backend=backend,
                     env=child_env, log_dir=log_dir, stage=stage)
             _validate_attempt_apk(
                 candidate, expected_package=_expected_package(variant),
@@ -2778,8 +2872,9 @@ def run_android_build(
                 except OSError:
                     pass
             size_mb = out_path.stat().st_size / (1024 * 1024)
-            print("APK: %s (%.1f MB), version %s, code %d"
-                  % (out_path, size_mb, version, version_code))
+            print("APK: %s (%.1f MB), version %s, code %d, "
+                  "build type: %s"
+                  % (out_path, size_mb, version, version_code, build_type))
             effective = runner.get_source_provenance_after_run(
                 provenance_start, root, git_runner)
             record = write_apk_build_record(out_path, effective,

@@ -1126,6 +1126,54 @@ class BenchmarkTests(FixtureTestCase):
         self.assertTrue(any("force-stop" in a for a in self.fx.adb_argv()))
         assert_no_forbidden(self, self.fx)
 
+    def _zip_apk(self, entries):
+        import io as _io
+        import zipfile as _zipfile
+        buf = _io.BytesIO()
+        with _zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("AndroidManifest.xml", b"manifest")
+            for name in entries:
+                zf.writestr(name, b"so")
+        return buf.getvalue()
+
+    def test_benchmark_refuses_debug_template_apk(self):
+        # Fix item 18: a supplied debug-template APK is refused
+        # before any device session, lock or adb command.
+        apk = self.fx.supplied_apk(content=self._zip_apk(
+            ["lib/arm64-v8a/libgodot.android.debug.so"]))
+        code, _out, err = self.run_perf(apk)
+        self.assertEqual(code, 1)
+        self.assertIn("debug engine libraries", err)
+        # No device command ran (the aapt identity probe through the
+        # fake tool runner is the only launch allowed).
+        device_calls = [a for a in self.fx.adb_argv()
+                        if "-s" in [str(x) for x in a]
+                        or "shell" in [str(x) for x in a]
+                        or "install" in [str(x) for x in a]]
+        self.assertEqual(device_calls, [])
+
+    def test_performance_records_apk_build_type(self):
+        # Fix item 18: the build type lands in the benchmark
+        # Configuration data without touching the sidecar schema.
+        self.perf_scenario([
+            _bench_line(mode="near"),
+            _bench_line(mode="cab"),
+            "I godot: PROBE_DONE",
+        ])
+        apk = self.fx.supplied_apk(content=self._zip_apk(
+            ["lib/arm64-v8a/libsentry.android.release.so"]))
+        code, _out, err = self.run_perf(apk)
+        self.assertEqual(code, 0, err)
+        directory = None
+        for line in (_out + err).splitlines():
+            if line.startswith("Results and logs: "):
+                directory = Path(line.split(": ", 1)[1])
+        results = json.loads((directory / "results.json").read_text(
+            encoding="utf-8"))
+        self.assertEqual(
+            results[0]["provenance"]["Configuration"]["BuildType"],
+            "release")
+
     def test_performance_incomplete_cases_fail(self):
         self.perf_scenario([_bench_line(mode="near"), "I godot: PROBE_DONE"])
         apk = self.fx.supplied_apk()
