@@ -2241,6 +2241,7 @@ class RealSignerToolsTests(unittest.TestCase):
                  "VLACKY_TEST_KS_PASS", "-file", str(cert_file)])
             expected = hashlib.sha256(cert_file.read_bytes()).hexdigest()
             out = run([str(java), "-jar", str(jar), "verify",
+                       "--min-sdk-version", "24",
                        "--print-certs", str(signed)])
             self.assertIn(expected, out.lower())
             with zipfile.ZipFile(signed) as zf:
