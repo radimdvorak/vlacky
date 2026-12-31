@@ -38,6 +38,33 @@ The existing `tools/traffic_lights_bench.gd` fixture ran in a PC window at 1280�
 
 The initial real-time PC window before 4× simulation had 1,095 frames, 10.97 ms mean, 20.02 ms P95, 22.44 ms P99 and 24.32 ms max. Zero frames exceeded 33.3 ms and all 24 road vehicles moved a total of 14,831.8 map units. It is the dense unsignalized overview fixture on an RTX 4060 Laptop GPU and Godot 4.7.2 Compatibility, with vsync enabled and background project activity. It gives a reference for that workload and hardware; the later 4× overlap still makes the whole first liveness run a failure.
 
+#### Deterministic overlap trace at 1×
+
+Follow-up on `7187e57c`, Godot 4.7.2 headless on a Linux VPS. A throwaway probe reused `_build_world("stress_no_signals")` of the bench over the `stress` fixture and ran the real game loop with `--fixed-fps 60` and `Engine.time_scale = 1` for 255 simulated seconds (15,300 frames). `seed(n)` was called just before the layout was built; seed 0 means no extra call. All 24 vehicles moved in every run. "Bodies" counts pairs with a capsule axis gap under 16, "axes" pairs at or below the 0.5 limit of the bench.
+
+| Seed | Speed | Patience | Distance | Least per vehicle | Longest wait | Bodies | Axes | Stalled at end |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| 0 | 1× | on | 327,049 | 10,537 | 17.5 s | 1 | 0 | 0 |
+| 1 | 1× | on | 342,925 | 11,474 | 13.1 s | 0 | 0 | 0 |
+| 2 | 1× | on | 323,443 | 11,247 | 16.8 s | 2 | 2 | 0 |
+| 3 | 1× | on | 336,423 | 10,582 | 13.0 s | 2 | 1 | 0 |
+| 2 | 4× | on | 329,044 | 11,367 | 12.9 s | 0 | 0 | 0 |
+| 2 | 1× | off | 313,236 | 8,998 | 79.0 s | 0 | 0 | 5 |
+| 3 | 1× | off | 336,989 | 11,291 | 13.0 s | 0 | 0 | 0 |
+
+A second run of seed 2 gave the same episodes and the same final positions. In all five episodes one of the two vehicles was impatient in every overlapping frame, so none is a failure of the ordinary clearance.
+
+Main trace, seed 2, both cars, indices 6 and 8, west dead end at (120, 390):
+
+1. 176.5 s: car 8 has turned round and stops at (146, 403), right at the entry of the closed level crossing east of the dead end (`_crossing_limit` 0). The gate is a rule, so its patience stays at 0.
+2. 178.3 s: car 6 arrives at (146, 377) and cannot start its turn, because car 8 stands where the turn ends. No rule holds car 6, so its patience runs.
+3. 182.4 s: car 6 loses patience and turns. Bodies overlap from 183.283 s (frame 10,997) and axes from 184.150 s (frame 11,049), when car 6 is at (134.06, 396.36).
+4. 185.0–189.5 s: car 6 has reached the same gate and stands at exactly (146, 403), on top of car 8. The gate opens, car 6 leaves first and the bodies part at 190.133 s. The axes overlapped for 5.7 s.
+
+Seed 3 repeats this at the same place with cars 4 and 15 (207.05–213.07 s, axes 4.9 s). The other axis overlap (seed 2, cars 5 and 6, 237.6–239.6 s, axes 0.9 s) is an impatient car driving through a slower one in the same lane at (663, 1298). The two episodes without crossing axes had a smallest gap of 11.8.
+
+The patience rule causes the overlaps and is also needed here: without it seed 2 has no overlap but ends with five vehicles over the 40 s threshold. The two overlapping pairs of the original 4× PC run were not recorded, so that they have the same cause is likely, not proven. No traffic rule was changed.
+
 ### Previous measurement anchors
 
 - [Raised-junction A7 comparison](benchmarks/free-drive-raised-junctions-a7-2026-12-27.json), `053efecb` versus `b02aa3c8`: twelve car turns and twelve bus turns per revision. Short stalls fell from 7 to 0 for cars and 6 to 0 for buses. Car frame P95 was 25.77–25.90 ms on A and 25.82–25.89 ms on B. Bus P95 was 25.20–25.31 ms on A and 25.23–25.25 ms on B. B had a single 88.88 ms car maximum. The paused junction drive-step diagnostic fell from P95 2.81–2.82 ms to 0.45 ms. These are measurements from the earlier feature.

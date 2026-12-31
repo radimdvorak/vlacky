@@ -28,6 +28,8 @@ const OUTSIDE_LIMIT := 50000.0
 ## A car stands at the start of its planned turn when it is this close to the place where the traffic starts it:
 ## a car the junction holds stops within 0.5 px of it (`_hold_speed`), as `_free_exit` allows for.
 const STOP_TOLERANCE := 0.51
+## A train this close to the limit of a shed door it faces stands at that door (as in depot.gd).
+const DEPOT_STOP_REACH := 1.0
 const Station := preload("res://scripts/station.gd")
 const RoadCar := preload("res://scripts/road_car.gd")
 const Stats := preload("res://scripts/simulation_stats.gd")
@@ -594,8 +596,7 @@ func _admission_gate(world, car) -> Node2D:
 			var gate: Node2D = crossing.feature
 			if not is_instance_valid(gate) or not gate.automatic_crossing: continue
 			var occupying: Array = world._trains.filter(func(train): return is_instance_valid(train) and traffic._train_spans(train, crossing))
-			# is_stopped() also includes editing and loading holds.
-			if occupying.is_empty() or not occupying.all(func(train): return train.stopped and train._waiting_station == null and not train._end_waiting): continue
+			if occupying.is_empty() or not occupying.all(_is_child_stopped_train): continue
 			var original_memo = traffic._closed_memo
 			traffic._closed_memo = {gate: false}
 			var free := _lane_step_free(world, car)
@@ -604,10 +605,21 @@ func _admission_gate(world, car) -> Node2D:
 	return null
 
 
+## Whether the child's stop holds this train. The game sets `stopped` as well for
+## a station stop, the timed wait at the end of a track and an engine shed: inside
+## it (`garage`), or in front of its closed door or a shed already taken, where
+## `garage` is still null and only the shed's own limit tells. is_stopped() would
+## also include editing and loading holds.
+func _is_child_stopped_train(train) -> bool:
+	if not train.stopped or train._waiting_station != null or train._end_waiting or train.garage != null: return false
+	var gate: Dictionary = train._gate_ahead()
+	return gate.is_empty() or gate.distance >= DEPOT_STOP_REACH
+
+
 ## Whether `car`'s next forward step is refused solely by the body of a train
 ## stopped by the child (no station wait, no end wait). Never excuses a vehicle
 ## at a junction stop line (which may have another exit), one blocked by another
-## vehicle, or one blocked by a moving/held/station/end-waiting train.
+## vehicle, or one blocked by a moving/held/station/end-waiting/depot train.
 func _blocked_by_stopped_train(world, car) -> bool:
 	if world._trains.is_empty() or car.edge < 0 or car.edge >= world._roads.network.edges.size(): return false
 	if car.speed_scale <= 0.0 or car.dwell_remaining > 0.0 or car.loading_holds > 0 or car.crossing_retreat: return false
@@ -630,7 +642,7 @@ func _blocked_by_stopped_train(world, car) -> bool:
 		for train in world._trains:
 			if not is_instance_valid(train): continue
 			if traffic._crossing_body_clear(next_pos, next_rot, train, car, car.position, car.rotation): continue
-			if not (train.stopped and train._waiting_station == null and not train._end_waiting):
+			if not _is_child_stopped_train(train):
 				blocked = false
 				break
 			blocked = true

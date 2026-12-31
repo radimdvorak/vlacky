@@ -21,8 +21,8 @@ func _run() -> void:
 		_personal_cars, _buses_and_stops, _bus_terminals, _boats, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads,
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
 		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _fuel_wash_stay, _waiting_wave,
-		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _hairpin_bus_car_mutual_block, _patience_recovery_checks, _fold_follower_mutual_block, _stop_early_rescue_checks, _crossing_open_mutual_block, _patience_outcome_checks, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _car_held_by_automatic_crossing, _automatic_crossing_attribution, _train_hold_shallow_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
-		_multi_vehicle_junction_stall, _turn_beside_crossing_queue, _crossing_pair_closure, _train_hold_between_crossings, _train_hold_shallow_upstream, _parked_train_shallow_crossing, _flat_loop_gate, _departing_train_turn, _car_touching_held_train, _standing_train_crossing_clears, _standing_train_crossing_guards, _stopped_train_body_excuse, _stop_held_short_by_a_vehicle, _patience_rule_checks,
+		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _hairpin_bus_car_mutual_block, _patience_recovery_checks, _hairpin_red_linked_zebra, _fold_follower_mutual_block, _stop_early_rescue_checks, _crossing_open_mutual_block, _patience_outcome_checks, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _car_held_by_automatic_crossing, _automatic_crossing_attribution, _train_hold_shallow_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
+		_multi_vehicle_junction_stall, _turn_beside_crossing_queue, _crossing_pair_closure, _train_hold_between_crossings, _train_hold_shallow_upstream, _parked_train_shallow_crossing, _flat_loop_gate, _departing_train_turn, _car_touching_held_train, _standing_train_crossing_clears, _standing_train_crossing_guards, _stopped_train_body_excuse, _child_stopped_train_identity, _stop_held_short_by_a_vehicle, _patience_rule_checks,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _static_geometry_memo, _arms_follow_rebuild, _spacing_query_reentry, _crossing_limit_parity, _branch_occupancy_parity, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase,
 		_way_offers, _way_intended, _way_pass_through, _way_committed_stub, _way_change_of_mind, _way_other_approach, _way_short_link, _way_terminal_removed, _way_red_light, _way_blocked_exit, _way_level_crossing, _way_closed_crossing, _way_crossing_retreat, _way_right_of_way, _way_oncoming.bind(false), _way_oncoming.bind(true), _way_lifecycle, _way_dense_grid
@@ -46,10 +46,11 @@ func _run() -> void:
 	if "--boats-only" in OS.get_cmdline_user_args(): scenarios = [_boats]
 	if "--vehicles-only" in OS.get_cmdline_user_args(): scenarios = [_vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking]
 	if "--corner-only" in OS.get_cmdline_user_args(): scenarios = [_corner_dead_end_traffic]
-	if "--hairpin-only" in OS.get_cmdline_user_args(): scenarios = [_hairpin_bus_car_mutual_block, _patience_recovery_checks, _fold_follower_mutual_block, _stop_early_rescue_checks, _crossing_open_mutual_block, _patience_outcome_checks]
+	if "--hairpin-only" in OS.get_cmdline_user_args(): scenarios = [_hairpin_bus_car_mutual_block, _patience_recovery_checks, _hairpin_red_linked_zebra, _fold_follower_mutual_block, _stop_early_rescue_checks, _crossing_open_mutual_block, _patience_outcome_checks]
+	if "--hairpin-zebra-only" in OS.get_cmdline_user_args(): scenarios = [_hairpin_red_linked_zebra]
 	if "--open-crossing-only" in OS.get_cmdline_user_args(): scenarios = [_crossing_open_mutual_block]
 	if "--touching-train-only" in OS.get_cmdline_user_args(): scenarios = [_car_touching_held_train]
-	if "--standing-crossing-only" in OS.get_cmdline_user_args(): scenarios = [_standing_train_crossing_clears, _standing_train_crossing_guards, _stopped_train_body_excuse]
+	if "--standing-crossing-only" in OS.get_cmdline_user_args(): scenarios = [_standing_train_crossing_clears, _standing_train_crossing_guards, _stopped_train_body_excuse, _child_stopped_train_identity]
 	if "--rules-only" in OS.get_cmdline_user_args(): scenarios = [_patience_rule_checks]
 	if "--stop-short-only" in OS.get_cmdline_user_args(): scenarios = [_stop_held_short_by_a_vehicle]
 	await _run_scenarios(scenarios)
@@ -1073,6 +1074,80 @@ func _patience_recovery_checks() -> void:
 	var r5_start: float = r5_bus.offset
 	for frame in 6 * 60: r5_t.step(1.0 / 60.0)
 	_check(not r5_bus.impatient and r5_bus.offset <= r5_entry + 0.1 and r5_bus.offset >= r5_start - 0.1, "A closed crossing 5 px ahead prevents impatience from entering closed rails (off %.1f -> %.1f, entry %.1f)" % [r5_start, r5_bus.offset, r5_entry])
+
+
+## A red linked zebra on the hairpin where the bus and the car stand nose to nose: while their light is
+## red neither loses patience, however long it takes, and the car stays before the zebra. On green the
+## mutual block is still there, so patience has to clear it, and both drive away.
+func _hairpin_red_linked_zebra() -> void:
+	await _fresh()
+	var traffic = _world._traffic
+	traffic.set_process(false)
+	Main.WorldStore.restore(_world, JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/hairpin_bus_car_lanes.json")))
+	traffic = _world._traffic
+	traffic.set_process(false)
+	var bus: Node2D = _world._cars[0]
+	var car: Node2D = _world._cars[1]
+	bus.stopped = false
+	car.stopped = false
+	traffic.adopt_network()
+	var network = _world._roads.network
+	var edge: Dictionary = network.edges[car.edge]
+	var node: int = edge.to if car.direction > 0 else edge.from
+	# The light's own stop line lies before a linked zebra, so both rules hold the car here.
+	var zebra := {"road": 0, "offset": 26.0, "half": 4.0, "stop_half": 4.0, "point": network.curves[0].sample_baked(26.0), "axis": Vector2.RIGHT, "shift": 0.0, "closed": false, "length": network.curves[0].get_baked_length(), "index": 0}
+	_world._walkways.pedestrian_crossings.roads = [zebra]
+	# The fold is a cluster of junctions a few px apart, too sharp for the traffic light tool, so its
+	# lights are laid by hand on all of them (the bus and the car come to different ones): every arm is
+	# in group 0, and group 1 stands for the pedestrians' phase. The zebra is linked by the game.
+	var lights: Array = range(network.nodes.size()).filter(func(id): return network.nodes[id].ports.size() >= 3)
+	for id in lights:
+		var info := {"index": id, "node": id, "position": network.nodes[id].position, "keys": PackedInt32Array(), "axes": TrafficLights.arms(network, id), "lane_to_arm": {}, "arm_group": PackedInt32Array(), "groups": [[], []]}
+		for port in network.nodes[id].ports:
+			var key: int = TrafficLights.lane_key(port)
+			info.lane_to_arm[key] = info.keys.size()
+			info.groups[0].append(info.keys.size())
+			info.keys.append(key)
+			info.arm_group.append(0)
+		_world._roads.signal_nodes[id] = info
+	_world._roads.refresh_pedestrian_signals()
+	var show := func(phase: int) -> void:
+		for id in lights:
+			traffic._signal_states[id].merge({"phase": phase, "next_phase": phase, "state": TrafficLights.STATE_GREEN, "elapsed": 0.0}, true)
+			traffic._publish_signal(id)
+	show.call(1)
+	var links: Array = _world._roads.ped_signal_by_node.get(node, [])
+	_check(links.size() == 1 and links[0].edge == car.edge and traffic.pedestrian_signal_green(0) and traffic._ped_signal_limit(car, true) >= 0.0, "The zebra on the hairpin links to its light and the red holds the car before it (links %d, limit %.1f)" % [links.size(), traffic._ped_signal_limit(car, true)])
+	var car_start: Vector2 = car.position
+	var bus_start: Vector2 = bus.position
+	var line: float = zebra.offset + zebra.stop_half
+	var calm := true
+	var before_line := true
+	var no_turn := true
+	for frame in 20 * 60:
+		show.call(1)
+		traffic.step(1.0 / 60.0)
+		calm = calm and [bus, car].all(func(v): return not v.impatient and not v.trying and v.patience_wait < traffic.PATIENCE_SECONDS)
+		before_line = before_line and car.road == 0 and car.offset - car.body_half_length() >= line
+		no_turn = no_turn and car.turn.is_empty() and bus.turn.is_empty()
+	_check(calm and traffic.patience_count == 0, "At the red linked zebra on the hairpin nobody loses patience for 20 s (count %d)" % traffic.patience_count)
+	_check(before_line and no_turn, "Nobody drives over the red zebra or into the junction (car front %.1f, line %.1f, moved %.1f and %.1f px)" % [car.offset - car.body_half_length(), line, bus.position.distance_to(bus_start), car.position.distance_to(car_start)])
+	var limit: float = traffic._ped_signal_limit(car, true)
+	_check(car.waiting and bus.waiting and limit >= 0.0 and limit < 2.0, "The car stands at the zebra line and the bus waits as well (%.1f px before the zebra line)" % limit)
+	show.call(0)
+	_check(not traffic.pedestrian_signal_green(0) and traffic._ped_signal_limit(car, true) < 0.0, "Green for the vehicles releases the zebra line")
+	var overlap := {"current": 0.0, "longest": 0.0, "unexplained": 0}
+	var moved := [0.0, 0.0]
+	var apart := false
+	var took := 0.0
+	while took < 30.0 and not apart:
+		show.call(0)
+		var drive := _drive_pair(bus, car, 0.5, overlap)
+		took += 0.5
+		for i in 2: moved[i] += drive.moved[i]
+		apart = moved.min() > 100.0 and overlap.current == 0.0 and not bus.impatient and not car.impatient
+	_check(apart and traffic.patience_count >= 1, "After green patience clears the mutual block and both drive away calm (%.1f s, moved %.0f and %.0f px, count %d)" % [took, moved[0], moved[1], traffic.patience_count])
+	_check(overlap.unexplained == 0 and overlap.longest <= HAIRPIN_PASS_SECONDS and overlap.stall <= HAIRPIN_STALL_SECONDS, "They overlap only while one passes and stand no longer than one patience (overlap %.1f s, %d frames without impatience, stall %.1f s)" % [overlap.longest, overlap.unexplained, overlap.stall])
 
 
 ## Nightly 2026-12-22 (`car_stalled`, roads_stress seed 202612222 step 24): on a hairpin fold
@@ -2200,6 +2275,88 @@ func _stopped_train_body_excuse() -> void:
 	_check(not watch._blocked_by_stopped_train(_world, bus), "Watch does not excuse a bus at a junction stop line beside a child-stopped train")
 
 
+## Only the child's stop excuses the cars a standing train holds. The game stops trains itself at a
+## station, at the end of a track and at an engine shed. The train drives to each of those stops here,
+## so that it stands over the crossing, and both excuses of the watch are asked: the closed gate (a car
+## before the crossing) and the body of the train (a car right in front of it). The same train at the
+## same place is excused as soon as only the child's stop is left. A train inside a shed cannot reach
+## a crossing, so that mode marks the train in front of the shed as being in it.
+func _child_stopped_train_identity() -> void:
+	for mode in ["child", "station", "timed_station", "end_wait", "shed_door", "shed"]:
+		await _fresh()
+		var traffic = _world._traffic
+		traffic.set_process(false)
+		_stroke([Vector2(200, 300), Vector2(900, 300)])
+		var x := 850.0 if mode == "end_wait" else 715.0
+		_world._roads.replace([PackedVector2Array([Vector2(x, 60), Vector2(x, 640)])])
+		var depot: Node2D = null
+		if mode in ["shed_door", "shed"]:
+			_tool(Action.DEPOT)
+			_stroke([Vector2(880, 330)])
+			depot = _world._depots[0] if not _world._depots.is_empty() else null
+			_check(depot != null, "Shed stands at the track end beyond the crossing (%s)" % mode)
+			if depot == null: continue
+		if mode in ["station", "timed_station"]:
+			_tool(Action.SMALL_STATION)
+			_world._begin_station_placement(Vector2(570, 260))
+			_world._finish_station_placement()
+			_check(_world._station != null, "Station stands beside the crossing (%s)" % mode)
+			if _world._station == null: continue
+			_world._station.automatic_departure = mode == "timed_station"
+		# Long enough to reach the road from a platform that stands clear of it.
+		var train := _test_train_on(_world._tracks[0], 9)
+		_world._refresh_station_stops()
+		train.auto_drive = mode == "end_wait"
+		var gate: Node2D = _world._roads.rail_crossings[0].feature
+		gate.set_process(false)
+		train.set_stopped(false)
+		for frame in 30 * 60:
+			train._process(1.0 / 60.0)
+			if mode == "child" and train.cars[0].global_position.x > x + 20.0: train.set_stopped(true)
+			if train.stopped: break
+		if mode == "shed": train.garage = depot
+		var reason: bool = {"child": true, "station": train._waiting_station != null and train._departure_remaining < 0.0, "timed_station": train._waiting_station != null and train._departure_remaining > 0.0, "end_wait": train._end_waiting, "shed_door": train.garage == null and depot != null, "shed": train.garage != null}[mode]
+		_check(train.stopped and reason and traffic._train_spans(train, _world._roads.rail_crossings[0]), "Train stands over the crossing for the reason '%s' (x %.0f)" % [mode, train.cars[0].global_position.x])
+		traffic.adopt_network()
+		gate._process(0.0)
+		var queued := _junction_car(0, traffic.blocks()[0].start, 1, "car", 1)
+		var close := _junction_car(0, 0.0, 1, "car", 2)
+		# The last place in front of the train where the car's body is still clear.
+		var free := func(offset: float) -> bool:
+			close.offset = offset
+			traffic.bind_car(close)
+			close.pose()
+			return traffic._crossing_body_clear(close.position, close.rotation, train, close)
+		var last: float = _world._roads.rail_crossings[0].roads[0].offset
+		while last > 60.0 and not free.call(last): last -= 1.0
+		while free.call(last + Watch.STEP_PROBE * 0.5): last += Watch.STEP_PROBE * 0.5
+		var excuses := func() -> Array:
+			var watch := Watch.new()
+			# One car at a time: each must be refused by the train alone.
+			var answers := [watch._is_child_stopped_train(train)]
+			for car in [queued, close]:
+				_world._cars.assign([car])
+				car.offset = traffic.blocks()[0].start if car == queued else last
+				traffic.bind_car(car)
+				car.pose()
+				car.stopped = false
+				car.waiting = true
+				car.wait_seconds = Watch.DEADLOCK_LIMIT + 1.0
+				answers.append(watch._occupied_automatic_gate(_world, car) == gate if car == queued else watch._blocked_by_stopped_train(_world, car))
+			_world._cars.assign([queued, close])
+			return answers
+		var asked: Array = excuses.call()
+		if mode == "child":
+			_check(asked == [true, true, true], "A train stopped by the child is excused, at the gate and by its body (%s)" % [asked])
+			continue
+		_check(asked == [false, false, false], "A train standing for the reason '%s' is not excused as stopped by the child (%s)" % [mode, asked])
+		train.garage = null
+		_world._depots.clear()
+		train.set_stopped(true)
+		asked = excuses.call()
+		_check(asked == [true, true, true], "The train of '%s' is excused at the same place once only the child's stop is left (%s)" % [mode, asked])
+
+
 ## A car on a STOP road stands short of its line, held there by the body of a
 ## bus that owns the junction. Its STOP cannot count, so it does not wait for a
 ## rule: the two must not lock.
@@ -2730,6 +2887,10 @@ func _crossing_test_train(start: Vector2, finish: Vector2, wagons := 0) -> Node2
 	_world._track_layer.add_child(track)
 	_world._tracks.append(track)
 	_world._network.refresh()
+	return _test_train_on(track, wagons)
+
+
+func _test_train_on(track: Node2D, wagons: int) -> Node2D:
 	var train := Main.Train.new()
 	train.network = _world._network
 	train.setup(track, Color.RED, wagons)
