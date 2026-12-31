@@ -44,7 +44,8 @@ try {
     if ([Threading.Tasks.Task]::WaitAny($up, $down) -eq 0) {
         # The client sent everything; the answer may still be coming.
         try { $client.Client.Shutdown([Net.Sockets.SocketShutdown]::Send) } catch { }
-        [void][Threading.Tasks.Task]::WaitAny($down)
+        # Bounded, because a killed WSL side looks the same.
+        [void][Threading.Tasks.Task]::WaitAny(@($down), 30000)
     }
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)

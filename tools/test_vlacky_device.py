@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import _thread
 import contextlib
+import errno
 import fnmatch
 import hashlib
 import io
@@ -115,6 +116,7 @@ class FakeDevice:
             return
         request = json.loads(raw)
         run = self.s["runs"].get(request["action"], {})
+        self._write_log(pid, run.get("before", []))
         self._write_log(pid, ['VIEW3D_READY {"gameplay":[138,300]}',
                               "VIEW3D_REQUEST " + json.dumps(
                                   {k: request[k] for k in
@@ -625,6 +627,21 @@ class HolderProcessTests(FixtureTestCase):
             lock.assert_alive()
         self.assertFalse(lock.release())
 
+    @unittest.skipUnless(POSIX, "Windows paths need no translation")
+    def test_wsl_record_path_comes_from_wslpath(self):
+        """The mount point of Windows drives is configurable in WSL."""
+        def fake_run(argv, **_kwargs):
+            self.assertEqual(argv, ["/bin/wslpath", "-u", "D:\\t\\lock"])
+            return subprocess.CompletedProcess(argv, 0, b"/drives/d/lock\n")
+
+        lock = self.lock(which=lambda name: "/bin/" + name,
+                         backend="holder", platform_name="linux")
+        with unittest.mock.patch.object(subprocess, "run", fake_run):
+            record, = lock._parse_answer(json.dumps({"ok": True, "locks": [{
+                "serial": "FAKE-001", "path": "D:\\t\\lock", "pid": 1,
+                "start_time": "x", "token": "T"}]}))
+        self.assertEqual(record.path, Path("/drives/d/lock"))
+
     def test_holder_is_detached_from_console_interrupts(self):
         seen = {}
 
@@ -1020,6 +1037,40 @@ class ServerTests(FixtureTestCase):
             "127.0.0.1:5037", connector=refused, platform_name="win32",
             process_resolver=lambda port: self.fail("nothing listens")))
 
+    def test_default_endpoint_covers_both_loopbacks_on_posix(self):
+        asked = []
+
+        def connect(answers):
+            def connector(address, timeout=None):
+                asked.append(address)
+                answer = answers[address[0]]
+                if isinstance(answer, OSError):
+                    raise answer
+                host, port = answer.split(":")
+                return socket.create_connection((host, int(port)), 5)
+            return connector
+
+        def probe(ipv4, ipv6, platform="linux"):
+            return device_mod.probe_adb_server(
+                str(self.adb), None, self.environ(), platform_name=platform,
+                connector=connect({"127.0.0.1": ipv4, "::1": ipv6}))
+
+        refused = ConnectionRefusedError("refused")
+        self.assertIsNone(probe(refused, refused))
+        self.assertEqual(asked, [("127.0.0.1", 5037), ("::1", 5037)])
+        self.assertIsNone(probe(refused, OSError(errno.EADDRNOTAVAIL, "")))
+        with self.assertRaises(device_mod.DeviceError):
+            probe(refused, OSError(errno.ETIMEDOUT, ""))
+        with FakeSmartServer(9) as other, FakeSmartServer(41) as ours:
+            for ipv4 in (refused, ours.address):
+                with self.assertRaisesRegex(device_mod.DeviceError,
+                                            "at ::1:5037 is version 1.0.9"):
+                    probe(ipv4, other.address)
+            self.assertEqual(probe(refused, ours.address), "1.0.41")
+        del asked[:]
+        self.assertIsNone(probe(refused, refused, "win32"))
+        self.assertEqual(asked, [("127.0.0.1", 5037)])
+
     def test_windows_default_endpoint_requires_our_adb_executable(self):
         with FakeSmartServer(41) as server:
             def connect(_address, timeout=None):
@@ -1123,6 +1174,66 @@ class SessionTests(FixtureTestCase):
         self.assertEqual(code, 1)
         self.assertIn("version mismatch", err)
         self.assertEqual(self.device.s["calls"], [])
+
+    def test_windows_server_only_in_wsl(self):
+        with unittest.mock.patch.object(device_mod, "is_wsl",
+                                        lambda *_args: False):
+            code, _out, err = self.run_device(server="windows")
+        self.assertEqual(code, 2)
+        self.assertIn("only for WSL", err)
+        self.assertEqual(self.device.s["calls"], [])
+
+    def run_over_bridge(self, checker):
+        if WINDOWS:
+            self.skipTest("the option exists only in WSL")
+        bridges = []
+
+        class Bridge(device_mod.WindowsAdbBridge):
+            def __init__(bridge, argv, environ):
+                self.assertIn("adb-bridge.ps1", " ".join(argv))
+                super().__init__(argv, environ)
+                bridge.closed_with = None
+                bridges.append(bridge)
+
+            def close(bridge):
+                # The app is stopped and the lock released before.
+                bridge.closed_with = self.lock_files()
+                super().close()
+
+        with unittest.mock.patch.multiple(
+                device_mod, is_wsl=lambda *_args: True,
+                WindowsAdbBridge=Bridge, _powershell_script_argv=lambda
+                name, **_kwargs: [name]):
+            result = self.run_device(server="windows",
+                                     server_checker=checker)
+        bridge, = bridges
+        self.assertEqual(bridge.closed_with, [])
+        host, port = bridge.address.split(":")
+        with self.assertRaises(OSError):
+            socket.create_connection((host, int(port)), 2).close()
+        return bridge, result
+
+    def test_windows_server_is_used_and_closed(self):
+        seen = []
+        bridge, (code, out, err) = self.run_over_bridge(
+            lambda _adb, server, _environ, timeout: seen.append(server))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(seen, [bridge.address])
+        self.assertEqual(json.loads(out)["AdbServer"], "windows")
+        for argv in self.device.s["calls"]:
+            self.assertEqual(argv[:4], ["-H", "127.0.0.1", "-P",
+                                        bridge.address.split(":")[1]])
+
+    def test_windows_server_is_closed_after_a_failure(self):
+        def refuse(*_args, **_kwargs):
+            raise device_mod.DeviceError("closed early")
+
+        def interrupt(*_args, **_kwargs):
+            signal.raise_signal(signal.SIGINT)
+
+        for checker, expected in ((refuse, 1), (interrupt, 130)):
+            _bridge, (code, _out, _err) = self.run_over_bridge(checker)
+            self.assertEqual(code, expected)
 
     def test_unconfirmed_release_fails_a_good_run(self):
         self.device.hooks = [["pm list", lambda: None]]
@@ -2020,6 +2131,23 @@ class View3dTests(BenchmarkTestCase):
         for argv in self.device.s["calls"]:
             if "logcat" in argv and "threadtime" in argv and "-T" not in argv:
                 self.fail("full log dump: %s" % argv)
+
+    def test_records_before_our_request_do_not_count(self):
+        """Even in our own process and after our launch."""
+        self.prepare()
+        own = self.log[:]
+        self.log.clear()
+        self.device.s["runs"][self.setting]["before"] = [
+            line for line in own if line.startswith(("BENCH_3D {",
+                                                     "VIEW3D_"))]
+        self.assert_failed(self.view3d(), "timed out")
+        self.prepare()
+        self.device.s["runs"][self.setting]["before"] = [
+            self.log[4], next(line for line in self.log
+                              if line.startswith("BENCH_3D {"))]
+        code, _out, err = self.view3d()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.results()[0]["results"]), 7)
 
     def test_app_problems(self):
         self.prepare(starts=False)
