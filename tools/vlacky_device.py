@@ -526,6 +526,12 @@ def _launch_holder(serials, *, temp_root, platform_name, environ, which,
                 proc.kill()
             except Exception:
                 pass
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            try:
+                if stream is not None:
+                    stream.close()
+            except Exception:
+                pass
         raise DeviceLockError(
             "ADB lock holder refused the lock%s"
             % ((": " + error) if error else " (no JSON response)"))
