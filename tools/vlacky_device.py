@@ -420,6 +420,12 @@ class HolderDeviceLock(DeviceLock):
                     self._proc.wait(timeout=5)
         except Exception:
             pass
+        for stream in (self._proc.stdout, self._proc.stderr):
+            try:
+                if stream is not None:
+                    stream.close()
+            except Exception:
+                pass
 
 
 def is_wsl(environ: Mapping[str, str], platform_name: str) -> bool:
@@ -1806,12 +1812,14 @@ def _run_performance_probe(session: DeviceSession, *, directory: Path,
                            apk: Path, identity: dict, timeout_seconds: int,
                            expected_cases: int, apk_provided: bool,
                            signing: str, source_start, git_runner, root,
-                           started_at, environ) -> int:
+                           started_at, environ,
+                           tool_runner: Optional[ToolRunner] = None) -> int:
     """Port of tools/performance_android.ps1's measurement loop."""
     client = session.client
     temp_root = android_mod.temp_root(environ)
     check_certificate_compatible(client, apk, session.tools,
-                                 session.platform_name, temp_root)
+                                 session.platform_name, temp_root,
+                                 tool_runner)
     install_benchmark_apk(client, apk)
     client.shell("am", "force-stop", BENCHMARK_PACKAGE)
     client.shell("am", "start", "-n",
@@ -2183,10 +2191,17 @@ def _pull_hitch_files(session: DeviceSession, directory: Path,
 
 
 def _json_payloads(lines: Sequence[str], marker: str) -> List[dict]:
+    """JSON objects after a marker like "BENCH_3D {" (the brace stays in
+    the payload, so "BENCH_3D_WORST {...}" and "VIEW3D_META_TEXT {...}"
+    do not match the shorter markers)."""
+    if marker.endswith(" {"):
+        marker = marker[:-2] + " "
     payloads = []
     for line in lines:
         if marker in line:
             payload = line[line.index(marker) + len(marker):]
+            if not payload.startswith("{"):
+                continue
             try:
                 value = json.loads(payload)
             except ValueError:
@@ -2426,7 +2441,8 @@ def _run_view3d(session: DeviceSession, *, directory: Path, apk: Path,
                 reuse_installed: bool, signing: str,
                 rendering_method: str, picture_factor: float,
                 source_start, git_runner, root, started_at,
-                environ) -> int:
+                environ,
+                tool_runner: Optional[ToolRunner] = None) -> int:
     """Port of tools/experiment-3d-android.ps1's measurement flow."""
     client = session.client
     temp_root = android_mod.temp_root(environ)
@@ -2458,7 +2474,7 @@ def _run_view3d(session: DeviceSession, *, directory: Path, apk: Path,
     if install_required:
         check_certificate_compatible(client, apk, session.tools,
                                      session.platform_name, temp_root,
-                                     evidence=reuse_evidence)
+                                     tool_runner, evidence=reuse_evidence)
         install_benchmark_apk(client, apk)
         if reuse_installed:
             after_evidence = get_installed_evidence(
@@ -2577,6 +2593,28 @@ def _run_view3d(session: DeviceSession, *, directory: Path, apk: Path,
     return EXIT_PASS
 
 
+def _assert_project_not_busy(root: Path, platform_name: str, backend,
+                             which) -> None:
+    """Port of Assert-ProjectNotBusy over the Stage B conflict scan."""
+    if backend is None:
+        backend = runner.make_default_backend(platform_name, which)
+    scan = runner.get_conflict_scan(root, platform_name, backend, None,
+                                    os.getpid())
+    if not scan.verified:
+        print("Warning: Preflight process scan unavailable: %s"
+              % scan.reason)
+        return
+    if scan.conflicts:
+        listed = ", ".join(
+            "PID %s %s" % (getattr(c, "pid", "?"),
+                           getattr(c, "name", "?"))
+            for c in scan.conflicts)
+        raise DeviceError(
+            "Refusing measurement: other Godot/test/tool process(es) "
+            "reference this worktree (%s). Wait for them to finish."
+            % listed)
+
+
 # --- benchmark command -------------------------------------------------------
 
 def run_benchmark(*, root, kind: str, device: str,
@@ -2649,6 +2687,7 @@ def run_benchmark(*, root, kind: str, device: str,
             git_runner = runner.make_default_git_runner(root, which)
         started_at = datetime.now(timezone.utc)
         source_start = runner.get_source_provenance(root, git_runner)
+        _assert_project_not_busy(root, platform_name, backend, which)
         temp_root = android_mod.temp_root(environ)
         temp_root.mkdir(parents=True, exist_ok=True)
         if kind == "performance":
@@ -2707,7 +2746,8 @@ def run_benchmark(*, root, kind: str, device: str,
                     expected_cases=expected_cases,
                     apk_provided=apk_provided, signing=signing,
                     source_start=source_start, git_runner=git_runner,
-                    root=root, started_at=started_at, environ=environ)
+                    root=root, started_at=started_at, environ=environ,
+                    tool_runner=tool_runner)
             return _run_view3d(
                 session, directory=directory, apk=apk_path,
                 identity=identity, fixture=fixture, profiles=profiles,
@@ -2716,7 +2756,7 @@ def run_benchmark(*, root, kind: str, device: str,
                 rendering_method=rendering_method or "",
                 picture_factor=picture_factor, source_start=source_start,
                 git_runner=git_runner, root=root, started_at=started_at,
-                environ=environ)
+                environ=environ, tool_runner=tool_runner)
         finally:
             _force_stop_if_locked(session)
     except KeyboardInterrupt:

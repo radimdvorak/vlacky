@@ -13,8 +13,11 @@ the PowerShell scripts stay the default on Windows and are untouched.
 Stage D1 adds the shared Python Android build tooling (`doctor
 --android`, `build --platform android`, `templates --platform android`,
 implementation in `tools/vlacky_android.py`); the PowerShell Android
-scripts stay the default and are untouched. All stages are documented
-at the end of this document.
+scripts stay the default and are untouched. Stage D2 adds the shared
+Python device tooling (`device`, `install`, `benchmark`, implementation
+in `tools/vlacky_device.py` plus `tools/adb-lock-holder.ps1`); the
+PowerShell device scripts stay the default and are untouched. All
+stages are documented at the end of this document.
 
 ## Principles
 
@@ -261,7 +264,8 @@ above (`vlacky-godot-*` and `vlacky-godot-templates-*` under
 | `tools/preflight.ps1`, `provenance-common.ps1` | Windows only | CIM process scan, User env scope | provenance + conflict scan ported into the Python runner; the scripts themselves stay for benchmarks |
 | `tools/*_probe.ps1`, `simulate_*.ps1`, captures | Windows only; Python equivalents (Stage C) | shared tracked-process helpers | Stage C opt-in commands below; the scripts stay the default |
 | `tools/android*.ps1` (build half), `build-android-plugin.ps1`, `sentry-sdk.ps1` | Windows only; Python equivalent (Stage D1) | `adb.exe` paths in discovery, `%APPDATA%` templates | opt-in `build --platform android`; scripts stay the default |
-| `install-android.ps1`, `performance_android.ps1`, `adb-lock-common.ps1`, device measurement scripts | Windows only | device lock, `adb` | Stage D2 (not implemented); lock semantics preserved there |
+| `install-android.ps1` (benchmark package), `performance_android.ps1`, `experiment-3d-android.ps1` (supported profiles), `adb-lock-common.ps1` | Windows only; Python equivalents (Stage D2) | device lock, `adb` | opt-in `device`/`install`/`benchmark`; scripts stay the default, one lock protocol via `adb-lock-holder.ps1` |
+| `experiment-3d-android.ps1` (remaining profiles/options), `character-walk-android.ps1`, `character-variants-android.ps1` | Windows only | device lock, `adb` | stay PowerShell-only for now (see Stage D2 list) |
 | `tools/windows*.ps1`, `release*.ps1` | Windows only | MSI, `makecab`, Windows Installer | stay Windows-hosted |
 | `tools/export-templates.ps1` | Windows only; Python equivalent (Stage D1) | `%APPDATA%` destination | opt-in `templates --platform android`; doctor checks presence |
 
@@ -666,6 +670,122 @@ Unit tests (offline; fake JDK/SDK/Godot/tools/archives, no device, no
 python3 tools/test_vlacky_android.py
 ```
 
+## Stage D2: device lock, install and Android benchmarks (opt-in)
+
+`python3 tools/vlacky.py` adds three device commands
+(`tools/vlacky_device.py`). The PowerShell scripts stay the default
+and are untouched, except for the one new helper
+`tools/adb-lock-holder.ps1`. No real device was used to verify any of
+this (offline fakes only); the lead runs the device runs.
+
+```bash
+python3 tools/vlacky.py device --device SERIAL
+python3 tools/vlacky.py install --device SERIAL --apk benchmark.apk
+python3 tools/vlacky.py benchmark --device 192.168.1.50:5555 \
+    --kind performance --keep-installed [--apk APK]
+python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
+    --keep-installed --fixture regular --profile gameplay
+python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
+    --keep-installed --apk benchmark.apk --reuse-installed \
+    --fixture stress --profile hitch_gameplay --hitch-traffic-off
+```
+
+- **Device lock (one protocol everywhere).** The lock still lives in
+  `tools/adb-lock-common.ps1` (`%TEMP%\vlacky-adb-lock-<safe serial>`
+  records with PID + start time + token; a live foreign lock refuses,
+  a stale one is reclaimed only after the owner PID/start time is
+  verified dead). Windows Python and WSL Python both run
+  `tools/adb-lock-holder.ps1`, which dot-sources that file, acquires
+  the lock(s), prints one JSON line, and holds until its stdin closes;
+  the holder process is the recorded owner, so if Python dies the pipe
+  closes and the lock is released, and if the holder dies mid-run the
+  run fails instead of continuing unlocked. From WSL2 the holder is
+  reached through `powershell.exe` interop with the script path
+  converted by `wslpath -w`; without working interop, device commands
+  refuse with a clear message. Native Linux uses a local lock with the
+  same record semantics (`fcntl` guard, PID + `/proc` start time).
+  One physical device can appear as a USB serial and as `ip:port`:
+  Python locks **both** the adb address and, when different, the
+  hardware serial from `ro.serialno`, in sorted order, all-or-nothing.
+  The PowerShell scripts lock only the address — that gap remains
+  (a PowerShell run could still be disturbed by a second tool using
+  the other name; Python runs are protected on both names). The lock
+  is acquired before any other device command; only `adb devices` and
+  the single `getprop ro.serialno` read for an `ip:port` address may
+  precede full ownership.
+- **ADB rules.** Only the SDK `adb` from D1 resolution is used (never a
+  PATH adb, never `kill-server`/`start-server`, never `uninstall`,
+  never `pm clear`; the tools refuse those commands outright). The
+  game package `cz.vlacky.hra` is never touched by benchmark commands.
+  `--device` is always required. `--adb-server HOST:PORT` is passed
+  explicitly with `-H/-P` and never inherited from `ADB_SERVER_SOCKET`
+  or `ANDROID_ADB_SERVER_*`. Before an explicitly given server is
+  used, its version is compared with the client by speaking only the
+  smart-socket `host:version` request over TCP — nothing is started or
+  killed by the check, and a mismatch refuses, because a mismatched
+  client kills the server and drops other people's wireless
+  connections. No server listening means the client may start its own.
+  Retry semantics (3 attempts, wireless reconnect by address) mirror
+  `Invoke-AdbRetry`; failures are formatted like `Format-AdbFailure`.
+- **`device`** prints the device parameters (`Get-AndroidDeviceParameters`
+  port) and the installed benchmark evidence as JSON, under the lock.
+- **`install`** installs only the benchmark package
+  (`cz.vlacky.hra.benchmark`, verified from the APK badging) with
+  `install --no-incremental -r`. Before installing, the signing
+  certificate of the supplied APK (`apksigner verify --print-certs`)
+  is compared with the installed one (pulled `base.apk`, as
+  `Get-InstalledApkEvidence` does); on a mismatch or an unverifiable
+  certificate it refuses **before** installing and explains that
+  nothing is uninstalled (the tools never uninstall to work around a
+  signature mismatch — see the Family Link note in
+  [android-perf.md](android-perf.md#family-link-and-the-package)).
+  Installing the real game stays in `install-android.ps1`.
+- **`benchmark`** ports `performance_android.ps1`
+  (`--kind performance`, default timeout 180 s, `--expected-cases`
+  default 15) and the supported part of `experiment-3d-android.ps1`
+  (`--kind view3d`). `--keep-installed` is a required explicit flag
+  (the benchmark stays installed; there is no uninstall path).
+  `--apk` supplies the benchmark APK (badging + identity checked);
+  without it the APK is built through D1 (`--signing` passed through,
+  default `debug` — note a debug-signed build cannot update a
+  release-signed installed benchmark, and the certificate guard
+  refuses rather than uninstalling). `--reuse-installed` (view3d)
+  follows the exact `Get-ApkReuseDecision` table of
+  `tools/android-common.ps1`. Supported view3d profiles: `gameplay`,
+  `drive_preset`, `preset_build`, `train_signals`, `drive_lift`,
+  `drive_wash`, `hitch_gameplay` (all fixtures; per-profile timeouts
+  300/600/840 s as in PowerShell, `--timeout-seconds` overrides), with
+  `--measure-seconds`, `--hitch-threshold`, `--hitch-views`,
+  `--hitch-no-probes`, `--hitch-walk-limit`, `--hitch-shadows`,
+  `--hitch-traffic-off` and `--hitch-viewport-scale`. The request JSON,
+  launch/confirm protocol, log polling, failure diagnostics, pulled
+  hitch files, distance/liveness checks and result validation are
+  ported. `results.json` carries the `vlacky-benchmark-provenance/1`
+  object, schema-compatible with `Read-StoredProvenance` and
+  `tools/preserve-measurement.ps1`. The app is force-stopped at the
+  end — also on failure and interruption (exit 130) — only while the
+  lock is held (never after a lost lock); a failed run never exits 0.
+  Deviation: the Python certificate guard runs before the benchmark
+  install (PowerShell installs directly and lets adb fail), and device
+  parameters are read after locking, not before.
+- **Stays in PowerShell.** Everything else in
+  `experiment-3d-android.ps1` (world files, sky options, people
+  variants/reference/crowd, play mode, scenarios such as telephoto,
+  lift/wash variants beyond the two profiles, `drive_hitches`,
+  `drive_sheets`, the `hitch_gameplay_*`/`gameplay_*` scenario
+  profiles, screenshots and the walk-shader/minor-hitch/steady-second
+  hitch options), `character-walk-android.ps1`,
+  `character-variants-android.ps1`, the crash/shadow/upload probes,
+  and installing the real game. Unsupported profile names are rejected
+  with a usage error naming this list.
+
+Unit tests (offline; fake adb/tools/smart-socket server, temp lock
+directories; the PowerShell cross-checks run on Windows only):
+
+```bash
+python3 tools/test_vlacky_device.py
+```
+
 ## Troubleshooting
 
 | Doctor result | Meaning | Fix |
@@ -682,3 +802,7 @@ python3 tools/test_vlacky_android.py
 | `doctor --android` FAIL `android-templates` | Android templates missing | run `python3 tools/vlacky.py templates --platform android` |
 | `build --signing keystore` exits 2 | `VLACKY_ANDROID_KEYSTORE_*` variables missing or both password sources set | set path, alias and exactly one of the password / password-file variables; there is no default location |
 | `build` refuses a keystore/password file | POSIX file is group/other-readable or not owned by you | `chmod 600` the file you own; never point the variables at the update-feed key |
+| device command refuses in WSL2 ("WSL interop unavailable") | `powershell.exe` interop or `wslpath` missing, so the shared lock holder cannot run | enable WSL interop / run from Windows Python; native-Linux lock only works with other native-Linux Python |
+| device command refuses with "locked for measurement" | a live PowerShell or Python lock exists for the serial | wait for that run to finish; stale records are reclaimed automatically |
+| `--adb-server` refused on version mismatch | running server version differs from the SDK client | use a matching server/client pair; never let a mismatched client start (it would kill the server) |
+| `benchmark` exits 2 about `--keep-installed` | the explicit flag was omitted | pass `--keep-installed`; the Python commands never uninstall the benchmark |
