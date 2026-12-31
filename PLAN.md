@@ -36,11 +36,9 @@ Only open tasks and ideas. Finished features are in the [README](README.md), rel
 
 ## Known bugs
 
-- **P3 — `Main._begin_feature` with the Stanice (Station) tool fails on an out-of-range index** (`Toolbar.FEATURE_ACTIONS[_tool]` in the function `_begin_feature`, `scripts/main.gd`; existing since 0.38.0). It cannot be triggered by ordinary touch or mouse: the station goes through `_begin_station_placement` and the other callers are guarded. It shows up only on a direct API call in a test or tool (`_select_tool(Action.STATION)` + `_begin_feature(pos)`). Fix: a `FEATURE_ACTIONS.has(_tool)` guard directly in the function and a test.
-
 - **Physical touch verification of the Planetarium on the tablet:** the entry-star touch edge cases from C0 (a canceled press arming the star; a second finger hijacking the pending press; an armed press surviving a cab-picker round trip; same-frame Android Back re-entry) were fixed and covered by routed-input tests in VIII-C (`scripts/view3d/sky_explorer.gd`, `scripts/view3d/view_mode.gd`, `tests/astronomy_test.gd`). Physical touch verification on the tablet (returning from the Planetarium, “Vrátit pohled dopředu” button, multi-finger touch, Android Back) and Moto G73 verification remain open; details in [work/maintenance-viii.md](work/maintenance-viii.md).
 
-- **Open after VIII-E (tools and tests):** flaky check of figure eviction `tests/character_lod_checks.gd:5673` (1 of 5 runs, did not recur in 10 more, cause unknown); `Performance` cannot be run locally in a release environment (a Godot build with `disable_path_overrides=no` or an exported test runner is missing); `tools/performance_android.ps1` without `-KeepInstalled` still uninstalls the benchmark; some Godot launchers remain without process-tree watching (list in [work/maintenance-viii.md](work/maintenance-viii.md)).
+- **Open after VIII-E (tools and tests):** `Performance` cannot be run locally in a release environment (a Godot build with `disable_path_overrides=no` or an exported test runner is missing); `tools/performance_android.ps1` without `-KeepInstalled` still uninstalls the benchmark; some Godot launchers remain without process-tree watching (list in [work/maintenance-viii.md](work/maintenance-viii.md)).
 
 ## Known bugs from story scenarios
 
