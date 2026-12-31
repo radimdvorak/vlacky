@@ -66,7 +66,22 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	Main.WorldStore.restore(world, Main.WorldStore.capture(original))
 	world._soundscape.set_enabled(false)
 	world._select_tool(Main.Toolbar.Action.CAR)
-	world._place_car(Vector2(400, 633))
+	# The restored fleet may already occupy the historical placement pose:
+	# the host suite keeps simulating while it runs, so its bus can be
+	# driving through (400, 633) when this capture is taken, and
+	# _place_car then silently rejects as occupied. Walk the road until
+	# a pose is clear, so the car-kind vehicle indexed below is
+	# guaranteed by construction instead of by where traffic happens
+	# to be under the current frame rate.
+	var car_spot := Vector2(400, 633)
+	for spot_y in [633.0, 607.0]:
+		for spot_x in range(400, 1150, 50):
+			var spot := Vector2(spot_x, spot_y)
+			if world._car_placement(spot).valid:
+				car_spot = spot
+				break
+		if world._car_placement(car_spot).valid: break
+	world._place_car(car_spot)
 	world.world_state.landscape_cells[Vector2i(30, 20)] = "forest"
 	for x in range(12, 16):
 		for y in range(2, 5): world.world_state.landscape_cells[Vector2i(x, y)] = "forest"
@@ -638,7 +653,9 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	view.rebuild(world.world_state)
 	await tree.create_timer(0.3).timeout
 	check.call(view.scenery.railside_cache_hits > 0 and view.scenery.railside_count > 0, "Returning to the previous railside style reuses its cached batches")
-	var vehicle = world._cars.filter(func(car): return car.kind == "car")[0]
+	var car_kind: Array = world._cars.filter(func(car): return car.kind == "car")
+	check.call(not car_kind.is_empty(), "The painted fixture carries a car-kind vehicle for the LOD checks (%d road vehicles)" % world._cars.size())
+	var vehicle = car_kind[0]
 	var id: int = vehicle.get_instance_id()
 	var model: Node3D = view.models[id]
 	var part: MeshInstance3D = model.get_child(0)

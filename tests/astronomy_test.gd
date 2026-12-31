@@ -1024,14 +1024,29 @@ func _real_now_checks() -> void:
 	_check(_world._toolbar._buttons.has(Main.Toolbar.Action.ENVIRONMENT_NOW), "2D Environment menu carries the Teď button")
 	_world._toolbar.activate(Main.Toolbar.Action.ENVIRONMENT_NOW)
 	_check(_world.is_real_now_active(), "Toolbar Teď tap activates real-now")
-	# The 3D popover button does too.
+	# The 3D popover button does too. The mode switch and the season
+	# change each start an asynchronous rebuild during which ViewMode
+	# ignores input entirely (preparing), and the popover's container
+	# layout settles a frame or two after it opens; none of that is
+	# bounded by a fixed frame count on a slow or loaded core, so wait
+	# for the states themselves instead of counting frames.
 	view.set_mode(ViewMode.LANDSCAPE)
-	await process_frame
-	await process_frame
+	for i in 900:
+		await process_frame
+		if not view.preparing: break
 	_world._set_season("summer")
+	for i in 900:
+		await process_frame
+		if not view.preparing: break
 	_tap(view._env_button.get_global_rect().get_center())
 	await process_frame
-	_check(view._env_now_button != null and view._env_now_button.visible, "3D Environment popover carries the Teď button")
+	var settled_rect: Rect2 = view._env_now_button.get_global_rect()
+	for i in 900:
+		await process_frame
+		var rect_now: Rect2 = view._env_now_button.get_global_rect()
+		if rect_now == settled_rect and view._env_now_button.is_visible_in_tree(): break
+		settled_rect = rect_now
+	_check(view._env_open and view._env_now_button.is_visible_in_tree(), "3D Environment popover carries the Teď button")
 	_tap(view._env_now_button.get_global_rect().get_center())
 	# Activation itself is synchronous once the tap reaches the button
 	# (the toolbar check above needs no frame at all), but the pushed
