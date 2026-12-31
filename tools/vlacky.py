@@ -59,6 +59,20 @@ in tools/vlacky_android.py; the PowerShell scripts stay the default):
 invokes adb either (installing/measuring is Stage D2). The crash,
 shadow and upload probes and -WriteGradleVerification stay
 PowerShell-only.
+
+Stage D2 adds the shared Python device tooling (implementation in
+tools/vlacky_device.py; the PowerShell scripts stay the default):
+
+    python tools/vlacky.py device --device ID [--adb-server HOST:PORT]
+    python tools/vlacky.py install --device ID --apk APK [...]
+    python tools/vlacky.py benchmark --device ID --kind performance|view3d
+        --keep-installed [...]
+
+These commands hold the per-device ADB lock (via
+tools/adb-lock-holder.ps1 on Windows/WSL, a local fcntl lock on native
+Linux) and use only the SDK adb from Stage D1 resolution. Exit codes:
+0 = success, 1 = failure, 2 = usage error, 130 = interrupted (the app
+is force-stopped while the lock is held).
 """
 from __future__ import annotations
 
@@ -1139,6 +1153,127 @@ def build_parser() -> argparse.ArgumentParser:
     templates.add_argument("--godot", default=None,
                            help="Godot executable used only to resolve the "
                            "templates version (default: GODOT_CONSOLE/PATH)")
+
+    import vlacky_device
+
+    device_parser = subparsers.add_parser(
+        "device",
+        help="read-only Android device identity and installed benchmark "
+        "evidence (Stage D2; takes the device lock)")
+    device_parser.add_argument("--device", required=True,
+                               help="adb serial or ip:port (always required)")
+    device_parser.add_argument("--adb-server", default=None,
+                               metavar="HOST:PORT",
+                               help="remote adb server, passed explicitly "
+                               "with -H/-P (version-checked before use)")
+    device_parser.add_argument("--godot", default=None,
+                               help="Godot executable path for tool resolution")
+    device_parser.add_argument("--jdk", default=None,
+                               help="JDK 17 root for tool resolution")
+    device_parser.add_argument("--sdk", default=None,
+                               help="Android SDK root (its adb is the only "
+                               "adb used)")
+
+    install = subparsers.add_parser(
+        "install",
+        help="install a benchmark-package APK in place with a signing-"
+        "certificate guard (Stage D2; the real game stays in "
+        "tools/install-android.ps1)")
+    install.add_argument("--device", required=True,
+                         help="adb serial or ip:port (always required)")
+    install.add_argument("--apk", required=True,
+                         help="benchmark APK (package cz.vlacky.hra.benchmark)")
+    install.add_argument("--adb-server", default=None, metavar="HOST:PORT",
+                         help="remote adb server, passed explicitly with "
+                         "-H/-P (version-checked before use)")
+    install.add_argument("--godot", default=None,
+                         help="Godot executable path for tool resolution")
+    install.add_argument("--jdk", default=None,
+                         help="JDK 17 root for tool resolution")
+    install.add_argument("--sdk", default=None,
+                         help="Android SDK root (its adb/aapt/apksigner)")
+
+    benchmark = subparsers.add_parser(
+        "benchmark",
+        help="run an Android benchmark on a locked device (Stage D2; "
+        "ports performance_android.ps1 and experiment-3d-android.ps1)")
+    benchmark.add_argument("--device", required=True,
+                           help="adb serial or ip:port (always required)")
+    benchmark.add_argument("--kind", required=True,
+                           choices=("performance", "view3d"),
+                           help="benchmark kind")
+    benchmark.add_argument("--keep-installed", action="store_true",
+                           help="required explicit flag: the benchmark "
+                           "package stays installed (never uninstalled)")
+    benchmark.add_argument("--apk", default=None,
+                           help="benchmark APK to install/use (default: "
+                           "build through Stage D1)")
+    benchmark.add_argument("--reuse-installed", action="store_true",
+                           help="view3d only: reuse the exact installed "
+                           "APK hash, or install the supplied APK in place")
+    benchmark.add_argument("--timeout-seconds", type=int, default=None,
+                           metavar="S",
+                           help="performance: 30-300 (default 180); "
+                           "view3d: 30-900 (default per profile)")
+    benchmark.add_argument("--expected-cases",
+                           type=_ranged_int_type("expected cases", 1, 100),
+                           default=15, metavar="N",
+                           help="performance only: expected BENCH cases "
+                           "(default 15)")
+    benchmark.add_argument("--signing",
+                           choices=list(vlacky_android.SIGNING_MODES),
+                           default="debug",
+                           help="signing for the built APK (default debug)")
+    benchmark.add_argument("--rendering-method",
+                           choices=list(vlacky_android.RENDERING_METHODS),
+                           default="", help="renderer baked into a built APK")
+    benchmark.add_argument("--picture-factor", type=_picture_factor_type,
+                           default=0.0, metavar="N",
+                           help="fixed picture factor 0-4 for a built APK")
+    benchmark.add_argument("--profile", action="append", default=[],
+                           metavar="NAME",
+                           help="view3d only, repeatable or comma-separated: "
+                           "gameplay, drive_preset, preset_build, "
+                           "train_signals, drive_lift, drive_wash, "
+                           "hitch_gameplay (other profiles stay "
+                           "PowerShell-only)")
+    benchmark.add_argument("--fixture",
+                           choices=list(vlacky_device.VIEW3D_FIXTURES),
+                           default="demo", help="view3d only: world fixture")
+    benchmark.add_argument("--measure-seconds", type=float, default=0.0,
+                           metavar="S",
+                           help="hitch_gameplay/gameplay: measure seconds")
+    benchmark.add_argument("--hitch-threshold", type=float, default=0.0,
+                           metavar="MS",
+                           help="hitch_gameplay: hitch threshold in ms")
+    benchmark.add_argument("--hitch-views",
+                           choices=("near", "cab", "both", "map"),
+                           default="both",
+                           help="hitch_gameplay: views to record")
+    benchmark.add_argument("--hitch-no-probes", action="store_true",
+                           help="hitch_gameplay: probe-free recorder")
+    benchmark.add_argument("--hitch-walk-limit",
+                           choices=list(vlacky_android.WALK_LIMITS),
+                           default="", help="hitch_gameplay: walk limit")
+    benchmark.add_argument("--hitch-shadows", choices=("on", "off"),
+                           default="",
+                           help="hitch_gameplay: shadows on/off")
+    benchmark.add_argument("--hitch-traffic-off", action="store_true",
+                           help="hitch_gameplay: pause traffic")
+    benchmark.add_argument("--hitch-viewport-scale", type=float, default=1.0,
+                           metavar="F",
+                           help="hitch_gameplay: viewport scale below 1")
+    benchmark.add_argument("--adb-server", default=None, metavar="HOST:PORT",
+                           help="remote adb server, passed explicitly with "
+                           "-H/-P (version-checked before use)")
+    benchmark.add_argument("--root", default=None,
+                           help="project root (default: repository with tools/)")
+    benchmark.add_argument("--godot", default=None,
+                           help="Godot executable path for tool resolution")
+    benchmark.add_argument("--jdk", default=None,
+                           help="JDK 17 root for tool resolution")
+    benchmark.add_argument("--sdk", default=None,
+                           help="Android SDK root (its adb/aapt/apksigner)")
     return parser
 
 
@@ -1159,6 +1294,12 @@ def main(
     android_git_runner=None,
     android_version_runner=None,
     android_fetcher=None,
+    device_adb_override=None,
+    device_lock_backend="auto",
+    device_lock_temp_root=None,
+    device_tool_runner=None,
+    device_sleep=None,
+    device_monotonic=None,
 ) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -1252,6 +1393,50 @@ def main(
             environ=environ, platform_name=platform_name, which=which,
             user_reader=user_reader, version_runner=android_version_runner,
             fetcher=android_fetcher)
+    if args.command in ("device", "install", "benchmark"):
+        import vlacky_device
+
+        common = dict(
+            device=args.device, server=args.adb_server,
+            godot_override=args.godot, jdk_override=args.jdk,
+            sdk_override=args.sdk, environ=environ,
+            platform_name=platform_name, which=which,
+            user_reader=user_reader, version_runner=android_version_runner,
+            adb_override=device_adb_override,
+            lock_backend=device_lock_backend,
+            lock_temp_root=device_lock_temp_root,
+            retry_delay=0.0 if device_sleep is not None else 0.7)
+        if args.command == "device":
+            return vlacky_device.run_device(**common)
+        if args.command == "install":
+            return vlacky_device.run_install(
+                apk=args.apk, tool_runner=device_tool_runner, **common)
+        profiles = []
+        for item in args.profile or []:
+            profiles.extend(p for p in str(item).split(",") if p)
+        hitch = vlacky_device.HitchOptions(
+            measure_seconds=args.measure_seconds,
+            hitch_threshold=args.hitch_threshold,
+            hitch_views=args.hitch_views,
+            hitch_no_probes=args.hitch_no_probes,
+            hitch_walk_limit=args.hitch_walk_limit,
+            hitch_shadows=args.hitch_shadows,
+            hitch_traffic_off=args.hitch_traffic_off,
+            hitch_viewport_scale=args.hitch_viewport_scale)
+        return vlacky_device.run_benchmark(
+            root=root, kind=args.kind, keep_installed=args.keep_installed,
+            apk=args.apk, reuse_installed=args.reuse_installed,
+            timeout_seconds=args.timeout_seconds,
+            expected_cases=args.expected_cases, signing=args.signing,
+            rendering_method=args.rendering_method,
+            picture_factor=args.picture_factor,
+            profiles=tuple(profiles) if profiles else ("gameplay",),
+            fixture=args.fixture, hitch=hitch, backend=android_backend,
+            git_runner=android_git_runner, fetcher=android_fetcher,
+            tool_runner=device_tool_runner,
+            sleep=device_sleep or vlacky_device.time.sleep,
+            monotonic=device_monotonic or vlacky_device.time.monotonic,
+            **common)
     if args.command != "doctor":  # pragma: no cover - argparse enforces this
         parser.error("unknown command %r" % args.command)
     result = run_doctor(
