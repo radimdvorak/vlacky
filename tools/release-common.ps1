@@ -26,13 +26,14 @@ function Assert-NewerThanReleases([string]$Repository, [int]$Code, [switch]$Publ
     }
 }
 
-# windows_zip and source_commit are ignored by the game; they let a draft be verified later
+# windows_zip, linux_tar and source_commit are ignored by the game; they let a draft be verified later
 # against the signature, not only against the unsigned SHA256SUMS.txt.
-function Write-UpdateFeed([string]$Path, [string]$Version, [string]$Repository, [string]$Package, [string]$Apk, [string]$Msi, [string]$Zip, [string]$Commit, [string]$Notes) {
+function Write-UpdateFeed([string]$Path, [string]$Version, [string]$Repository, [string]$Package, [string]$Apk, [string]$Msi, [string]$Zip, [string]$LinuxTar, [string]$Commit, [string]$Notes) {
     $apkName = "Vlacky-$Version.apk"
     $feed = [ordered]@{version=$Version; version_code=(Get-ReleaseCode $Version); package=$Package; url="https://github.com/$Repository/releases/download/v$Version/$apkName"; size=(Get-Item -LiteralPath $Apk).Length; sha256=(Get-FileHash -LiteralPath $Apk -Algorithm SHA256).Hash.ToLowerInvariant(); notes=$Notes}
     if ($Msi) { $feed['windows'] = Get-WindowsUpdateArtifact $Msi $Version $Repository }
     if ($Zip) { $feed['windows_zip'] = [ordered]@{url="https://github.com/$Repository/releases/download/v$Version/$([IO.Path]::GetFileName($Zip))"; size=(Get-Item -LiteralPath $Zip).Length; sha256=(Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash.ToLowerInvariant()} }
+    if ($LinuxTar) { $feed['linux_tar'] = [ordered]@{url="https://github.com/$Repository/releases/download/v$Version/$([IO.Path]::GetFileName($LinuxTar))"; size=(Get-Item -LiteralPath $LinuxTar).Length; sha256=(Get-FileHash -LiteralPath $LinuxTar -Algorithm SHA256).Hash.ToLowerInvariant()} }
     $feed['source_commit'] = $Commit
     Write-Utf8 $Path ($feed | ConvertTo-Json)
 }
@@ -132,6 +133,7 @@ function Publish-GitHubRelease {
     $bodyPath = Join-Path $WorkDirectory 'release-notes.txt'
     $downloads = "`n`nAndroid: stáhněte APK. Windows x64: spusťte instalátor MSI; ZIP slouží jako přenosná varianta."
     if ($AndroidOnly) { $downloads = "`n`nAndroid: stáhněte APK." }
+    if ($Artifacts | Where-Object { [IO.Path]::GetFileName($_) -like '*-linux-x86_64.tar.gz' }) { $downloads += "`nLinux x86_64: experimentální archiv; rozbalte a spusťte ``./Vlacky.x86_64``, aktualizuje se ručně." }
     Write-Utf8 $bodyPath ($Notes + $downloads + "`n`nSource commit: $Commit")
     Invoke-Checked 'gh' @('release','create',"v$Version",'--repo',$Repository,'--draft','--title',"Vláčky $Version",'--notes-file',$bodyPath) -Step 'Create draft release'
     Invoke-Checked 'gh' (@('release','upload',"v$Version",'--repo',$Repository) + $Artifacts) -Step 'Upload release artifacts'

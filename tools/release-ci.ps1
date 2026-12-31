@@ -7,7 +7,7 @@ param(
     [Parameter(Mandatory)][string]$Version,
     [string]$InputDirectory, [string]$OutputDirectory, [string]$SourceCommit,
     # Sign: SHA-256 reported by the build jobs for their own files.
-    [string]$ApkSha256, [string]$MsiSha256, [string]$ZipSha256,
+    [string]$ApkSha256, [string]$MsiSha256, [string]$ZipSha256, [string]$LinuxSha256,
     [switch]$Publish,
     # Verification without real keys: no changelog or version checks, throwaway identities.
     [switch]$Rehearsal, [string]$PublicKey, [string]$CertificateSha256
@@ -51,6 +51,8 @@ function Get-ArtifactNames {
     return @("Vlacky-$Version.apk", 'latest.json', 'latest.json.sig', 'source-commit.txt', "Vlacky-$Version-windows-x64.zip", "Vlacky-$Version-windows-x64.msi")
 }
 
+function Get-LinuxArtifactName { return "Vlacky-$Version-linux-x86_64.tar.gz" }
+
 function Get-RequiredFile([string]$Directory, [string]$Name) {
     $path = Join-Path $Directory $Name
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Chybí soubor: $Name" }
@@ -73,20 +75,31 @@ function Write-Summary([string]$Text) {
     if ($env:GITHUB_STEP_SUMMARY) { [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "$Text — https://github.com/$repository/releases`n", [Text.UTF8Encoding]::new($false)) }
 }
 
-# Everything must follow from the signature over latest.json: the six files are exactly those it
-# describes and SHA256SUMS.txt is exactly their list.
+# Everything must follow from the signature over latest.json: the described files are exactly
+# those present (six, plus the Linux tar when the manifest has linux_tar) and SHA256SUMS.txt is
+# exactly their list. The Actions path always signs with linux_tar; the local fallback has none.
 function Assert-SignedReleaseSet([string]$Directory) {
-    $artifacts = @(Get-ArtifactNames | ForEach-Object { Get-RequiredFile $Directory $_ })
     $checksums = Get-RequiredFile $Directory 'SHA256SUMS.txt'
     $feedPath = Join-Path $Directory 'latest.json'
+    $null = Get-RequiredFile $Directory 'latest.json'
     Test-FeedSignature $feedPath $PublicKey | Out-Host
     $feed = [IO.File]::ReadAllText($feedPath) | ConvertFrom-Json
     $base = "https://github.com/$repository/releases/download/v$Version"
     if ($feed.version -cne $Version -or $feed.version_code -ne $code -or $feed.package -cne $config.package) { throw 'Manifest patří k jiné verzi nebo balíčku.' }
-    foreach ($entry in @(
+    $hasLinux = $null -ne $feed.PSObject.Properties['linux_tar']
+    $linuxName = Get-LinuxArtifactName
+    $linuxPresent = Test-Path -LiteralPath (Join-Path $Directory $linuxName) -PathType Leaf
+    if ($hasLinux -and -not $linuxPresent) { throw "Soubor neodpovídá podepsanému manifestu: $linuxName" }
+    if (-not $hasLinux -and $linuxPresent) { throw "Soubor není v podepsaném manifestu: $linuxName" }
+    $names = @(Get-ArtifactNames)
+    if ($hasLinux) { $names += $linuxName }
+    $artifacts = @($names | ForEach-Object { Get-RequiredFile $Directory $_ })
+    $entries = @(
             @{Name="Vlacky-$Version.apk"; Data=$feed},
             @{Name="Vlacky-$Version-windows-x64.msi"; Data=$feed.windows},
-            @{Name="Vlacky-$Version-windows-x64.zip"; Data=$feed.windows_zip})) {
+            @{Name="Vlacky-$Version-windows-x64.zip"; Data=$feed.windows_zip})
+    if ($hasLinux) { $entries += @{Name=$linuxName; Data=$feed.linux_tar} }
+    foreach ($entry in $entries) {
         $file = Get-Item -LiteralPath (Join-Path $Directory $entry.Name)
         if ($entry.Data.url -cne "$base/$($entry.Name)" -or $entry.Data.size -ne $file.Length -or $entry.Data.sha256 -cne (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()) { throw "Soubor neodpovídá podepsanému manifestu: $($entry.Name)" }
     }
@@ -108,13 +121,13 @@ function Assert-WriteToken {
 if ($Step -eq 'PublishDraft') {
     if (-not $Rehearsal -and $env:GITHUB_ACTIONS -and $env:GITHUB_REF -cne 'refs/heads/main') { throw 'Vydávat lze jen z větve main.' }
     Assert-WriteToken
-    # Exactly one draft of this version, with exactly the seven files, newer than everything published.
+    # Exactly one draft of this version, with exactly the eight files, newer than everything published.
     function Get-Draft {
         $found = Get-DraftRelease $repository $Version
         Assert-NewerThanReleases $repository $code -PublishedOnly
         $names = @($found.assets | ForEach-Object { $_.name } | Sort-Object)
-        $wanted = @((Get-ArtifactNames) + 'SHA256SUMS.txt' | Sort-Object)
-        if (($names -join '|') -cne ($wanted -join '|')) { throw "Draft nemá právě těchto sedm souborů: $($wanted -join ', '). Má: $($names -join ', ')." }
+        $wanted = @((Get-ArtifactNames) + (Get-LinuxArtifactName) + 'SHA256SUMS.txt' | Sort-Object)
+        if (($names -join '|') -cne ($wanted -join '|')) { throw "Draft nemá právě těchto osm souborů: $($wanted -join ', '). Má: $($names -join ', ')." }
         return $found
     }
     $draft = Get-Draft
@@ -158,8 +171,9 @@ if ($Step -eq 'Sign') {
     $unsigned = Get-RequiredFile (Join-Path $InputDirectory 'android') "Vlacky-$Version-unsigned.apk"
     $builtZip = Get-RequiredFile (Join-Path $InputDirectory 'windows') "Vlacky-$Version-windows-x64.zip"
     $builtMsi = Get-RequiredFile (Join-Path $InputDirectory 'windows') "Vlacky-$Version-windows-x64.msi"
+    $builtLinux = Get-RequiredFile (Join-Path $InputDirectory 'linux') (Get-LinuxArtifactName)
     # Sign only the bytes the build jobs reported, not whatever the artifact store returned.
-    foreach ($built in @(@($unsigned, $ApkSha256), @($builtMsi, $MsiSha256), @($builtZip, $ZipSha256))) {
+    foreach ($built in @(@($unsigned, $ApkSha256), @($builtMsi, $MsiSha256), @($builtZip, $ZipSha256), @($builtLinux, $LinuxSha256))) {
         if ($built[1] -cnotmatch '\A[0-9a-f]{64}\z' -or (Get-FileHash -LiteralPath $built[0]).Hash.ToLowerInvariant() -cne $built[1]) { throw "Otisk nesouhlasí se sestavením: $([IO.Path]::GetFileName($built[0]))" }
     }
     # The APK comes from a job without keys; sign only the game of this version.
@@ -191,17 +205,19 @@ if ($Step -eq 'Sign') {
 
         $zip = Join-Path $OutputDirectory "Vlacky-$Version-windows-x64.zip"
         $msi = Join-Path $OutputDirectory "Vlacky-$Version-windows-x64.msi"
+        $linux = Join-Path $OutputDirectory (Get-LinuxArtifactName)
         Copy-Item -LiteralPath $builtZip -Destination $zip
         Copy-Item -LiteralPath $builtMsi -Destination $msi
+        Copy-Item -LiteralPath $builtLinux -Destination $linux
         $feedPath = Join-Path $OutputDirectory 'latest.json'
-        Write-UpdateFeed $feedPath $Version $repository $config.package $apk $msi $zip $SourceCommit $notes
+        Write-UpdateFeed $feedPath $Version $repository $config.package $apk $msi $zip $linux $SourceCommit $notes
         Write-FeedSignature $feedPath $feedKey $PublicKey
     } finally {
         $secrets.Clear()
         Remove-Item -LiteralPath $keys -Recurse -Force
     }
     Write-Utf8 (Join-Path $OutputDirectory 'source-commit.txt') $SourceCommit
-    $artifacts = @(Get-ArtifactNames | ForEach-Object { Join-Path $OutputDirectory $_ })
+    $artifacts = @(@(Get-ArtifactNames) + @(Get-LinuxArtifactName) | ForEach-Object { Join-Path $OutputDirectory $_ })
     Write-ReleaseChecksums (Join-Path $OutputDirectory 'SHA256SUMS.txt') $artifacts
     Write-Output "Podepsané vydání: $OutputDirectory"
     return

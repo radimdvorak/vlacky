@@ -40,6 +40,12 @@ function Get-ReleaseVerifyVersionCode {
     return $code
 }
 
+function Get-ReleaseVerifyLinuxAssetName {
+    param([string]$Version)
+    return "Vlacky-$Version-linux-x86_64.tar.gz"
+}
+
+# The seven-file set without the Linux tar (local fallback release, manifest without linux_tar).
 function Get-ReleaseVerifyExpectedAssets {
     param([string]$Version)
     return @(
@@ -51,6 +57,14 @@ function Get-ReleaseVerifyExpectedAssets {
         "Vlacky-$Version-windows-x64.msi",
         'SHA256SUMS.txt'
     )
+}
+
+# Exactly two complete sets exist: eight files when the signed manifest has linux_tar, else seven.
+function Get-ReleaseVerifyExpectedAssetsForManifest {
+    param([string]$Version, [bool]$HasLinuxTar)
+    $assets = @(Get-ReleaseVerifyExpectedAssets $Version)
+    if ($HasLinuxTar) { $assets += Get-ReleaseVerifyLinuxAssetName $Version }
+    return $assets
 }
 
 function Get-ReleaseVerifyChangelogNotes {
@@ -104,8 +118,11 @@ function Test-ReleaseVerifyNotes {
             $bodyCommit = $footer.Groups[2].Value
             $beforeFooter = $footer.Groups[1].Value
             $downloadsWindows = "`n`nAndroid: stáhněte APK. Windows x64: spusťte instalátor MSI; ZIP slouží jako přenosná varianta."
+            $downloadsLinux = "`nLinux x86_64: experimentální archiv; rozbalte a spusťte ``./Vlacky.x86_64``, aktualizuje se ručně."
             $downloadsAndroid = "`n`nAndroid: stáhněte APK."
-            if ($beforeFooter.EndsWith($downloadsWindows, [StringComparison]::Ordinal)) {
+            if ($beforeFooter.EndsWith($downloadsWindows + $downloadsLinux, [StringComparison]::Ordinal)) {
+                $beforeFooter = $beforeFooter.Substring(0, $beforeFooter.Length - $downloadsWindows.Length - $downloadsLinux.Length)
+            } elseif ($beforeFooter.EndsWith($downloadsWindows, [StringComparison]::Ordinal)) {
                 $beforeFooter = $beforeFooter.Substring(0, $beforeFooter.Length - $downloadsWindows.Length)
             } elseif ($beforeFooter.EndsWith($downloadsAndroid, [StringComparison]::Ordinal)) {
                 $beforeFooter = $beforeFooter.Substring(0, $beforeFooter.Length - $downloadsAndroid.Length)
@@ -243,6 +260,9 @@ function Test-ReleaseVerifyLatestManifest {
         @{ Name = "Vlacky-$Version-windows-x64.msi"; Data = (Get-ReleaseVerifyProp $feed 'windows'); Label = 'windows MSI' },
         @{ Name = "Vlacky-$Version-windows-x64.zip"; Data = (Get-ReleaseVerifyProp $feed 'windows_zip'); Label = 'windows_zip' }
     )
+    $linuxData = Get-ReleaseVerifyProp $feed 'linux_tar'
+    $linuxName = Get-ReleaseVerifyLinuxAssetName $Version
+    if ($null -ne $linuxData) { $entries += @{ Name = $linuxName; Data = $linuxData; Label = 'linux_tar' } }
     foreach ($entry in $entries) {
         $data = $entry.Data
         if ($null -eq $data) { $issues.Add("missing $($entry.Label) section"); continue }
@@ -255,6 +275,7 @@ function Test-ReleaseVerifyLatestManifest {
         if ([string](Get-ReleaseVerifyProp $data 'size') -cne $expectedSize) { $issues.Add("$($entry.Label) size mismatch (manifest $(Get-ReleaseVerifyProp $data 'size'), file $expectedSize)") }
         if ([string](Get-ReleaseVerifyProp $data 'sha256') -cne $expectedHash) { $issues.Add("$($entry.Label) sha256 mismatch") }
     }
+    if ($null -eq $linuxData -and $null -ne (Get-ReleaseVerifyProp $FileInfo $linuxName)) { $issues.Add('linux tar present without linux_tar manifest entry') }
     $status = if ($issues.Count -gt 0) { 'FAIL' } else { 'PASS' }
     $detail = if ($issues.Count -gt 0) { $issues -join '; ' } else { 'latest.json version, package, URLs, sizes, hashes, source_commit and notes match the artifacts' }
     return New-ReleaseVerifyCheck 'latest-manifest' $status $detail
@@ -263,6 +284,7 @@ function Test-ReleaseVerifyLatestManifest {
 # CI evidence required for the source commit (derived from .github/workflows): one completed successful
 # release.yml run (workflow_dispatch) whose latest attempt itself contains all of these successful jobs:
 # - 'Podepsat a publikovat' creates the draft; a publish-draft run of the same file skips it.
+# - 'Sestavit Linux x86_64 (bez klíčů)' builds the eighth release file of that run.
 # - the two 'Testy / ...' jobs are tests.yml as called by that run; same-named checks of other runs or
 #   suites prove nothing about the draft.
 # build.yml and nightly.yml are not release gates; their failures still fail the check.
@@ -270,7 +292,7 @@ function Get-ReleaseVerifyRequiredCi {
     return [pscustomobject]@{
         Path = '.github/workflows/release.yml'
         Event = 'workflow_dispatch'
-        Jobs = @('Podepsat a publikovat', 'Testy / Hra (Godot, Windows)', 'Testy / Upload worker (Ubuntu)')
+        Jobs = @('Podepsat a publikovat', 'Sestavit Linux x86_64 (bez klíčů)', 'Testy / Hra (Godot, Windows)', 'Testy / Upload worker (Ubuntu)')
     }
 }
 

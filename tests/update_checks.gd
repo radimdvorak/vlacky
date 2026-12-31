@@ -160,6 +160,7 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	updater.state = "idle"
 	updater.native = null
 	updater.platform = "Linux"
+	check.call(not updater._supported(), "Linux has no supported automatic update path")
 	requests_before = requested.size()
 	updater._last_check -= Updater.INTERVAL
 	updater.resumed()
@@ -197,6 +198,16 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 		malformed.windows.merge(change, true)
 		var bytes := JSON.stringify(malformed).to_utf8_buffer()
 		check.call(Updater.verified_release(bytes, _sign(bytes, key), pem, updater.config).is_empty(), "Signed MSI metadata rejects invalid identity, size or hash")
+	# Installed Android/Windows builds ignore the extra linux_tar entry of newer feeds.
+	var with_linux := desktop.duplicate(true)
+	with_linux.linux_tar = {"url": "https://github.com/radimdvorak/vlacky-releases/releases/download/v0.3.0/Vlacky-0.3.0-linux-x86_64.tar.gz", "size": 12345678, "sha256": "b".repeat(64)}
+	var linux_bytes := JSON.stringify(with_linux).to_utf8_buffer()
+	check.call(not Updater.verified_release(linux_bytes, _sign(linux_bytes, key), pem, updater.config).is_empty(), "Signed feed with linux_tar is accepted; older builds ignore the extra key")
+	# A longest-notes feed with linux_tar stays far below the 65536-byte wire limit.
+	var longest := with_linux.duplicate(true)
+	longest.notes = "x".repeat(2000)
+	var longest_bytes := JSON.stringify(longest).to_utf8_buffer()
+	check.call(longest_bytes.size() < 65536 and not Updater.verified_release(longest_bytes, _sign(longest_bytes, key), pem, updater.config).is_empty(), "Longest-notes feed with linux_tar stays under the 65536-byte limit")
 	desktop_body = JSON.stringify(desktop).to_utf8_buffer()
 	updater.state = "feed"
 	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), desktop_body)

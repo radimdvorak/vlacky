@@ -5,6 +5,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 ## [Nevydáno]
 
 - Hotové světy Vesnička, Městečko a U vody mají o něco větší a souvislejší lesy.
+- Přibyl experimentální balíček pro Linux x86_64 ke stažení na GitHubu; rozbalíš ho, spustíš `./Vlacky.x86_64` a aktualizuješ ručně.
 
 ## [0.58.2] – 2026-12-30
 
