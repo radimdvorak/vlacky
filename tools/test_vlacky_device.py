@@ -1608,9 +1608,11 @@ class CleanupTests(BenchmarkTestCase):
                 self.assertIn(self.STOPPED, result[1])
             self.assert_no_results()
 
-    def test_second_interrupt_does_not_break_the_cleanup(self):
+    def test_more_interrupts_do_not_break_the_cleanup(self):
+        # The first force-stop belongs to the start of the measurement.
         self.device.hooks = [["logcat", self.interrupt],
                              ["force-stop", lambda: None],
+                             ["force-stop", self.interrupt],
                              ["force-stop", self.interrupt]]
         result = self.performance()
         self.assertEqual(result[0], 130)
