@@ -697,9 +697,13 @@ real Galaxy Tab A7 (Android 12) on 2026-12-31: `device`, `benchmark
 --kind view3d --profile preset_build` from Windows (in-place install of
 an APK built in WSL) and from WSL (`--reuse-installed`), `--kind
 performance` from WSL with all 15 cases, and a lock held from WSL that
-refused both Windows Python and the PowerShell scripts. `device
---adb-server windows` has read a phone and the tablet through the Windows
-adb server; `install` and `benchmark` have not been run that way.
+refused both Windows Python and the PowerShell scripts. With
+`--adb-server windows` from WSL: `device` on a phone and the tablet, and
+on the tablet both benchmarks above, each with an in-place install. On a
+real Moto G73 (same day): `device` and `preset_build`, and a live
+`gameplay` run on the village from Windows. Not verified: a direct WSL
+connection to a wireless device (needs its own pairing) and the long
+view3d profiles on the tablet.
 
 ```bash
 python3 tools/vlacky.py device --device SERIAL
@@ -784,7 +788,9 @@ python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
   Only connections of the user who runs the command are relayed
   (`/proc/net/tcp`); others, or undeterminable ones, are closed. Another
   process of the same user is not kept out: it could reach the device
-  anyway by starting the Windows `adb.exe` through WSL interop.
+  anyway by starting the Windows `adb.exe` through WSL interop. A
+  container with host networking and the same uid is not kept out either,
+  although it has no interop; do not run an untrusted one meanwhile.
   The listener and all helper processes end with the command. After the
   client finished sending, a server silent for 30 s is given up. Measured
   against a fake server: 130 MiB there and back in 1.4 s, but about 0.5 s

@@ -937,6 +937,29 @@ class BridgeCallerTests(FixtureTestCase):
             self.assertEqual((answer, started), (b"", False), table)
             self.assertIn("refused", error)
 
+    def test_failed_lookups_do_not_end_a_live_upload(self):
+        bridge = device_mod.WindowsAdbBridge(
+            [sys.executable, "-c", "import sys; "
+             "print(len(sys.stdin.buffer.read()), end='')"], os.environ)
+        self.addCleanup(bridge.close)
+        lookups = []
+
+        def flaky(_connection):  # admitted, then two of three fail
+            lookups.append(1)
+            return os.getuid() if len(lookups) % 3 == 1 else None
+
+        host, port = bridge.address.split(":")
+        with unittest.mock.patch.object(device_mod, "_client_uid", flaky), \
+                socket.create_connection((host, int(port)), 20) as connection:
+            connection.sendall(b"first")
+            deadline = time.monotonic() + 15
+            while len(lookups) < 6 and time.monotonic() < deadline:
+                time.sleep(0.05)
+            connection.sendall(b"second")
+            connection.shutdown(socket.SHUT_WR)
+            self.assertEqual(connection.recv(100), b"11")
+        self.assertGreaterEqual(len(lookups), 6)
+
     def test_a_half_closed_client_is_known_and_a_closed_one_is_not(self):
         with socket.create_server(("127.0.0.1", 0)) as listener:
             client = socket.create_connection(listener.getsockname(), 20)

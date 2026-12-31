@@ -1038,7 +1038,8 @@ class WindowsAdbBridge:
 
     Only connections of our own user are relayed. Another process of the
     same user is not kept out: it could use the device anyway, by starting
-    the Windows adb.exe through WSL interop.
+    the Windows adb.exe through WSL interop. The exception is a container
+    with host networking and our uid, which has no interop.
     """
 
     def __init__(self, argv: Sequence[str],
@@ -1085,12 +1086,18 @@ class WindowsAdbBridge:
                 for target in (self._send, self._receive))
             up.start()
             down.start()
+            missing = 0
             while down.is_alive():
                 down.join(0.5)
                 # An upload blocked by the server does not notice by itself
                 # that the client is gone. (A client that only finished
-                # sending still has its socket.)
+                # sending still has its socket.) One failed lookup proves
+                # nothing about a client that was already let in.
                 if up.is_alive() and _client_uid(connection) is None:
+                    missing += 1
+                else:
+                    missing = 0
+                if missing == 3:
                     helper.kill()
                     break
             self._shutdown(connection)  # ends a waiting _send
