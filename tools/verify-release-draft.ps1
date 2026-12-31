@@ -269,7 +269,9 @@ function Invoke-ReleaseVerification {
     $assetObjects = @(Get-ReleaseVerifyProp $release 'assets')
     $actualAssets = @($assetObjects | ForEach-Object { [string](Get-ReleaseVerifyProp $_ 'name') })
     $expectedAssets = @(Get-ReleaseVerifyExpectedAssets $Version)
-    $script:VerifyChecks['expected-assets'] = Test-ReleaseVerifyAssets $expectedAssets $actualAssets
+    $linuxAssetName = Get-ReleaseVerifyLinuxAssetName $Version
+    # The expected-assets check runs after the download: the signed manifest decides whether the
+    # complete set has seven files (no linux_tar) or eight (with linux_tar).
     $script:VerifyChecks['release-identity'] = Test-ReleaseVerifyIdentity $Version ([string](Get-ReleaseVerifyProp $release 'tag_name')) ([string](Get-ReleaseVerifyProp $release 'name'))
 
     $downloadDir = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-release-verify-' + [guid]::NewGuid().ToString('N'))
@@ -286,7 +288,7 @@ function Invoke-ReleaseVerification {
     $fileInfo = @{}
     $fileTexts = @{}
     if ($downloadOk) {
-        foreach ($name in $expectedAssets) {
+        foreach ($name in (@($expectedAssets) + $linuxAssetName | Select-Object -Unique)) {
             $path = Join-Path $downloadDir $name
             if (Test-Path -LiteralPath $path -PathType Leaf) {
                 $item = Get-Item -LiteralPath $path
@@ -302,8 +304,22 @@ function Invoke-ReleaseVerification {
         }
     }
 
+    $latestObj = $null
+    $latestNotes = ''
+    $latestSourceCommit = ''
+    $effectiveAssets = $expectedAssets
+    if ($downloadOk -and $fileTexts.ContainsKey('latest.json')) {
+        try { $latestObj = $fileTexts['latest.json'] | ConvertFrom-Json } catch { }
+        if ($null -ne $latestObj) {
+            $latestNotes = [string](Get-ReleaseVerifyProp $latestObj 'notes')
+            $latestSourceCommit = [string](Get-ReleaseVerifyProp $latestObj 'source_commit')
+            $effectiveAssets = @(Get-ReleaseVerifyExpectedAssetsForManifest $Version (Test-ReleaseVerifyLinuxTarPresent $latestObj))
+        }
+    }
+    $script:VerifyChecks['expected-assets'] = Test-ReleaseVerifyAssets $effectiveAssets $actualAssets
+
     if ($downloadOk) {
-        $checksumFiles = @($expectedAssets | Where-Object { $_ -cne 'SHA256SUMS.txt' })
+        $checksumFiles = @($effectiveAssets | Where-Object { $_ -cne 'SHA256SUMS.txt' })
         if ($fileTexts.ContainsKey('SHA256SUMS.txt')) {
             $script:VerifyChecks['checksums'] = Test-ReleaseVerifyChecksums $fileTexts['SHA256SUMS.txt'] $checksumFiles $fileInfo
         } else {
@@ -313,16 +329,6 @@ function Invoke-ReleaseVerification {
         $script:VerifyChecks['checksums'] = New-ReleaseVerifyCheck 'checksums' 'UNVERIFIED' 'download failed; checksums not evaluated'
     }
 
-    $latestObj = $null
-    $latestNotes = ''
-    $latestSourceCommit = ''
-    if ($downloadOk -and $fileTexts.ContainsKey('latest.json')) {
-        try { $latestObj = $fileTexts['latest.json'] | ConvertFrom-Json } catch { }
-        if ($null -ne $latestObj) {
-            $latestNotes = [string](Get-ReleaseVerifyProp $latestObj 'notes')
-            $latestSourceCommit = [string](Get-ReleaseVerifyProp $latestObj 'source_commit')
-        }
-    }
     $bodyText = [string](Get-ReleaseVerifyProp $release 'body')
     $footerMatch = [regex]::Match(($bodyText -replace "`r`n", "`n"), '(?s)\n\nSource commit: ([0-9a-f]{40})\s*$')
     $bodyCommit = if ($footerMatch.Success) { $footerMatch.Groups[1].Value } else { '' }
@@ -333,7 +339,7 @@ function Invoke-ReleaseVerification {
     if ($null -eq $changelogText) {
         $script:VerifyChecks['release-notes'] = New-ReleaseVerifyCheck 'release-notes' 'UNVERIFIED' "CHANGELOG.md not readable at source commit '$candidateCommit' (git show; no working-copy fallback)"
     } else {
-        $notesResult = Test-ReleaseVerifyNotes -Changelog $changelogText -Version $Version -Body $bodyText -LatestNotes $latestNotes
+        $notesResult = Test-ReleaseVerifyNotes -Changelog $changelogText -Version $Version -Body $bodyText -LatestNotes $latestNotes -HasLinuxTar (Test-ReleaseVerifyLinuxTarPresent $latestObj)
         $script:VerifyChecks['release-notes'] = $notesResult.Check
     }
     if (-not $downloadOk) {

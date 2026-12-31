@@ -1,9 +1,9 @@
 ﻿# Release checks without real keys and without touching GitHub: gh is replaced by a function.
-# Needs openssl. -BuildDirectory (android\ with the unsigned APK, windows\ with ZIP and MSI of
-# -Version) also runs signing end to end with throwaway keys; it needs ANDROID_HOME and a JDK.
+# Needs openssl. -BuildDirectory (android\ with the unsigned APK, windows\ with ZIP and MSI,
+# linux\ with the tar.gz of -Version) also runs signing end to end with throwaway keys; it needs ANDROID_HOME and a JDK.
 # The hashes default to the files themselves; CI passes the ones reported by the build jobs.
 [CmdletBinding()]
-param([string]$BuildDirectory, [string]$Version = '0.0.2', [string]$ApkSha256, [string]$MsiSha256, [string]$ZipSha256)
+param([string]$BuildDirectory, [string]$Version = '0.0.2', [string]$ApkSha256, [string]$MsiSha256, [string]$ZipSha256, [string]$LinuxSha256)
 . "$PSScriptRoot\android-common.ps1"
 . "$PSScriptRoot\release-common.ps1"
 $checks = 0
@@ -128,23 +128,28 @@ try {
     $publicKey = "$root\good.public.pem"
     $package = (Get-Content -LiteralPath "$PSScriptRoot\..\updates\release.json" -Raw -Encoding UTF8 | ConvertFrom-Json).package
     $release = '1.2.3'
-    function Get-SetNames([string]$Of) { return @("Vlacky-$Of.apk", 'latest.json', 'latest.json.sig', 'source-commit.txt', "Vlacky-$Of-windows-x64.zip", "Vlacky-$Of-windows-x64.msi", 'SHA256SUMS.txt') }
+    function Get-SetNames([string]$Of) { return @("Vlacky-$Of.apk", 'latest.json', 'latest.json.sig', 'source-commit.txt', "Vlacky-$Of-windows-x64.zip", "Vlacky-$Of-windows-x64.msi", "Vlacky-$Of-linux-x86_64.tar.gz", 'SHA256SUMS.txt') }
+    function Get-SetNames7([string]$Of) { return @("Vlacky-$Of.apk", 'latest.json', 'latest.json.sig', 'source-commit.txt', "Vlacky-$Of-windows-x64.zip", "Vlacky-$Of-windows-x64.msi", 'SHA256SUMS.txt') }
     function Update-Checksums([string]$Directory, [string]$Of) {
         Write-ReleaseChecksums "$Directory\SHA256SUMS.txt" @(Get-SetNames $Of | Where-Object { $_ -ne 'SHA256SUMS.txt' } | ForEach-Object { "$Directory\$_" })
     }
-    function New-SignedSet([string]$Directory, [string]$Of) {
+    function New-SignedSet([string]$Directory, [string]$Of, [switch]$WithoutLinux) {
         New-Item -ItemType Directory -Path $Directory | Out-Null
         $apk = "$Directory\Vlacky-$Of.apk"
         $zip = "$Directory\Vlacky-$Of-windows-x64.zip"
         $msi = "$Directory\Vlacky-$Of-windows-x64.msi"
-        foreach ($file in @($apk, $zip, $msi)) { [IO.File]::WriteAllText($file, "fixture $Of " + [IO.Path]::GetExtension($file)) }
-        Write-UpdateFeed "$Directory\latest.json" $Of 'radimdvorak/vlacky-releases' $package $apk $msi $zip $commit 'Poznámky.'
+        $tar = "$Directory\Vlacky-$Of-linux-x86_64.tar.gz"
+        $files = @($apk, $zip, $msi)
+        if (-not $WithoutLinux) { $files += $tar }
+        foreach ($file in $files) { [IO.File]::WriteAllText($file, "fixture $Of " + [IO.Path]::GetExtension($file)) }
+        Write-UpdateFeed "$Directory\latest.json" $Of 'radimdvorak/vlacky-releases' $package $apk $msi $zip $(if ($WithoutLinux) { '' } else { $tar }) $commit 'Poznámky.'
         Write-FeedSignature "$Directory\latest.json" "$root\good.pem" $publicKey | Out-Null
         Write-Utf8 "$Directory\source-commit.txt" $commit
-        Update-Checksums $Directory $Of
+        if ($WithoutLinux) { Write-ReleaseChecksums "$Directory\SHA256SUMS.txt" @(Get-SetNames7 $Of | Where-Object { $_ -ne 'SHA256SUMS.txt' } | ForEach-Object { "$Directory\$_" }) } else { Update-Checksums $Directory $Of }
     }
     $set = "$root\set"
     New-SignedSet $set $release
+    New-SignedSet "$root\set7" $release -WithoutLinux
     New-SignedSet "$root\other-version" '1.2.4'
 
     function Invoke-TestPublish([switch]$Publish, [string]$Directory = $set, [string]$Of = $release) {
@@ -153,7 +158,7 @@ try {
     Reset-FakeGitHub
     Invoke-TestPublish
     Assert-Release ($fakeGitHub.Calls -contains 'release upload' -and $fakeGitHub.Calls -contains 'release download' -and $fakeGitHub.Patches.Count -eq 0) 'The default keeps a verified draft.'
-    Assert-Release (@(Get-ChildItem -LiteralPath $fakeGitHub.Store).Count -eq 7) 'All seven files must be uploaded.'
+    Assert-Release (@(Get-ChildItem -LiteralPath $fakeGitHub.Store).Count -eq 8) 'All eight files must be uploaded.'
     Reset-FakeGitHub
     Invoke-TestPublish -Publish
     Assert-Release ($fakeGitHub.Patches.Count -eq 1 -and $fakeGitHub.Latest -ceq "v$release") '-Publish must publish after the download check.'
@@ -265,17 +270,35 @@ try {
     Assert-DraftRefused 'Čekám právě jeden draft*' 'Two drafts of one version.'
     Set-Draft
     $fakeGitHub.Releases[1] = New-FakeRelease "v$release" $true @(Get-SetNames $release | Select-Object -Skip 1) 2
-    Assert-DraftRefused '*právě těchto sedm souborů*' 'A draft with a missing file.'
+    Assert-DraftRefused '*právě těchto osm souborů*' 'A draft with a missing file.'
+    Set-Draft
+    $fakeGitHub.Releases[1].assets = @($fakeGitHub.Releases[1].assets | Where-Object { $_.name -ne "Vlacky-$release-linux-x86_64.tar.gz" })
+    Assert-DraftRefused '*právě těchto osm souborů*' 'A draft missing the Linux tar.'
+    Set-Draft "$root\set7"
+    Copy-Item -LiteralPath "$set\Vlacky-$release-linux-x86_64.tar.gz" -Destination $fakeGitHub.Store
+    Assert-DraftRefused '*nemá linux_tar*osm souborů*' 'A draft Linux tar without a linux_tar entry.'
     Set-Draft
     $fakeGitHub.Releases[1] = New-FakeRelease "v$release" $true (@(Get-SetNames $release) + 'extra.exe') 2
-    Assert-DraftRefused '*právě těchto sedm souborů*' 'A draft with an extra file.'
+    Assert-DraftRefused '*právě těchto osm souborů*' 'A draft with an extra file.'
 
     # Every file replaced consistently with SHA256SUMS.txt must still contradict the signature.
-    foreach ($name in @("Vlacky-$release.apk", "Vlacky-$release-windows-x64.msi", "Vlacky-$release-windows-x64.zip")) {
+    foreach ($name in @("Vlacky-$release.apk", "Vlacky-$release-windows-x64.msi", "Vlacky-$release-windows-x64.zip", "Vlacky-$release-linux-x86_64.tar.gz")) {
         Set-Draft
         Add-Content -LiteralPath "$($fakeGitHub.Store)\$name" -Value 'changed'
         Update-Checksums $fakeGitHub.Store $release
         Assert-DraftRefused "Soubor neodpovídá podepsanému manifestu: $name" "Replaced $name."
+    }
+    # Every linux_tar field replaced and re-signed must still contradict the tar file.
+    foreach ($change in @('sha256', 'size', 'url')) {
+        Set-Draft
+        $feedObj = [IO.File]::ReadAllText("$($fakeGitHub.Store)\latest.json") | ConvertFrom-Json
+        if ($change -eq 'sha256') { $feedObj.linux_tar.sha256 = '0' * 64 }
+        if ($change -eq 'size') { $feedObj.linux_tar.size = 1 }
+        if ($change -eq 'url') { $feedObj.linux_tar.url = "https://example.com/Vlacky-$release-linux-x86_64.tar.gz" }
+        Write-Utf8 "$($fakeGitHub.Store)\latest.json" ($feedObj | ConvertTo-Json -Depth 6)
+        Write-FeedSignature "$($fakeGitHub.Store)\latest.json" "$root\good.pem" $publicKey | Out-Null
+        Update-Checksums $fakeGitHub.Store $release
+        Assert-DraftRefused "Soubor neodpovídá podepsanému manifestu: Vlacky-$release-linux-x86_64.tar.gz" "A linux_tar $change mismatch."
     }
     Set-Draft
     Write-Utf8 "$($fakeGitHub.Store)\source-commit.txt" ('b' * 40)
@@ -309,6 +332,27 @@ try {
     $fakeGitHub.Push = $false
     Assert-DraftRefused '*nemá zápis*' 'A read-only token.'
 
+    # The complete seven-file set is refused by the Actions publication steps before any GitHub
+    # call; it remains valid only through the local tools/release.ps1 fallback, which never uses
+    # release-ci.ps1 (its seven-file coverage lives in the release.ps1 fixtures of the verifier).
+    Reset-FakeGitHub
+    Assert-Rejected { Invoke-TestPublish -Directory "$root\set7" -Of $release } '*nemá linux_tar*osm souborů*' 'The seven-file set must be refused by Actions publication.'
+    Assert-Release ($fakeGitHub.Calls.Count -eq 0) 'A refused seven-file set must not reach GitHub.'
+    $stray = "$root\set7-stray"
+    New-Item -ItemType Directory -Path $stray | Out-Null
+    Copy-Item -Path "$root\set7\*" -Destination $stray
+    Copy-Item -LiteralPath "$set\Vlacky-$release-linux-x86_64.tar.gz" -Destination $stray
+    Reset-FakeGitHub
+    Assert-Rejected { Invoke-TestPublish -Directory $stray -Of $release } '*nemá linux_tar*osm souborů*' 'A Linux tar without a linux_tar entry must be refused before upload.'
+    Assert-Release ($fakeGitHub.Calls.Count -eq 0) 'A refused stray-tar set must never reach GitHub.'
+    $missingTar = "$root\set-missing-tar"
+    New-Item -ItemType Directory -Path $missingTar | Out-Null
+    Copy-Item -Path "$set\*" -Destination $missingTar
+    Remove-Item -LiteralPath "$missingTar\Vlacky-$release-linux-x86_64.tar.gz"
+    Reset-FakeGitHub
+    Assert-Rejected { Invoke-TestPublish -Directory $missingTar -Of $release } "*manifestu: Vlacky-$release-linux-x86_64.tar.gz*" 'A missing Linux tar with a linux_tar entry must be refused.'
+    Assert-Release ($fakeGitHub.Calls.Count -eq 0) 'A refused missing-tar set must never reach GitHub.'
+
     Reset-FakeGitHub
     Add-Content -LiteralPath "$set\latest.json" -Value ' '
     Assert-Rejected { Invoke-TestPublish } '*openssl*' 'Changed files must be refused before upload.'
@@ -335,14 +379,15 @@ try {
         if (-not $ApkSha256) { $ApkSha256 = Get-Hash "android\Vlacky-$Version-unsigned.apk" }
         if (-not $MsiSha256) { $MsiSha256 = Get-Hash "windows\Vlacky-$Version-windows-x64.msi" }
         if (-not $ZipSha256) { $ZipSha256 = Get-Hash "windows\Vlacky-$Version-windows-x64.zip" }
+        if (-not $LinuxSha256) { $LinuxSha256 = Get-Hash "linux\Vlacky-$Version-linux-x86_64.tar.gz" }
         function Set-Secrets {
             $env:ANDROID_KEYSTORE_BASE64 = $keys.good.Keystore
             $env:ANDROID_KEYSTORE_PASSWORD = $password
             $env:FEED_PRIVATE_KEY = [IO.File]::ReadAllText("$root\good.pem")
         }
-        function Invoke-TestSign([string]$Output, [string]$Fingerprint = $keys.good.Fingerprint, [string]$Public = $publicKey, [string]$Apk = $ApkSha256, [string]$Msi = $MsiSha256, [string]$Zip = $ZipSha256) {
+        function Invoke-TestSign([string]$Output, [string]$Fingerprint = $keys.good.Fingerprint, [string]$Public = $publicKey, [string]$Apk = $ApkSha256, [string]$Msi = $MsiSha256, [string]$Zip = $ZipSha256, [string]$Linux = $LinuxSha256) {
             Set-Secrets
-            & "$PSScriptRoot\release-ci.ps1" -Step Sign -Version $Version -SourceCommit $commit -InputDirectory $BuildDirectory -OutputDirectory $Output -ApkSha256 $Apk -MsiSha256 $Msi -ZipSha256 $Zip -Rehearsal -PublicKey $Public -CertificateSha256 $Fingerprint
+            & "$PSScriptRoot\release-ci.ps1" -Step Sign -Version $Version -SourceCommit $commit -InputDirectory $BuildDirectory -OutputDirectory $Output -ApkSha256 $Apk -MsiSha256 $Msi -ZipSha256 $Zip -LinuxSha256 $Linux -Rehearsal -PublicKey $Public -CertificateSha256 $Fingerprint
         }
         $keyDirectories = { @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Directory -Filter 'vlacky-release-keys-*').Count }
         $before = & $keyDirectories
@@ -351,13 +396,19 @@ try {
         Assert-Rejected { Invoke-TestSign "$root\wrong-apk" -Apk $wrong } 'Otisk nesouhlasí*unsigned.apk' 'An APK differing from the build must not be signed.'
         Assert-Rejected { Invoke-TestSign "$root\wrong-msi" -Msi $wrong } 'Otisk nesouhlasí*.msi' 'A differing MSI must stop the release.'
         Assert-Rejected { Invoke-TestSign "$root\wrong-zip" -Zip $wrong } 'Otisk nesouhlasí*.zip' 'A differing ZIP must stop the release.'
+        Assert-Rejected { Invoke-TestSign "$root\wrong-linux" -Linux $wrong } 'Otisk nesouhlasí*.tar.gz' 'A differing Linux tar must stop the release.'
+        $linuxBuilt = "$BuildDirectory\linux\Vlacky-$Version-linux-x86_64.tar.gz"
+        $linuxHidden = "$linuxBuilt.hidden"
+        Rename-Item -LiteralPath $linuxBuilt -NewName ([IO.Path]::GetFileName($linuxHidden))
+        try { Assert-Rejected { Invoke-TestSign "$root\missing-linux" } "*Chybí soubor: Vlacky-$Version-linux-x86_64.tar.gz*" 'A missing Linux tar input must stop the Actions signing.' }
+        finally { Rename-Item -LiteralPath $linuxHidden -NewName ([IO.Path]::GetFileName($linuxBuilt)) }
         Assert-Rejected { Invoke-TestSign "$root\no-hash" -Apk '' } 'Otisk nesouhlasí*' 'A missing job output must stop the release.'
         Assert-Release (-not (Test-Path -LiteralPath "$root\wrong-apk")) 'Nothing may be produced from refused inputs.'
         Assert-Rejected { Invoke-TestSign "$root\wrong-certificate" -Fingerprint $keys.other.Fingerprint } 'Certifikát APK neodpovídá*' 'A different certificate must stop the release.'
         Assert-Rejected { Invoke-TestSign "$root\wrong-feed-key" -Public "$root\other.public.pem" } '*openssl*' 'A manifest key not matching the game must stop the release.'
         # Without overrides the real certificate and key apply, so throwaway keys must fail.
         Set-Secrets
-        Assert-Rejected { & "$PSScriptRoot\release-ci.ps1" -Step Sign -Version $Version -SourceCommit $commit -InputDirectory $BuildDirectory -OutputDirectory "$root\real-identity" -ApkSha256 $ApkSha256 -MsiSha256 $MsiSha256 -ZipSha256 $ZipSha256 -Rehearsal } 'Certifikát APK neodpovídá*' 'The published certificate is the default.'
+        Assert-Rejected { & "$PSScriptRoot\release-ci.ps1" -Step Sign -Version $Version -SourceCommit $commit -InputDirectory $BuildDirectory -OutputDirectory "$root\real-identity" -ApkSha256 $ApkSha256 -MsiSha256 $MsiSha256 -ZipSha256 $ZipSha256 -LinuxSha256 $LinuxSha256 -Rehearsal } 'Certifikát APK neodpovídá*' 'The published certificate is the default.'
         Assert-Rejected { & "$PSScriptRoot\release-ci.ps1" -Step Sign -Version $Version -SourceCommit $commit -InputDirectory $BuildDirectory -OutputDirectory "$root\no-secrets" -Rehearsal } 'Chybí secret ANDROID_KEYSTORE_BASE64*' 'Missing secrets must be named.'
 
         $signed = "$root\signed"
@@ -368,7 +419,7 @@ try {
         $wanted = @(Get-SetNames $Version | Sort-Object)
         Assert-Release (($names -join ',') -eq ($wanted -join ',')) "Unexpected release files: $($names -join ', ')"
         $feed = [IO.File]::ReadAllText("$signed\latest.json") | ConvertFrom-Json
-        Assert-Release ($feed.sha256 -eq (Get-FileHash -LiteralPath "$signed\Vlacky-$Version.apk").Hash.ToLowerInvariant() -and $feed.windows.sha256 -eq $MsiSha256 -and $feed.windows_zip.sha256 -eq $ZipSha256 -and $feed.source_commit -eq $commit) 'The manifest must describe the signed APK, the built MSI and ZIP and the commit.'
+        Assert-Release ($feed.sha256 -eq (Get-FileHash -LiteralPath "$signed\Vlacky-$Version.apk").Hash.ToLowerInvariant() -and $feed.windows.sha256 -eq $MsiSha256 -and $feed.windows_zip.sha256 -eq $ZipSha256 -and $feed.linux_tar.sha256 -eq $LinuxSha256 -and $feed.source_commit -eq $commit) 'The manifest must describe the signed APK, the built MSI and ZIP and Linux tar and the commit.'
 
         # The really signed set goes through both publishing steps.
         Reset-FakeGitHub

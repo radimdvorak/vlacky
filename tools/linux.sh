@@ -90,7 +90,7 @@ test -s "$package/licenses/Godot.txt"
 test -s "$package/licenses/Godot-third-party.txt"
 cp -- "$root/LICENSE" "$package/licenses/Vlacky.txt"
 cp -- "$root/assets/icons/tabler/LICENSE" "$package/licenses/Tabler.txt"
-printf 'Vláčky %s pro Linux x86_64 (OpenGL).\nRozbalte archiv a spusťte ./Vlacky.x86_64.\n' "$version" > "$package/CTI-ME.txt"
+printf 'Vláčky %s pro Linux x86_64 (OpenGL) – experimentální verze.\nRozbalte archiv a spusťte ./Vlacky.x86_64.\nAktualizace se stahuje ručně; hlášení chyb (Sentry) je vypnuté.\n' "$version" > "$package/CTI-ME.txt"
 
 mkdir -p "$(dirname -- "$output")"
 tar -C "$stage" -czf "$output" Vlacky

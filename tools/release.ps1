@@ -109,7 +109,7 @@ try {
     $apk = Join-Path $directory $apkName
     Invoke-TimedStep 'Android build' { & "$PSScriptRoot\android.ps1" -Release -Version $Version -Godot $Godot -Jdk $Jdk -Sdk $Sdk -Output $apk }
     $feedPath = Join-Path $directory 'latest.json'
-    Write-UpdateFeed $feedPath $Version $repo $config.package $apk "$windowsMsi" "$windowsZip" $sourceCommit $notes
+    Write-UpdateFeed $feedPath $Version $repo $config.package $apk "$windowsMsi" "$windowsZip" '' $sourceCommit $notes
     Write-FeedSignature $feedPath (Join-Path (Get-SigningDirectory) 'feed.private.pem') "$projectRoot\updates\release_public.pem"
     $commit = $sourceCommit
     Write-Utf8 (Join-Path $directory 'source-commit.txt') $commit
@@ -118,6 +118,7 @@ try {
     $checksums = Join-Path $directory 'SHA256SUMS.txt'
     Write-ReleaseChecksums $checksums $artifacts
     $artifacts += $checksums
+    if (-not $AndroidOnly) { Write-Output 'Poznámka: toto místní vydání má sedm souborů bez Linux tar.gz; osm souborů včetně Linuxu vzniká jen ve workflow GitHub Actions.' }
     if ($Publish) {
         if ((& git -C $projectRoot status --porcelain) -or (& git -C $projectRoot rev-parse HEAD).Trim() -ne $sourceCommit) { throw 'Zdrojový commit se během sestavení změnil; publikování se zastavilo.' }
         Publish-GitHubRelease -Repository $repo -Version $Version -WorkDirectory $directory -Artifacts $artifacts -Notes $notes -Commit $commit -AndroidOnly:$AndroidOnly -BeforePublish {

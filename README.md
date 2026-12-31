@@ -48,6 +48,8 @@ Pokud instalátor nejde otevřít přímo ze hry, zavři hru, stáhni MSI z odka
 
 Přenosná varianta: rozbal celý `Vlacky-<verze>-windows-x64.zip` a spusť `Vlacky.exe`; `Vlacky.pck` musí zůstat vedle něj. MSI i EXE zatím nemají podpis Authenticode. Obě varianty používají stejné uložené kolejiště v uživatelských datech Godotu.
 
+**Linux (experimentální):** stáhni `Vlacky-<verze>-linux-x86_64.tar.gz`, rozbal ho a spusť `./Vlacky.x86_64`. Balíček je experimentální, aktualizuje se ručně (novou verzi stáhni ze stejné stránky) a neposílá hlášení chyb.
+
 ## Ukládání
 
 Hra ukládá změny na pozadí po 2 s klidu, nejvýše jednou za 10 s. Samotný pohyb vozidel a kamery zachytí přibližně každých 30 s; nezměněná stojící scéna snímek nevytváří. Svět je v `user://world.json` se zálohou `world.json.bak`. Před uspáním, zavřením nebo instalací aktualizace se poslední dokončená úprava uloží ihned. Po spuštění vlaky a auta stojí, dokud na ně dítě neťukne. Starší uložené světy se automaticky převedou. Po uložení ve formátu 45 už svět ve starší hře bez skladů neotevřeš. Poškozený soubor bez platné zálohy hra nepřepíše a oznámí, že se změny zatím neukládají.
@@ -152,7 +154,7 @@ Workflow [Sestavení desktopu](.github/workflows/build.yml) lze spustit ručně 
 
 ### Vydání
 
-Android APK, Windows MSI a ZIP, podepsané informace o aktualizaci obou platforem a kontrolní součty se publikují společně do veřejného [vlacky-releases](https://github.com/radimdvorak/vlacky-releases); zdrojový kód je ve veřejném repozitáři `radimdvorak/vlacky`.
+Android APK, Windows MSI a ZIP, experimentální Linux tar.gz, podepsané informace o aktualizaci obou platforem a kontrolní součty se publikují společně do veřejného [vlacky-releases](https://github.com/radimdvorak/vlacky-releases); zdrojový kód je ve veřejném repozitáři `radimdvorak/vlacky`.
 
 Vydává se primárně z GitHubu workflow [Vydání](.github/workflows/release.yml). Spouští se ručně z `main` a podpisové klíče použije až po schválení nasazení. Nastavení a postup popisuje [work/release-actions.md](work/release-actions.md).
 
@@ -172,7 +174,7 @@ Záložní místní vydání (bez Actions, nikdy souběžně s během v Actions)
 .\tools\release.ps1 -Version x.y.z -Publish   # publikace, volitelně -Install pro tablet
 ```
 
-Místní skript vyžaduje `gh`, `openssl` a předpoklady obou sestavení. Spustí Full, ověří Windows export, sestaví a podepíše APK a `latest.json`. Nejdřív vytvoří draft; zveřejní jej až po stažení a porovnání všech nahraných souborů pomocí SHA-256. Odmítne nečistý checkout, změnu commitu během běhu, nižší nebo existující verzi i chybějící novinky v changelogu. Poznámky bere z changelogu. Starší `tools/release-android.ps1` zůstává pro vydání pouze Androidu.
+Místní skript vyžaduje `gh`, `openssl` a předpoklady obou sestavení. Linux balíček na Windows nesestaví, takže publikuje sedm souborů bez něj; úplných osm souborů s Linuxem vzniká jen ve workflow na GitHubu. Spustí Full, ověří Windows export, sestaví a podepíše APK a `latest.json`. Nejdřív vytvoří draft; zveřejní jej až po stažení a porovnání všech nahraných souborů pomocí SHA-256. Odmítne nečistý checkout, změnu commitu během běhu, nižší nebo existující verzi i chybějící novinky v changelogu. Poznámky bere z changelogu. Starší `tools/release-android.ps1` zůstává pro vydání pouze Androidu.
 
 Výpis vydání obsahuje čas začátku, délku a výsledek jednotlivých kroků i celého běhu. U importů a exportů Godotu ukazuje také PID, limit čekání a čísla opakovaných pokusů; argumenty příkazů se do časování nevypisují.
 
@@ -255,6 +257,8 @@ The game checks for new versions shortly after launch and when you return to the
 If the installer cannot be opened directly from the game, close the game, download the MSI from the link to the latest release and run it manually. The original installation does not need to be uninstalled.
 
 Portable variant: extract the whole `Vlacky-<version>-windows-x64.zip` and run `Vlacky.exe`; `Vlacky.pck` must stay next to it. The MSI and EXE are not yet signed with Authenticode. Both variants use the same saved layout in Godot's user data.
+
+**Linux (experimental):** download `Vlacky-<version>-linux-x86_64.tar.gz`, extract it and run `./Vlacky.x86_64`. The package is experimental, updates manually (download a new version from the same page) and sends no crash reports.
 
 ### Saving
 
@@ -360,7 +364,7 @@ The workflow [Sestavení desktopu](.github/workflows/build.yml) (Desktop build) 
 
 #### Releases
 
-The Android APK, the Windows MSI and ZIP, the signed update information for both platforms and the checksums are published together in the public [vlacky-releases](https://github.com/radimdvorak/vlacky-releases) repository; the source code is in the public repository `radimdvorak/vlacky`.
+The Android APK, the Windows MSI and ZIP, the experimental Linux tar.gz, the signed update information for both platforms and the checksums are published together in the public [vlacky-releases](https://github.com/radimdvorak/vlacky-releases) repository; the source code is in the public repository `radimdvorak/vlacky`.
 
 A release is made primarily on GitHub with the workflow [Vydání](.github/workflows/release.yml) (Release). It is started manually from `main`, and it uses the signing keys only after the deployment has been approved. The setup and procedure are described in [work/release-actions.md](work/release-actions.md).
 
@@ -380,7 +384,7 @@ Fallback local release (without Actions, never at the same time as a run in Acti
 .\tools\release.ps1 -Version x.y.z -Publish   # publication, optionally -Install for the tablet
 ```
 
-The local script requires `gh`, `openssl` and the prerequisites of both builds. It runs Full, verifies the Windows export, and builds and signs the APK and `latest.json`. It first creates a draft and publishes it only after downloading and comparing all uploaded files by SHA-256. It refuses an unclean checkout, a change of commit during the run, a lower or existing version, and missing news in the changelog. It takes the notes from the changelog. The older `tools/release-android.ps1` remains for Android-only releases.
+The local script requires `gh`, `openssl` and the prerequisites of both builds. It cannot build the Linux package on Windows, so it publishes seven files without it; the complete eight files with Linux are produced only by the GitHub workflow. It runs Full, verifies the Windows export, and builds and signs the APK and `latest.json`. It first creates a draft and publishes it only after downloading and comparing all uploaded files by SHA-256. It refuses an unclean checkout, a change of commit during the run, a lower or existing version, and missing news in the changelog. It takes the notes from the changelog. The older `tools/release-android.ps1` remains for Android-only releases.
 
 The release listing shows the start time, duration and result of each step and of the whole run. For imports and exports of Godot it also shows the PID, the wait limit and the numbers of repeated attempts; command arguments are not written into the timing.
 

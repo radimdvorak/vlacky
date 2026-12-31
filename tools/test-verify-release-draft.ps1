@@ -31,6 +31,13 @@ $commit = 'a' * 40
 $bodyFixture = $notesFixture + $downloads + "`n`nSource commit: $commit"
 $notesResult = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body $bodyFixture -LatestNotes $notesFixture
 Assert-VerifyTool ($notesResult.Check.Status -eq 'PASS' -and $notesResult.SourceCommit -eq $commit) 'Consistent notes/body/footer must pass.'
+$linuxSentence = "`nLinux x86_64: experimentální archiv; rozbalte a spusťte ``./Vlacky.x86_64``, aktualizuje se ručně."
+$r = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body ($notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit") -LatestNotes $notesFixture -HasLinuxTar $true
+Assert-VerifyTool ($r.Check.Status -eq 'PASS') 'Body with the Linux download sentence must pass for the eight-file set.'
+$r = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body ($notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit") -LatestNotes $notesFixture
+Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'no linux_tar') 'Linux sentence on a seven-file set must fail.'
+$r = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body $bodyFixture -LatestNotes $notesFixture -HasLinuxTar $true
+Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'lacks the Linux download sentence') 'Missing Linux sentence on an eight-file set must fail.'
 $longSummary = ('x' * 141) + "`n`n- item"
 $longSummaryChangelog = "## [$version] - 2026-12-16`n`n$longSummary`n"
 $longSummaryBody = $longSummary + $downloads + "`n`nSource commit: $commit"
@@ -52,6 +59,9 @@ Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'lates
 
 $expectedAssets = @(Get-ReleaseVerifyExpectedAssets $version)
 Assert-VerifyTool ($expectedAssets.Count -eq 7 -and $expectedAssets -contains 'SHA256SUMS.txt' -and $expectedAssets -contains "Vlacky-$version.apk") 'Expected asset list must contain seven release files.'
+Assert-VerifyTool (@(Get-ReleaseVerifyExpectedAssetsForManifest $version $false).Count -eq 7) 'Without linux_tar the complete set has seven files.'
+$withLinuxAssets = @(Get-ReleaseVerifyExpectedAssetsForManifest $version $true)
+Assert-VerifyTool ($withLinuxAssets.Count -eq 8 -and $withLinuxAssets -contains "Vlacky-$version-linux-x86_64.tar.gz") 'With linux_tar the complete set has eight files.'
 $r = Test-ReleaseVerifyAssets $expectedAssets $expectedAssets
 Assert-VerifyTool ($r.Status -eq 'PASS') 'Exact expected assets must pass.'
 $r = Test-ReleaseVerifyAssets $expectedAssets @($expectedAssets | Where-Object { $_ -ne 'SHA256SUMS.txt' })
@@ -88,6 +98,58 @@ Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'body'
 $r = Test-ReleaseVerifySourceCommit 'not-a-sha' $commit $commit
 Assert-VerifyTool ($r.Check.Status -eq 'FAIL') 'Invalid source-commit.txt must fail.'
 
+# linux_tar in the manifest must describe the tar exactly; both complete sets pass on their own terms.
+function New-ManifestFixture([bool]$WithLinux, [string]$LinuxUrl = '', [int]$LinuxSize = 21, [string]$LinuxHash = '') {
+    $feedObj = [ordered]@{
+        version = $version; version_code = $code; package = 'cz.vlacky.hra'
+        url = "https://github.com/radimdvorak/vlacky-releases/releases/download/v$version/Vlacky-$version.apk"
+        size = 18; sha256 = ('1' * 64); notes = $notesFixture
+        windows = [ordered]@{ url = "https://github.com/radimdvorak/vlacky-releases/releases/download/v$version/Vlacky-$version-windows-x64.msi"; size = 19; sha256 = ('2' * 64) }
+        windows_zip = [ordered]@{ url = "https://github.com/radimdvorak/vlacky-releases/releases/download/v$version/Vlacky-$version-windows-x64.zip"; size = 20; sha256 = ('3' * 64) }
+        source_commit = $commit
+    }
+    if ($WithLinux) {
+        $feedObj['linux_tar'] = [ordered]@{
+            url = $(if ($LinuxUrl) { $LinuxUrl } else { "https://github.com/radimdvorak/vlacky-releases/releases/download/v$version/Vlacky-$version-linux-x86_64.tar.gz" })
+            size = $LinuxSize; sha256 = $(if ($LinuxHash) { $LinuxHash } else { 'c' * 64 })
+        }
+    }
+    return ($feedObj | ConvertTo-Json -Depth 6)
+}
+$tarNameFixture = "Vlacky-$version-linux-x86_64.tar.gz"
+$manifestFiles7 = @{
+    "Vlacky-$version.apk" = [pscustomobject]@{ Size = '18'; Sha256 = ('1' * 64) }
+    "Vlacky-$version-windows-x64.msi" = [pscustomobject]@{ Size = '19'; Sha256 = ('2' * 64) }
+    "Vlacky-$version-windows-x64.zip" = [pscustomobject]@{ Size = '20'; Sha256 = ('3' * 64) }
+}
+$manifestFiles8 = $manifestFiles7.Clone()
+$manifestFiles8[$tarNameFixture] = [pscustomobject]@{ Size = '21'; Sha256 = ('c' * 64) }
+function Invoke-ManifestFixture([bool]$WithLinux, $Files, [string]$LinuxUrl = '', [int]$LinuxSize = 21, [string]$LinuxHash = '') {
+    return Test-ReleaseVerifyLatestManifest -LatestJsonText (New-ManifestFixture $WithLinux $LinuxUrl $LinuxSize $LinuxHash) -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -FileInfo $Files
+}
+$r = Invoke-ManifestFixture $true $manifestFiles8
+Assert-VerifyTool ($r.Status -eq 'PASS') 'Eight-file manifest with a matching linux_tar must pass.'
+$r = Invoke-ManifestFixture $false $manifestFiles7
+Assert-VerifyTool ($r.Status -eq 'PASS') 'Seven-file manifest without linux_tar must pass.'
+$r = Invoke-ManifestFixture $false $manifestFiles8
+Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'linux tar present without') 'A tar without a linux_tar entry must fail.'
+$r = Invoke-ManifestFixture $true $manifestFiles7
+Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match [regex]::Escape($tarNameFixture)) 'A linux_tar entry without the tar file must fail.'
+$r = Invoke-ManifestFixture $true $manifestFiles8 -LinuxHash ('0' * 64)
+Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'linux_tar sha256 mismatch') 'A linux_tar hash mismatch must fail.'
+$r = Invoke-ManifestFixture $true $manifestFiles8 -LinuxSize 1
+Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'linux_tar size mismatch') 'A linux_tar size mismatch must fail.'
+$r = Invoke-ManifestFixture $true $manifestFiles8 -LinuxUrl 'https://example.com/Vlacky-1.2.3-linux-x86_64.tar.gz'
+Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'linux_tar url mismatch') 'A linux_tar url mismatch must fail.'
+$feedNullObj = (New-ManifestFixture $true | ConvertFrom-Json)
+$feedNullObj.linux_tar = $null
+$r = Test-ReleaseVerifyLatestManifest -LatestJsonText ($feedNullObj | ConvertTo-Json -Depth 6) -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -FileInfo $manifestFiles8
+Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'linux_tar entry is null') 'A null linux_tar entry must fail, not look absent.'
+$feedTextObj = (New-ManifestFixture $true | ConvertFrom-Json)
+$feedTextObj.linux_tar = 'junk'
+$r = Test-ReleaseVerifyLatestManifest -LatestJsonText ($feedTextObj | ConvertTo-Json -Depth 6) -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -FileInfo $manifestFiles8
+Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'linux_tar entry is null') 'A non-object linux_tar entry must fail.'
+
 function New-CiCheckRun([string]$Name, [string]$Conclusion = 'success', [string]$Status = 'completed', [string]$Head = $commit) {
     return @{ name = $Name; status = $Status; conclusion = $Conclusion; head_sha = $Head }
 }
@@ -109,7 +171,7 @@ function New-CiRunPage([object[]]$Items, [int]$Total = -1) {
     if ($Total -lt 0) { $Total = $Items.Count }
     return @{ total_count = $Total; workflow_runs = $Items }
 }
-$requiredJobs = @('Podepsat a publikovat', 'Testy / Hra (Godot, Windows)', 'Testy / Upload worker (Ubuntu)')
+$requiredJobs = @('Podepsat a publikovat', 'Sestavit Linux x86_64 (bez klíčů)', 'Testy / Hra (Godot, Windows)', 'Testy / Upload worker (Ubuntu)')
 $okJobs = @($requiredJobs | ForEach-Object { New-CiCheckRun $_ }) + (New-CiCheckRun 'Rehearsal' 'skipped')
 $okChecks = New-CiCheckPage $okJobs
 $okRuns = New-CiRunPage @((New-CiReleaseRun))
@@ -164,19 +226,19 @@ $conflicting = @($requiredJobs | ForEach-Object { New-CiJob $_ -Attempt 2 })
 $r = Get-CiFixtureResult -Jobs @{ '7/1' = @((New-CiJobPage $conflicting)) }
 Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'another run, attempt') 'Jobs with a conflicting run_attempt must not pass.'
 $r = Get-CiFixtureResult -Jobs @{ '7/1' = @((New-CiJobPage $okReleaseJobs 101)) }
-Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'retrieved only 4 of 101') 'Truncated job list must not pass.'
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'retrieved only 5 of 101') 'Truncated job list must not pass.'
 $r = Get-CiFixtureResult -Jobs @{}
 Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'unavailable') 'Unreadable jobs must not pass.'
 $r = Get-CiFixtureResult -Checks (New-CiCheckPage $okJobs 150)
-Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'retrieved only 4 of 150') 'Truncated check runs must not pass.'
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'retrieved only 5 of 150') 'Truncated check runs must not pass.'
 $r = Get-CiFixtureResult -Runs (New-CiRunPage @((New-CiReleaseRun)) 101)
 Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'retrieved only 1 of 101') 'Truncated workflow runs must not pass.'
 $r = Get-CiFixtureResult -Checks @{ check_runs = $okJobs }
 Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'total_count') 'Missing total_count must not pass.'
 $r = Get-CiFixtureResult -Checks @{ total_count = 0 }
 Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match "without 'check_runs'") 'Missing list must not pass.'
-$r = Get-CiFixtureResult -Checks @((New-CiCheckPage @($okJobs[0], $okJobs[1]) 4), (New-CiCheckPage @($okJobs[2], $okJobs[3]) 4)) -Jobs @{
-    '7/1' = @((New-CiJobPage @($okReleaseJobs[0], $okReleaseJobs[1]) 4), (New-CiJobPage @($okReleaseJobs[2], $okReleaseJobs[3]) 4))
+$r = Get-CiFixtureResult -Checks @((New-CiCheckPage @($okJobs[0], $okJobs[1]) 5), (New-CiCheckPage @($okJobs[2], $okJobs[3], $okJobs[4]) 5)) -Jobs @{
+    '7/1' = @((New-CiJobPage @($okReleaseJobs[0], $okReleaseJobs[1]) 5), (New-CiJobPage @($okReleaseJobs[2], $okReleaseJobs[3], $okReleaseJobs[4]) 5))
 }
 Assert-VerifyTool ($r.Status -eq 'PASS') ('All pages must be merged: ' + $r.Detail)
 
@@ -184,7 +246,7 @@ Assert-VerifyTool ($r.Status -eq 'PASS') ('All pages must be merged: ' + $r.Deta
 $workflowDir = Join-Path (Split-Path -Parent $PSScriptRoot) '.github\workflows'
 $releaseYml = [IO.File]::ReadAllText((Join-Path $workflowDir 'release.yml'), [Text.Encoding]::UTF8)
 $testsYml = [IO.File]::ReadAllText((Join-Path $workflowDir 'tests.yml'), [Text.Encoding]::UTF8)
-Assert-VerifyTool ($releaseYml -match '(?m)^    name: Podepsat a publikovat\r?$' -and $releaseYml -match '(?m)^    name: Testy\r?\n    needs: check\r?\n    uses: \./\.github/workflows/tests\.yml') 'release.yml job names changed; update Get-ReleaseVerifyRequiredCi.'
+Assert-VerifyTool ($releaseYml -match '(?m)^    name: Podepsat a publikovat\r?$' -and $releaseYml -match '(?m)^    name: Sestavit Linux x86_64 \(bez klíčů\)\r?$' -and $releaseYml -match '(?m)^    name: Testy\r?\n    needs: check\r?\n    uses: \./\.github/workflows/tests\.yml') 'release.yml job names changed; update Get-ReleaseVerifyRequiredCi.'
 Assert-VerifyTool ($testsYml -match '(?m)^    name: Hra \(Godot, Windows\)\r?$' -and $testsYml -match '(?m)^    name: Upload worker \(Ubuntu\)\r?$') 'tests.yml job names changed; update Get-ReleaseVerifyRequiredCi.'
 
 # The release.yml tool-test step must fail when any script leaves a non-zero exit code.
@@ -333,6 +395,20 @@ $sumNames = @($expectedAssets | Where-Object { $_ -ne 'SHA256SUMS.txt' })
 $sumText = (@($sumNames | ForEach-Object { (Get-FixtureHash (Join-Path $assetStore $_)) + '  ' + $_ }) -join "`n") + "`n"
 [IO.File]::WriteAllText((Join-Path $assetStore 'SHA256SUMS.txt'), $sumText, [Text.UTF8Encoding]::new($false))
 
+# The complete eight-file store: the tar, a linux_tar entry and its checksum line.
+$assetStoreLinux = Join-Path $tempRoot 'assets-linux'
+New-Item -ItemType Directory -Path $assetStoreLinux | Out-Null
+Copy-Item -Path (Join-Path $assetStore '*') -Destination $assetStoreLinux
+$tarBytesFixture = [Text.Encoding]::UTF8.GetBytes("TAR fixture $version")
+$tarPathStore = Join-Path $assetStoreLinux "Vlacky-$version-linux-x86_64.tar.gz"
+[IO.File]::WriteAllBytes($tarPathStore, $tarBytesFixture)
+$feedLinuxObj = [IO.File]::ReadAllText((Join-Path $assetStoreLinux 'latest.json')) | ConvertFrom-Json
+$feedLinuxObj | Add-Member -NotePropertyName 'linux_tar' -NotePropertyValue ([ordered]@{ url = "https://github.com/radimdvorak/vlacky-releases/releases/download/v$version/Vlacky-$version-linux-x86_64.tar.gz"; size = $tarBytesFixture.Length; sha256 = Get-FixtureHash $tarPathStore })
+[IO.File]::WriteAllText((Join-Path $assetStoreLinux 'latest.json'), ($feedLinuxObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+$sumNamesLinux = @((Get-ReleaseVerifyExpectedAssetsForManifest $version $true) | Where-Object { $_ -ne 'SHA256SUMS.txt' })
+$sumTextLinux = (@($sumNamesLinux | ForEach-Object { (Get-FixtureHash (Join-Path $assetStoreLinux $_)) + '  ' + $_ }) -join "`n") + "`n"
+[IO.File]::WriteAllText((Join-Path $assetStoreLinux 'SHA256SUMS.txt'), $sumTextLinux, [Text.UTF8Encoding]::new($false))
+
 function New-FixtureState {
     $releaseBody = $notesFixture + $downloads + "`n`nSource commit: $commit"
     return @{
@@ -469,6 +545,62 @@ try {
     $global:fakeVerifyGh.Releases[0].assets += [ordered]@{ name = 'extra.bin'; state = 'uploaded'; size = 1 }
     $result = Invoke-VerifyFixture
     Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'expected-assets') -match 'FAIL.*unexpected: extra.bin') 'Unexpected asset must be reported.'
+    # Complete eight-file draft (with linux_tar) passes end to end; the seven-file fixture above is the local fallback.
+    $global:fakeVerifyGh = New-FixtureState
+    $global:fakeVerifyGh.AssetStore = $assetStoreLinux
+    $global:fakeVerifyGh.Releases[0].assets = @((Get-ReleaseVerifyExpectedAssetsForManifest $version $true) | ForEach-Object { [ordered]@{ name = $_; state = 'uploaded'; size = 1 } })
+    $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit"
+    $result = Invoke-VerifyFixture
+    Assert-VerifyTool ($result.Code -eq 0 -and $result.Text -match '(?m)^RESULT: PASS$') ("Complete eight-file draft fixture must PASS: " + $result.Text)
+    # Eight-file manifest but the draft misses the tar asset.
+    $global:fakeVerifyGh = New-FixtureState
+    $global:fakeVerifyGh.AssetStore = $assetStoreLinux
+    $global:fakeVerifyGh.Releases[0].assets = @((Get-ReleaseVerifyExpectedAssets $version) | ForEach-Object { [ordered]@{ name = $_; state = 'uploaded'; size = 1 } })
+    $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit"
+    $result = Invoke-VerifyFixture
+    Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'expected-assets') -match ('FAIL.*missing: ' + [regex]::Escape("Vlacky-$version-linux-x86_64.tar.gz"))) 'A draft missing the Linux tar must fail.'
+    # Tar asset without a linux_tar entry (seven-file manifest plus a stray tar).
+    $global:fakeVerifyGh = New-FixtureState
+    $global:fakeVerifyGh.Releases[0].assets += [ordered]@{ name = "Vlacky-$version-linux-x86_64.tar.gz"; state = 'uploaded'; size = 1 }
+    $result = Invoke-VerifyFixture
+    Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'expected-assets') -match ('FAIL.*unexpected: ' + [regex]::Escape("Vlacky-$version-linux-x86_64.tar.gz"))) 'A tar without a manifest entry must fail.'
+    # linux_tar hash mismatch against the downloaded tar.
+    $global:fakeVerifyGh = New-FixtureState
+    $global:fakeVerifyGh.AssetStore = $assetStoreLinux
+    $global:fakeVerifyGh.Releases[0].assets = @((Get-ReleaseVerifyExpectedAssetsForManifest $version $true) | ForEach-Object { [ordered]@{ name = $_; state = 'uploaded'; size = 1 } })
+    $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit"
+    $oldFeedLinux = [IO.File]::ReadAllText((Join-Path $assetStoreLinux 'latest.json'))
+    try {
+        $feedBad = $oldFeedLinux | ConvertFrom-Json
+        $feedBad.linux_tar.sha256 = '0' * 64
+        [IO.File]::WriteAllText((Join-Path $assetStoreLinux 'latest.json'), ($feedBad | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+        $result = Invoke-VerifyFixture
+        Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'latest-manifest') -match 'FAIL.*linux_tar sha256 mismatch') 'A linux_tar hash mismatch must fail.'
+    } finally { [IO.File]::WriteAllText((Join-Path $assetStoreLinux 'latest.json'), $oldFeedLinux, [Text.UTF8Encoding]::new($false)) }
+    # linux_tar: null still selects the eight-file set and must fail the manifest check.
+    $assetStoreNull = Join-Path $tempRoot 'assets-linux-null'
+    New-Item -ItemType Directory -Path $assetStoreNull | Out-Null
+    Copy-Item -Path (Join-Path $assetStoreLinux '*') -Destination $assetStoreNull
+    $feedNullCli = [IO.File]::ReadAllText((Join-Path $assetStoreNull 'latest.json')) | ConvertFrom-Json
+    $feedNullCli.linux_tar = $null
+    [IO.File]::WriteAllText((Join-Path $assetStoreNull 'latest.json'), ($feedNullCli | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $global:fakeVerifyGh = New-FixtureState
+    $global:fakeVerifyGh.AssetStore = $assetStoreNull
+    $global:fakeVerifyGh.Releases[0].assets = @((Get-ReleaseVerifyExpectedAssetsForManifest $version $true) | ForEach-Object { [ordered]@{ name = $_; state = 'uploaded'; size = 1 } })
+    $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit"
+    $result = Invoke-VerifyFixture
+    Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'latest-manifest') -match 'FAIL.*linux_tar entry is null') 'A null linux_tar entry must fail end to end.'
+    # Eight-file manifest but the body lacks the Linux sentence.
+    $global:fakeVerifyGh = New-FixtureState
+    $global:fakeVerifyGh.AssetStore = $assetStoreLinux
+    $global:fakeVerifyGh.Releases[0].assets = @((Get-ReleaseVerifyExpectedAssetsForManifest $version $true) | ForEach-Object { [ordered]@{ name = $_; state = 'uploaded'; size = 1 } })
+    $result = Invoke-VerifyFixture
+    Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'release-notes') -match 'FAIL.*lacks the Linux download sentence') 'An eight-file draft without the Linux sentence must fail.'
+    # Seven-file manifest but the body carries the Linux sentence.
+    $global:fakeVerifyGh = New-FixtureState
+    $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit"
+    $result = Invoke-VerifyFixture
+    Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'release-notes') -match 'FAIL.*no linux_tar') 'A seven-file draft with the Linux sentence must fail.'
     # Wrong name/version
     $global:fakeVerifyGh = New-FixtureState
     $global:fakeVerifyGh.Releases[0].name = 'Vláčky 1.2.4'
