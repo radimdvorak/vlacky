@@ -281,6 +281,28 @@ def templates_dir(environ: Mapping[str, str], platform_name: str,
             / version_dir)
 
 
+def download_cache_dir(environ: Mapping[str, str],
+                       platform_name: str) -> Path:
+    """Per-user download cache root (fix A: never under shared /tmp).
+
+    Windows: ``%LOCALAPPDATA%\\Vlacky\\cache``; elsewhere
+    ``${XDG_CACHE_HOME:-~/.cache}/vlacky``. The directory itself is
+    created owner-only (0700) and is the only directory whose
+    ownership/symlink state is checked before use.
+    """
+    if platform_name == "win32":
+        local = environ.get("LOCALAPPDATA") or ""
+        base = Path(local) if local else \
+            Path(environ.get("HOME") or Path.home()) / "AppData" / "Local"
+        return base / "Vlacky" / "cache"
+    xdg = (environ.get("XDG_CACHE_HOME") or "").strip()
+    if xdg:
+        base = Path(xdg).expanduser()
+    else:
+        base = Path(environ.get("HOME") or Path.home()) / ".cache"
+    return base / "vlacky"
+
+
 def debug_keystore_path(environ: Mapping[str, str],
                         platform_name: str) -> Path:
     """Godot's per-platform debug keystore (created only when missing)."""
@@ -544,11 +566,9 @@ def sanitized_environ(environ: Mapping[str, str]) -> dict:
     """Environment without signing secrets, for every subprocess that
     does not explicitly need them (git, --version probes, Godot, tools).
     Only the apksigner signing step receives a password, in its own
-    child environment."""
-    env = dict(environ)
-    for name in SIGNING_ENV_VARS:
-        env.pop(name, None)
-    return env
+    child environment. Delegates to the one shared scrubber
+    (``runner.scrubbed_environ``, fix round 2 item 3)."""
+    return runner.scrubbed_environ(environ)
 
 
 def default_version_runner(godot: str) -> Tuple[Optional[int], str, str]:
@@ -771,68 +791,57 @@ def file_digest(path: Path, algorithm: str = "sha256") -> str:
     return digest.hexdigest()
 
 
-def _assert_safe_cache_parents(cache_path: Path, temp_root: Path) -> None:
-    """Refuse symlinked or foreign-owned cache parents on POSIX.
+def _assert_safe_cache_dir(cache_root: Path) -> None:
+    """Refuse a symlinked or foreign-owned cache directory on POSIX.
 
-    Every existing directory from temp_root down to the cache parent
-    must not be a symlink and (on POSIX) must be owned by the current
-    user; otherwise a planted link or another user's directory could
-    redirect the supposedly verified download.
+    Only the per-user cache directory itself is checked (fix A);
+    its parents are the user's own home/profile directories.
     """
     if os.name != "posix":
         return
     getuid = getattr(os, "getuid", None)
-    root = Path(temp_root).resolve()
-    parent = Path(cache_path).parent
     try:
-        relative = parent.resolve().relative_to(root)
-    except ValueError:
-        relative = None
-    chain = [root]
-    if relative is not None:
-        current = root
-        for part in relative.parts:
-            current = current / part
-            chain.append(current)
-    else:
-        chain = [parent]
-    for directory in chain:
-        try:
-            info = os.lstat(directory)
-        except OSError:
-            continue
-        if stat.S_ISLNK(info.st_mode):
-            raise AndroidError(
-                "refusing download cache under a symlinked directory: %s"
-                % directory)
-        if getuid is not None and info.st_uid != getuid():
-            raise AndroidError(
-                "refusing download cache under a directory owned by "
-                "another user: %s" % directory)
+        info = os.lstat(cache_root)
+    except OSError:
+        return
+    if stat.S_ISLNK(info.st_mode):
+        raise AndroidError(
+            "refusing download cache in a symlinked directory: %s"
+            % cache_root)
+    if getuid is not None and info.st_uid != getuid():
+        raise AndroidError(
+            "refusing download cache in a directory owned by "
+            "another user: %s" % cache_root)
 
 
 def fetch_verified(url: str, cache_path: Path, algorithm: str,
                    expected_hex: str, fetcher: Optional[Fetcher] = None,
                    label: str = "download",
-                   temp_root: Optional[Path] = None) -> Path:
+                   temp_root: Optional[Path] = None,
+                   cache_root: Optional[Path] = None) -> Path:
     """Return a private verified copy, downloading atomically if needed.
 
-    The cache directory is owner-only; on POSIX its parents (from
-    temp_root down) must be ours and not symlinks. A cached file is
-    re-verified on every use (as the PowerShell Sentry script does).
-    The returned path is a private copy made in the same single pass
-    that hashes the verified source handle, so consumers never reopen
-    the cache file after verification; the caller deletes the copy.
-    A download lands in a unique partial file, is verified there, and
-    only then published over the cache path with os.replace.
+    The cache lives in the per-user cache directory (see
+    :func:`download_cache_dir`), created owner-only; on POSIX that
+    directory itself must not be a symlink or foreign-owned. A
+    cached file is re-verified on every use (as the PowerShell
+    Sentry script does). The returned path is a private copy made
+    in the same single pass that hashes the verified source handle,
+    so consumers never reopen the cache file after verification;
+    the caller deletes the copy. A download lands in a unique
+    partial file, is verified there, and only then published over
+    the cache path with os.replace.
     """
     fetcher = _default_fetcher if fetcher is None else fetcher
     expected = expected_hex.lower()
     cache_path = Path(cache_path)
     temp_root = Path(temp_root) if temp_root is not None \
         else cache_path.parent
-    _assert_safe_cache_parents(cache_path, temp_root)
+    cache_root = Path(cache_root) if cache_root is not None \
+        else cache_path.parent
+    _assert_safe_cache_dir(cache_root)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
+    _make_owner_only(cache_root)
     _make_owner_only(cache_path.parent)
     private = Path(temp_root) / ("vlacky-verified-" + secrets.token_hex(16))
     digest = hashlib.new(algorithm)
@@ -1589,15 +1598,47 @@ def _is_repeatable_outcome(outcome: _StepOutcome) -> bool:
                 and not outcome.log_errors)
 
 
+def _pid_is_zombie(pid: int) -> bool:
+    """True for an unreaped zombie (dead, awaiting its parent)."""
+    if os.name != "posix":
+        return False
+    try:
+        text = Path("/proc/%d/stat" % pid).read_text(
+            encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    # comm may contain spaces/parentheses; state follows the last ')'.
+    close = text.rfind(")")
+    if close < 0:
+        return False
+    fields = text[close + 2:].split()
+    return bool(fields) and fields[0] == "Z"
+
+
+def _proc_in_stage(command: str, cwd: str, marker: str,
+                   marker_lower: str) -> bool:
+    """Item 5: only this export's stage counts, by cmdline or cwd."""
+    if marker and marker in command:
+        return True
+    if marker_lower and marker_lower in command.lower():
+        return True
+    if cwd:
+        normalized = cwd.replace("\\", "/").lower()
+        return normalized == marker_lower or \
+            normalized.startswith(marker_lower + "/")
+    return False
+
+
 def _surviving_gradle_pids(stage: Path, platform_name: str, backend
                            ) -> List[int]:
-    """PIDs of Gradle processes still referencing the export stage.
+    """PIDs of Gradle processes still referencing THIS export stage.
 
     ``org.gradle.daemon=false`` still forks a single-use daemon that
     can outlive the Godot process and escape tree tracking; a survivor
-    is a failed cleanup, not a detail.
+    is a failed cleanup, not a detail. Zombies are not survivors.
     """
     marker = str(stage)
+    marker_lower = marker.replace("\\", "/").lower()
     pids: List[int] = []
     scanner = getattr(backend, "scan_processes", None)
     if callable(scanner):
@@ -1608,9 +1649,13 @@ def _surviving_gradle_pids(stage: Path, platform_name: str, backend
             processes = []
         for proc in processes or []:
             pid = getattr(proc, "pid", None)
+            if not pid or int(pid) == os.getpid():
+                continue
+            if _pid_is_zombie(int(pid)):
+                continue
             command = str(getattr(proc, "command_line", "") or "")
-            if pid and int(pid) != os.getpid() and (
-                    marker in command or "gradle" in command.lower()):
+            cwd = str(getattr(proc, "cwd", "") or "")
+            if _proc_in_stage(command, cwd, marker, marker_lower):
                 pids.append(int(pid))
         return pids
     if platform_name.startswith("linux"):
@@ -1621,15 +1666,18 @@ def _surviving_gradle_pids(stage: Path, platform_name: str, backend
             return pids
         for entry in entries:
             pid = int(entry.name)
-            if pid == os.getpid():
+            if pid == os.getpid() or _pid_is_zombie(pid):
                 continue
             try:
                 command = (entry / "cmdline").read_bytes() \
                     .replace(b"\x00", b" ").decode("utf-8", errors="replace")
             except OSError:
                 continue
-            if marker in command or "GradleDaemon" in command or \
-                    "org.gradle" in command:
+            try:
+                cwd = os.readlink(entry / "cwd")
+            except OSError:
+                cwd = ""
+            if _proc_in_stage(command, cwd, marker, marker_lower):
                 pids.append(pid)
     return pids
 
@@ -1664,6 +1712,8 @@ def _kill_pids(pids: Sequence[int], platform_name: str) -> None:
 
 
 def _pid_alive(pid: int) -> bool:
+    if _pid_is_zombie(pid):
+        return False
     try:
         os.kill(pid, 0)
         return True
@@ -2032,7 +2082,8 @@ def build_android_plugin(tools: AndroidTools, destination: Path, *,
                          backend, env: Mapping[str, str], log_dir: Path,
                          temp: Path, platform_name: str,
                          fetcher: Optional[Fetcher] = None,
-                         tools_dir: Optional[Path] = None) -> None:
+                         tools_dir: Optional[Path] = None,
+                         environ: Optional[Mapping[str, str]] = None) -> None:
     """Port of tools/build-android-plugin.ps1 (updates.aar)."""
     tools_dir = Path(__file__).resolve().parent if tools_dir is None \
         else Path(tools_dir)
@@ -2042,13 +2093,13 @@ def build_android_plugin(tools: AndroidTools, destination: Path, *,
             "no pinned SHA-256 for godot-lib %s; refusing an unpinned "
             "download (add a verified pin to GODOT_LIB_SHA256 in "
             "tools/vlacky_android.py first)" % tools.version)
-    cache = temp / "vlacky-android-setup"
+    cache = download_cache_dir(environ or os.environ, platform_name)
     aar_name = "godot-lib.%s.stable.template_release.aar" % tools.version
     aar = fetch_verified(
         "https://github.com/godotengine/godot-builds/releases/download/"
         "%s-stable/%s" % (tools.version, aar_name),
         cache / aar_name, "sha256", pin, fetcher=fetcher,
-        label="godot-lib AAR", temp_root=temp)
+        label="godot-lib AAR", temp_root=temp, cache_root=cache)
     work = temp / ("vlacky-plugin-" + secrets.token_hex(16))
     try:
         (work / "classes").mkdir(parents=True)
@@ -2110,7 +2161,8 @@ def build_android_plugin(tools: AndroidTools, destination: Path, *,
 
 def prepare_sentry_sdk(destination: Path, *, dsn: str, temp: Path,
                        fetcher: Optional[Fetcher] = None,
-                       platform_name: Optional[str] = None) -> None:
+                       platform_name: Optional[str] = None,
+                       environ: Optional[Mapping[str, str]] = None) -> None:
     """Port of tools/sentry-sdk.ps1 (pinned SHA-256, verified cache).
 
     Also stages the Linux editor library when the archive carries it:
@@ -2121,10 +2173,12 @@ def prepare_sentry_sdk(destination: Path, *, dsn: str, temp: Path,
     """
     platform_name = sys.platform if platform_name is None else platform_name
     destination = Path(destination).resolve()
-    cache = temp / "vlacky-sentry-sdk" / SENTRY_SDK_VERSION
+    cache_root = download_cache_dir(environ or os.environ, platform_name)
+    cache = cache_root / "sentry" / SENTRY_SDK_VERSION
     archive = fetch_verified(SENTRY_SDK_URL, cache / "sdk.zip", "sha256",
                              SENTRY_SDK_SHA256, fetcher=fetcher,
-                             label="Sentry SDK", temp_root=temp)
+                             label="Sentry SDK", temp_root=temp,
+                             cache_root=cache_root)
     unpacked = temp / ("vlacky-sentry-" + secrets.token_hex(16))
     try:
         safe_extract_zip(archive, unpacked)
@@ -2297,11 +2351,13 @@ def run_templates(*, archive: Optional[str] = None,
                     % (archive_path, pin, actual))
         else:
             name = "Godot_v%s-stable_export_templates.tpz" % version
+            cache_root = download_cache_dir(environ, platform_name)
             archive_path = fetch_verified(
                 "https://github.com/godotengine/godot-builds/releases/"
                 "download/%s-stable/%s" % (version, name),
-                temp / "vlacky-android-setup" / name, "sha512", pin,
-                fetcher=fetcher, label="export templates", temp_root=temp)
+                cache_root / name, "sha512", pin,
+                fetcher=fetcher, label="export templates", temp_root=temp,
+                cache_root=cache_root)
         destination = templates_dir(environ, platform_name, version)
         try:
             install_templates_from_archive(archive_path, destination)
@@ -2693,10 +2749,10 @@ def run_android_build(
             tools, stage / "addons" / "android_updates" / "bin" / "updates.aar",
             backend=backend, env=child_env, log_dir=log_dir, temp=temp,
             platform_name=platform_name, fetcher=fetcher,
-            tools_dir=root / "tools")
+            tools_dir=root / "tools", environ=environ)
         prepare_sentry_sdk(stage, dsn=environ.get("SENTRY_DSN") or "",
                            temp=temp, fetcher=fetcher,
-                           platform_name=platform_name)
+                           platform_name=platform_name, environ=environ)
 
         debug_keystore = debug_keystore_path(environ, platform_name)
         preset_path = stage / "export_presets.cfg"

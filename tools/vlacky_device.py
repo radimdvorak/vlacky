@@ -81,7 +81,10 @@ EXIT_INTERRUPTED = 130
 BENCHMARK_PACKAGE = "cz.vlacky.hra.benchmark"
 GAME_PACKAGE = "cz.vlacky.hra"
 LAUNCHER_COMPONENT = "com.godot.game.GodotAppLauncher"
-LOCK_TOKEN_ENV = "VLACKY_ADB_LOCK_TOKEN"
+# VLACKY_ADB_LOCK_TOKEN is deliberately not a Python-side concept
+# (fix C): the Python lock code ignores it entirely and it is
+# stripped from every child environment, holder included. There is
+# no reentrant/token-inherited acquire.
 HOLDER_SCRIPT_NAME = "adb-lock-holder.ps1"
 
 _SERIAL_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
@@ -219,7 +222,6 @@ class LockRecord:
     pid: int
     start_time: str
     token: str
-    reentrant: bool = False
     reclaimed: Optional[str] = None
 
 
@@ -284,22 +286,17 @@ class NativeDeviceLock(DeviceLock):
                 "cannot read start time of lock owner PID %d" % pid)
         start_time = _ticks_to_iso(ticks)
         token = secrets.token_hex(16)
-        inherited = self._environ.get(LOCK_TOKEN_ENV) or ""
         guard = self._guard(path)
         try:
             reclaimed: Optional[str] = None
             if path.exists():
                 existing = _read_lock_record(path)
+                # No reentrancy (fix C): a live owner, including this
+                # very process, always refuses a second acquire.
                 if existing is not None and existing["pid"] > 0 and \
-                        _owner_alive(existing["pid"],
-                                     existing["start_time"]):
-                    if inherited and existing["token"] and \
-                            existing["token"] == inherited:
-                        return LockRecord(
-                            serial=serial, path=path,
-                            pid=existing["pid"],
-                            start_time=existing["start_time"],
-                            token=existing["token"], reentrant=True)
+                        (existing["pid"] == pid or
+                         _owner_alive(existing["pid"],
+                                      existing["start_time"])):
                     raise DeviceLockError(
                         "Device '%s' is locked for measurement by "
                         "another process (PID %d started %s; lock %s). "
@@ -359,8 +356,6 @@ class NativeDeviceLock(DeviceLock):
             return
         self._released = True
         for record in reversed(self.records):
-            if record.reentrant:
-                continue
             try:
                 guard = self._guard(record.path, timeout=5.0)
             except Exception:
@@ -544,7 +539,6 @@ def _launch_holder(serials, *, temp_root, platform_name, environ, which,
             pid=int(entry.get("pid") or 0),
             start_time=str(entry.get("start_time") or ""),
             token=str(entry.get("token") or ""),
-            reentrant=bool(entry.get("reentrant")),
             reclaimed=entry.get("reclaimed")))
     return HolderDeviceLock(serials, temp_root or Path("."), proc, records)
 
@@ -610,14 +604,9 @@ _STRIP_ENV_PREFIXES = ("ANDROID_ADB_SERVER",)
 
 
 def stripped_adb_env(environ: Mapping[str, str]) -> dict:
-    """Child env for adb: server/signing/token variables never inherited."""
-    env = dict(environ)
-    for name in list(env):
-        if name == "ADB_SERVER_SOCKET" or name.startswith(
-                _STRIP_ENV_PREFIXES) or name in android_mod.SIGNING_ENV_VARS \
-                or name == LOCK_TOKEN_ENV:
-            env.pop(name, None)
-    return env
+    """Child env for adb: the one shared scrubber (server, signing
+    and lock-token variables are never inherited)."""
+    return runner.scrubbed_environ(environ)
 
 
 def parse_adb_server(value: str) -> Tuple[str, int]:

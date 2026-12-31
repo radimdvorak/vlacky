@@ -702,7 +702,9 @@ class PowerShellLockCrossTests(FixtureTestCase):
 
 @unittest.skipUnless(POSIX, "native fcntl lock is POSIX-only")
 class NativeLockTests(FixtureTestCase):
-    def test_native_lock_second_acquire_refused_and_reentrant(self):
+    def test_native_lock_second_acquire_refused_even_with_token_env(self):
+        # Fix C: no reentrancy and no token inheritance on the
+        # Python side; VLACKY_ADB_LOCK_TOKEN is ignored outright.
         env = self.fx.environ()
         first = device_mod.acquire_device_lock(
             ["FAKE-001"], environ=env, platform_name="linux",
@@ -712,14 +714,13 @@ class NativeLockTests(FixtureTestCase):
                 device_mod.acquire_device_lock(
                     ["FAKE-001"], environ=env, platform_name="linux",
                     temp_root=self.fx.locktemp, backend="native")
-            reentrant_env = dict(env)
-            reentrant_env[device_mod.LOCK_TOKEN_ENV] = first.records[0].token
-            again = device_mod.acquire_device_lock(
-                ["FAKE-001"], environ=reentrant_env, platform_name="linux",
-                temp_root=self.fx.locktemp, backend="native")
-            self.assertTrue(again.records[0].reentrant)
-            again.release()
-            first.assert_alive()  # reentrant release kept the lock
+            token_env = dict(env)
+            token_env["VLACKY_ADB_LOCK_TOKEN"] = first.records[0].token
+            with self.assertRaises(device_mod.DeviceLockError):
+                device_mod.acquire_device_lock(
+                    ["FAKE-001"], environ=token_env, platform_name="linux",
+                    temp_root=self.fx.locktemp, backend="native")
+            first.assert_alive()
         finally:
             first.release()
         self.assertFalse(

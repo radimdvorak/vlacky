@@ -1869,7 +1869,8 @@ class TemplatesTests(FixtureTestCase):
         self.assertEqual(code, 0, err)
         for name in android.ANDROID_TEMPLATE_FILES:
             self.assertTrue((dest / name).is_file(), name)
-        cache = self.fx.tmp / "vlacky-android-setup" / \
+        cache = android.download_cache_dir(
+            self.fx.environ(), "win32") / \
             "Godot_v4.7.2-stable_export_templates.tpz"
         self.assertTrue(cache.is_file())
 

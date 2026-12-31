@@ -165,6 +165,34 @@ class GitResult:
 
 GitRunner = Callable[[Sequence[str]], GitResult]
 
+# Variables that must never leak into any child process (fix round 2,
+# item 3): Android signing secrets, the device-lock inheritance
+# token, and adb-server inheritance variables (a server is always
+# passed explicitly with -H/-P instead).
+SCRUBBED_ENV_NAMES = frozenset({
+    "VLACKY_ANDROID_KEYSTORE_PATH", "VLACKY_ANDROID_KEYSTORE_ALIAS",
+    "VLACKY_ANDROID_KEYSTORE_PASSWORD",
+    "VLACKY_ANDROID_KEYSTORE_PASSWORD_FILE",
+    "GODOT_ANDROID_KEYSTORE_RELEASE_PATH",
+    "GODOT_ANDROID_KEYSTORE_RELEASE_USER",
+    "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD",
+    "VLACKY_SIGNER_KS_PASS", "VLACKY_SIGNER_KEY_PASS",
+    "VLACKY_ADB_LOCK_TOKEN", "ADB_SERVER_SOCKET",
+})
+SCRUBBED_ENV_PREFIXES = ("VLACKY_ANDROID_KEYSTORE_", "VLACKY_SIGNER_",
+                         "ANDROID_ADB_SERVER_")
+
+
+def scrubbed_environ(environ: Mapping[str, str]) -> dict:
+    """Copy of ``environ`` without variables that must never reach a
+    child process. Created once at each command's entry and used for
+    every child (git, process scans, wslpath, tools, holder)."""
+    return {
+        name: value for name, value in environ.items()
+        if name not in SCRUBBED_ENV_NAMES
+        and not name.startswith(SCRUBBED_ENV_PREFIXES)
+    }
+
 
 def make_default_git_runner(root: Path, which: vlacky.WhichCommand,
                             env: Optional[Mapping[str, str]] = None
@@ -1801,7 +1829,8 @@ class WindowsBackend:
                 "-ResultPath", str(result_path)]
             try:
                 subprocess.run(args, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, timeout=60)
+                               stderr=subprocess.PIPE, timeout=60,
+                               env=scrubbed_environ(os.environ))
             except (OSError, subprocess.TimeoutExpired) as exc:
                 return False, "process scan unavailable: %s" % exc, []
             try:
