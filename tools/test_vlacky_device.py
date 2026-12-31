@@ -115,8 +115,17 @@ if cmd == "reconnect":
     out("[%s] restart adbd" % (rest[-1] if len(rest) > 1 else "device"))
     raise SystemExit(int(scenario.get("reconnect_exit", 0)))
 if cmd == "install":
+    code = int(scenario.get("install_exit", 0))
+    if code == 0:
+        try:
+            with open(rest[-1], "rb") as fh:
+                data = fh.read()
+            with open(os.path.join(state, "installed.bin"), "wb") as fh:
+                fh.write(data)
+        except (OSError, IndexError):
+            pass
     out("Success")
-    raise SystemExit(int(scenario.get("install_exit", 0)))
+    raise SystemExit(code)
 if cmd == "push":
     with open(rest[1], "rb") as fh:
         data = fh.read()
@@ -136,7 +145,12 @@ if cmd == "pull":
         entry = scenario["device_files"][remote]
         content = entry.encode("utf-8") if isinstance(entry, str) else b""
     elif remote.endswith("base.apk"):
-        content = scenario.get("installed_apk_text", "installed-bytes").encode("utf-8")
+        installed_path = os.path.join(state, "installed.bin")
+        if os.path.isfile(installed_path):
+            with open(installed_path, "rb") as fh:
+                content = fh.read()
+        else:
+            content = scenario.get("installed_apk_text", "installed-bytes").encode("utf-8")
     if content is None or scenario.get("pull_exit"):
         print("adb: error: failed to stat remote object", file=sys.stderr)
         raise SystemExit(int(scenario.get("pull_exit", 1)))
@@ -233,8 +247,14 @@ if cmd == "shell":
         if target in store:
             digest = hashlib.sha256(store[target].encode("utf-8")).hexdigest()
         elif target.endswith("base.apk"):
-            digest = scenario.get("installed_sha_override") or \
-                hashlib.sha256(scenario.get("installed_apk_text", "installed-bytes").encode("utf-8")).hexdigest()
+            installed_path = os.path.join(state, "installed.bin")
+            if scenario.get("installed_sha_override"):
+                digest = scenario["installed_sha_override"]
+            elif os.path.isfile(installed_path):
+                with open(installed_path, "rb") as fh:
+                    digest = hashlib.sha256(fh.read()).hexdigest()
+            else:
+                digest = hashlib.sha256(scenario.get("installed_apk_text", "installed-bytes").encode("utf-8")).hexdigest()
         else:
             digest = hashlib.sha256(target.encode("utf-8")).hexdigest()
         out("%s  %s" % (digest, target))
@@ -484,11 +504,25 @@ class DeviceFixture:
         (self.state / "counters.json").write_text("{}", encoding="utf-8")
         (self.state / "log.jsonl").write_text("", encoding="utf-8")
         (self.state / "store.json").write_text("{}", encoding="utf-8")
+        installed = self.state / "installed.bin"
+        if installed.exists():
+            installed.unlink()
         (self.state / "runtime.json").write_text(
             json.dumps({"stopped": True}), encoding="utf-8")
 
-    def supplied_apk(self, name="supplied.apk", content=b"supplied-bytes",
+    def supplied_apk(self, name="supplied.apk", content=None,
                      sidecar=True):
+        if content is None:
+            # Default: a release-template zip (positive release
+            # evidence, fix D1-6).
+            import zipfile as _zipfile
+            buf = io.BytesIO()
+            with _zipfile.ZipFile(buf, "w") as zf:
+                zf.writestr("AndroidManifest.xml", b"manifest")
+                zf.writestr("lib/arm64-v8a/libsentry.android.release.so",
+                            b"so")
+                zf.writestr("lib/arm64-v8a/libgodot.so", b"so")
+            content = buf.getvalue()
         apk = self.base / name
         apk.write_bytes(content)
         if sidecar:
@@ -1144,7 +1178,7 @@ class BenchmarkTests(FixtureTestCase):
             ["lib/arm64-v8a/libgodot.android.debug.so"]))
         code, _out, err = self.run_perf(apk)
         self.assertEqual(code, 1)
-        self.assertIn("debug engine libraries", err)
+        self.assertIn("detected build type: debug", err)
         # No device command ran (the aapt identity probe through the
         # fake tool runner is the only launch allowed).
         device_calls = [a for a in self.fx.adb_argv()
@@ -1152,6 +1186,33 @@ class BenchmarkTests(FixtureTestCase):
                         or "shell" in [str(x) for x in a]
                         or "install" in [str(x) for x in a]]
         self.assertEqual(device_calls, [])
+
+    def test_benchmark_refuses_unknown_build_type_apk(self):
+        # Fix D1-6: no positive release evidence, no benchmark.
+        apk = self.fx.supplied_apk(content=b"plain-bytes-not-a-zip")
+        code, _out, err = self.run_perf(apk)
+        self.assertEqual(code, 1)
+        self.assertIn("detected build type: unknown", err)
+        self.assertEqual([a for a in self.fx.adb_argv()
+                          if "install" in [str(x) for x in a]], [])
+
+    def test_supplied_apk_is_copied_into_run_directory(self):
+        # Fix D2-8: install and provenance use the private copy.
+        self.perf_scenario([
+            _bench_line(mode="near"),
+            _bench_line(mode="cab"),
+            "I godot: PROBE_DONE",
+        ])
+        apk = self.fx.supplied_apk()
+        code, _out, err = self.run_perf(apk)
+        self.assertEqual(code, 0, err)
+        installs = [a for a in self.fx.adb_argv()
+                    if "install" in [str(x) for x in a]]
+        self.assertTrue(installs)
+        installed_path = [str(x) for x in installs[0]][-1]
+        self.assertTrue(installed_path.replace("\\", "/")
+                        .endswith("/supplied.apk"))
+        self.assertNotEqual(installed_path, str(apk))
 
     def test_performance_records_apk_build_type(self):
         # Fix item 18: the build type lands in the benchmark
@@ -1487,9 +1548,9 @@ class View3dRunTests(FixtureTestCase):
         self.assertEqual(len(pulled), 2)
 
     def test_reuse_installed_identical_skips_install(self):
-        apk = self.fx.supplied_apk(content=b"installed-bytes")
+        apk = self.fx.supplied_apk()
+        (self.fx.state / "installed.bin").write_bytes(apk.read_bytes())
         self.fx.write_scenario({
-            "installed_apk_text": "installed-bytes",
             "log": {"ready": ["I godot: VIEW3D_READY {}"],
                     "run": {"gameplay": _view3d_lines("gameplay")}},
         })

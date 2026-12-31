@@ -1652,6 +1652,26 @@ def install_benchmark_apk(client: AdbClient, apk: Path) -> None:
                 ["install", "--no-incremental", "-r", str(apk)], result))
 
 
+def _verify_installed_matches(client: AdbClient, apk: Path,
+                              identity: Optional[dict],
+                              temp_root: Path) -> None:
+    """After install, the installed SHA-256 must equal the copy's
+    SHA-256 before anything is measured (fix D2-8)."""
+    expected = ((identity or {}).get("Sha256") or "").lower() or \
+        android_mod.file_digest(apk, "sha256").lower()
+    evidence = get_installed_evidence(client, BENCHMARK_PACKAGE, temp_root)
+    if not evidence.sha256:
+        raise DeviceError(
+            "cannot verify the installed APK hash after install "
+            "(%s); refusing to measure"
+            % (evidence.hash_error or "no installed hash"))
+    if evidence.sha256.lower() != expected:
+        raise DeviceError(
+            "installed APK SHA-256 (%s) does not match the supplied "
+            "copy (%s) after install; refusing to measure"
+            % (evidence.sha256, expected))
+
+
 def _load_supplied_benchmark_apk(apk: Path,
                                  tools: android_mod.AndroidTools,
                                  platform_name: str,
@@ -1775,6 +1795,7 @@ def run_install(*, device: str, apk: str, server: Optional[str] = None,
 def _new_run_dir(temp_root: Path, prefix: str) -> Path:
     directory = temp_root / (prefix + secrets.token_hex(16))
     directory.mkdir(parents=True)
+    android_mod._make_owner_only(directory)
     return directory
 
 
@@ -1834,6 +1855,7 @@ def _run_performance_probe(session: DeviceSession, *, directory: Path,
                                  session.platform_name, temp_root,
                                  tool_runner)
     install_benchmark_apk(client, apk)
+    _verify_installed_matches(client, apk, identity, temp_root)
     client.shell("am", "force-stop", BENCHMARK_PACKAGE)
     client.shell("am", "start", "-n",
                  "%s/%s" % (BENCHMARK_PACKAGE, LAUNCHER_COMPONENT))
@@ -2490,6 +2512,8 @@ def _run_view3d(session: DeviceSession, *, directory: Path, apk: Path,
                                      session.platform_name, temp_root,
                                      tool_runner, evidence=reuse_evidence)
         install_benchmark_apk(client, apk)
+        if not reuse_installed:
+            _verify_installed_matches(client, apk, identity, temp_root)
         if reuse_installed:
             after_evidence = get_installed_evidence(
                 client, BENCHMARK_PACKAGE, temp_root)
@@ -2721,7 +2745,17 @@ def run_benchmark(*, root, kind: str, device: str,
         print("Benchmark directory: %s" % directory)
         apk_provided = bool(apk)
         if apk:
-            apk_path = Path(apk).expanduser().resolve()
+            # Fix D2-8: copy the supplied APK once into the private
+            # run directory; hash, badging, certificate, engine
+            # check, install and provenance all use only this copy.
+            source_apk = Path(apk).expanduser().resolve()
+            apk_path = directory / "supplied.apk"
+            shutil.copyfile(source_apk, apk_path)
+            source_record = android_mod.apk_build_record_path(source_apk)
+            if source_record.is_file():
+                shutil.copyfile(
+                    source_record,
+                    android_mod.apk_build_record_path(apk_path))
             tools = _resolve_tools_for_device(
                 godot_override=godot_override, jdk_override=jdk_override,
                 sdk_override=sdk_override, environ=scrubbed,
@@ -2759,15 +2793,18 @@ def run_benchmark(*, root, kind: str, device: str,
         detected_type = android_mod.apk_build_type(apk_path)
         if apk:
             build_type = detected_type
+            # Fix D1-6: only positive release-engine evidence is
+            # accepted; debug libraries and unknown APKs refuse.
+            if build_type != "release":
+                raise DeviceError(
+                    "refusing to benchmark an APK without positive "
+                    "release-engine evidence (detected build type: "
+                    "%s; %s): debug-template timings are not "
+                    "comparable. Build the probe variant; it exports "
+                    "the release template whatever key signs it."
+                    % (build_type, apk_path))
         else:
             build_type = android_mod.export_build_type(variant, signing)
-        if build_type == "debug":
-            raise DeviceError(
-                "refusing to benchmark an APK with debug engine "
-                "libraries (%s): debug-template timings are not "
-                "comparable. Build the probe variant; it exports "
-                "the release template whatever key signs it."
-                % apk_path)
         session = open_device_session(
             device=device, server=server, godot_override=godot_override,
             jdk_override=jdk_override, sdk_override=sdk_override,
