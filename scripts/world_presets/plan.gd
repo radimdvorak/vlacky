@@ -8,8 +8,11 @@ const HOUSES := ["cottage", "cottage", "townhouse"]
 const TOWN := ["townhouse", "townhouse", "cottage"]
 ## Forests of the finished worlds: smaller than in the plain generated country (level 0.08), gathered into coherent woods
 ## (lower noise frequency than its 0.002), so more forest cells are interior ones, where 3D far thinning and the far
-## canopy apply. On Galaxy Tab A7 these values were over the 40 ms P95 frame limit in the village overview (39.9 to 45.4 ms
-## in three sessions) and slightly in the town cab (40.1 to 40.7 ms): work/benchmarks/larger-forests-v1-a7-2026-12-31.json.
+## canopy apply. Before HLOD back-face culling and skipping culled 2D RoadCar redraws, Galaxy Tab A7 exceeded the 40 ms P95
+## limit in village overview (39.9-45.4 ms) and town cab (40.1-40.7 ms): work/benchmarks/larger-forests-v1-a7-2026-12-31.json.
+## With those optimizations (e2c80069), village overview is 35.03-35.11 ms (45 s hitch_gameplay: P95 35.73 ms, 2.27% >= 40 ms),
+## town cab is 39.69-39.80 ms, and waterside overview/cab are 38.49 / 39.77 ms:
+## work/benchmarks/larger-forests-v1-opt-a7-2026-12-31.json.
 const FOREST_FROM := 0.22
 const FOREST_FREQUENCY := 0.0013
 ## Handle length of a quarter circle drawn as one Bezier curve.
