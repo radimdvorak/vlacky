@@ -24,7 +24,13 @@ set -euo pipefail
 # poisoned PATH could shadow readlink/dirname/basename/env. The
 # launcher's own search path is the fixed system path, and env is
 # resolved at a trusted absolute location.
-caller_path=${PATH:-}
+# A PATH Bash invented itself (when the caller exported none) is a
+# plain shell variable, not an exported one; only an exported PATH
+# counts as the caller's, everything else gets the safe default.
+caller_path=
+if [[ $(declare -p PATH 2>/dev/null || true) == "declare -x "* ]]; then
+    caller_path=$PATH
+fi
 if [[ -z $caller_path ]]; then
     caller_path=/usr/local/bin:/usr/bin:/bin
 fi
@@ -108,11 +114,13 @@ env_args+=("VLACKY_CLEAN_ENV=1")
 # GNU env accepts "--" as the end of its options only before the
 # NAME=VALUE operands (after them it takes "--" as the command), and it
 # still mistakes a program path containing "=" for another assignment.
-# The latter case is rare (an "=" in the install directory name); run
-# the game by a relative path from its own directory then, so env sees
-# a plain "./Vlacky.x86_64" command.
+# The latter case is rare (an "=" in the install directory name): hand
+# the game to /bin/sh under env -i, which execs it directly (no "="
+# parsing of the program path), after unsetting the variables a shell
+# would otherwise add (PWD, OLDPWD, SHLVL, _). The caller's working
+# directory is left untouched either way, so relative command line
+# arguments keep their meaning.
 if [[ $game == *=* ]]; then
-    cd -- "$dir" || exit 1
-    exec "$env_bin" -i -- "${env_args[@]}" ./Vlacky.x86_64 "$@"
+    exec "$env_bin" -i -- "${env_args[@]}" /bin/sh -c 'unset PWD OLDPWD SHLVL _; exec "$@"' _ "$game" "$@"
 fi
 exec "$env_bin" -i -- "${env_args[@]}" "$game" "$@"

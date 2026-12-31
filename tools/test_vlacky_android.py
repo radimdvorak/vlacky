@@ -2304,7 +2304,8 @@ class LinuxLauncherTests(unittest.TestCase):
             "#!%s\n"
             "import json, os, sys\n"
             "sys.stdout.write(json.dumps(\n"
-            "    {'env': dict(os.environ), 'argv': sys.argv[1:]}))\n"
+            "    {'env': dict(os.environ), 'argv': sys.argv[1:],\n"
+            "     'cwd': os.getcwd()}))\n"
             % python, encoding="utf-8")
         fake.chmod(0o755)
         self.launcher = launcher
@@ -2370,13 +2371,13 @@ class LinuxLauncherTests(unittest.TestCase):
         self.assertEqual(seen["argv"], args)
 
     def test_path_fallback_when_unset_or_empty(self):
+        # Unset PATH: Bash invents a non-exported default of its own;
+        # the launcher must still forward the documented fallback.
         env = self.base_env()
         del env["PATH"]
         env["GH_TOKEN"] = "gh-secret-value"
         seen = self.run_launcher(env)["env"]
-        # Bash supplies its own default when PATH is unset; either way
-        # the game must receive a usable system search path.
-        self.assertIn("/usr/bin", seen.get("PATH", "").split(":"))
+        self.assertEqual(seen.get("PATH"), "/usr/local/bin:/usr/bin:/bin")
         self.assertNotIn("GH_TOKEN", seen)
 
         env = self.base_env()
@@ -2395,7 +2396,8 @@ class LinuxLauncherTests(unittest.TestCase):
             "#!%s\n"
             "import json, os, sys\n"
             "sys.stdout.write(json.dumps(\n"
-            "    {'env': dict(os.environ), 'argv': sys.argv[1:]}))\n"
+            "    {'env': dict(os.environ), 'argv': sys.argv[1:],\n"
+            "     'cwd': os.getcwd()}))\n"
             % python, encoding="utf-8")
         fake.chmod(0o755)
         return launcher
@@ -2444,13 +2446,32 @@ class LinuxLauncherTests(unittest.TestCase):
 
     def test_directory_with_equals_and_spaces(self):
         # GNU env mistakes a program path containing "=" for another
-        # NAME=VALUE assignment; the launcher must still launch it.
+        # NAME=VALUE assignment; the launcher must still launch it, in
+        # the caller's working directory and with no shell-added
+        # variables (PWD/OLDPWD/SHLVL/_) in the game environment.
         launcher = self.make_game(self.base / "game=dir with spaces")
+        caller_cwd = self.base / "caller cwd"
+        caller_cwd.mkdir()
         seen = self.run_launcher(self.base_env(), ["a b", "--flag=x"],
-                                 target=launcher)
+                                 target=launcher, cwd=str(caller_cwd))
         self.assertEqual(seen["argv"], ["a b", "--flag=x"])
+        self.assertEqual(seen["cwd"], str(caller_cwd))
         self.assertEqual(seen["env"].get("HOME"), "/home/tester")
         self.assertEqual(seen["env"].get("VLACKY_CLEAN_ENV"), "1")
+        allowlist = {
+            "HOME", "PATH", "TMPDIR", "DISPLAY", "XAUTHORITY",
+            "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XDG_DATA_HOME",
+            "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
+            "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XDG_DATA_DIRS",
+            "DBUS_SESSION_BUS_ADDRESS", "PULSE_SERVER",
+            "PULSE_RUNTIME_PATH", "PIPEWIRE_RUNTIME_DIR", "PIPEWIRE_REMOTE",
+            "ALSA_CONFIG_PATH", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE",
+            "LC_MESSAGES", "LC_NUMERIC", "LC_TIME", "TZ",
+            "LIBGL_ALWAYS_SOFTWARE", "DRI_PRIME",
+            "__GLX_VENDOR_LIBRARY_NAME", "__NV_PRIME_RENDER_OFFLOAD",
+            "MESA_LOADER_DRIVER_OVERRIDE", "MESA_GL_VERSION_OVERRIDE",
+            "GALLIUM_DRIVER", "LD_LIBRARY_PATH", "VLACKY_CLEAN_ENV"}
+        self.assertLessEqual(set(seen["env"]), allowlist)
 
     def test_allowlist_parity_with_crash_reports(self):
         # The GDScript gate allowlist must match the launcher allowlist
