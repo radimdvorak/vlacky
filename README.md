@@ -48,7 +48,7 @@ Pokud instalátor nejde otevřít přímo ze hry, zavři hru, stáhni MSI z odka
 
 Přenosná varianta: rozbal celý `Vlacky-<verze>-windows-x64.zip` a spusť `Vlacky.exe`; `Vlacky.pck` musí zůstat vedle něj. MSI i EXE zatím nemají podpis Authenticode. Obě varianty používají stejné uložené kolejiště v uživatelských datech Godotu.
 
-**Linux (experimentální):** stáhni `Vlacky-<verze>-linux-x86_64.tar.gz`, rozbal ho a spusť `./Vlacky.x86_64`. Balíček je experimentální, aktualizuje se ručně (novou verzi stáhni ze stejné stránky) a neposílá hlášení chyb.
+**Linux (experimentální):** stáhni `Vlacky-<verze>-linux-x86_64.tar.gz`, rozbal ho a spusť `./Vlacky.sh`. Balíček je experimentální a aktualizuje se ručně (novou verzi stáhni ze stejné stránky). Hlášení chyb je v něm dobrovolné a ve výchozím stavu vypnuté; před zapnutím si přečti [upozornění pro Linux](PRIVACY.md).
 
 ## Ukládání
 
@@ -66,7 +66,7 @@ Godot 4.7 (Standard): otevři `project.godot` a spusť F5. Pravidla práce a ov�
 
 ### Diagnostika pádů
 
-Android i Windows export automaticky připraví Sentry SDK 2.5.0 s ověřeným SHA-256 do dočasného pracovního adresáře. Projektovou DSN lze předat přes `-SentryDsn` nebo `SENTRY_DSN`; pro vývoj v editoru připraví SDK `tools/sentry-sdk.ps1 -Destination . -Dsn '<HTTPS DSN>'`. Stažené binární soubory v `addons/sentry/` se necommitují. [Nastavení Sentry a zkouška pádu na telefonu](work/crash-reporting.md).
+Android, Windows i Linux export automaticky připraví Sentry SDK 2.5.0 s ověřeným SHA-256 do dočasného pracovního adresáře. Projektovou DSN lze předat přes `-SentryDsn` nebo `SENTRY_DSN`; pro vývoj v editoru připraví SDK `tools/sentry-sdk.ps1 -Destination . -Dsn '<HTTPS DSN>'` (v Linuxu `bash tools/sentry-sdk.sh .`). Stažené binární soubory v `addons/sentry/` se necommitují. [Nastavení Sentry a zkouška pádu na telefonu](work/crash-reporting.md).
 
 ### Posílání světů
 
@@ -150,7 +150,7 @@ Vznikne složka hry a sousední MSI i ZIP. Sestavení automaticky ověří expor
 
 ### Sestavení na GitHubu
 
-Workflow [Sestavení desktopu](.github/workflows/build.yml) lze spustit ručně v Actions s verzí `x.y.z`. Pull requesty měnící sestavení používají testovací verzi `0.0.2`. V artefaktech běhu jsou po dobu 7 dnů (u pull requestů 2 dny) nepodepsané Windows x64 ZIP a MSI a experimentální Linux x86_64 `tar.gz` (Compatibility/OpenGL). Windows obsahuje Sentry s hlášením ve výchozím stavu vypnutým. Linuxový balíček Sentry vynechává, protože sestavovací skript SDK připravuje nativní knihovny jen pro Windows a Android.
+Workflow [Sestavení desktopu](.github/workflows/build.yml) lze spustit ručně v Actions s verzí `x.y.z`. Pull requesty měnící sestavení používají testovací verzi `0.0.2`. V artefaktech běhu jsou po dobu 7 dnů (u pull requestů 2 dny) nepodepsané Windows x64 ZIP a MSI a experimentální Linux x86_64 `tar.gz` (Compatibility/OpenGL). Windows i Linux obsahují Sentry s hlášením ve výchozím stavu vypnutým.
 
 ### Vydání
 
@@ -258,7 +258,7 @@ If the installer cannot be opened directly from the game, close the game, downlo
 
 Portable variant: extract the whole `Vlacky-<version>-windows-x64.zip` and run `Vlacky.exe`; `Vlacky.pck` must stay next to it. The MSI and EXE are not yet signed with Authenticode. Both variants use the same saved layout in Godot's user data.
 
-**Linux (experimental):** download `Vlacky-<version>-linux-x86_64.tar.gz`, extract it and run `./Vlacky.x86_64`. The package is experimental, updates manually (download a new version from the same page) and sends no crash reports.
+**Linux (experimental):** download `Vlacky-<version>-linux-x86_64.tar.gz`, extract it and run `./Vlacky.sh`. The package is experimental and updates manually (download a new version from the same page). Crash reports in it are optional and off by default; read the [note for Linux](PRIVACY.md#english) before turning them on.
 
 ### Saving
 
@@ -276,7 +276,7 @@ Godot 4.7 (Standard): open `project.godot` and press F5. The rules for work and 
 
 #### Crash diagnostics
 
-The Android and Windows exports automatically prepare the Sentry SDK 2.5.0 with a verified SHA-256 in a temporary working directory. The project DSN can be passed with `-SentryDsn` or the `SENTRY_DSN` variable; for development in the editor, `tools/sentry-sdk.ps1 -Destination . -Dsn '<HTTPS DSN>'` prepares the SDK. The downloaded binaries in `addons/sentry/` are not committed. [Sentry setup and a crash test on a phone](work/crash-reporting.md).
+The Android, Windows and Linux exports automatically prepare the Sentry SDK 2.5.0 with a verified SHA-256 in a temporary working directory. The project DSN can be passed with `-SentryDsn` or the `SENTRY_DSN` variable; for development in the editor, `tools/sentry-sdk.ps1 -Destination . -Dsn '<HTTPS DSN>'` (on Linux `bash tools/sentry-sdk.sh .`) prepares the SDK. The downloaded binaries in `addons/sentry/` are not committed. [Sentry setup and a crash test on a phone](work/crash-reporting.md).
 
 #### World sharing
 
@@ -360,7 +360,7 @@ This creates the game folder and the MSI and ZIP next to it. The build automatic
 
 #### Building on GitHub
 
-The workflow [Sestavení desktopu](.github/workflows/build.yml) (Desktop build) can be started manually in Actions with the version `x.y.z`. Pull requests that change the build use the test version `0.0.2`. The artifacts of a run keep, for 7 days (for pull requests 2 days), the unsigned Windows x64 ZIP and MSI and an experimental Linux x86_64 `tar.gz` (Compatibility/OpenGL). The Windows build includes Sentry with error reporting off by default. The Linux package leaves out Sentry, because the SDK build script prepares native libraries only for Windows and Android.
+The workflow [Sestavení desktopu](.github/workflows/build.yml) (Desktop build) can be started manually in Actions with the version `x.y.z`. Pull requests that change the build use the test version `0.0.2`. The artifacts of a run keep, for 7 days (for pull requests 2 days), the unsigned Windows x64 ZIP and MSI and an experimental Linux x86_64 `tar.gz` (Compatibility/OpenGL). The Windows and Linux builds include Sentry with error reporting off by default.
 
 #### Releases
 

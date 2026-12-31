@@ -2102,6 +2102,416 @@ class LinuxBuildTests(LinuxFixtureTestCase):
                              for l in backend.launches for a in l["argv"]))
 
 
+@unittest.skipUnless(sys.platform.startswith("linux")
+                     and all(shutil.which(tool) for tool in
+                             ("bash", "jq", "sha256sum", "curl")),
+                     "tools/sentry-sdk.sh is the Linux staging script")
+class LinuxSentryStagingTests(unittest.TestCase):
+    """tools/sentry-sdk.sh against a synthetic cached archive (offline)."""
+
+    LIBRARY = "addons/sentry/bin/linux/x86_64/"
+    DSN = "https://public@o1.ingest.example.invalid/42"
+
+    def setUp(self):
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.base = Path(self._temp.name)
+        self.project = self.base / "project"
+        (self.project / "diagnostics").mkdir(parents=True)
+        self.config = self.project / "diagnostics" / "sentry.json"
+        self.config.write_text('{"dsn":"kept"}', encoding="utf-8")
+        self.script = (REPO_ROOT / "tools" / "sentry-sdk.sh") \
+            .read_text(encoding="utf-8")
+
+    def entries(self):
+        return {name: name.encode() for name in (
+            "addons/sentry/sentry.gdextension",
+            "addons/sentry/LICENSE.md",
+            self.LIBRARY + "libsentry.linux.debug.x86_64.so",
+            self.LIBRARY + "libsentry.linux.release.x86_64.so",
+            self.LIBRARY + "crashpad_handler",
+            "addons/sentry/bin/linux/arm64/libsentry.so",
+            "addons/sentry/bin/windows/x86_64/sentry.dll",
+            "addons/sentry/bin/android/libsentry.android.so")}
+
+    def prepare_script(self, archive, dsn="", pin_archive=True):
+        """Put `archive` into the script's cache; a test copy carries the
+        synthetic archive's hash instead of the pin. Returns the command
+        and environment to run it."""
+        cache = self.base / ("vlacky-sentry-sdk-%d" % os.getuid()) \
+            / android.SENTRY_SDK_VERSION
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / "sdk.zip").write_bytes(archive)
+        script = self.script
+        if pin_archive:
+            script = script.replace(android.SENTRY_SDK_SHA256,
+                                    hashlib.sha256(archive).hexdigest())
+        copy = self.base / "sentry-sdk.sh"
+        copy.write_text(script, encoding="utf-8")
+        return (["bash", str(copy), str(self.project)],
+                dict(os.environ, TMPDIR=str(self.base), SENTRY_DSN=dsn))
+
+    def run_script(self, archive, **kwargs):
+        command, env = self.prepare_script(archive, **kwargs)
+        return subprocess.run(command, capture_output=True, text=True,
+                              encoding="utf-8", timeout=60, env=env)
+
+    def staged(self):
+        return sorted(p.relative_to(self.project).as_posix()
+                      for p in self.project.rglob("*") if p.is_file())
+
+    def test_pin_matches_python_and_powershell(self):
+        for value in (android.SENTRY_SDK_VERSION, android.SENTRY_SDK_SHA256):
+            self.assertIn(value, self.script)
+        powershell = (REPO_ROOT / "tools" / "sentry-sdk.ps1") \
+            .read_text(encoding="utf-8-sig")
+        self.assertIn(android.SENTRY_SDK_SHA256, powershell)
+        self.assertEqual(
+            android.SENTRY_SDK_URL,
+            re.search(r'^url="([^"]+)"$', self.script, re.M).group(1)
+            .replace("$version", android.SENTRY_SDK_VERSION))
+
+    def test_stages_only_linux_x86_64_and_keeps_project_dsn(self):
+        result = self.run_script(_zip_bytes(self.entries()))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.staged(), sorted([
+            "addons/sentry/LICENSE.md",
+            "addons/sentry/sentry.gdextension",
+            self.LIBRARY + "crashpad_handler",
+            self.LIBRARY + "libsentry.linux.debug.x86_64.so",
+            self.LIBRARY + "libsentry.linux.release.x86_64.so",
+            "diagnostics/Sentry-LICENSE.txt",
+            "diagnostics/sentry.json"]))
+        self.assertTrue(os.access(
+            self.project / self.LIBRARY / "crashpad_handler", os.X_OK))
+        self.assertEqual(self.config.read_text(encoding="utf-8"),
+                         '{"dsn":"kept"}')
+
+    def test_environment_dsn_replaces_project_dsn(self):
+        result = self.run_script(_zip_bytes(self.entries()), dsn=self.DSN)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")),
+                         {"dsn": self.DSN})
+        self.assertNotIn(self.DSN, result.stdout + result.stderr)
+
+    def assert_dsn_write_refused(self, result, inside):
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(self.DSN, result.stdout + result.stderr)
+        # Nothing may have been moved inside the blocking directory,
+        # and the temp config must be cleaned up.
+        self.assertEqual(list(inside.iterdir()), [])
+        self.assertEqual(
+            [p.name for p in (self.project / "diagnostics").iterdir()
+             if p.name.startswith(".sentry-json-")], [])
+
+    def test_dsn_write_refuses_directory_at_target(self):
+        # mv -fT: a directory at the target fails instead of receiving
+        # the temp file inside it.
+        self.config.unlink()
+        self.config.mkdir()
+        result = self.run_script(_zip_bytes(self.entries()), dsn=self.DSN)
+        self.assert_dsn_write_refused(result, self.config)
+
+    def test_dsn_write_refuses_symlink_to_directory_at_target(self):
+        # mv -fT alone would happily replace the symlink itself; the
+        # script must refuse a symlink-to-directory target instead.
+        elsewhere = self.base / "elsewhere"
+        elsewhere.mkdir()
+        self.config.unlink()
+        self.config.symlink_to(elsewhere, target_is_directory=True)
+        result = self.run_script(_zip_bytes(self.entries()), dsn=self.DSN)
+        self.assert_dsn_write_refused(result, elsewhere)
+        self.assertTrue(self.config.is_symlink())
+
+    def test_concurrent_runs_into_one_project(self):
+        # Large members keep the runs writing at the same time.
+        entries = self.entries()
+        for name in list(entries):
+            if name.startswith(self.LIBRARY):
+                entries[name] = os.urandom(1024) * 4096
+        command, env = self.prepare_script(_zip_bytes(entries), dsn=self.DSN)
+        runs = [subprocess.Popen(command, env=env, text=True,
+                                 encoding="utf-8", stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE) for _ in range(8)]
+        for run in runs:
+            _out, err = run.communicate(timeout=120)
+            self.assertEqual(run.returncode, 0, err)
+        self.assertEqual(self.staged(), sorted([
+            "addons/sentry/LICENSE.md",
+            "addons/sentry/sentry.gdextension",
+            self.LIBRARY + "crashpad_handler",
+            self.LIBRARY + "libsentry.linux.debug.x86_64.so",
+            self.LIBRARY + "libsentry.linux.release.x86_64.so",
+            "diagnostics/Sentry-LICENSE.txt",
+            "diagnostics/sentry.json"]))
+        for name, data in entries.items():
+            if name.startswith(self.LIBRARY):
+                self.assertEqual((self.project / name).read_bytes(), data)
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")),
+                         {"dsn": self.DSN})
+        self.assertEqual(stat.S_IMODE(self.config.stat().st_mode), 0o644)
+
+    def assert_refused(self, result, message):
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(message, result.stderr)
+        self.assertEqual(self.staged(), ["diagnostics/sentry.json"])
+        self.assertEqual(self.config.read_text(encoding="utf-8"),
+                         '{"dsn":"kept"}')
+
+    def test_invalid_dsn_rejected(self):
+        for dsn in ("sntrys_access_token", "http://public@host.invalid/1",
+                    self.DSN + "\nextra"):
+            result = self.run_script(_zip_bytes(self.entries()), dsn=dsn)
+            self.assert_refused(result, "SENTRY_DSN")
+            self.assertNotIn(dsn, result.stderr)
+
+    def test_cached_archive_with_wrong_hash_rejected(self):
+        self.assert_refused(
+            self.run_script(_zip_bytes(self.entries()), pin_archive=False),
+            "SHA-256")
+
+    def test_traversal_and_symlink_entries_rejected(self):
+        escaping = dict(self.entries(), **{"addons/../../escape": b"x"})
+        self.assert_refused(self.run_script(_zip_bytes(escaping)), "cesta")
+        buffer = io.BytesIO(_zip_bytes(self.entries()))
+        with zipfile.ZipFile(buffer, "a") as bundle:
+            link = zipfile.ZipInfo("addons/sentry/link")
+            link.external_attr = (stat.S_IFLNK | 0o777) << 16
+            bundle.writestr(link, "/etc/passwd")
+        self.assert_refused(self.run_script(buffer.getvalue()), "odkaz")
+
+
+@unittest.skipUnless(sys.platform.startswith("linux")
+                     and shutil.which("bash"),
+                     "tools/linux-launcher.sh runs on Linux with bash")
+class LinuxLauncherTests(unittest.TestCase):
+    """tools/linux-launcher.sh (packaged as Vlacky.sh) against a fake
+    game binary that dumps its environment and argv as JSON (offline)."""
+
+    def setUp(self):
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.base = Path(self._temp.name)
+        # A directory with spaces: quoting must survive everywhere.
+        self.game = self.base / "game dir with spaces"
+        self.game.mkdir(parents=True)
+        launcher = self.game / "Vlacky.sh"
+        shutil.copyfile(REPO_ROOT / "tools" / "linux-launcher.sh", launcher)
+        launcher.chmod(0o755)
+        fake = self.game / "Vlacky.x86_64"
+        python = os.path.abspath(sys.executable)
+        fake.write_text(
+            "#!%s\n"
+            "import json, os, sys\n"
+            "sys.stdout.write(json.dumps(\n"
+            "    {'env': dict(os.environ), 'argv': sys.argv[1:],\n"
+            "     'cwd': os.getcwd()}))\n"
+            % python, encoding="utf-8")
+        fake.chmod(0o755)
+        self.launcher = launcher
+
+    def run_launcher(self, env, args=(), target=None, cwd=None):
+        result = subprocess.run(
+            [str(target or self.launcher), *args],
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+            env=env, cwd=cwd)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def base_env(self):
+        return {
+            "PATH": "/usr/bin:/bin",
+            "HOME": "/home/tester",
+            "DISPLAY": ":99",
+            "XAUTHORITY": "/home/tester/.Xauthority",
+            "WAYLAND_DISPLAY": "wayland-1",
+            "XDG_RUNTIME_DIR": "/run/user/1000",
+            "XDG_DATA_HOME": "/home/tester/.local/share",
+            "LANG": "cs_CZ.UTF-8",
+            "LIBGL_ALWAYS_SOFTWARE": "1",
+            "LD_LIBRARY_PATH": "/opt/game-libs",
+            "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+            "PULSE_SERVER": "unix:/run/user/1000/pulse/native",
+            "TZ": "Europe/Prague",
+        }
+
+    def test_allowlisted_forwarded_secrets_dropped(self):
+        env = self.base_env()
+        secrets = {
+            "GH_TOKEN": "gh-secret-value",
+            "USER": "tester",
+            "LOGNAME": "tester",
+            "SENTRY_DSN": "https://public@example.invalid/42",
+            "MY_SECRET_TOKEN": "another-secret",
+            "VLACKY_SECRET_CANARY": "do_not_leak",
+            "SSH_AUTH_SOCK": "/run/ssh-agent",
+            "SHELL": "/bin/bash",
+            "PWD": "/tmp/secret-pwd",
+            "OLDPWD": "/tmp/secret-oldpwd",
+        }
+        env.update(secrets)
+        seen = self.run_launcher(env)["env"]
+        for name, value in self.base_env().items():
+            self.assertEqual(seen.get(name), value, name)
+        for name in secrets:
+            self.assertNotIn(name, seen)
+        for value in secrets.values():
+            self.assertNotIn(value, seen.values())
+        # Allowlisted but unset in the caller: must not be created.
+        # (LC_CTYPE is excluded: bash itself may default it.)
+        for name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
+                     "MESA_LOADER_DRIVER_OVERRIDE", "PIPEWIRE_REMOTE",
+                     "TMPDIR", "LC_TIME"):
+            self.assertNotIn(name, seen)
+
+    def test_arguments_forwarded_verbatim(self):
+        args = ["--display-driver", "x11", "--quit-after", "120",
+                "arg with spaces", "--flag=value with spaces", ""]
+        seen = self.run_launcher(self.base_env(), args)
+        self.assertEqual(seen["argv"], args)
+
+    def test_path_fallback_when_unset_or_empty(self):
+        # Unset PATH: Bash invents a non-exported default of its own;
+        # the launcher must still forward the documented fallback.
+        env = self.base_env()
+        del env["PATH"]
+        env["GH_TOKEN"] = "gh-secret-value"
+        seen = self.run_launcher(env)["env"]
+        self.assertEqual(seen.get("PATH"), "/usr/local/bin:/usr/bin:/bin")
+        self.assertNotIn("GH_TOKEN", seen)
+
+        env = self.base_env()
+        env["PATH"] = ""
+        seen = self.run_launcher(env)["env"]
+        self.assertEqual(seen.get("PATH"), "/usr/local/bin:/usr/bin:/bin")
+
+    def make_game(self, directory):
+        directory.mkdir(parents=True, exist_ok=True)
+        launcher = directory / "Vlacky.sh"
+        shutil.copyfile(REPO_ROOT / "tools" / "linux-launcher.sh", launcher)
+        launcher.chmod(0o755)
+        fake = directory / "Vlacky.x86_64"
+        python = os.path.abspath(sys.executable)
+        fake.write_text(
+            "#!%s\n"
+            "import json, os, sys\n"
+            "sys.stdout.write(json.dumps(\n"
+            "    {'env': dict(os.environ), 'argv': sys.argv[1:],\n"
+            "     'cwd': os.getcwd()}))\n"
+            % python, encoding="utf-8")
+        fake.chmod(0o755)
+        return launcher
+
+    def test_bash_startup_hooks_ignored(self):
+        # bash -p: BASH_ENV must not run and exported shell functions
+        # must neither execute nor leak into the game environment.
+        hook_marker = self.base / "bash-env-ran"
+        func_marker = self.base / "func-ran"
+        hook = self.base / "hook.sh"
+        hook.write_text("touch '%s'\n" % hook_marker, encoding="utf-8")
+        env = self.base_env()
+        env["BASH_ENV"] = str(hook)
+        env["BASH_FUNC_pwn%%"] = "() { touch '%s'; }" % func_marker
+        env["GH_TOKEN"] = "gh-secret-value"
+        seen = self.run_launcher(env, ["--flag"])["env"]
+        self.assertFalse(hook_marker.exists())
+        self.assertFalse(func_marker.exists())
+        self.assertNotIn("BASH_ENV", seen)
+        self.assertFalse([k for k in seen if k.startswith("BASH_FUNC")])
+        self.assertNotIn("GH_TOKEN", seen)
+        self.assertEqual(seen.get("VLACKY_CLEAN_ENV"), "1")
+
+    def test_poisoned_caller_path_wrappers_ignored(self):
+        # Fake env/readlink/dirname/basename ahead of /usr/bin in the
+        # caller's PATH must never run; the launcher uses its trusted
+        # system helpers and still forwards the caller's PATH verbatim.
+        fakebin = self.base / "fakebin"
+        fakebin.mkdir()
+        marker = self.base / "wrapper-ran"
+        for tool in ("env", "readlink", "dirname", "basename"):
+            wrapper = fakebin / tool
+            wrapper.write_text(
+                "#!/bin/sh\ntouch '%s'\nexit 99\n" % marker,
+                encoding="utf-8")
+            wrapper.chmod(0o755)
+        env = self.base_env()
+        env["PATH"] = "%s:/usr/bin:/bin" % fakebin
+        env["GH_TOKEN"] = "gh-secret-value"
+        seen = self.run_launcher(env)["env"]
+        self.assertFalse(marker.exists())
+        self.assertEqual(seen.get("PATH"), env["PATH"])
+        self.assertEqual(seen.get("HOME"), "/home/tester")
+        self.assertNotIn("GH_TOKEN", seen)
+        self.assertEqual(seen.get("VLACKY_CLEAN_ENV"), "1")
+
+    def test_directory_with_equals_and_spaces(self):
+        # GNU env mistakes a program path containing "=" for another
+        # NAME=VALUE assignment; the launcher must still launch it, in
+        # the caller's working directory and with no shell-added
+        # variables (PWD/OLDPWD/SHLVL/_) in the game environment.
+        launcher = self.make_game(self.base / "game=dir with spaces")
+        caller_cwd = self.base / "caller cwd"
+        caller_cwd.mkdir()
+        seen = self.run_launcher(self.base_env(), ["a b", "--flag=x"],
+                                 target=launcher, cwd=str(caller_cwd))
+        self.assertEqual(seen["argv"], ["a b", "--flag=x"])
+        self.assertEqual(seen["cwd"], str(caller_cwd))
+        self.assertEqual(seen["env"].get("HOME"), "/home/tester")
+        self.assertEqual(seen["env"].get("VLACKY_CLEAN_ENV"), "1")
+        allowlist = {
+            "HOME", "PATH", "TMPDIR", "DISPLAY", "XAUTHORITY",
+            "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XDG_DATA_HOME",
+            "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
+            "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XDG_DATA_DIRS",
+            "DBUS_SESSION_BUS_ADDRESS", "PULSE_SERVER",
+            "PULSE_RUNTIME_PATH", "PIPEWIRE_RUNTIME_DIR", "PIPEWIRE_REMOTE",
+            "ALSA_CONFIG_PATH", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE",
+            "LC_MESSAGES", "LC_NUMERIC", "LC_TIME", "TZ",
+            "LIBGL_ALWAYS_SOFTWARE", "DRI_PRIME",
+            "__GLX_VENDOR_LIBRARY_NAME", "__NV_PRIME_RENDER_OFFLOAD",
+            "MESA_LOADER_DRIVER_OVERRIDE", "MESA_GL_VERSION_OVERRIDE",
+            "GALLIUM_DRIVER", "LD_LIBRARY_PATH", "VLACKY_CLEAN_ENV"}
+        self.assertLessEqual(set(seen["env"]), allowlist)
+
+    def test_allowlist_parity_with_crash_reports(self):
+        # The GDScript gate allowlist must match the launcher allowlist
+        # exactly (plus VLACKY_CLEAN_ENV, which only the launcher sets
+        # and the GDScript side adds through its CLEAN_ENV_VAR const).
+        launcher_text = (REPO_ROOT / "tools" / "linux-launcher.sh") \
+            .read_text(encoding="utf-8")
+        block = re.search(r"allowlist=\((.*?)\)", launcher_text, re.S) \
+            .group(1)
+        stripped = "\n".join(line.split("#", 1)[0]
+                             for line in block.splitlines())
+        launcher_names = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", stripped)
+        self.assertEqual(len(launcher_names), len(set(launcher_names)))
+        self.assertNotIn("VLACKY_CLEAN_ENV", launcher_names)
+
+        reports = (REPO_ROOT / "scripts" / "diagnostics"
+                   / "crash_reports.gd").read_text(encoding="utf-8")
+        self.assertIn('const CLEAN_ENV_VAR := "VLACKY_CLEAN_ENV"', reports)
+        gd_block = re.search(r"CLEAN_ENV_ALLOWLIST\s*:=\s*\[(.*?)\]",
+                             reports, re.S).group(1)
+        gd_names = re.findall(r'"([^"]+)"', gd_block)
+        self.assertEqual(len(gd_names), len(set(gd_names)))
+        self.assertIn("CLEAN_ENV_VAR", gd_block)
+        self.assertNotIn("VLACKY_CLEAN_ENV", gd_names)
+        self.assertEqual(set(launcher_names), set(gd_names))
+
+    def test_invoked_via_symlink_from_other_directory(self):
+        link_dir = self.base / "link dir"
+        link_dir.mkdir()
+        link = link_dir / "Vlacky-link.sh"
+        link.symlink_to(self.launcher)
+        env = self.base_env()
+        env["DISPLAY"] = ":7"
+        seen = self.run_launcher(env, ["--flag"], target=link,
+                                 cwd=str(link_dir))
+        self.assertEqual(seen["argv"], ["--flag"])
+        self.assertEqual(seen["env"].get("DISPLAY"), ":7")
+        self.assertEqual(seen["env"].get("HOME"), "/home/tester")
+
+
 class _DoctorRunCmd:
     """Minimal run_cmd fake for vlacky.main doctor tests."""
 
