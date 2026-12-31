@@ -1505,6 +1505,19 @@ check_line() {
     printf '[%s] %s: %s\n' "$status" "$name" "$detail"
 }
 
+# Print the version of a binary in the agents' user's home. That user
+# can replace the file, so it must never run with another account's
+# rights: root drops to the user, any other account does not run it.
+agent_binary_version() {
+    if [ "$(id -un 2>/dev/null || true)" = "$USER_NAME" ]; then
+        "$1" --version 2>/dev/null
+    elif [ "$(id -u)" -eq 0 ]; then
+        runuser -u "$USER_NAME" -- "$1" --version 2>/dev/null
+    else
+        return 126
+    fi
+}
+
 # Audit note (set -e + pipefail): every command substitution below
 # that pipes through grep/head/awk either runs in a condition or is
 # guarded with || true, so a failing probe (tailscale down, missing
@@ -1522,8 +1535,9 @@ cmd_check() {
     # "cannot inspect" instead of FAIL "missing" for files that
     # probably exist but cannot be seen from this account.
     local home_ok=1
-    if [ ! -x "$home" ] \
-        && [ "${EUID:-$(id -u 2>/dev/null || echo 0)}" != "0" ] \
+    # Other accounts also never run binaries from that home (see
+    # agent_binary_version), so they get the same WARN either way.
+    if [ "${EUID:-$(id -u 2>/dev/null || echo 0)}" != "0" ] \
         && [ "$(id -un 2>/dev/null || true)" != "$USER_NAME" ]; then
         home_ok=0
     fi
@@ -1541,7 +1555,7 @@ cmd_check() {
         check_line WARN node "cannot inspect $home from this account (run check as $USER_NAME or root)"
     elif [ -x "$home/opt/node-v$NODE_VERSION/bin/node" ]; then
         local node_version
-        node_version="$("$home/opt/node-v$NODE_VERSION/bin/node" --version 2>/dev/null || true)"
+        node_version="$(agent_binary_version "$home/opt/node-v$NODE_VERSION/bin/node" || true)"
         case "$node_version" in
             v22.*|v23.*|v2[4-9].*|v[3-9][0-9].*)
                 check_line PASS node "$node_version ($home/opt/node-v$NODE_VERSION/bin/node)" ;;
@@ -1558,7 +1572,7 @@ cmd_check() {
     if [ "$home_ok" -eq 0 ]; then
         check_line WARN godot "cannot inspect $home from this account (run check as $USER_NAME or root)"
     elif [ -x "$godot" ]; then
-        check_line PASS godot "$("$godot" --version 2>/dev/null | head -1 || true)"
+        check_line PASS godot "$(agent_binary_version "$godot" | head -1 || true)"
     else
         check_line FAIL godot "Godot $GODOT_VERSION not found at $godot (run the tools step)"
     fi
@@ -1687,9 +1701,9 @@ cmd_check() {
     fi
 
     if [ "$home_ok" -eq 0 ]; then
-        check_line WARN doctor "cannot inspect the clone under $home from this account (run check as $USER_NAME or root; doctor not run)"
+        check_line WARN doctor "doctor not run from this account (it executes code from $repo); run check as $USER_NAME or as root"
     elif [ -f "$repo/tools/vlacky.py" ]; then
-        local doctor_out doctor_code=0 doctor_skipped=0
+        local doctor_out doctor_code=0
         # Doctor runs as the agents' user with that user's
         # environment (env.sh: GODOT_CONSOLE, ANDROID_HOME, PATH,
         # scale), so check works from any shell. As root it must
@@ -1710,8 +1724,9 @@ cmd_check() {
                     _ "$home" "$repo/tools/vlacky.py" 2>&1)" \
                     || doctor_code=$?
             fi
-        elif [ "$(id -un 2>/dev/null || true)" = "$USER_NAME" ]; then
-            # The target user themself: source their own env file.
+        else
+            # The target user themself (home_ok excludes every other
+            # account): source their own env file.
             if [ -n "$doctor_args" ]; then
                 # shellcheck disable=SC2016  # script for bash -c
                 doctor_out="$(bash -c \
@@ -1725,17 +1740,8 @@ cmd_check() {
                     _ "$home" "$repo/tools/vlacky.py" 2>&1)" \
                     || doctor_code=$?
             fi
-        else
-            # Another unprivileged caller (for example the sudo-capable
-            # admin): never execute code from the agents' clone as a
-            # different account. Doctor runs as the agents' user (root
-            # path above) or by the agents' user themself.
-            check_line WARN doctor "doctor not run from this account (it executes code from $repo); run check as $USER_NAME or as root"
-            doctor_skipped=1
         fi
-        if [ "$doctor_skipped" -eq 1 ]; then
-            :
-        elif [ "$doctor_code" -eq 0 ]; then
+        if [ "$doctor_code" -eq 0 ]; then
             check_line PASS doctor "doctor $doctor_args exit 0 in $repo (as $USER_NAME)"
         else
             check_line FAIL doctor "doctor $doctor_args exit $doctor_code in $repo (details below)"

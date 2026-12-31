@@ -768,9 +768,26 @@ jobs:
           # unprivileged account check must WARN, not run it.
           sudo -n install -d -m 755 /home/vlackytest/git/vlacky/tools
           sudo -n install -m 644 /dev/null /home/vlackytest/git/vlacky/tools/vlacky.py
-          expect_fail "check warns instead of running doctor as another user" \
-            "doctor not run from this account" \
-            env PATH="$stub_sshd:$PATH" \
-              bash tools/server-setup.sh check \
-                --user vlackytest --admin "$me"
+          env PATH="$stub_sshd:$PATH" \
+            bash tools/server-setup.sh check \
+              --user vlackytest --admin "$me" \
+              > "$RUNNER_TEMP/out.txt" 2>&1 || true
+          grep -q "doctor not run from this account" "$RUNNER_TEMP/out.txt" \
+            && echo "ok: check warns instead of running doctor as another user" \
+            || { echo "FAIL: check ran doctor as another user"; cat "$RUNNER_TEMP/out.txt"; fail=1; }
+          # The agents' user can replace its own node/godot, so check
+          # as root must run them as that user, never as root.
+          node_version="$(sed -n 's/^NODE_VERSION="\(.*\)"$/\1/p' tools/server-setup.sh)"
+          fake_bin="/home/vlackytest/opt/node-v$node_version/bin"
+          sudo -n install -d -m 755 "$fake_bin"
+          printf '#!/bin/sh\necho "v%s-ran-as-$(id -un)"\n' "$node_version" \
+            | sudo -n tee "$fake_bin/node" >/dev/null
+          sudo -n chmod 755 "$fake_bin/node"
+          sudo -n env PATH="$stub_sshd:$PATH:/usr/sbin:/sbin" \
+            bash tools/server-setup.sh check \
+              --user vlackytest --admin "$me" \
+              > "$RUNNER_TEMP/out.txt" 2>&1 || true
+          grep -q "ran-as-vlackytest" "$RUNNER_TEMP/out.txt" \
+            && echo "ok: check as root runs the agents' binaries as that user" \
+            || { echo "FAIL: agents' binary not run as its user"; cat "$RUNNER_TEMP/out.txt"; fail=1; }
           exit "$fail"
