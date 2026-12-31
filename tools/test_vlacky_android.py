@@ -1110,6 +1110,24 @@ class BuildIntegrationTests(FixtureTestCase):
             self.assertIn("--export-debug", launch["argv"])
         self.assertIn("build type: debug", out)
 
+    def test_os_file_lock_blocks_second_acquire(self):
+        # Fix D1-4: the persistent OS lock is exclusive; a second
+        # acquire times out instead of stealing by PID record.
+        lock_path = self.base / "out" / "x.apk.lock"
+        first = android._OsFileLock(lock_path, sys.platform, timeout=5)
+        first.acquire()
+        try:
+            second = android._OsFileLock(lock_path, sys.platform,
+                                          timeout=0.3)
+            with self.assertRaises(android.AndroidError):
+                second.acquire()
+        finally:
+            first.release()
+        again = android._OsFileLock(lock_path, sys.platform, timeout=5)
+        again.acquire()
+        again.release()
+        self.assertTrue(lock_path.is_file())  # persistent, never deleted
+
     def test_debug_keystore_never_overwritten_by_parallel_creator(self):
         # Fix item 17: when a parallel build publishes its debug
         # keystore while this build is generating its own, the
@@ -1185,16 +1203,27 @@ class BuildIntegrationTests(FixtureTestCase):
         self.assertIn("walk_limit=16", project)
         self.assertIn("picture_factor=2", project)
 
-    def test_old_apk_and_sidecar_removed_before_build(self):
+    def test_failed_build_keeps_previous_apk_sidecar_pair(self):
+        # Fix D1-4: the previous pair stays until a new validated
+        # attempt publishes; a failed build leaves the old verified
+        # pair byte-identical (never a half-replaced pair).
         apk = self.base / "out" / "vlacky.apk"
         apk.parent.mkdir(parents=True, exist_ok=True)
         apk.write_bytes(b"OLD")
-        android.apk_build_record_path(apk).write_text("old", encoding="utf-8")
+        record = android.apk_build_record_path(apk)
+        record.write_text(json.dumps({
+            "Format": "vlacky-apk-build-record/1", "Status": "verified",
+            "Reason": None,
+            "ApkSha256": hashlib.sha256(b"OLD").hexdigest(),
+            "SourceCommit": HEAD_SHA, "SourceDirty": False,
+            "SourceDiffHash": None, "GodotVersion": GODOT_VERSION_LINE,
+            "BuiltAt": "2026-01-01T00:00:00.000Z"}), encoding="utf-8")
+        before = record.read_bytes()
         code, _out, err, _b = self.fx.run_build(
             behavior={"export_log_error": True}, environ=self.env())
         self.assertEqual(code, 1)  # log error at exit 0 fails the build
-        # The stale sidecar is gone, so nothing can vouch for this APK.
-        self.assertFalse(android.apk_build_record_path(apk).exists())
+        self.assertEqual(apk.read_bytes(), b"OLD")
+        self.assertEqual(record.read_bytes(), before)
         self.assertIn("error lines", err)
 
     def test_stage_kept_on_failure(self):

@@ -1795,79 +1795,94 @@ def _checked_godot(backend, argv, cwd, env, log_dir, step, base_name,
         raise primary
 
 
-class _OutputLock:
-    """Per-output publish lock (<apk>.lock, created exclusively).
+class _OsFileLock:
+    """Exclusive OS lock on a persistent lock file (fix D1-4).
 
-    Held only around the remove-old and publish+sidecar phases: the
-    export itself writes to a private attempt path, so concurrent
-    builds to the same output cannot corrupt each other's files, and
-    the final rename is atomic under the lock.
+    ``fcntl.flock`` on POSIX, ``msvcrt.locking`` on Windows. No PID
+    records, no stale takeover: the kernel releases the lock when
+    the holder dies, and the lock file itself is never deleted.
+    """
+
+    def __init__(self, lock_path, platform_name: str,
+                 timeout: float = 600.0) -> None:
+        self.lock_path = Path(lock_path)
+        self.platform_name = platform_name
+        self.timeout = timeout
+        self._handle = None
+
+    def acquire(self) -> "_OsFileLock":
+        self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(self.lock_path, "a+")
+        deadline = time.monotonic() + self.timeout
+        while True:
+            try:
+                if self.platform_name == "win32":
+                    import msvcrt
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(handle.fileno(),
+                                fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    handle.close()
+                    raise AndroidError(
+                        "timed out waiting for the lock %s (another "
+                        "build holds it)" % self.lock_path)
+                time.sleep(0.05)
+        self._handle = handle
+        return self
+
+    def release(self) -> None:
+        handle, self._handle = self._handle, None
+        if handle is None:
+            return
+        try:
+            if self.platform_name == "win32":
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        except (OSError, ImportError):
+            pass
+        try:
+            handle.close()
+        except OSError:
+            pass
+
+    def __enter__(self) -> "_OsFileLock":
+        return self.acquire()
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        self.release()
+        return False
+
+
+class _OutputLock:
+    """Per-output publish lock (<apk>.lock, persistent OS lock).
+
+    Held only around the publish+sidecar phase: the export itself
+    writes to a private attempt path, so concurrent builds to the
+    same output cannot corrupt each other's files, and the final
+    rename is atomic under the lock.
     """
 
     def __init__(self, final: Path, platform_name: str) -> None:
         self.final = Path(final)
         self.lock_path = self.final.with_name(self.final.name + ".lock")
         self.platform_name = platform_name
-        self.token = secrets.token_hex(16)
-        self._fd: Optional[int] = None
-
-    def _holder_dead(self) -> bool:
-        try:
-            data = json.loads(self.lock_path.read_text(encoding="utf-8"))
-            pid = int(data.get("pid") or 0)
-        except (OSError, ValueError, AttributeError):
-            return False
-        if pid <= 0:
-            return False
-        if self.platform_name == "win32":
-            try:
-                proc = subprocess.run(
-                    ["tasklist", "/FI", "PID eq %d" % pid],
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                    timeout=15, env=sanitized_environ(os.environ))
-                return str(pid).encode() not in (proc.stdout or b"")
-            except (OSError, subprocess.TimeoutExpired):
-                return False
-        return not _pid_alive(pid)
+        self._lock = _OsFileLock(self.lock_path, platform_name)
 
     def acquire(self, timeout: float = 600.0) -> None:
-        self.final.parent.mkdir(parents=True, exist_ok=True)
-        deadline = time.monotonic() + timeout
-        while True:
-            try:
-                self._fd = os.open(str(self.lock_path),
-                                   os.O_CREAT | os.O_EXCL | os.O_WRONLY,
-                                   0o600)
-                os.write(self._fd, json.dumps(
-                    {"pid": os.getpid(), "token": self.token}).encode())
-                return
-            except FileExistsError:
-                if self._holder_dead():
-                    try:
-                        self.lock_path.unlink()
-                        continue
-                    except OSError:
-                        pass
-                if time.monotonic() >= deadline:
-                    raise AndroidError(
-                        "another Android build is publishing to %s "
-                        "(lock %s); refusing to race it"
-                        % (self.final, self.lock_path))
-                time.sleep(0.05)
+        self._lock.timeout = timeout
+        self._lock.acquire()
 
     def release(self) -> None:
-        if self._fd is not None:
-            try:
-                os.close(self._fd)
-            except OSError:
-                pass
-            self._fd = None
-        try:
-            data = json.loads(self.lock_path.read_text(encoding="utf-8"))
-            if data.get("token") == self.token:
-                self.lock_path.unlink()
-        except (OSError, ValueError, AttributeError):
-            pass
+        self._lock.release()
 
 
 def _tool_in_build_tools(tools: AndroidTools, stem: str,
@@ -2651,20 +2666,26 @@ def _ensure_debug_keystore(tools: AndroidTools, *, backend,
                            platform_name: str) -> Path:
     """Create the debug keystore only when missing; never overwrite it.
 
-    Item 17: two builds must produce the same debug certificate, so
-    creation is race-safe for parallel builds: generate into a
-    sibling temp file and publish with a hard link, which fails when
-    a parallel build already published its keystore (the existing
-    file always wins, byte for byte).
+    Item 17 + fix D1-4: two builds (even parallel ones) must produce
+    the same debug certificate. Creation is serialized by a
+    persistent OS lock file next to the keystore; under the lock,
+    generate into a temp sibling and ``os.replace`` it into place
+    only when the keystore is still missing (the existing file
+    always wins, byte for byte). No PID records, no hard links.
     """
     keystore = debug_keystore_path(environ, platform_name)
     if keystore.is_file():
         return keystore
     keystore.parent.mkdir(parents=True, exist_ok=True)
     keytool = _join_exe(Path(tools.jdk) / "bin", "keytool", platform_name)
+    lock = _OsFileLock(keystore.with_name(keystore.name + ".lock"),
+                       platform_name)
+    lock.acquire()
     tmp_keystore = keystore.parent / (
         ".debug.keystore.tmp-" + secrets.token_hex(8))
     try:
+        if keystore.is_file():
+            return keystore
         _checked(backend,
                  [str(keytool), "-genkeypair", "-keystore",
                   str(tmp_keystore),
@@ -2675,20 +2696,14 @@ def _ensure_debug_keystore(tools: AndroidTools, *, backend,
                   "CN=Android Debug,O=Android,C=US"],
                  temp, env, log_dir, "debug keystore", "keytool", 0, None,
                  platform_name)
-        try:
-            os.link(tmp_keystore, keystore)
-        except FileExistsError:
-            pass  # a parallel build published first; keep its key
-        except OSError:
-            # Filesystems without hard links: fall back to a plain
-            # copy only when the target is still missing.
-            if not keystore.exists():
-                shutil.copyfile(tmp_keystore, keystore)
+        if not keystore.is_file():
+            os.replace(tmp_keystore, keystore)
     finally:
         try:
             tmp_keystore.unlink()
         except OSError:
             pass
+        lock.release()
     return keystore
 
 
@@ -2937,25 +2952,11 @@ def run_android_build(
             out_path = (temp / ("vlacky-android-" + secrets.token_hex(16))
                         / "vlacky.apk").resolve()
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        record_path = apk_build_record_path(out_path)
+        # Fix D1-4: the previous APK + sidecar pair stays in place
+        # until a new validated attempt replaces it (APK first, then
+        # the sidecar whose hash can then only mismatch an
+        # interrupted publish, never form a wrong verified pair).
         output_lock = _OutputLock(out_path, platform_name)
-        output_lock.acquire()
-        try:
-            try:
-                out_path.unlink(missing_ok=True)
-            except TypeError:  # Python 3.9 has no missing_ok on unlink
-                if out_path.exists():
-                    out_path.unlink()
-            try:
-                record_path.unlink(missing_ok=True)
-            except (TypeError, OSError):
-                if record_path.exists():
-                    try:
-                        record_path.unlink()
-                    except OSError:
-                        pass
-        finally:
-            output_lock.release()
 
         _checked_godot(backend,
                  [str(portable_godot), "--headless", "--path", str(stage),
@@ -3061,6 +3062,15 @@ def run_android_build(
         _write_machine_config(tools, environ, platform_name)
         return EXIT_PASS
     except (_Interrupted, runner._Interrupted):
+        # Item 5: the survivor check runs on interruption too; a
+        # Gradle process that cannot be stopped is a failed cleanup
+        # and dominates the interrupted exit.
+        if stage is not None:
+            try:
+                check_no_gradle_survivors(stage, platform_name, backend)
+            except AndroidError as exc:
+                print("Error: %s" % (exc,), file=sys.stderr)
+                return exc.exit_code
         print("Interrupted; owned process trees were stopped. "
               + ("Stage kept for inspection: %s" % stage if stage else ""),
               file=sys.stderr)
