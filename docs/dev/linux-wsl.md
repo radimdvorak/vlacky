@@ -791,7 +791,8 @@ python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
   anyway by starting the Windows `adb.exe` through WSL interop. A
   container with host networking and the same uid is not kept out either,
   although it has no interop; do not run an untrusted one meanwhile.
-  The listener and all helper processes end with the command. After the
+  The listener and all helper processes end with the command (after a
+  SIGKILL during a blocked upload one interop process can stay). After the
   client finished sending, a server silent for 30 s is given up. Measured
   against a fake server: 130 MiB there and back in 1.4 s, but about 0.5 s
   for every connection (one PowerShell start), and an adb command opens
