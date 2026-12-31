@@ -16,6 +16,7 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -1646,6 +1647,18 @@ time.sleep(60)
                 break
             time.sleep(0.05)
         self.assertTrue(self.pid_dead(child_pid))
+
+
+@unittest.skipUnless(sys.platform == "win32", "real Windows process scan")
+class RealWindowsScanTests(unittest.TestCase):
+    def test_scan_does_not_report_its_own_scanner(self):
+        root = Path(__file__).resolve().parent.parent
+        backend = runner.make_default_backend("win32", shutil.which)
+        verified, reason, conflicts = backend.scan_processes(root, os.getpid())
+        self.assertTrue(verified, reason)
+        own = [c.command_line for c in conflicts
+               if "ProcessScan" in c.command_line]
+        self.assertEqual(own, [])
 
 
 if __name__ == "__main__":

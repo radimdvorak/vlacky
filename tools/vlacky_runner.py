@@ -1828,11 +1828,19 @@ class WindowsBackend:
                 "-Mode", "ProcessScan", "-ProjectRoot", str(root),
                 "-ResultPath", str(result_path)]
             try:
-                subprocess.run(args, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, timeout=60,
-                               env=scrubbed_environ(os.environ))
-            except (OSError, subprocess.TimeoutExpired) as exc:
+                scanner = subprocess.Popen(
+                    args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    env=scrubbed_environ(os.environ))
+            except OSError as exc:
                 return False, "process scan unavailable: %s" % exc, []
+            try:
+                scanner.communicate(timeout=60)
+            except subprocess.TimeoutExpired as exc:
+                return False, "process scan unavailable: %s" % exc, []
+            finally:
+                if scanner.poll() is None:
+                    scanner.kill()
+                    scanner.communicate()
             try:
                 data = json.loads(result_path.read_text(
                     encoding="utf-8", errors="replace"))
@@ -1852,7 +1860,9 @@ class WindowsBackend:
                 except (TypeError, ValueError):
                     continue
             fn = find_project_process_conflicts
-            return True, "", fn(root, processes, current_pid)
+            # The scanner lists itself, and its script lies in this checkout.
+            return True, "", fn(root, processes, current_pid,
+                                exclude_ids=(scanner.pid,))
         finally:
             try:
                 result_path.unlink()
