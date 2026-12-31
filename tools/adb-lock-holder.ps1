@@ -14,20 +14,41 @@ param(
     # (not [string[]]) so native argv binding from Python/WSL cannot
     # mis-split it; device serials never contain commas.
     [Parameter(Mandatory)][string]$Serial,
+    # Other addresses of the same device (adb devices -l). They are not
+    # locked; a live lock on any of them refuses the acquire. Checked here
+    # because only this side can judge a Windows PID, also for WSL.
+    [string]$AliasSerial = '',
     [string]$TempRoot = ''
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\adb-lock-common.ps1"
-$locks = @()
-try {
-    foreach ($serial in @($Serial -split ',' | Where-Object { $_ })) {
-        if ($TempRoot) {
-            $locks += Enter-AdbDeviceLock -Serial $serial -TempRoot $TempRoot
-        } else {
-            $locks += Enter-AdbDeviceLock -Serial $serial
+
+function Assert-AliasesUnlocked {
+    foreach ($alias in @($AliasSerial -split ',' | Where-Object { $_ })) {
+        $path = Get-AdbLockPath -Serial $alias -TempRoot $TempRoot
+        $record = Read-AdbLockRecord -Path $path
+        if ($null -ne $record -and (Test-AdbLockOwnerAlive -ProcessId $record.ProcessId -StartTime $record.StartTime)) {
+            throw "Device '$alias' (another connection of the same device) is locked for measurement by another process (PID $($record.ProcessId) started $($record.StartTime); lock $path)."
         }
     }
-    $payload = [ordered]@{
+}
+
+function Write-Answer($Payload) {
+    # Pure ASCII, so the console code page cannot damage a path.
+    $json = [regex]::Replace(($Payload | ConvertTo-Json -Compress -Depth 4), '[^\x20-\x7E]', { param($match) '\u{0:x4}' -f [int][char]$match.Value })
+    Write-Output $json
+    [Console]::Out.Flush()
+}
+
+$locks = @()
+try {
+    Assert-AliasesUnlocked
+    foreach ($name in @($Serial -split ',' | Where-Object { $_ })) {
+        $locks += Enter-AdbDeviceLock -Serial $name -TempRoot $TempRoot
+    }
+    # Once more under our own locks: an alias may have been locked meanwhile.
+    Assert-AliasesUnlocked
+    Write-Answer ([ordered]@{
         ok = $true
         locks = @($locks | ForEach-Object {
             [ordered]@{
@@ -36,20 +57,16 @@ try {
                 pid = $_.ProcessId
                 start_time = $_.StartTime
                 token = $_.Token
-                reentrant = [bool]$_.Reentrant
                 reclaimed = $_.Reclaimed
             }
         })
-    }
-    Write-Output ($payload | ConvertTo-Json -Compress -Depth 4)
-    [Console]::Out.Flush()
+    })
     while ($true) {
         $line = [Console]::In.ReadLine()
         if ($null -eq $line -or $line -eq 'release') { break }
     }
 } catch {
-    Write-Output ([ordered]@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress)
-    [Console]::Out.Flush()
+    Write-Answer ([ordered]@{ ok = $false; error = $_.Exception.Message })
     exit 3
 } finally {
     for ($index = $locks.Count - 1; $index -ge 0; $index--) {
