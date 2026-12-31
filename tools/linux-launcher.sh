@@ -1,7 +1,9 @@
-#!/bin/bash
+#!/bin/bash -p
 # Vlacky.sh: clean-environment launcher for the Linux package.
-# (#!/bin/bash, not /usr/bin/env, so the script still starts when the
-# caller's PATH is empty; the PATH fallback below then applies.)
+# (-p privileged mode: BASH_ENV, ENV, SHELLOPTS/BASHOPTS overrides and
+# imported BASH_FUNC_* shell functions from the caller's environment
+# are ignored. A /bin/bash shebang, unlike /usr/bin/env, also starts
+# when the caller's PATH is empty.)
 #
 # A native crash sends a minidump that contains the process environment.
 # This launcher therefore starts Vlacky.x86_64 through `env -i` with a
@@ -17,12 +19,25 @@
 # Installed by tools/linux.sh as Vlacky.sh next to Vlacky.x86_64.
 set -euo pipefail
 
-# The launcher's own helper commands (readlink, dirname) need a search
-# path even when the caller's PATH is missing or empty; this default is
-# then also the PATH the game receives. A caller's non-empty PATH is
-# kept and forwarded verbatim below.
-: "${PATH:=/usr/local/bin:/usr/bin:/bin}"
+# Save the caller's PATH verbatim (the game receives it below via
+# env -i), but never resolve the launcher's own helpers through it: a
+# poisoned PATH could shadow readlink/dirname/basename/env. The
+# launcher's own search path is the fixed system path, and env is
+# resolved at a trusted absolute location.
+caller_path=${PATH:-}
+if [[ -z $caller_path ]]; then
+    caller_path=/usr/local/bin:/usr/bin:/bin
+fi
+PATH=/usr/bin:/bin
 export PATH
+env_bin=/usr/bin/env
+if [[ ! -x $env_bin ]]; then
+    env_bin=/bin/env
+fi
+if [[ ! -x $env_bin ]]; then
+    echo "Vlacky.sh: chybí systémový program env (/usr/bin/env)." >&2
+    exit 1
+fi
 
 # Resolve this script's own directory, following symlinks, so the game
 # binary is found next to the real script even when Vlacky.sh is invoked
@@ -75,12 +90,29 @@ allowlist=(
 
 env_args=()
 for name in "${allowlist[@]}"; do
-    if [[ -v $name ]]; then
+    if [[ $name == PATH ]]; then
+        # The saved caller PATH, not the launcher's trusted internal one.
+        env_args+=("PATH=$caller_path")
+    elif [[ -v $name ]]; then
         value=${!name}
         if [[ -n $value ]]; then
             env_args+=("$name=$value")
         fi
     fi
 done
+# Marker for the game's clean-environment gate (crash_reports.gd):
+# set by the launcher itself here, never copied from the caller (it is
+# not in the allowlist above).
+env_args+=("VLACKY_CLEAN_ENV=1")
 
-exec env -i "${env_args[@]}" "$game" "$@"
+# GNU env accepts "--" as the end of its options only before the
+# NAME=VALUE operands (after them it takes "--" as the command), and it
+# still mistakes a program path containing "=" for another assignment.
+# The latter case is rare (an "=" in the install directory name); run
+# the game by a relative path from its own directory then, so env sees
+# a plain "./Vlacky.x86_64" command.
+if [[ $game == *=* ]]; then
+    cd -- "$dir" || exit 1
+    exec "$env_bin" -i -- "${env_args[@]}" ./Vlacky.x86_64 "$@"
+fi
+exec "$env_bin" -i -- "${env_args[@]}" "$game" "$@"

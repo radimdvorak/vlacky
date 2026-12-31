@@ -72,6 +72,37 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	check.call(not fake.is_enabled() and fake.closed == 2, "Freeing the reporting node shuts down SDK callbacks before the node disappears")
 	var saved = JSON.parse_string(FileAccess.get_file_as_string(directory.path_join("lifecycle-consent.json")))
 	check.call(saved.enabled, "Closing the game preserves the user's reporting consent")
+	# Linux clean-environment gate: a direct launch must never initialize.
+	var gated := Reports.new()
+	gated.world = world
+	world.add_child(gated)
+	gated.sdk = fake
+	gated.dsn = "https://public@o123.ingest.de.sentry.io/42"
+	gated.consent_path = directory.path_join("gated-consent.json")
+	gated.clean_env_required = true
+	gated.env_hook_enabled = true
+	gated.env_hook_marker = ""
+	gated.env_hook_names = ["HOME", "PATH", "DISPLAY", "GH_TOKEN"]
+	check.call(gated.set_enabled(true) and not gated.active and fake.initialized == 2, "Unmarked dirty environment never initializes crash collection on Linux")
+	gated.env_hook_marker = "1"
+	check.call(not gated._environment_ready(), "Marker alone is not enough when unlisted variables are present")
+	gated.env_hook_names = ["HOME", "PATH", "DISPLAY"]
+	gated.env_hook_marker = ""
+	check.call(not gated._environment_ready(), "Clean names without the launcher marker never initialize on Linux")
+	gated.enabled = false
+	gated.show_settings()
+	check.call("./Vlacky.sh" in gated.panel._message.text and not gated.panel._primary.visible, "Settings explain the ./Vlacky.sh launch and hide enabling from a direct launch")
+	gated.enabled = true
+	gated.show_settings()
+	check.call(gated.panel._primary.visible and gated.panel._primary.text == "Vypnout", "Settings still offer revoking stored consent from a direct launch")
+	gated.env_hook_names = ["HOME", "PATH", "DISPLAY", "VLACKY_CLEAN_ENV"]
+	gated.env_hook_marker = "1"
+	gated.start()
+	check.call(gated.active and fake.initialized == 3, "Marked clean environment initializes crash collection on Linux")
+	check.call(gated.set_enabled(false) and not gated.active, "Revoking consent stops the gated reporting node")
+	gated.queue_free()
+	await tree.process_frame
+	DirAccess.remove_absolute(directory.path_join("gated-consent.json"))
 	DirAccess.remove_absolute(directory.path_join("lifecycle-consent.json"))
 	DirAccess.remove_absolute(directory.path_join("consent.json"))
 	DirAccess.remove_absolute(directory)

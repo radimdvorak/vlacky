@@ -103,7 +103,7 @@ test -s "$package/licenses/Godot-third-party.txt"
 cp -- "$root/LICENSE" "$package/licenses/Vlacky.txt"
 cp -- "$root/assets/icons/tabler/LICENSE" "$package/licenses/Tabler.txt"
 cp -- "$project/diagnostics/Sentry-LICENSE.txt" "$package/licenses/Sentry-LICENSE.txt"
-printf 'Vláčky %s pro Linux x86_64 (OpenGL) – experimentální verze.\nRozbalte archiv a spusťte ./Vlacky.sh.\nVlacky.sh spouští hru jen s nezbytnými systémovými proměnnými (obraz, zvuk, jazyk, uživatelská složka),\ntakže hesla a přístupové klíče z vašeho prostředí neodejdou ve výpisu po pádu. Přímé spuštění ./Vlacky.x86_64 se nedoporučuje.\nAktualizace se stahuje ručně; hlášení chyb (Sentry) je dobrovolné a ve výchozím stavu vypnuté;\ndospělý ho může zapnout v nabídce ☰ → Pro rodiče → Hlášení chyb.\n' "$version" > "$package/CTI-ME.txt"
+printf 'Vláčky %s pro Linux x86_64 (OpenGL) – experimentální verze.\nRozbalte archiv a spusťte ./Vlacky.sh.\nVlacky.sh spouští hru jen s nezbytnými systémovými proměnnými (obraz, zvuk, jazyk, uživatelská složka) a zahodí ostatní proměnné vašeho prostředí,\ntakže typická hesla a přístupové klíče neodejdou ve výpisu po pádu; hodnoty předaných proměnných (například HOME a PATH) se ale mohou ve výpisu objevit.\nHlášení chyb se v Linuxu zapne jen přes ./Vlacky.sh; přímé spuštění ./Vlacky.x86_64 hlášení nezapne.\nAktualizace se stahuje ručně; hlášení chyb (Sentry) je dobrovolné a ve výchozím stavu vypnuté;\ndospělý ho může zapnout v nabídce ☰ → Pro rodiče → Hlášení chyb.\n' "$version" > "$package/CTI-ME.txt"
 
 mkdir -p "$(dirname -- "$output")"
 tar -C "$stage" -czf "$output" Vlacky

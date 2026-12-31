@@ -2384,6 +2384,99 @@ class LinuxLauncherTests(unittest.TestCase):
         seen = self.run_launcher(env)["env"]
         self.assertEqual(seen.get("PATH"), "/usr/local/bin:/usr/bin:/bin")
 
+    def make_game(self, directory):
+        directory.mkdir(parents=True, exist_ok=True)
+        launcher = directory / "Vlacky.sh"
+        shutil.copyfile(REPO_ROOT / "tools" / "linux-launcher.sh", launcher)
+        launcher.chmod(0o755)
+        fake = directory / "Vlacky.x86_64"
+        python = os.path.abspath(sys.executable)
+        fake.write_text(
+            "#!%s\n"
+            "import json, os, sys\n"
+            "sys.stdout.write(json.dumps(\n"
+            "    {'env': dict(os.environ), 'argv': sys.argv[1:]}))\n"
+            % python, encoding="utf-8")
+        fake.chmod(0o755)
+        return launcher
+
+    def test_bash_startup_hooks_ignored(self):
+        # bash -p: BASH_ENV must not run and exported shell functions
+        # must neither execute nor leak into the game environment.
+        hook_marker = self.base / "bash-env-ran"
+        func_marker = self.base / "func-ran"
+        hook = self.base / "hook.sh"
+        hook.write_text("touch '%s'\n" % hook_marker, encoding="utf-8")
+        env = self.base_env()
+        env["BASH_ENV"] = str(hook)
+        env["BASH_FUNC_pwn%%"] = "() { touch '%s'; }" % func_marker
+        env["GH_TOKEN"] = "gh-secret-value"
+        seen = self.run_launcher(env, ["--flag"])["env"]
+        self.assertFalse(hook_marker.exists())
+        self.assertFalse(func_marker.exists())
+        self.assertNotIn("BASH_ENV", seen)
+        self.assertFalse([k for k in seen if k.startswith("BASH_FUNC")])
+        self.assertNotIn("GH_TOKEN", seen)
+        self.assertEqual(seen.get("VLACKY_CLEAN_ENV"), "1")
+
+    def test_poisoned_caller_path_wrappers_ignored(self):
+        # Fake env/readlink/dirname/basename ahead of /usr/bin in the
+        # caller's PATH must never run; the launcher uses its trusted
+        # system helpers and still forwards the caller's PATH verbatim.
+        fakebin = self.base / "fakebin"
+        fakebin.mkdir()
+        marker = self.base / "wrapper-ran"
+        for tool in ("env", "readlink", "dirname", "basename"):
+            wrapper = fakebin / tool
+            wrapper.write_text(
+                "#!/bin/sh\ntouch '%s'\nexit 99\n" % marker,
+                encoding="utf-8")
+            wrapper.chmod(0o755)
+        env = self.base_env()
+        env["PATH"] = "%s:/usr/bin:/bin" % fakebin
+        env["GH_TOKEN"] = "gh-secret-value"
+        seen = self.run_launcher(env)["env"]
+        self.assertFalse(marker.exists())
+        self.assertEqual(seen.get("PATH"), env["PATH"])
+        self.assertEqual(seen.get("HOME"), "/home/tester")
+        self.assertNotIn("GH_TOKEN", seen)
+        self.assertEqual(seen.get("VLACKY_CLEAN_ENV"), "1")
+
+    def test_directory_with_equals_and_spaces(self):
+        # GNU env mistakes a program path containing "=" for another
+        # NAME=VALUE assignment; the launcher must still launch it.
+        launcher = self.make_game(self.base / "game=dir with spaces")
+        seen = self.run_launcher(self.base_env(), ["a b", "--flag=x"],
+                                 target=launcher)
+        self.assertEqual(seen["argv"], ["a b", "--flag=x"])
+        self.assertEqual(seen["env"].get("HOME"), "/home/tester")
+        self.assertEqual(seen["env"].get("VLACKY_CLEAN_ENV"), "1")
+
+    def test_allowlist_parity_with_crash_reports(self):
+        # The GDScript gate allowlist must match the launcher allowlist
+        # exactly (plus VLACKY_CLEAN_ENV, which only the launcher sets
+        # and the GDScript side adds through its CLEAN_ENV_VAR const).
+        launcher_text = (REPO_ROOT / "tools" / "linux-launcher.sh") \
+            .read_text(encoding="utf-8")
+        block = re.search(r"allowlist=\((.*?)\)", launcher_text, re.S) \
+            .group(1)
+        stripped = "\n".join(line.split("#", 1)[0]
+                             for line in block.splitlines())
+        launcher_names = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", stripped)
+        self.assertEqual(len(launcher_names), len(set(launcher_names)))
+        self.assertNotIn("VLACKY_CLEAN_ENV", launcher_names)
+
+        reports = (REPO_ROOT / "scripts" / "diagnostics"
+                   / "crash_reports.gd").read_text(encoding="utf-8")
+        self.assertIn('const CLEAN_ENV_VAR := "VLACKY_CLEAN_ENV"', reports)
+        gd_block = re.search(r"CLEAN_ENV_ALLOWLIST\s*:=\s*\[(.*?)\]",
+                             reports, re.S).group(1)
+        gd_names = re.findall(r'"([^"]+)"', gd_block)
+        self.assertEqual(len(gd_names), len(set(gd_names)))
+        self.assertIn("CLEAN_ENV_VAR", gd_block)
+        self.assertNotIn("VLACKY_CLEAN_ENV", gd_names)
+        self.assertEqual(set(launcher_names), set(gd_names))
+
     def test_invoked_via_symlink_from_other_directory(self):
         link_dir = self.base / "link dir"
         link_dir.mkdir()

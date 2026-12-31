@@ -6,7 +6,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 - Hotové světy Vesnička, Městečko a U vody mají o něco větší a souvislejší lesy.
 - Přibyl experimentální balíček pro Linux x86_64 ke stažení na GitHubu; rozbalíš ho, spustíš `./Vlacky.sh` a aktualizuješ ručně.
-- Dospělý může i v Linuxu zapnout hlášení chyb (ve výchozím stavu je vypnuté). Spouštěč `./Vlacky.sh` hru startuje jen s nezbytnými systémovými proměnnými, takže hesla a přístupové klíče z prostředí do hlášení neodejdou; podrobnosti jsou v zásadách ochrany soukromí.
+- Dospělý může i v Linuxu zapnout hlášení chyb (ve výchozím stavu je vypnuté). V Linuxu se hlášení zapne jen při spuštění přes `./Vlacky.sh`, který zahodí ostatní proměnné shellu; přímé spuštění `./Vlacky.x86_64` hlášení nezapne. Podrobnosti jsou v zásadách ochrany soukromí.
 
 ## [0.58.2] – 2026-12-30
 
