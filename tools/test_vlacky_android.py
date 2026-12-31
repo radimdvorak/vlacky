@@ -88,6 +88,12 @@ if "jar" in exe:
         zf.writestr("Dummy.class", b"class")
     raise SystemExit(int(behavior.get("jar_exit", 0)))
 if "keytool" in exe:
+    # Real keytool reads "-storepass env:X" as the LITERAL password
+    # "env:X" and fails; only "-storepass:env X" looks up the env var.
+    if "-storepass" in argv:
+        _idx = argv.index("-storepass")
+        if _idx + 1 < len(argv) and argv[_idx + 1].startswith("env:"):
+            raise SystemExit(9)
     if "-exportcert" in argv:
         cert_file = opt_after("-file")
         with open(cert_file, "wb") as fh:
@@ -2074,6 +2080,107 @@ class CliWiringTests(FixtureTestCase):
         self.assertFalse(any(Path(c[0]).name == "adb" or
                              c[0].endswith("adb.exe")
                              for c in runner.calls))
+
+
+class RealSignerToolsTests(unittest.TestCase):
+    """Real keytool + zipalign + apksigner with a throwaway keystore.
+
+    Runs only when a JDK 17 and an Android SDK build-tools directory
+    are discoverable (WSL/dev machines); skipped in plain CI. This is
+    the test that proves the ``-storepass:env`` colon syntax and the
+    ``env:`` password references against the real tools (fix D1-1).
+    """
+
+    def _toolchain(self):
+        env = dict(os.environ)
+        win = os.name == "nt"
+        jdk = env.get("JAVA_HOME") or (
+            "/usr/lib/jvm/java-17-openjdk-amd64" if not win else "")
+        suffix = ".exe" if win else ""
+        keytool = Path(jdk) / "bin" / ("keytool" + suffix) if jdk else None
+        java = Path(jdk) / "bin" / ("java" + suffix) if jdk else None
+        sdk = env.get("ANDROID_HOME") or env.get("ANDROID_SDK_ROOT") or (
+            str(Path.home() / "Android" / "Sdk") if not win else "")
+        build_tools = None
+        zipalign = jar = None
+        if sdk:
+            root = Path(sdk) / "build-tools"
+            if root.is_dir():
+                candidates = sorted(p for p in root.iterdir() if p.is_dir())
+                for cand in reversed(candidates):
+                    z = cand / ("zipalign" + suffix)
+                    j = cand / "lib" / "apksigner.jar"
+                    if z.is_file() and j.is_file():
+                        build_tools, zipalign, jar = cand, z, j
+                        break
+        if not (keytool and keytool.is_file() and java and java.is_file()
+                and zipalign):
+            return None
+        return keytool, java, zipalign, jar
+
+    def test_real_signing_round_trip(self):
+        toolchain = self._toolchain()
+        if toolchain is None:
+            self.skipTest("real JDK 17 / SDK build-tools not available")
+        keytool, java, zipalign, jar = toolchain
+        password = "throwaway-test-password"
+        env = runner.scrubbed_environ(os.environ)
+        env["VLACKY_TEST_KS_PASS"] = password
+
+        def run(argv):
+            proc = subprocess.run(argv, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, timeout=180,
+                                  env=env)
+            self.assertEqual(
+                proc.returncode, 0,
+                "%s failed: %s" % (argv[0],
+                                   proc.stderr.decode("utf-8",
+                                                      errors="replace")))
+            return proc.stdout.decode("utf-8", errors="replace")
+
+        with tempfile.TemporaryDirectory(prefix="vlacky-real-sign-") as td:
+            base = Path(td)
+            keystore = base / "throwaway.keystore"
+            run([str(keytool), "-genkeypair", "-keystore", str(keystore),
+                 "-alias", "testkey", "-keyalg", "RSA", "-keysize", "2048",
+                 "-validity", "10000", "-storepass:env",
+                 "VLACKY_TEST_KS_PASS", "-keypass:env",
+                 "VLACKY_TEST_KS_PASS", "-dname",
+                 "CN=Test,O=Test,C=US"])
+            unsigned = base / "unsigned.apk"
+            with zipfile.ZipFile(unsigned, "w") as zf:
+                zf.writestr("AndroidManifest.xml", b"manifest")
+                zf.writestr("lib/arm64-v8a/libgodot.so", b"so")
+            aligned = base / "aligned.apk"
+            run([str(zipalign), "-f", "-p", "4", str(unsigned),
+                 str(aligned)])
+            run([str(zipalign), "-c", "-p", "4", str(aligned)])
+            signed = base / "signed.apk"
+            run([str(java), "-jar", str(jar), "sign", "--ks",
+                 str(keystore), "--ks-key-alias", "testkey",
+                 "--ks-pass", "env:VLACKY_TEST_KS_PASS", "--key-pass",
+                 "env:VLACKY_TEST_KS_PASS", "--out", str(signed),
+                 str(aligned)])
+            cert_file = base / "cert.der"
+            run([str(keytool), "-exportcert", "-keystore", str(keystore),
+                 "-alias", "testkey", "-storepass:env",
+                 "VLACKY_TEST_KS_PASS", "-file", str(cert_file)])
+            expected = hashlib.sha256(cert_file.read_bytes()).hexdigest()
+            out = run([str(java), "-jar", str(jar), "verify",
+                       "--print-certs", str(signed)])
+            self.assertIn(expected, out.lower())
+            with zipfile.ZipFile(signed) as zf:
+                self.assertIn("META-INF/CERT.SF", zf.namelist())
+            # The old literal-password form must fail with the real
+            # keytool (the bug this test guards).
+            proc = subprocess.run(
+                [str(keytool), "-exportcert", "-keystore", str(keystore),
+                 "-alias", "testkey", "-storepass",
+                 "env:VLACKY_TEST_KS_PASS", "-file",
+                 str(base / "cert2.der")],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=180, env=env)
+            self.assertNotEqual(proc.returncode, 0)
 
 
 if __name__ == "__main__":

@@ -1908,10 +1908,58 @@ def apk_build_type(apk) -> str:
     return "unknown"
 
 
+def _run_direct(argv, cwd, env, log_dir: Path, base_name: str, step: str,
+                timeout: float = 300, allow_nonzero: bool = False) -> int:
+    """Run a short signer tool directly (fix D1-1).
+
+    On Windows the supervisor process would otherwise carry the
+    signing password in its own environment; these tools are short,
+    so they run as plain timed subprocesses instead. Output lands
+    in the same per-step log files the backend path writes.
+    """
+    out_path = Path(log_dir) / (base_name + ".out")
+    err_path = Path(log_dir) / (base_name + ".err")
+    try:
+        proc = subprocess.run([str(a) for a in argv], cwd=str(cwd),
+                              env=dict(env), stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, timeout=timeout)
+        code, out, err = proc.returncode, proc.stdout, proc.stderr
+        timed_out = False
+    except subprocess.TimeoutExpired as exc:
+        code, timed_out = None, True
+        out, err = exc.output or b"", exc.stderr or b""
+    except OSError as exc:
+        raise AndroidError("%s could not start: %s" % (step, exc))
+    try:
+        out_path.write_bytes(out or b"")
+        err_path.write_bytes(err or b"")
+    except OSError:
+        pass
+    if timed_out:
+        raise AndroidError(
+            "%s timed out after %ss (logs in %s)"
+            % (step, timeout, log_dir))
+    if code != 0 and not allow_nonzero:
+        raise AndroidError(
+            "%s failed (exit %s); see %s and %s"
+            % (step, code, out_path, err_path))
+    return int(code or 0)
+
+
+def _signer_checked(backend, direct: bool, argv, cwd, env, log_dir: Path,
+                    step: str, base_name: str, platform_name: str) -> int:
+    if direct:
+        return _run_direct(argv, cwd, env, log_dir, base_name, step)
+    _checked(backend, argv, cwd, env, log_dir, step, base_name, 0, None,
+             platform_name)
+    return 0
+
+
 def _zipalign_and_sign(unsigned_apk: Path, attempt_dir: Path, *,
                        tools: AndroidTools, platform_name: str,
                        signing_values: dict, backend, env: Mapping[str, str],
-                       log_dir: Path, stage: Path) -> Path:
+                       log_dir: Path, stage: Path,
+                       direct: bool = False) -> Path:
     """Align + sign the unsigned export in its own step (item 1).
 
     The keystore password exists only in the signer/keytool child
@@ -1920,18 +1968,19 @@ def _zipalign_and_sign(unsigned_apk: Path, attempt_dir: Path, *,
     """
     zipalign = zipalign_path(tools, platform_name)
     aligned = attempt_dir / "aligned.apk"
-    _checked(backend, [str(zipalign), "-f", "-p", "4",
-                       str(unsigned_apk), str(aligned)],
-             stage, env, log_dir, "zipalign", "zipalign", 0, None,
-             platform_name)
-    _checked(backend, [str(zipalign), "-c", "-p", "4", str(aligned)],
+    _signer_checked(backend, direct,
+             [str(zipalign), "-f", "-p", "4",
+              str(unsigned_apk), str(aligned)],
+             stage, env, log_dir, "zipalign", "zipalign", platform_name)
+    _signer_checked(backend, direct,
+             [str(zipalign), "-c", "-p", "4", str(aligned)],
              stage, env, log_dir, "zipalign verify", "zipalign-verify",
-             0, None, platform_name)
+             platform_name)
     signer_env = dict(env)
     signer_env["VLACKY_SIGNER_KS_PASS"] = signing_values["password"]
     signer_env["VLACKY_SIGNER_KEY_PASS"] = signing_values["password"]
     signed = attempt_dir / "signed.apk"
-    _checked(backend,
+    _signer_checked(backend, direct,
              apksigner_argv(tools, platform_name) + [
                  "sign", "--ks", signing_values["path"],
                  "--ks-key-alias", signing_values["alias"],
@@ -1939,26 +1988,28 @@ def _zipalign_and_sign(unsigned_apk: Path, attempt_dir: Path, *,
                  "--key-pass", "env:VLACKY_SIGNER_KEY_PASS",
                  "--out", str(signed), str(aligned)],
              stage, signer_env, log_dir, "apksigner sign",
-             "apksigner-sign", 0, None, platform_name)
+             "apksigner-sign", platform_name)
     cert_file = attempt_dir / "signer-cert.der"
     keytool = _join_exe(Path(tools.jdk) / "bin", "keytool", platform_name)
-    _checked(backend,
+    _signer_checked(backend, direct,
              [str(keytool), "-exportcert", "-keystore",
               signing_values["path"], "-alias", signing_values["alias"],
-              "-storepass", "env:VLACKY_SIGNER_KS_PASS",
+              # keytool reads "-storepass env:X" as a LITERAL password
+              # "env:X" (fix D1-1); the colon form is the env lookup.
+              "-storepass:env", "VLACKY_SIGNER_KS_PASS",
               "-file", str(cert_file)],
              stage, signer_env, log_dir, "keytool exportcert",
-             "keytool-cert", 0, None, platform_name)
+             "keytool-cert", platform_name)
     if not cert_file.is_file() or cert_file.stat().st_size == 0:
         raise AndroidError(
             "keytool did not export the signing certificate; refusing "
             "to trust the signed APK unverified")
     expected_digest = file_digest(cert_file, "sha256").lower()
-    _checked(backend,
+    _signer_checked(backend, direct,
              apksigner_argv(tools, platform_name)
              + ["verify", "--print-certs", str(signed)],
              stage, env, log_dir, "apksigner verify certs",
-             "apksigner-certs", 0, None, platform_name)
+             "apksigner-certs", platform_name)
     certs_log = log_dir / "apksigner-certs.out"
     text, ok = runner.read_log_text_strict(certs_log, attempts=5,
                                            delay=0.02)
@@ -1981,7 +2032,7 @@ def _validate_attempt_apk(apk: Path, *, expected_package: str,
                           architecture: str, signing: str,
                           tools: AndroidTools, platform_name: str,
                           backend, env: Mapping[str, str], log_dir: Path,
-                          stage: Path) -> None:
+                          stage: Path, direct: bool = False) -> None:
     """Package, version, ABI and signing checks on the attempt file."""
     aapt = _tool_in_build_tools(tools, "aapt", platform_name)
     _checked(backend, [str(aapt), "dump", "badging", str(apk)],
@@ -2016,20 +2067,28 @@ def _validate_attempt_apk(apk: Path, *, expected_package: str,
             "attempt APK lacks the %s ABI (contains: %s); refusing to "
             "publish" % (expected_abi, ", ".join(sorted(abis)) or "none"))
     if signing == "unsigned":
-        outcome = _run_backend_step(
-            backend, apksigner_argv(tools, platform_name)
-            + ["verify", str(apk)],
-            stage, env, log_dir, "apksigner unsigned check",
-            "apksigner-unsigned", 0, None, platform_name, attempts=1)
-        if outcome.exit_code == 0:
+        if direct:
+            code = _run_direct(
+                apksigner_argv(tools, platform_name)
+                + ["verify", str(apk)],
+                stage, env, log_dir, "apksigner-unsigned",
+                "apksigner unsigned check", allow_nonzero=True)
+        else:
+            outcome = _run_backend_step(
+                backend, apksigner_argv(tools, platform_name)
+                + ["verify", str(apk)],
+                stage, env, log_dir, "apksigner unsigned check",
+                "apksigner-unsigned", 0, None, platform_name, attempts=1)
+            code = outcome.exit_code
+        if code == 0:
             raise AndroidError(
                 "unsigned attempt APK unexpectedly verifies as signed; "
                 "refusing to publish it as unsigned")
     elif signing == "debug":
-        _checked(backend, apksigner_argv(tools, platform_name)
+        _signer_checked(backend, direct, apksigner_argv(tools, platform_name)
                  + ["verify", "--verbose", str(apk)],
                  stage, env, log_dir, "apksigner verify", "apksigner",
-                 0, None, platform_name)
+                 platform_name)
     # keystore: certificate already verified in _zipalign_and_sign.
 
 
@@ -2650,6 +2709,11 @@ def run_android_build(
             walk_limit=walk_limit)
         if timeout_seconds <= 0:
             raise AndroidUsageError("timeout-seconds must be positive")
+        # Short signer tools run directly (not through the Windows
+        # supervisor) so the password never sits in the supervisor's
+        # environment (fix D1-1). Fake backends in tests keep the
+        # supervisor path.
+        signer_direct = backend is None
         if backend is None:
             backend = runner.make_default_backend(platform_name, which)
         if isinstance(backend, runner.WindowsBackend) \
@@ -2904,13 +2968,15 @@ def run_android_build(
                     attempt_apk, attempt_dir, tools=tools,
                     platform_name=platform_name,
                     signing_values=values, backend=backend,
-                    env=child_env, log_dir=log_dir, stage=stage)
+                    env=child_env, log_dir=log_dir, stage=stage,
+                    direct=signer_direct)
             _validate_attempt_apk(
                 candidate, expected_package=_expected_package(variant),
                 version=version, version_code=version_code,
                 architecture=architecture, signing=signing, tools=tools,
                 platform_name=platform_name, backend=backend,
-                env=child_env, log_dir=log_dir, stage=stage)
+                env=child_env, log_dir=log_dir, stage=stage,
+                direct=signer_direct)
             break
         if candidate is None:
             raise AndroidError("export produced no validated APK")
