@@ -691,11 +691,14 @@ python3 tools/test_vlacky_android.py
 
 `python3 tools/vlacky.py` adds three device commands
 (`tools/vlacky_device.py`). The PowerShell scripts stay the default
-and are untouched, except for the one new helper
-`tools/adb-lock-holder.ps1`. Parsers and result checks were verified
-against logs and results of real tablet runs of the PowerShell scripts,
-the lock with real processes on Windows and from WSL2. The commands
-themselves have not run on a real device yet; the lead does that.
+and are untouched, except for two new helpers,
+`tools/adb-lock-holder.ps1` and `tools/adb-bridge.ps1`. Verified on a
+real Galaxy Tab A7 (Android 12) on 2026-12-31: `device`, `benchmark
+--kind view3d --profile preset_build` from Windows (in-place install of
+an APK built in WSL) and from WSL (`--reuse-installed`), `--kind
+performance` from WSL with all 15 cases, and a lock held from WSL that
+refused both Windows Python and the PowerShell scripts. The final form
+of `--adb-server windows` has only been tested against a fake server.
 
 ```bash
 python3 tools/vlacky.py device --device SERIAL
@@ -721,7 +724,8 @@ python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
   run fails instead of continuing unlocked. The holder does not receive
   the console's Ctrl+C, so the app can still be stopped under the lock.
   From WSL2 the holder is reached through `powershell.exe` interop with
-  the script path converted by `wslpath -w`; without working interop,
+  the script path converted by `wslpath -w` (and the reported lock paths
+  by `wslpath -u`); without working interop,
   device commands refuse with a clear message. Native Linux uses a
   local lock with a record of the same keys (`fcntl` guard, PID +
   `/proc` start time in clock ticks).
@@ -756,7 +760,8 @@ python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
   explicitly with `-H/-P` and never inherited from `ADB_SERVER_SOCKET`
   or `ANDROID_ADB_SERVER_*`. Before the first client call the
   effective endpoint (explicit server or the default local
-  `127.0.0.1:5037`) is probed by speaking only the smart-socket
+  `127.0.0.1:5037`, on Linux also `[::1]:5037`, which the client tries
+  next) is probed by speaking only the smart-socket
   `host:version` request over TCP — nothing is started or killed by
   the check, and a mismatch or unreadable reply refuses, because a
   mismatched client kills the server and drops other people's
@@ -766,6 +771,20 @@ python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
   listening means the client may start its own.
   Retry semantics (3 attempts, wireless reconnect by address) mirror
   `Invoke-AdbRetry`; failures are formatted like `Format-AdbFailure`.
+- **`--adb-server windows` (WSL only).** Uses the adb server that runs on
+  Windows, so WSL can reach a device it does not see itself, without
+  opening a network port. The command listens on a random port of
+  127.0.0.1 inside WSL and relays every connection through
+  `tools/adb-bridge.ps1` to `127.0.0.1:5037` on Windows. That script
+  accepts only a listener that is the `adb.exe` of the Windows SDK
+  (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, then
+  `%LOCALAPPDATA%\Android\Sdk`) and never starts a server; the client in
+  WSL does not start one either, because it does so only for `localhost`.
+  The listener and all helper processes end with the command. Measured
+  against a fake server: 130 MiB there and back in 1.4 s, but about 0.6 s
+  for every connection (one PowerShell start), and an adb command opens
+  about two. Commands are therefore slower; the measured frame times
+  come from the app on the device.
 - **`device`** prints the device parameters (`Get-AndroidDeviceParameters`
   port) and the installed benchmark evidence as JSON, under the lock.
 - **`install`** installs only the benchmark package
@@ -816,7 +835,9 @@ python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
   returns one older line. (`-T` with digits only would mean a number of
   lines.) Without such a time, or when logcat prints another format, the
   run refuses. Lines are collected across polls, so a long run survives
-  the ring buffer. Errors are checked before completion. Android cuts a
+  the ring buffer. For view3d, results and DONE count only after the app
+  confirmed our request (`VIEW3D_REQUEST`). Errors are checked before
+  completion. Android cuts a
   line at about 1 KB; cut result JSON is an error.
 - **Complete results.** The expected cases of every profile are listed in
   `tools/vlacky_device.py`, not taken from the count the app reports; the
@@ -850,6 +871,27 @@ python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
   and installing the real game. Unsupported profile names are rejected
   with a usage error naming this list.
 
+### A USB device from WSL
+
+A tablet on a USB cable belongs to Windows; WSL does not see it. Without
+`usbipd` or a network port:
+
+1. On Windows, let the SDK adb start its server and allow debugging on
+   the tablet: `& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices`.
+   Never use another adb, for example from PATH.
+2. In WSL, with platform-tools of the same version in the Linux SDK:
+
+   ```bash
+   python3 tools/vlacky.py device --device SERIAL --adb-server windows
+   python3 tools/vlacky.py benchmark --device SERIAL --adb-server windows \
+       --kind view3d --keep-installed --fixture village \
+       --profile preset_build --apk benchmark.apk --reuse-installed
+   ```
+
+The lock is the Windows one, so runs from Windows and WSL still exclude
+each other. A wireless device connected to the Windows server works the
+same way.
+
 Unit tests (offline; a fake device modelled on the Android sources, temp
 lock directories; the PowerShell cross-checks run on Windows only).
 `tools/testdata/vlacky_device_view3d.json` is reduced from real tablet
@@ -878,4 +920,6 @@ python3 tools/test_vlacky_device.py
 | device command refuses in WSL2 ("WSL interop unavailable") | `powershell.exe` interop or `wslpath` missing, so the shared lock holder cannot run | enable WSL interop / run from Windows Python; native-Linux lock only works with other native-Linux Python |
 | device command refuses with "locked for measurement" | a live PowerShell or Python lock exists for the serial | wait for that run to finish; stale records are reclaimed automatically |
 | `--adb-server` refused on version mismatch | running server version differs from the SDK client | use a matching server/client pair; never let a mismatched client start (it would kill the server) |
+| `--adb-server windows`: "no adb server runs on Windows" | nothing listens on 5037 there; the tools never start it | run the SDK `adb.exe devices` on Windows, then repeat |
+| `--adb-server windows`: "is not the Windows SDK adb" | another program's adb owns port 5037 | close that program; use one adb on the PC |
 | `benchmark` exits 2 about `--keep-installed` | the explicit flag was omitted | pass `--keep-installed`; the Python commands never uninstall the benchmark |

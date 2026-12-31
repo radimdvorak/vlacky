@@ -2141,6 +2141,7 @@ class View3dTests(BenchmarkTestCase):
             line for line in own if line.startswith(("BENCH_3D {",
                                                      "VIEW3D_"))]
         self.assert_failed(self.view3d(), "timed out")
+        shutil.rmtree(self.run_directory())
         self.prepare()
         self.device.s["runs"][self.setting]["before"] = [
             self.log[4], next(line for line in self.log
