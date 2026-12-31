@@ -2151,6 +2151,93 @@ def _pidof(client: AdbClient, package: str = BENCHMARK_PACKAGE) -> str:
     return ""
 
 
+def _expected_performance_cases(root: Path) -> List[str]:
+    """Case identities derived from tools/performance_scene.gd.
+
+    The literal ``_measure("name", ...)`` calls plus the fixture
+    loop (``fixture_<kind>_wide`` / ``fixture_<kind>_near`` for each
+    kind in the ``for kind in [...]`` list of ``_measure_fixtures``).
+    """
+    scene = Path(root) / "tools" / "performance_scene.gd"
+    try:
+        text = scene.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    cases: List[str] = []
+    for name in re.findall(r'_measure\("([^"]+)"', text):
+        if name not in cases:
+            cases.append(name)
+    # Insert fixture cases at the _measure_fixtures position: the
+    # literal calls already include lake_transit after the loop, so
+    # append fixture cases before it when present.
+    kinds: List[str] = []
+    fixtures_at = text.find("func _measure_fixtures")
+    if fixtures_at >= 0:
+        loop = re.search(r"for kind in \[([^\]]+)\]",
+                         text[fixtures_at:])
+        if loop:
+            kinds = re.findall(r'"([^"]+)"', loop.group(1))
+    generated = []
+    for kind in kinds:
+        generated.append("fixture_%s_wide" % kind)
+        generated.append("fixture_%s_near" % kind)
+    if generated and "lake_transit" in cases:
+        at = cases.index("lake_transit")
+        cases = cases[:at] + generated + cases[at:]
+    else:
+        for name in generated:
+            if name not in cases:
+                cases.append(name)
+    return cases
+
+
+_PERF_METRIC_KEYS = ("frame_ms_mean", "frame_ms_p95", "frame_ms_max",
+                     "draw_calls_mean", "update_ms_mean", "render_ms_mean",
+                     "save_ms", "frame_ms", "samples")
+
+
+def _validate_performance_results(results: List[dict], *,
+                                  expected_cases: int, root: Path,
+                                  directory: Path) -> None:
+    """Exact case set (when the count matches the scene-derived
+    set), no duplicates, finite metrics (fix D2-13)."""
+    import math as _math
+    identities = []
+    for result in results:
+        case = result.get("case") or result.get("mode")
+        if not isinstance(case, str) or not case:
+            raise DeviceError(
+                "performance result without a case identity: %s"
+                % directory)
+        identities.append(case)
+        finite_seen = False
+        for key in _PERF_METRIC_KEYS:
+            if key in result:
+                value = result[key]
+                if isinstance(value, bool) or \
+                        not isinstance(value, (int, float)) or \
+                        not _math.isfinite(value):
+                    raise DeviceError(
+                        "performance metric %s of case %s is not "
+                        "finite (%r): %s" % (key, case, value, directory))
+                finite_seen = True
+        if not finite_seen:
+            raise DeviceError(
+                "performance result for case %s carries no finite "
+                "metrics: %s" % (case, directory))
+    if len(set(identities)) != len(identities):
+        raise DeviceError(
+            "duplicate performance cases %s: %s" % (identities, directory))
+    derived = _expected_performance_cases(Path(root))
+    if derived and len(derived) == expected_cases and \
+            set(identities) != set(derived):
+        raise DeviceError(
+            "performance cases do not match the expected set from "
+            "performance_scene.gd (missing %s, unexpected %s): %s"
+            % (sorted(set(derived) - set(identities)),
+               sorted(set(identities) - set(derived)), directory))
+
+
 def _run_performance_probe(session: DeviceSession, *, directory: Path,
                            apk: Path, identity: dict, timeout_seconds: int,
                            expected_cases: int, apk_provided: bool,
@@ -2167,6 +2254,13 @@ def _run_performance_probe(session: DeviceSession, *, directory: Path,
     install_benchmark_apk(client, apk)
     _verify_installed_matches(client, apk, identity, temp_root)
     client.shell("am", "force-stop", BENCHMARK_PACKAGE)
+    # Fix D2-12: device-side time boundary just before launch, so
+    # logcat only considers this run's lines.
+    log_epoch: Optional[int] = None
+    for line in client.shell("date", "+%s", optional=True):
+        if re.fullmatch(r"\d+", line.strip()):
+            log_epoch = int(line.strip())
+            break
     client.shell("am", "start", "-n",
                  "%s/%s" % (BENCHMARK_PACKAGE, LAUNCHER_COMPONENT))
     app_pid = ""
@@ -2183,9 +2277,12 @@ def _run_performance_probe(session: DeviceSession, *, directory: Path,
     log_lines: List[str] = []
     bench_lines: List[str] = []
     while True:
-        log_lines = client.checked(
-            ["logcat", "-d", "--pid=%s" % app_pid, "-v", "brief", "-s",
-             "godot:I"])
+        logcat_args = ["logcat", "-d"]
+        if log_epoch is not None:
+            logcat_args += ["-T", str(log_epoch)]
+        logcat_args += ["--pid=%s" % app_pid, "-v", "brief", "-s",
+                        "godot:I"]
+        log_lines = client.checked(logcat_args)
         (directory / "godot.log").write_text(
             "\n".join(log_lines) + ("\n" if log_lines else ""),
             encoding="utf-8")
@@ -2203,6 +2300,10 @@ def _run_performance_probe(session: DeviceSession, *, directory: Path,
             raise DeviceError(
                 "measurement exceeded the time limit. Logs: %s" % directory)
         session.sleep(2)
+    # Fix D2-12: errors are checked before completion is accepted.
+    if any("SCRIPT ERROR:" in l or "ERROR:" in l for l in log_lines):
+        raise DeviceError("measurement reported an error. Logs: %s"
+                          % directory)
     results = []
     for line in bench_lines:
         payload = line[line.index("BENCH ") + len("BENCH "):]
@@ -2211,6 +2312,8 @@ def _run_performance_probe(session: DeviceSession, *, directory: Path,
         raise DeviceError(
             "incomplete measurement: %d/%d cases. Logs: %s"
             % (len(results), expected_cases, directory))
+    _validate_performance_results(results, expected_cases=expected_cases,
+                                  root=root, directory=directory)
     configuration = {
         "Script": "tools/vlacky.py benchmark",
         "Kind": "performance",
@@ -2418,10 +2521,16 @@ def _stop_probe(session: DeviceSession, directory: Path) -> None:
 
 
 def _read_log(session: DeviceSession, directory: Path,
-              process_id: str) -> List[str]:
+              process_id: str,
+              after_line: Optional[str] = None) -> List[str]:
     lines = session.client.checked(
         ["logcat", "-d", "--pid=%s" % process_id, "-v", "brief", "-s",
          "godot:I"])
+    if after_line is not None and after_line in lines:
+        # Fix D2-12: only this request's lines, from our own
+        # VIEW3D_REQUEST confirm line onward (never stale lines a
+        # reused PID left in the buffer).
+        lines = lines[lines.index(after_line):]
     if any("SCRIPT ERROR:" in l or "ERROR:" in l for l in lines):
         (directory / "failure.log").write_text(
             "\n".join(lines) + "\n", encoding="utf-8")
@@ -2431,7 +2540,9 @@ def _read_log(session: DeviceSession, directory: Path,
 
 
 def _start_probe(session: DeviceSession, directory: Path, request_id: str,
-                 process_holder: dict) -> None:
+                 process_holder: dict) -> str:
+    """Launch and wait for our request's confirm line; return it
+    (the log boundary for this run, fix D2-12)."""
     client = session.client
     client.shell("am", "start", "-n",
                  "%s/%s" % (BENCHMARK_PACKAGE, LAUNCHER_COMPONENT))
@@ -2467,7 +2578,7 @@ def _start_probe(session: DeviceSession, directory: Path, request_id: str,
                         continue
                     if isinstance(confirm, dict) and \
                             confirm.get("id") == request_id:
-                        return
+                        return line
         session.sleep(0.3)
     process_id = process_holder.get("pid", "")
     lines = []
@@ -2516,25 +2627,87 @@ def _write_benchmark_request(session: DeviceSession, directory: Path,
             pass
 
 
-def _clear_hitch_files(session: DeviceSession, remote_files: str) -> None:
-    session.client.shell("rm", "-f", remote_files + "/hitch-*.json",
-                         optional=True)
+def _clear_hitch_files(session: DeviceSession, remote_files: str,
+                       verify: bool = False) -> None:
+    """Delete old hitch files. Before a run (verify=True) a failed
+    deletion or a leftover file is a hard error (fix D2-13)."""
+    if verify:
+        session.client.shell("rm", "-f", remote_files + "/hitch-*.json")
+        leftovers = [n.strip() for n in
+                     session.client.shell("ls", remote_files,
+                                          optional=True)
+                     if re.fullmatch(r"hitch-.*\.json", n.strip())]
+        if leftovers:
+            raise DeviceError(
+                "could not delete old hitch files before the run "
+                "(%s still present); refusing to measure"
+                % ", ".join(sorted(leftovers)))
+    else:
+        session.client.shell("rm", "-f", remote_files + "/hitch-*.json",
+                             optional=True)
 
 
 def _pull_hitch_files(session: DeviceSession, directory: Path,
                       remote_files: str, setting: str) -> List[str]:
     pulled = []
     names = session.client.shell("ls", remote_files, optional=True)
-    for name in names:
-        name = name.strip()
-        if re.fullmatch(r"hitch-.*\.json", name):
-            local = directory / ("%s-%s" % (setting, name))
-            session.client.checked(
-                ["pull", "%s/%s" % (remote_files, name), str(local)],
-                timeout=300)
-            pulled.append(str(local))
+    try:
+        for name in names:
+            name = name.strip()
+            if re.fullmatch(r"hitch-.*\.json", name):
+                local = directory / ("%s-%s" % (setting, name))
+                session.client.checked(
+                    ["pull", "%s/%s" % (remote_files, name), str(local)],
+                    timeout=300)
+                pulled.append(str(local))
+    except BaseException:
+        # Clean up partial local pulls (fix D2-16).
+        for local in pulled:
+            try:
+                Path(local).unlink()
+            except OSError:
+                pass
+        raise
     _clear_hitch_files(session, remote_files)
     return pulled
+
+
+def _validate_hitch_file_contents(hitch_files: Sequence[str],
+                                  results: List[dict],
+                                  directory: Path) -> None:
+    """Pulled hitch files must parse and belong to this run's
+    cases (fix D2-13)."""
+    modes = {r.get("mode") for r in results}
+    for path_text in hitch_files:
+        path = Path(path_text)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise DeviceError(
+                "pulled hitch file %s does not parse as JSON (%s): %s"
+                % (path.name, exc, directory))
+        if not isinstance(data, dict):
+            raise DeviceError(
+                "pulled hitch file %s is not a JSON object: %s"
+                % (path.name, directory))
+        scenario = path.name
+        # Local names are "<setting>-hitch-<scenario>.json".
+        scenario = scenario.split("-hitch-", 1)[-1]
+        if scenario.endswith(".json"):
+            scenario = scenario[:-len(".json")]
+        if scenario not in modes:
+            raise DeviceError(
+                "hitch file %s belongs to case %r, which is not one "
+                "of this run's cases %s: %s"
+                % (path.name, scenario, sorted(str(m) for m in modes),
+                   directory))
+        for key in ("case", "mode", "scenario"):
+            identity = data.get(key)
+            if isinstance(identity, str) and identity not in modes:
+                raise DeviceError(
+                    "hitch file %s declares case %r, not one of "
+                    "this run's cases: %s" % (path.name, identity,
+                                               directory))
 
 
 def _json_payloads(lines: Sequence[str], marker: str) -> List[dict]:
@@ -2569,6 +2742,8 @@ def _validate_view3d_results(*, setting: str, fixture: str,
             metadata.get("fixture") != fixture:
         raise DeviceError("incomplete or mismatched 3D comparison: %s"
                           % directory)
+    if hitch_files:
+        _validate_hitch_file_contents(hitch_files, results, directory)
     if setting in ("drive_lift", "drive_wash") and \
             len(hitch_files) != len(results):
         raise DeviceError(
@@ -2660,10 +2835,11 @@ def _run_view3d_profile(session: DeviceSession, *, directory: Path,
     request_id = secrets.token_hex(16)
     _stop_probe(session, directory)
     if setting in HITCH_PROFILES:
-        _clear_hitch_files(session, remote_files)
+        _clear_hitch_files(session, remote_files, verify=True)
     _write_benchmark_request(session, directory, fixture, setting,
                              request_id, hitch, request_path)
-    _start_probe(session, directory, request_id, process_holder)
+    boundary_line = _start_probe(session, directory, request_id,
+                                 process_holder)
     profile_timeout = timeout_seconds if timeout_seconds is not None else \
         VIEW3D_PROFILE_TIMEOUTS.get(setting, VIEW3D_DEFAULT_TIMEOUT)
     deadline = session.monotonic() + profile_timeout
@@ -2674,7 +2850,8 @@ def _run_view3d_profile(session: DeviceSession, *, directory: Path,
     lines: List[str] = []
     while True:
         for line in _read_log(session, directory,
-                              process_holder.get("pid", "")):
+                              process_holder.get("pid", ""),
+                              after_line=boundary_line):
             if line not in known:
                 known.add(line)
                 captured.append(line)

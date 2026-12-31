@@ -210,6 +210,9 @@ if cmd == "shell":
             "[ro.product.cpu.abi]: [arm64-v8a]\n"
             "[ro.hardware]: [fakehw]\n"))
         raise SystemExit(0)
+    if sub[0] == "date":
+        out(str(scenario.get("device_epoch", 1893456000)))
+        raise SystemExit(0)
     if sub[0] == "getprop":
         if scenario.get("hw_serial_exit"):
             raise SystemExit(int(scenario["hw_serial_exit"]))
@@ -298,8 +301,13 @@ if cmd == "shell":
         raise SystemExit(0)
     if sub[0] == "ls":
         directory = sub[-1].rstrip("/")
+        # Scenario device_files model files the app produces during
+        # the run: visible only while the app is running, so the
+        # pre-run deletion check sees a clean directory.
+        scenario_files = [] if runtime.get("stopped", True) else \
+            list(scenario.get("device_files", {}).keys())
         names = set()
-        for key in list(store.keys()) + list(scenario.get("device_files", {}).keys()):
+        for key in list(store.keys()) + scenario_files:
             if key.startswith(directory + "/"):
                 rest_name = key[len(directory) + 1:]
                 if "/" not in rest_name:
@@ -521,6 +529,7 @@ class DeviceFixture:
         installed = self.state / "installed.bin"
         if installed.exists():
             installed.unlink()
+        (self.state / "deleted.json").write_text("[]", encoding="utf-8")
         (self.state / "runtime.json").write_text(
             json.dumps({"stopped": True}), encoding="utf-8")
 
@@ -1401,6 +1410,30 @@ class BenchmarkTests(FixtureTestCase):
             results[0]["provenance"]["Configuration"]["BuildType"],
             "release")
 
+    def test_performance_duplicate_cases_fail(self):
+        # Fix D2-13: duplicate case identities refuse.
+        self.perf_scenario([
+            _bench_line(mode="near"),
+            _bench_line(mode="near"),
+            "I godot: PROBE_DONE",
+        ])
+        apk = self.fx.supplied_apk()
+        code, _out, err = self.run_perf(apk)
+        self.assertEqual(code, 1)
+        self.assertIn("duplicate performance cases", err)
+
+    def test_performance_nonfinite_metric_fails(self):
+        # Fix D2-13: non-finite metrics refuse.
+        self.perf_scenario([
+            _bench_line(mode="near", frame_ms=float("inf")),
+            _bench_line(mode="cab"),
+            "I godot: PROBE_DONE",
+        ])
+        apk = self.fx.supplied_apk()
+        code, _out, err = self.run_perf(apk)
+        self.assertEqual(code, 1)
+        self.assertIn("not finite", err)
+
     def test_performance_incomplete_cases_fail(self):
         self.perf_scenario([_bench_line(mode="near"), "I godot: PROBE_DONE"])
         apk = self.fx.supplied_apk()
@@ -1687,6 +1720,45 @@ class View3dRunTests(FixtureTestCase):
             apk, profiles=("hitch_gameplay",), fixture="stress")
         self.assertEqual(code, 1)
         self.assertIn("did not move the vehicles", err)
+
+    def test_hitch_corrupt_file_fails(self):
+        # Fix D2-13: pulled hitch files must parse as JSON.
+        apk = self.fx.supplied_apk()
+        remote_dir = ("/sdcard/Android/data/cz.vlacky.hra.benchmark/files")
+        lines = _view3d_lines(
+            "hitch_gameplay", fixture="stress", modes=("near", "cab"),
+            car_distance_world=5.0, train_distance_world=5.0,
+            shadows=True)
+        self.scenario_for(
+            "hitch_gameplay", lines,
+            device_files={
+                remote_dir + "/hitch-near.json": "not json",
+                remote_dir + "/hitch-cab.json": "{}",
+            })
+        code, _out, err = self.run_view3d(
+            apk, profiles=("hitch_gameplay",), fixture="stress")
+        self.assertEqual(code, 1)
+        self.assertIn("does not parse", err)
+
+    def test_hitch_unknown_case_file_fails(self):
+        # Fix D2-13: a hitch file outside this run's cases refuses.
+        apk = self.fx.supplied_apk()
+        remote_dir = ("/sdcard/Android/data/cz.vlacky.hra.benchmark/files")
+        lines = _view3d_lines(
+            "hitch_gameplay", fixture="stress", modes=("near", "cab"),
+            car_distance_world=5.0, train_distance_world=5.0,
+            shadows=True)
+        self.scenario_for(
+            "hitch_gameplay", lines,
+            device_files={
+                remote_dir + "/hitch-near.json": "{}",
+                remote_dir + "/hitch-cab.json": "{}",
+                remote_dir + "/hitch-other.json": "{}",
+            })
+        code, _out, err = self.run_view3d(
+            apk, profiles=("hitch_gameplay",), fixture="stress")
+        self.assertEqual(code, 1)
+        self.assertIn("not one of this run's cases", err)
 
     def test_hitch_happy_pulls_files(self):
         apk = self.fx.supplied_apk()

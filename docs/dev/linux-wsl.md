@@ -795,7 +795,19 @@ python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
   lock is held (never after a lost lock); a failed run never exits 0.
   Deviation: the Python certificate guard runs before the benchmark
   install (PowerShell installs directly and lets adb fail), and device
-  parameters are read after locking, not before.
+  parameters are read after locking, not before. Log evidence is
+  bounded per run: performance polling starts at a device-side
+  `logcat -T` epoch taken just before launch (errors are checked
+  before completion is accepted), view3d considers only lines from
+  its own `VIEW3D_REQUEST` confirm onward. Performance results must
+  match the exact case set derived from
+  `tools/performance_scene.gd` (no duplicates, finite metrics).
+  Known limit: the performance scene's `BENCH` payloads carry no
+  distance field, so no distance/stationarity evidence exists for
+  that kind (the scene is unchanged); view3d drive profiles keep
+  their distance/liveness checks. Pulled hitch files must parse as
+  JSON and belong to the run's cases, and deleting old hitch files
+  before a run is verified.
 - **Stays in PowerShell.** Everything else in
   `experiment-3d-android.ps1` (world files, sky options, people
   variants/reference/crowd, play mode, scenarios such as telephoto,
