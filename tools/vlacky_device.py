@@ -2003,11 +2003,12 @@ def _run_locked(session: DeviceSession,
 
 def _resolve_tools_for_device(*, godot_override, jdk_override, sdk_override,
                               environ, platform_name, which, user_reader,
-                              version_runner, adb_override):
+                              version_runner, adb_override,
+                              timeout_scale: float = 1.0):
     tools = android_mod.resolve_android_tools(
         godot_override, jdk_override, sdk_override, environ=environ,
         platform_name=platform_name, which=which, user_reader=user_reader,
-        version_runner=version_runner)
+        version_runner=version_runner, timeout_scale=timeout_scale)
     if adb_override:
         # Test-only injection point; the CLI never exposes an adb path.
         tools = android_mod.AndroidTools(
@@ -3193,7 +3194,7 @@ def run_benchmark(*, root, kind: str, device: str,
             sdk_override=sdk_override, environ=scrubbed,
             platform_name=platform_name, which=which,
             user_reader=user_reader, version_runner=version_runner,
-            adb_override=adb_override)
+            adb_override=adb_override, timeout_scale=scale)
         if apk:
             apk_path, identity = snapshot_benchmark_apk(
                 apk, directory, tools, platform_name, tool_runner)

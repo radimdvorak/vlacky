@@ -1922,6 +1922,22 @@ class PerformanceTests(BenchmarkTestCase):
         self.assertEqual(
             record["provenance"]["Configuration"]["TimeoutSeconds"], 45)
 
+    def test_resolve_tools_passes_timeout_scale(self):
+        seen = {}
+
+        def fake_resolve(*args, **kwargs):
+            seen.update(kwargs)
+            return object()
+
+        with unittest.mock.patch.object(android_mod, "resolve_android_tools",
+                                        fake_resolve):
+            device_mod._resolve_tools_for_device(
+                godot_override=None, jdk_override=None, sdk_override=None,
+                environ=self.environ(), platform_name=self.platform,
+                which=lambda cmd: None, user_reader=lambda: "",
+                version_runner=None, adb_override=None, timeout_scale=3.0)
+        self.assertEqual(seen.get("timeout_scale"), 3.0)
+
     def test_invalid_timeout_scale_env_is_usage_error(self):
         self.assert_failed(
             self.performance(

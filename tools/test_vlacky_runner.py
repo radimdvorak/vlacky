@@ -394,6 +394,24 @@ class ParityTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     runner.get_suite_timeout("zoom", False, 0, scale)
 
+    def test_default_godot_version_timeout_param(self):
+        seen = {}
+
+        def fake_run(argv, **kwargs):
+            seen["timeout"] = kwargs.get("timeout")
+            return subprocess.CompletedProcess(
+                argv, 0, stdout=b"4.7.2.stable.official.test\n",
+                stderr=b"")
+
+        with mock.patch.object(runner.subprocess, "run", fake_run):
+            self.assertEqual(
+                runner.default_godot_version("godot", timeout=60),
+                "4.7.2.stable.official.test")
+        self.assertEqual(seen["timeout"], 60)
+        with mock.patch.object(runner.subprocess, "run", fake_run):
+            runner.default_godot_version("godot")
+        self.assertEqual(seen["timeout"], 15)
+
     def test_scaled_import_timeout(self):
         self.assertEqual(runner.scaled_import_timeout(1.0), 90)
         self.assertEqual(runner.scaled_import_timeout(4.0), 360)
@@ -1164,6 +1182,35 @@ class RunnerIntegrationTests(RunnerFixture):
                 log_dir_parent=self.logs_parent)
         self.assertEqual(code, 0, out_buf.getvalue() + err_buf.getvalue())
         self.assertEqual(backend2.launches[0]["timeout"], 90)
+
+    def test_default_version_probe_timeout_scales_with_env(self):
+        timeouts = []
+
+        def fake_run(argv, **kwargs):
+            timeouts.append(kwargs.get("timeout"))
+            return subprocess.CompletedProcess(
+                argv, 0, stdout=b"4.7.2.stable.official.test\n",
+                stderr=b"")
+
+        backend = FakeBackend()
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with mock.patch.object(runner.subprocess, "run", fake_run):
+            with contextlib.redirect_stdout(out_buf), \
+                    contextlib.redirect_stderr(err_buf):
+                code = runner.run_tests(
+                    self.root, suites=["zoom"], jobs=1,
+                    environ=self.environ(VLACKY_TIMEOUT_SCALE="4"),
+                    platform_name="win32",
+                    which=lambda cmd: "git" if cmd == "git" else None,
+                    user_reader=lambda: "", backend=backend,
+                    git_runner=FakeGitRunner(),
+                    conflict_scanner=lambda root, pid: runner.ConflictScan(
+                        True, "", []),
+                    godot_version_func=None,
+                    log_dir_parent=self.logs_parent)
+        self.assertEqual(code, 0, out_buf.getvalue() + err_buf.getvalue())
+        self.assertEqual(timeouts, [60])
 
     def test_quick_profile_runs_advanced_play_as_smoke(self):
         code, out, _err, backend, report = self.run_runner(

@@ -257,9 +257,49 @@ jobs:
             > "$stub_full/ss"
           chmod +x "$stub_ts/tailscale" "$stub_full/tailscale" \
             "$stub_full/ps" "$stub_full/ss"
+          # sshd/systemctl stubs up front: session derivation reads
+          # the listen ports from `sshd -T` (root-only on a real
+          # host) and the ssh.socket ListenStream. Modes via
+          # STUB_SSHD_MODE=good|bad for the effective-config check.
+          stub_sshd="$RUNNER_TEMP/stubs-sshd"
+          mkdir -p "$stub_sshd"
+          cat > "$stub_sshd/sshd" <<'STUBEOF'
+          #!/bin/sh
+          case " $* " in
+            *" -t "*) exit 0 ;;
+          esac
+          if [ "${STUB_SSHD_MODE:-good}" = "bad" ]; then
+            printf '%s\n' 'port 22' 'passwordauthentication yes' \
+              'kbdinteractiveauthentication yes' 'permitrootlogin yes' \
+              'pubkeyauthentication yes' 'authenticationmethods publickey'
+          else
+            printf '%s\n' 'port 22' 'passwordauthentication no' \
+              'kbdinteractiveauthentication no' 'permitrootlogin no' \
+              'pubkeyauthentication yes' 'authenticationmethods publickey'
+          fi
+          # Real sshd -T prints one allowusers line per account.
+          for u in ${STUB_ALLOWUSERS:-runner vlackytest}; do
+            printf 'allowusers %s\n' "$u"
+          done
+          STUBEOF
+          cat > "$stub_sshd/systemctl" <<'STUBEOF'
+          #!/bin/sh
+          case "$*" in
+            *ListenStream*) echo '0.0.0.0:22' ;;
+            *) exit 0 ;;
+          esac
+          STUBEOF
+          chmod +x "$stub_sshd/sshd" "$stub_sshd/systemctl"
+          # A real key for every account the lock-ssh checks touch:
+          # has_usable_key validates with ssh-keygen -l, so invented
+          # key material no longer counts as usable.
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/realkey" \
+            -C 'ci-stub@example'
+          real_mat="$(awk '{ print $2 }' "$RUNNER_TEMP/realkey.pub")"
           if [ ! -s "$HOME/.ssh/authorized_keys" ]; then
-            printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 stub@example\n' \
-              > "$HOME/.ssh/authorized_keys"
+            mkdir -p "$HOME/.ssh"
+            cp "$RUNNER_TEMP/realkey.pub" "$HOME/.ssh/authorized_keys"
+            chmod 600 "$HOME/.ssh/authorized_keys"
           fi
           me="$(whoami)"
           # Spoofed SSH_CONNECTION alone must not prove anything:
@@ -273,16 +313,16 @@ jobs:
                 --user "$me" --admin "$me"
           expect_fail "lock-ssh from a public peer address" \
             "is not a Tailscale address" \
-            env PATH="$stub_full:$PATH" STUB_PEER_IP="203.0.113.9" \
+            env PATH="$stub_full:$stub_sshd:$PATH" STUB_PEER_IP="203.0.113.9" \
               bash tools/server-setup.sh lock-ssh --dry-run \
                 --user "$me" --admin "$me"
           expect_fail "lock-ssh admin equals agents' user" \
             "three different accounts" \
-            env PATH="$stub_full:$PATH" \
+            env PATH="$stub_full:$stub_sshd:$PATH" \
               bash tools/server-setup.sh lock-ssh --dry-run \
                 --user "$me" --admin "$me"
-          expect_fail "lock-ssh admin without sudo" "has no sudo" \
-            env PATH="$stub_full:$PATH" \
+          expect_fail "lock-ssh admin without full sudo" "cannot gain FULL sudo" \
+            env PATH="$stub_full:$stub_sshd:$PATH" \
               bash tools/server-setup.sh lock-ssh --dry-run \
                 --user "$me" --admin nobody
           expect_fail "system --admin equals --user" "must differ" \
@@ -294,8 +334,7 @@ jobs:
             sudo -n useradd -m vlackytest || fail=1
           fi
           if id vlackytest >/dev/null 2>&1; then
-            printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 stub@example\n' \
-              > "$RUNNER_TEMP/vlackytest.keys"
+            cp "$RUNNER_TEMP/realkey.pub" "$RUNNER_TEMP/vlackytest.keys"
             sudo -n install -d -m 700 /home/vlackytest/.ssh
             sudo -n install -m 600 "$RUNNER_TEMP/vlackytest.keys" \
               /home/vlackytest/.ssh/authorized_keys
@@ -308,7 +347,7 @@ jobs:
             sudo -n chmod 644 /home/vlackytest/.ssh/authorized_keys
           fi
           expect_ok "lock-ssh dry-run over Tailscale" \
-            env PATH="$stub_full:$PATH" \
+            env PATH="$stub_full:$stub_sshd:$PATH" \
               bash tools/server-setup.sh lock-ssh --dry-run \
                 --user vlackytest --admin "$me"
           grep -q "tailscale0" "$RUNNER_TEMP/out.txt" \
@@ -321,7 +360,7 @@ jobs:
             . tools/server-setup.sh
             printf '%s\n' \
               'command="echo nope" ssh-ed25519 AAAAFFFF forced' \
-              'ssh-ed25519 AAAABBBB src-key' \
+              "ssh-ed25519 $real_mat src-key" \
               > "$RUNNER_TEMP/merge-src.keys"
             printf '%s\n' \
               'ssh-ed25519 AAAACCCC later-key' \
@@ -329,11 +368,255 @@ jobs:
             merge_plain_keys "$RUNNER_TEMP/merge-src.keys" \
               "$RUNNER_TEMP/merge-dest.keys" || exit 1
             grep -q AAAAFFFF "$RUNNER_TEMP/merge-dest.keys" && exit 1
-            grep -q AAAABBBB "$RUNNER_TEMP/merge-dest.keys" || exit 1
+            grep -q "$real_mat" "$RUNNER_TEMP/merge-dest.keys" || exit 1
             grep -q AAAACCCC "$RUNNER_TEMP/merge-dest.keys" || exit 1
             exit 0
           ) && echo "ok: merge_plain_keys" \
             || { echo "FAIL: merge_plain_keys"; fail=1; }
+          # merge_plain_keys: a destination without a trailing
+          # newline must not glue its last key to the appended one;
+          # a tab/repeated-space duplicate of an existing key must
+          # not be appended twice.
+          (
+            . tools/server-setup.sh
+            printf 'ssh-ed25519 %s later-key' "$real_mat" \
+              > "$RUNNER_TEMP/merge-nonl.keys"
+            printf '%s\n' 'ssh-ed25519 AAAABBBB src-key' \
+              > "$RUNNER_TEMP/merge-src2.keys"
+            merge_plain_keys "$RUNNER_TEMP/merge-src2.keys" \
+              "$RUNNER_TEMP/merge-nonl.keys" || exit 1
+            grep -qx "ssh-ed25519 $real_mat later-key" \
+              "$RUNNER_TEMP/merge-nonl.keys" || exit 1
+            grep -qx 'ssh-ed25519 AAAABBBB src-key' \
+              "$RUNNER_TEMP/merge-nonl.keys" || exit 1
+            printf 'ssh-ed25519\t%s   other-comment\n' "$real_mat" \
+              > "$RUNNER_TEMP/merge-src3.keys"
+            merge_plain_keys "$RUNNER_TEMP/merge-src3.keys" \
+              "$RUNNER_TEMP/merge-nonl.keys" || exit 1
+            [ "$(grep -c "$real_mat" "$RUNNER_TEMP/merge-nonl.keys")" = "1" ] \
+              || exit 1
+            exit 0
+          ) && echo "ok: merge_plain_keys (no trailing newline, tab dedup)" \
+            || { echo "FAIL: merge_plain_keys newline/tab handling"; fail=1; }
+          # admin_can_sudo_fully with stubbed `sudo -l -U` and
+          # `passwd -S` (real formats): group membership or a
+          # restricted rule is not full sudo; a restricted NOPASSWD
+          # rule next to a full password rule is not passwordless.
+          stub_sudo="$RUNNER_TEMP/stubs-sudo"
+          mkdir -p "$stub_sudo"
+          cat > "$stub_sudo/sudo" <<'STUBEOF'
+          #!/bin/sh
+          printf '%s\n' "User admin may run the following commands on this host:"
+          case "${STUB_SUDO_MODE:-full-passwd}" in
+            full-nopasswd) printf '%s\n' '    (ALL : ALL) NOPASSWD: ALL' ;;
+            full-passwd) printf '%s\n' '    (ALL : ALL) ALL' ;;
+            restricted) printf '%s\n' '    (root) NOPASSWD: /usr/bin/systemctl, /usr/bin/journalctl' ;;
+            restricted-plus-full)
+              printf '%s\n' '    (ALL : ALL) ALL'
+              printf '%s\n' '    (root) NOPASSWD: /usr/bin/systemctl' ;;
+          esac
+          STUBEOF
+          cat > "$stub_sudo/passwd" <<'STUBEOF'
+          #!/bin/sh
+          printf '%s %s 2026-01-01 0 99999 7 -1\n' "$2" "${STUB_PASSWD_STATUS:-L}"
+          STUBEOF
+          chmod +x "$stub_sudo/sudo" "$stub_sudo/passwd"
+          sudo_case() {
+            (
+              . tools/server-setup.sh
+              export PATH="$stub_sudo:$PATH"
+              export STUB_SUDO_MODE="$2" STUB_PASSWD_STATUS="$3"
+              if admin_can_sudo_fully admin; then rc=0; else rc=1; fi
+              [ "$rc" = "$4" ]
+            ) && echo "ok: $1" || { echo "FAIL: $1"; fail=1; }
+          }
+          sudo_case "locked admin (full rule, locked password) refused" \
+            full-passwd L 1
+          sudo_case "restricted NOPASSWD rule only refused" restricted P 1
+          sudo_case "restricted NOPASSWD + full rule + locked password refused" \
+            restricted-plus-full L 1
+          sudo_case "restricted NOPASSWD + full rule + usable password accepted" \
+            restricted-plus-full P 0
+          sudo_case "NOPASSWD full rule accepted with locked password" \
+            full-nopasswd L 0
+          sudo_case "full rule + usable password accepted" full-passwd P 0
+          # IPv4-mapped peers are normalised; every octet is
+          # range-checked (100.64.0.0/10 only).
+          (
+            . tools/server-setup.sh
+            client_ip_is_tailscale '::ffff:100.64.1.2' || exit 1
+            client_ip_is_tailscale '::ffff:203.0.113.9' && exit 1
+            client_ip_is_tailscale '100.64.1.999' && exit 1
+            client_ip_is_tailscale '100.64.1' && exit 1
+            client_ip_is_tailscale '100.127.255.255' || exit 1
+            client_ip_is_tailscale '100.128.0.1' && exit 1
+            exit 0
+          ) && echo "ok: mapped IPv4 normalisation + octet validation" \
+            || { echo "FAIL: mapped IPv4 handling"; fail=1; }
+          # Session derivation with stubs: sshd-session ancestors
+          # count; a forwarded socket (local port is not an sshd
+          # listen port) is ignored -- it can neither prove nor
+          # block the session; disagreeing peers refuse. The sshd
+          # stub serves listen_ports (sshd -T `port` line plus the
+          # ssh.socket ListenStream), systemctl stub likewise.
+          stub_sess="$RUNNER_TEMP/stubs-sess"
+          mkdir -p "$stub_sess"
+          cat > "$stub_sess/ps" <<'STUBEOF'
+          #!/bin/sh
+          for last; do :; done
+          case "$last" in
+            4242) echo " 4241 sudo" ;;
+            4241) echo " 1 sshd-session" ;;
+            *) echo " 4242 bash" ;;
+          esac
+          STUBEOF
+          cat > "$stub_sess/ss" <<'STUBEOF'
+          #!/bin/sh
+          real='ESTAB 0 0 100.64.1.1:22 100.64.1.2:51000 users:(("sshd",pid=4241,fd=5))'
+          fwd='ESTAB 0 0 127.0.0.1:54321 203.0.113.9:443 users:(("sshd-session",pid=4241,fd=9))'
+          case "${STUB_SS_MODE:-real}" in
+            real) printf '%s\n' "$real" ;;
+            forward-first) printf '%s\n' "$fwd" "$real" ;;
+            forward-only) printf '%s\n' "$fwd" ;;
+            disagree)
+              printf '%s\n' "$real"
+              printf '%s\n' 'ESTAB 0 0 100.64.1.1:22 100.64.1.3:51001 users:(("sshd",pid=4241,fd=6))' ;;
+          esac
+          STUBEOF
+          cat > "$stub_sshd/ufw" <<'STUBEOF'
+          #!/bin/sh
+          case "$*" in
+            *'show added'*)
+              if [ "${STUB_UFW_MODE:-clean}" = "bad" ]; then
+                printf '%s\n' 'ufw allow 22/tcp' \
+                  'ufw allow in on tailscale0 to any port 22 proto tcp'
+              else
+                printf '%s\n' '(None)'
+              fi ;;
+            status)
+              printf '%s\n' 'Status: active' '' \
+                'Default: deny (incoming), allow (outgoing), disabled (routed)' ;;
+            *) echo 'Rule added' ;;
+          esac
+          STUBEOF
+          chmod +x "$stub_sess/ps" "$stub_sess/ss" \
+            "$stub_sshd/sshd" "$stub_sshd/systemctl" "$stub_sshd/ufw"
+          sess_case() {
+            local desc="$1" mode="$2" expect="$3" got=""
+            got="$(env PATH="$stub_sess:$stub_sshd:$PATH" \
+              STUB_SS_MODE="$mode" \
+              bash -c '. tools/server-setup.sh; session_client_ip' \
+              2>/dev/null || true)"
+            if [ "$got" = "$expect" ]; then
+              echo "ok: $desc"
+            else
+              echo "FAIL: $desc (got '$got', want '$expect')"; fail=1
+            fi
+          }
+          sess_case "sshd-session ancestor proves the session" \
+            real '100.64.1.2'
+          sess_case "forwarded socket before the real one is ignored" \
+            forward-first '100.64.1.2'
+          sess_case "forwarded socket alone proves nothing" \
+            forward-only ''
+          sess_case "disagreeing session sockets refuse" disagree ''
+          # ufw precheck: a stored non-tailscale allow rule refuses
+          # (with the delete command printed); tailscale0-only is ok.
+          expect_fail "stored ufw rule beyond tailscale0 refused" \
+            "stored ufw rules beyond tailscale0" \
+            env PATH="$stub_sshd:$PATH" STUB_UFW_MODE=bad \
+              bash -c '. tools/server-setup.sh; ufw_precheck'
+          grep -q 'ufw delete allow 22/tcp' "$RUNNER_TEMP/out.txt" \
+            && echo "ok: ufw precheck prints the delete commands" \
+            || { echo "FAIL: ufw precheck delete commands"; fail=1; }
+          expect_ok "stored ufw rules limited to tailscale0 pass" \
+            env PATH="$stub_sshd:$PATH" STUB_UFW_MODE=clean \
+              bash -c '. tools/server-setup.sh; ufw_precheck'
+          # Node-key expiry fails closed (stub JSON with a real
+          # future expiry); --allow-key-expiry proceeds with a
+          # warning; an unreadable status refuses too.
+          stub_exp="$RUNNER_TEMP/stubs-exp"
+          stub_exp2="$RUNNER_TEMP/stubs-exp2"
+          mkdir -p "$stub_exp" "$stub_exp2"
+          printf '%s\n' '#!/bin/sh' 'case "$*" in' \
+            '*--json*) printf "%s\n" "{\"BackendState\": \"Running\", \"Self\": {\"KeyExpiry\": \"2030-01-01T00:00:00Z\"}}" ;;' \
+            '*) exit 0 ;;' 'esac' > "$stub_exp/tailscale"
+          printf '%s\n' '#!/bin/sh' 'case "$*" in' \
+            '*--json*) exit 0 ;;' \
+            '*) exit 0 ;;' 'esac' > "$stub_exp2/tailscale"
+          chmod +x "$stub_exp/tailscale" "$stub_exp2/tailscale"
+          expect_fail "lock-ssh refuses a node key with expiry" \
+            "node key expiry is set" \
+            env PATH="$stub_exp:$stub_full:$stub_sshd:$PATH" \
+              bash tools/server-setup.sh lock-ssh --dry-run \
+                --user vlackytest --admin "$me"
+          expect_ok "lock-ssh --allow-key-expiry overrides the refusal" \
+            env PATH="$stub_exp:$stub_full:$stub_sshd:$PATH" \
+              bash tools/server-setup.sh lock-ssh --dry-run \
+                --allow-key-expiry --user vlackytest --admin "$me"
+          grep -q "expires at 2030-01-01" "$RUNNER_TEMP/out.txt" \
+            && echo "ok: expiry override still warns" \
+            || { echo "FAIL: expiry override warning"; fail=1; }
+          expect_fail "lock-ssh refuses an unreadable tailscale status" \
+            "cannot read the Tailscale status JSON" \
+            env PATH="$stub_exp2:$stub_full:$stub_sshd:$PATH" \
+              bash tools/server-setup.sh lock-ssh --dry-run \
+                --user vlackytest --admin "$me"
+          # Effective sshd config: a wrong sshd -T dump rolls the
+          # drop-in back (nothing stays installed); a good dump
+          # installs it. Stubbed sshd/systemctl/ufw; the drop-in
+          # path is redirected into RUNNER_TEMP. Never a real ufw.
+          dropin_test="$RUNNER_TEMP/vlacky-test-dropin.conf"
+          rm -f "$dropin_test"
+          expect_fail "sshd -T mismatch rolls the drop-in back" \
+            "does not show the expected lockdown" \
+            sudo -n env PATH="$stub_full:$stub_sshd:$PATH" \
+              STUB_SSHD_MODE=bad STUB_UFW_MODE=clean \
+              STUB_ALLOWUSERS="$me vlackytest" \
+              VLACKY_SSHD_DROPIN="$dropin_test" \
+              bash tools/server-setup.sh lock-ssh \
+                --user vlackytest --admin "$me"
+          if [ ! -e "$dropin_test" ]; then
+            echo "ok: rolled-back drop-in left nothing behind"
+          else
+            echo "FAIL: drop-in remained after sshd -T mismatch"; fail=1
+          fi
+          expect_ok "lock-ssh with matching sshd -T dump installs" \
+            sudo -n env PATH="$stub_full:$stub_sshd:$PATH" \
+              STUB_SSHD_MODE=good STUB_UFW_MODE=clean \
+              STUB_ALLOWUSERS="$me vlackytest" \
+              VLACKY_SSHD_DROPIN="$dropin_test" \
+              bash tools/server-setup.sh lock-ssh \
+                --user vlackytest --admin "$me"
+          if [ -s "$dropin_test" ]; then
+            echo "ok: drop-in installed on matching dump"
+            rm -f "$dropin_test"
+          else
+            echo "FAIL: no drop-in after matching dump"; fail=1
+          fi
+          # system refuses symlinked ~/.ssh / authorized_keys of the
+          # account (root never follows user-controlled symlinks;
+          # the work happens as the account). Throwaway user only.
+          if ! id symtest >/dev/null 2>&1; then
+            sudo -n useradd -m symtest || fail=1
+          fi
+          sudo -n install -d -m 700 /root/.ssh
+          sudo -n install -m 600 "$RUNNER_TEMP/vlackytest.keys" \
+            /root/.ssh/authorized_keys
+          mkdir -p "$RUNNER_TEMP/symtarget"
+          sudo -n ln -sfn "$RUNNER_TEMP/symtarget" /home/symtest/.ssh
+          expect_fail "system refuses a symlinked ~/.ssh" \
+            "refusing symlinked" \
+            sudo -n bash -c '. tools/server-setup.sh; system_keys_for symtest'
+          sudo -n rm -f /home/symtest/.ssh
+          sudo -n install -d -m 700 -o symtest -g symtest /home/symtest/.ssh
+          sudo -n ln -s "$RUNNER_TEMP/realkey.pub" \
+            /home/symtest/.ssh/authorized_keys
+          expect_fail "system refuses a symlinked authorized_keys" \
+            "refusing symlinked authorized_keys" \
+            sudo -n bash -c '. tools/server-setup.sh; system_keys_for symtest'
+          sudo -n userdel -r symtest || true
+          sudo -n rm -f /root/.ssh/authorized_keys
           expect_fail "check reports missing required parts" "FAIL" \
             env PATH="$stub_ts:$PATH" \
               bash tools/server-setup.sh check --user "$me" --admin "$me"
