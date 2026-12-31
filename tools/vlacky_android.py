@@ -973,17 +973,58 @@ def _replace_regex_required(text: str, pattern: str, replacement: str,
     return new_text
 
 
+_PRESET_HEADER_RE = re.compile(r"(?m)^\[([^\]]+)\][ \t]*$")
+
+
+def _android_preset_spans(text: str) -> Tuple[Tuple[int, int], Tuple[int, int]]:
+    """((preset block span), (options content span)) for the Android preset.
+
+    ``runnable=`` lives in the [preset.N] block; the keystore lines
+    belong in [preset.N.options].
+    """
+    headers = list(_PRESET_HEADER_RE.finditer(text))
+    for index, header in enumerate(headers):
+        match = re.fullmatch(r"preset\.(\d+)", header.group(1))
+        if not match:
+            continue
+        block_end = headers[index + 1].start() \
+            if index + 1 < len(headers) else len(text)
+        if 'name="Android"' not in text[header.start():block_end]:
+            continue
+        wanted = "preset.%s.options" % match.group(1)
+        for inner, options_header in enumerate(headers):
+            if options_header.group(1) == wanted:
+                end = headers[inner + 1].start() \
+                    if inner + 1 < len(headers) else len(text)
+                return ((header.start(), options_header.start()),
+                        (options_header.end(), end))
+        break
+    raise AndroidError(
+        "export preset edit failed: the Android preset options section "
+        "was not found in export_presets.cfg")
+
+
 def apply_preset_edits(text: str, *, version: str, version_code: int,
                        signing: str, architecture: str, variant: str,
                        debug_keystore: Path) -> str:
-    """Preset edits of android.ps1 lines 122-180 (ported variants only)."""
+    """Preset edits of android.ps1 lines 122-180 (ported variants only).
+
+    Two deliberate differences: the Android preset gets
+    ``runnable=false`` (headless editor runs must not start an adb
+    server during import), the debug keystore lines land in the Android
+    preset's own options section instead of at end of file (the
+    PowerShell append has the same latent EOF bug; it stays there), and
+    ``keystore`` signing also forces ``package/signed=false`` because
+    the keystore signing happens in a separate apksigner step (the
+    password must never reach Godot/Gradle argv).
+    """
     text = _replace_regex_required(
         text, r"version/code=\d+", "version/code=%d" % version_code,
         "version/code")
     text = _replace_regex_required(
         text, r'version/name="[^"]*"', 'version/name="%s"' % version,
         "version/name")
-    if signing == "unsigned":
+    if signing in ("unsigned", "keystore"):
         text = _replace_required(
             text, "package/signed=true", "package/signed=false",
             "package/signed=true")
@@ -1003,8 +1044,25 @@ def apply_preset_edits(text: str, *, version: str, version_code: int,
                 "export preset edit failed: architectures/x86_64=false "
                 "not found for the arm64 variant")
     keystore_posix = str(debug_keystore).replace("\\", "/")
-    text += ('\nkeystore/debug="%s"\nkeystore/debug_user="androiddebugkey"\n'
-             'keystore/debug_password="android"\n' % keystore_posix)
+    (block_start, block_end), (span_start, span_end) = \
+        _android_preset_spans(text)
+    block = text[block_start:block_end]
+    if "runnable=true" in block:
+        block = block.replace("runnable=true", "runnable=false", 1)
+    elif "runnable=false" not in block:
+        raise AndroidError(
+            "export preset edit failed: runnable= not found in the "
+            "Android preset block")
+    text = text[:block_start] + block + text[block_end:]
+    # The block edit cannot move the options header (same length swap),
+    # but recompute the span to stay obviously correct.
+    _block, (span_start, span_end) = _android_preset_spans(text)
+    section = text[span_start:span_end]
+    if not section.endswith("\n"):
+        section += "\n"
+    section += ('keystore/debug="%s"\nkeystore/debug_user="androiddebugkey"\n'
+                'keystore/debug_password="android"\n' % keystore_posix)
+    text = text[:span_start] + section + text[span_end:]
 
     if variant in ("performance-probe", "view3d-probe", "walk-probe"):
         if variant != "performance-probe":
@@ -1095,8 +1153,9 @@ def select_stage_files(root: Path,
     """git ls-files plus untracked-not-ignored, minus the PS exclusions."""
     selected: List[str] = []
     seen = set()
-    for args in (["ls-files"],
-                 ["ls-files", "--others", "--exclude-standard"]):
+    # -z: NUL-separated, unquoted names (non-ASCII filenames survive).
+    for args in (["ls-files", "-z"],
+                 ["ls-files", "--others", "--exclude-standard", "-z"]):
         result = git_runner(args)
         if not result.ok:
             raise AndroidError(
@@ -1104,9 +1163,10 @@ def select_stage_files(root: Path,
                 % (" ".join(args),
                    "" if result.code is None else result.code,
                    (": " + result.detail) if result.detail else ""))
-        for line in result.output.decode("utf-8", errors="replace") \
-                .splitlines():
-            relative = line.strip()
+        for raw in result.output.split(b"\x00"):
+            relative = raw.decode("utf-8", errors="replace")
+            if relative.endswith("\r"):
+                relative = relative[:-1]
             if not relative or relative in seen:
                 continue
             seen.add(relative)

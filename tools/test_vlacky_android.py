@@ -238,12 +238,12 @@ class FakeGit:
     def __call__(self, args):
         args = list(args)
         self.calls.append(args)
-        if args == ["ls-files"]:
+        if args == ["ls-files", "-z"]:
             return runner.GitResult(
-                True, ("\n".join(self.tracked) + "\n").encode())
-        if args == ["ls-files", "--others", "--exclude-standard"]:
+                True, ("\x00".join(self.tracked) + "\x00").encode())
+        if args == ["ls-files", "--others", "--exclude-standard", "-z"]:
             return runner.GitResult(
-                True, ("\n".join(self.untracked) + "\n").encode())
+                True, ("\x00".join(self.untracked) + "\x00").encode())
         if args == ["rev-parse", "HEAD"]:
             return runner.GitResult(True, (HEAD_SHA + "\n").encode())
         if "status" in args:
@@ -751,6 +751,22 @@ class PresetProjectEditTests(unittest.TestCase):
         self.assertIn("\n[experiment]\n\nwalk_limit=8\n", project)
         self.assertIn("\n[experiment]\n\npicture_factor=1.5\n", project)
 
+    def test_keystore_lines_land_in_android_options_and_runnable_false(self):
+        preset = self.preset_edits()
+        lines = preset.splitlines()
+        android_options = lines.index("[preset.0.options]")
+        keystore_at = next(i for i, line in enumerate(lines)
+                           if line.startswith("keystore/debug="))
+        windows_at = lines.index("[preset.1]")
+        self.assertLess(android_options, keystore_at)
+        self.assertLess(keystore_at, windows_at)
+        # runnable=false only in the Android block; Windows stays true.
+        self.assertEqual(lines[4], "runnable=false")
+        self.assertIn("runnable=true", preset)
+        # keystore signing also forces signed=false (separate signer).
+        signed = self.preset_edits(signing="keystore")
+        self.assertIn("package/signed=false", signed)
+
     def test_loud_failure_on_missing_package_name(self):
         broken = self.preset.replace('package/unique_name="cz.vlacky.hra"', "")
         with self.assertRaises(android.AndroidError):
@@ -943,6 +959,22 @@ class StageSelectionTests(unittest.TestCase):
         self.assertEqual(selected,
                          ["project.godot", "main.tscn", "src/main.gd",
                           "newfile.gd"])
+
+    @unittest.skipUnless(shutil.which("git"), "git not available")
+    def test_selection_real_git_non_ascii_name(self):
+        with tempfile.TemporaryDirectory(prefix="vlacky-lsfiles-") as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=str(repo), check=True)
+            name = "p\u0159\u00edli\u0161-\u017elu\u0165ou\u010dk\xfd.gd"
+            (repo / name).write_text("x", encoding="utf-8")
+            (repo / "plain.gd").write_text("x", encoding="utf-8")
+            subprocess.run(["git", "add", "--", "."], cwd=str(repo),
+                           check=True)
+            git_runner = runner.make_default_git_runner(
+                repo, vlacky.make_which(os.environ))
+            selected = android.select_stage_files(repo, git_runner)
+            self.assertIn(name, selected)
+            self.assertIn("plain.gd", selected)
 
     @unittest.skipUnless(shutil.which("git"), "git not available")
     def test_selection_against_real_git_ls_files(self):
