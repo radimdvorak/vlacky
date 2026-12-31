@@ -1053,6 +1053,32 @@ class TimeoutScaleTests(StageCFixture):
         self.assertIn("invalid VLACKY_TIMEOUT_SCALE", err)
         self.assertEqual(backend.command_launches, [])
 
+    def test_stage_c_default_version_probe_scales(self):
+        import subprocess as _sp
+        timeouts = []
+
+        def fake_run(argv, **kwargs):
+            timeouts.append(kwargs.get("timeout"))
+            return _sp.CompletedProcess(
+                argv, 0, stdout=b"4.7.2.stable.official.test\n",
+                stderr=b"")
+
+        backend = FakeBackend({"summary": "building", "checks": 2,
+                               "failures": 0})
+        with unittest.mock.patch.object(runner.subprocess, "run", fake_run):
+            code, out, _err, _result, _log = self.run_quiet(
+                lambda **kw: runner.run_simulate_building(self.root, **kw),
+                seeds=(42,), steps=12, timeout_scale=4.0,
+                environ=self.environ_win(), platform_name="win32",
+                which=self.which, user_reader=lambda: "",
+                backend=backend, git_runner=FakeGitRunner(),
+                conflict_scanner=(
+                    lambda root, pid: runner.ConflictScan(True, "", [])),
+                godot_version_func=None,
+                log_dir_parent=self.logs_parent)
+        self.assertEqual(code, 0, out)
+        self.assertIn(60, timeouts)
+
     def test_stage_c_timeout_helper(self):
         self.assertEqual(runner._stage_c_timeout(None, 120, 2.0), 240)
         self.assertEqual(runner._stage_c_timeout(9, 120, 2.0), 9)

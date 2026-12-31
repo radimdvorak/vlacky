@@ -1958,10 +1958,10 @@ def resolve_runner_godot(override: Optional[str], environ: Mapping[str, str],
     return str(resolved)
 
 
-def default_godot_version(godot: str) -> Optional[str]:
+def default_godot_version(godot: str, timeout: float = 15) -> Optional[str]:
     try:
         proc = subprocess.run([godot, "--version"], stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, timeout=15)
+                              stderr=subprocess.PIPE, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
         return None
     for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
@@ -2443,7 +2443,13 @@ def _run_tests_inner(root: Path, *, profile: str,
         selected = list(PROFILES[profile])
         profile_label = profile
 
-    version_func = godot_version_func or default_godot_version
+    if godot_version_func is not None:
+        version_func = godot_version_func
+    else:
+        _probe_timeout = vlacky.scaled_timeout_seconds(
+            15, scale)
+        version_func = lambda path: default_godot_version(  # noqa: E731
+            path, timeout=_probe_timeout)
     try:
         godot_version = version_func(godot)
     except Exception:
@@ -3104,7 +3110,13 @@ def _prepare_stage_c_run(
                 "(git status failed)")
             print("Warning: " + import_gate_reason + "; the import "
                   "metadata gate is unverified.")
-    version_func = godot_version_func or default_godot_version
+    if godot_version_func is not None:
+        version_func = godot_version_func
+    else:
+        _probe_timeout = vlacky.scaled_timeout_seconds(
+            15, vlacky.parse_timeout_scale(timeout_scale, "--timeout-scale"))
+        version_func = lambda path: default_godot_version(  # noqa: E731
+            path, timeout=_probe_timeout)
     try:
         godot_version = version_func(godot)
     except Exception:
