@@ -937,31 +937,40 @@ cmd_tools() {
 
 lock_ssh_undo_instructions() {
     cat <<EOF
-To undo this lockdown (full detail in docs/dev/linux-server.md):
+To undo this lockdown (full detail in docs/dev/linux-server.md).
+Least invasive first: disabling ufw alone already restores key-only
+SSH for both accounts over the public IP (open the provider
+firewall if you had closed it). Remove the sshd drop-in only if
+key login itself is broken.
 
 If you still have a root shell on the RUNNING server (provider web
 console with a login, or the admin account with working sudo):
-  1. rm -f $SSHD_DROPIN
-  2. systemctl reload-or-restart ssh.service
-  3. ufw disable            # the public port returns to the distro
-                            # default; tighten it in the provider
-                            # panel if you want it closed
-  4. check that key login works again before closing the console
+  1. ufw disable
+  2. test key login over the public IP for both accounts
+  3. only if key login itself is broken:
+       rm -f $SSHD_DROPIN
+       systemctl reload-or-restart ssh.service
+       test key login again before closing the console
 
 If no login on the running server works (locked passwords on root
 and the admin), use the provider's RESCUE mode: it boots a
 different system with this server's disk attached. Mount the
 server's root partition, then with MOUNT as that mount point:
-  1. rm -f MOUNT$SSHD_DROPIN
-  2. set ENABLED=no in MOUNT/etc/ufw/ufw.conf
-  3. unmount, reboot normally
-  4. check that key login works again
+  1. set ENABLED=no in MOUNT/etc/ufw/ufw.conf   # only this first
+  2. unmount, reboot normally
+  3. test key login over the public IP for both accounts
+  4. only if key login itself is broken: boot rescue mode again,
+     rm -f MOUNT$SSHD_DROPIN, unmount, reboot normally
 
-If ONLY the Tailscale node key expired (SSH still fine, it is just
-not on the tailnet any more): re-authenticate the node from a
-console with 'tailscale up' (same account), or extend/disable the
-expiry in the Tailscale admin console; the sshd drop-in and ufw
-rules are unaffected.
+If the Tailscale node key expired: SSH over Tailscale is gone too
+(ufw admits only tailscale0), and 'tailscale up' inside a rescue
+system or chroot is not a way back. Use a console login on the
+running server if there is one; otherwise rescue mode with
+ENABLED=no as above, log in as the admin over the public IP, then:
+  sudo tailscale up            # sign in to the same tailnet account
+  # disable key expiry for this node in the Tailscale admin console
+  sudo ufw enable
+The sshd drop-in needs no change for key expiry.
 EOF
 }
 
@@ -1058,22 +1067,22 @@ admin_passwd_usable() {
     [ "$status" = "P" ]
 }
 
-# Full sudo the account can actually authenticate: a FULL_NOPASSWD
-# rule, or a FULL_PASSWD rule plus a usable password (passwd -S = P).
-# Sudo-group membership alone (locked password) is not enough.
+# Full sudo the account can actually authenticate: the LAST full
+# rule in sudo's output decides (sudo matches last-match-wins for
+# repeated runas/tags): a last FULL_NOPASSWD needs no password, a
+# last FULL_PASSWD needs a usable password (passwd -S = P). An
+# earlier passwordless rule overridden by a later password rule is
+# NOT passwordless. Sudo-group membership alone is not enough.
 admin_can_sudo_fully() {
-    local name="$1" rules=""
+    local name="$1" rules="" last=""
     rules="$(sudo_full_rules "$name")"
-    case "$rules" in
-        *FULL_NOPASSWD*) return 0 ;;
+    last="$(printf '%s\n' "$rules" \
+        | grep -E '^FULL_(NOPASSWD|PASSWD)$' | tail -n 1 || true)"
+    case "$last" in
+        FULL_NOPASSWD) return 0 ;;
+        FULL_PASSWD) admin_passwd_usable "$name" ;;
+        *) return 1 ;;
     esac
-    case "$rules" in
-        *FULL_PASSWD*)
-            admin_passwd_usable "$name"
-            return $?
-            ;;
-    esac
-    return 1
 }
 
 # sshd -t/-T want the privilege-separation directory; a freshly
@@ -1085,8 +1094,10 @@ ensure_privsep_dir() {
 }
 
 # Ports sshd actually listens on: `port` lines from sshd -T plus the
-# ssh.socket ListenStream (the socket may listen on a different port
-# than sshd_config). One port per line, deduplicated. sshd -T needs
+# ssh.socket Listen property (one "ADDR:PORT (Stream)" line per
+# socket on Ubuntu 24.04; there is no ListenStream property). The
+# socket may listen on a different port than sshd_config. One port
+# per line, deduplicated. sshd -T needs
 # root (it reads the host keys), so an unprivileged dry-run gets
 # nothing from it; the config-file Port scan is the fallback then
 # (and only then -- as root the effective dump above wins).
@@ -1095,7 +1106,7 @@ listen_ports() {
     local ports="" from_config=""
     ports="$({
         sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }' || true
-        systemctl show ssh.socket -p ListenStream --value 2>/dev/null \
+        systemctl show ssh.socket -p Listen --value 2>/dev/null \
             | tr ' ' '\n' \
             | awk '
                 /^[0-9]+$/ { print }
@@ -1259,15 +1270,21 @@ ufw_precheck() {
     command -v ufw >/dev/null 2>&1 \
         || die "ufw is not installed; refusing to lock SSH (run the system step first)"
     local added="" bad=""
-    added="$(ufw show added 2>/dev/null || true)"
+    if ! added="$(ufw show added 2>/dev/null)"; then
+        die "cannot read stored ufw rules ('ufw show added' failed); refusing to lock SSH"
+    fi
+    # allow AND limit let traffic in (limit only throttles new
+    # connections); route rules are the forwarding variant.
     bad="$(printf '%s\n' "$added" \
-        | grep -E '^ufw (allow|route allow|insert|prepend)( |$)' \
+        | grep -E '^ufw ((route )?(allow|limit) |(insert|prepend) )' \
         | grep -v 'on tailscale0' || true)"
     if [ -n "$bad" ]; then
         note "refusing: stored ufw rules already allow incoming traffic beyond tailscale0:"
         printf '%s\n' "$bad" | sed 's/^/  stored: /'
         note "remove them yourself (review each line first):"
-        printf '%s\n' "$bad" | sed 's/^ufw /  ufw delete /'
+        printf '%s\n' "$bad" \
+            | sed -e 's/^ufw route /  ufw route delete /' \
+                  -e 's/^ufw /  ufw delete /'
         die "stored ufw rules beyond tailscale0 exist; refusing to change anything"
     fi
 }
@@ -1293,10 +1310,13 @@ cmd_lock_ssh() {
     local key_expiry=""
     # ts_json_field itself always exits 0 (it is also used by check,
     # where a missing probe must degrade to WARN), so the fail-closed
-    # unreadable-status case is detected here: no jq, or an empty
-    # tailscale status --json, means the expiry cannot be proven off.
+    # unreadable-status case is detected here: no jq, or a status
+    # that is not a JSON object with a .Self object (invalid JSON
+    # counts as unreadable, never as "no expiry").
     if ! command -v jq >/dev/null 2>&1 \
-        || [ -z "$(tailscale status --json 2>/dev/null || true)" ]; then
+        || ! tailscale status --json 2>/dev/null \
+            | jq -e 'type == "object" and (.Self | type == "object")' \
+                >/dev/null 2>&1; then
         if [ "$ALLOW_KEY_EXPIRY" -eq 1 ]; then
             warn "cannot read the Tailscale status JSON; proceeding because --allow-key-expiry was given"
         else
@@ -1376,13 +1396,17 @@ EOF
         sed 's/^/[dry-run] sshd: /' "$tmp"
         printf '[dry-run] sshd -t must pass; sshd -T and sshd -T -C user=...,host=...,addr=%s must show the lockdown (else roll back)\n' "$client_ip"
         printf '[dry-run] reload ssh (socket-activated on Ubuntu 24.04)\n'
-        printf '[dry-run] ufw allow in on tailscale0; ufw default deny incoming; ufw default allow outgoing; ufw --force enable; verify Status: active and the defaults\n'
+        printf '[dry-run] ufw allow in on tailscale0; ufw default deny incoming; ufw default allow outgoing; ufw --force enable; verify via LC_ALL=C ufw status verbose (the Default line exists only there)\n'
         rm -f "$tmp"
         lock_ssh_undo_instructions
         return 0
     fi
     mkdir -p "$(dirname "$SSHD_DROPIN")"
-    if [ -f "$SSHD_DROPIN" ] && ! cmp -s "$tmp" "$SSHD_DROPIN"; then
+    # Always back up an existing drop-in, even when its content is
+    # identical to what we are about to install: a rollback must
+    # restore the exact prior state, and deleting the file would
+    # silently weaken an already-locked server on a rerun.
+    if [ -f "$SSHD_DROPIN" ]; then
         backup="${SSHD_DROPIN}.bak"
         cp "$SSHD_DROPIN" "$backup"
         note "previous drop-in backed up: $backup"
@@ -1443,7 +1467,10 @@ EOF
             lock_ssh_undo_instructions
             die "ufw step failed after the sshd reload; see the applied state above"
         fi
-        ufw_status="$(ufw status 2>/dev/null || true)"
+        # The Default line exists only in `ufw status verbose`
+        # (ufw/backend_iptables.py get_status); plain `ufw status`
+        # prints just "Status: active" plus the rule list.
+        ufw_status="$(LC_ALL=C ufw status verbose 2>/dev/null || true)"
         if ! printf '%s\n' "$ufw_status" | grep -q '^Status: active' \
             || ! printf '%s\n' "$ufw_status" | grep -q 'Default: deny (incoming), allow (outgoing)'; then
             note "FAILED to verify ufw after enabling. Current ufw status:"
@@ -1662,7 +1689,7 @@ cmd_check() {
     if [ "$home_ok" -eq 0 ]; then
         check_line WARN doctor "cannot inspect the clone under $home from this account (run check as $USER_NAME or root; doctor not run)"
     elif [ -f "$repo/tools/vlacky.py" ]; then
-        local doctor_out doctor_code=0
+        local doctor_out doctor_code=0 doctor_skipped=0
         # Doctor runs as the agents' user with that user's
         # environment (env.sh: GODOT_CONSOLE, ANDROID_HOME, PATH,
         # scale), so check works from any shell. As root it must
@@ -1699,30 +1726,16 @@ cmd_check() {
                     || doctor_code=$?
             fi
         else
-            # Another unprivileged caller: do not execute the target
-            # user's env file; pass the same values explicitly
-            # (paths are fixed by the tools step; JAVA_HOME detected).
-            local doctor_java=""
-            doctor_java="$(detect_java_home || true)"
-            if [ -n "$doctor_args" ]; then
-                doctor_out="$(env HOME="$home" \
-                    GODOT_CONSOLE="$home/opt/godot-${GODOT_VERSION}/Godot_v${GODOT_VERSION}-stable_linux.x86_64" \
-                    ANDROID_HOME="$home/Android/Sdk" \
-                    JAVA_HOME="$doctor_java" \
-                    PATH="$home/opt/node-v$NODE_VERSION/bin:$PATH" \
-                    python3 "$repo/tools/vlacky.py" doctor "$doctor_args" 2>&1)" \
-                    || doctor_code=$?
-            else
-                doctor_out="$(env HOME="$home" \
-                    GODOT_CONSOLE="$home/opt/godot-${GODOT_VERSION}/Godot_v${GODOT_VERSION}-stable_linux.x86_64" \
-                    ANDROID_HOME="$home/Android/Sdk" \
-                    JAVA_HOME="$doctor_java" \
-                    PATH="$home/opt/node-v$NODE_VERSION/bin:$PATH" \
-                    python3 "$repo/tools/vlacky.py" doctor 2>&1)" \
-                    || doctor_code=$?
-            fi
+            # Another unprivileged caller (for example the sudo-capable
+            # admin): never execute code from the agents' clone as a
+            # different account. Doctor runs as the agents' user (root
+            # path above) or by the agents' user themself.
+            check_line WARN doctor "doctor not run from this account (it executes code from $repo); run check as $USER_NAME or as root"
+            doctor_skipped=1
         fi
-        if [ "$doctor_code" -eq 0 ]; then
+        if [ "$doctor_skipped" -eq 1 ]; then
+            :
+        elif [ "$doctor_code" -eq 0 ]; then
             check_line PASS doctor "doctor $doctor_args exit 0 in $repo (as $USER_NAME)"
         else
             check_line FAIL doctor "doctor $doctor_args exit $doctor_code in $repo (details below)"

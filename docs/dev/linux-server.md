@@ -61,19 +61,23 @@ environment file (default 4) so agents inherit it.
   Ubuntu 24.04 ssh is socket-activated; the script reloads
   `ssh.service` instead of restarting a daemon of its own.
 - Undoing `lock-ssh` never needs the network, but there are two
-  different situations and only one of them has a login shell. If
-  you still have a root shell on the *running* server (provider web
+  different situations and only one of them has a login shell.
+  Least invasive first in both: disabling ufw alone (`ufw disable`,
+  or `ENABLED=no` in `<mount>/etc/ufw/ufw.conf` from rescue mode)
+  already restores key-only SSH for both accounts over the public
+  IP — open the provider firewall if you had closed it. Remove the
+  sshd drop-in (and `systemctl reload-or-restart ssh.service` on
+  the running server) only if key login itself is broken. If you
+  still have a root shell on the *running* server (provider web
   console with a working login, or the admin account with working
-  sudo), remove the drop-in, `systemctl reload-or-restart
-  ssh.service`, `ufw disable`. If no login on the running server
-  works — root's and possibly the admin's passwords are locked, so
-  the KVM console offers no login at all — use the provider's
-  *rescue mode*: it boots a different system with this server's disk
-  attached. Mount the server's root partition, remove the drop-in
-  under the mount, set `ENABLED=no` in
-  `<mount>/etc/ufw/ufw.conf`, unmount, reboot normally. The script
-  prints both cases, and they are repeated in step 9. Keep the path
-  you would actually use tested *before* you need it.
+  sudo), that is case 1. If no login on the running server works —
+  root's and possibly the admin's passwords are locked, so the KVM
+  console offers no login at all — use the provider's *rescue
+  mode*: it boots a different system with this server's disk
+  attached. Mount the server's root partition, set `ENABLED=no`
+  under the mount, unmount, reboot normally; that is case 2. The
+  script prints both cases, and they are repeated in step 9. Keep
+  the path you would actually use tested *before* you need it.
 - Nothing secret belongs on the server (see the list below). The
   server builds debug/unsigned APKs only; releases stay in GitHub
   Actions (below).
@@ -173,14 +177,17 @@ shows an expiry (absent/null/zero time means expiry is disabled),
 unless you pass `--allow-key-expiry`, which still warns loudly;
 `check` reports a set expiry as a warning. Disabling expiry is a
 console action only you can do, and it only helps *before* the
-expiry moment. If the key has already expired, what restores
-Tailscale access is re-authenticating the node: from any console
-login you still have (provider web/KVM console, or rescue mode —
-see step 9) run `tailscale up` and sign in with the same tailnet
-account. The sshd drop-in and the `ufw` rules are unaffected by
-key expiry and need no change. Unattended upgrades cover security
-patches only; ordinary package upgrades remain a manual,
-deliberate step.
+expiry moment. If the key has already expired, SSH over Tailscale
+is gone too (`ufw` admits only `tailscale0`), and `tailscale up`
+inside a rescue system or chroot is not a workable way back. What
+restores access: a console login on the running server if there is
+one — then `sudo tailscale up`, sign in to the same tailnet
+account, disable expiry here, `sudo ufw enable`. Without any
+console login: rescue mode case 2 with only `ENABLED=no` (step 9),
+log in as the admin over the public IP, then the same `sudo
+tailscale up` sequence. The sshd drop-in needs no change for key
+expiry. Unattended upgrades cover security patches only; ordinary
+package upgrades remain a manual, deliberate step.
 
 ### 4. Prove both logins over Tailscale (new terminals)
 
@@ -365,33 +372,41 @@ ssh root@<server-tailscale-ip>           # must now be refused
 
 Undo, case 1 — you still have a root shell on the *running* server
 (provider web console with a working login, or the admin account
-with working sudo): remove
+with working sudo): first only `ufw disable`. Key-only SSH for
+both accounts then works over the public IP (open the provider
+firewall if you had closed it). Test both key logins. Only if key
+login itself is broken: remove
 `/etc/ssh/sshd_config.d/00-vlacky-lockdown.conf`, then
-`systemctl reload-or-restart ssh.service`, then `ufw disable`.
-Test key login before closing the console.
+`systemctl reload-or-restart ssh.service`, and test key login
+again before closing the console.
 
 Undo, case 2 — no login on the running server works (locked
 passwords; the provider's KVM console shows a password prompt
 nobody can answer): boot the provider's **rescue mode**, which
 starts a different system with this server's disk attached. Mount
 the server's root partition (the provider's rescue documentation
-says how; call the mount point `MOUNT`), then:
+says how; call the mount point `MOUNT`), then first set only:
 
 ```bash
-rm -f MOUNT/etc/ssh/sshd_config.d/00-vlacky-lockdown.conf
 # in MOUNT/etc/ufw/ufw.conf set:  ENABLED=no
 umount MOUNT
 # reboot the server into its normal system
 ```
 
-Then test key login over the public IP before doing anything else.
+Then test key login over the public IP for both accounts before
+doing anything else. Only if key login itself is broken: boot
+rescue mode again, `rm -f
+MOUNT/etc/ssh/sshd_config.d/00-vlacky-lockdown.conf`, unmount,
+reboot normally, and test again.
 
-If *only* the Tailscale node key expired (the sshd/`ufw` state is
-fine, the node is just off your tailnet): re-authenticate the
-node — from any console login you still have, or in rescue mode
-with the server's system mounted/chrooted per the provider's
-instructions — with `tailscale up` signed in to the same tailnet
-account (step 3). No sshd or firewall change is needed.
+If the Tailscale node key expired: SSH over Tailscale is gone too
+(`ufw` admits only `tailscale0`), and `tailscale up` inside a
+rescue system or chroot is not a workable instruction. Use a
+console login on the running server if there is one; otherwise
+case 2 with only `ENABLED=no`, log in as the admin over the public
+IP, then `sudo tailscale up` (sign in to the same tailnet
+account), disable key expiry in the console, and `sudo ufw
+enable`. The sshd drop-in needs no change for key expiry.
 
 ### Reboots and security updates
 
@@ -401,7 +416,9 @@ pending restart as a warning, and the file itself tells the truth:
 
 ```bash
 ls /var/run/reboot-required            # present = restart pending
-bash ~/git/vlacky/tools/server-setup.sh check   # the reboot line says the same
+# as the admin, from the admin's OWN clone (doctor runs as the
+# agents' user under sudo; the admin's clone is the admin's code):
+sudo bash ~/git/vlacky/tools/server-setup.sh check --user vlacky --admin <admin-name>
 ```
 
 Restart at a quiet moment (no thread working on the server — agents
@@ -516,7 +533,7 @@ To remove the server entirely:
 | `lock-ssh` refuses: cannot prove this session | you ran it from a console, a detached tmux pane, `tailscale ssh`, or set `SSH_CONNECTION` by hand (sudo strips it; the script derives the peer from the sshd process tree and fails closed) | run it via `sudo` from a fresh OpenSSH admin shell over the Tailscale address (step 9) |
 | `lock-ssh` refuses: client address is not Tailscale | the session arrived over the public IP | reconnect over `<server-tailscale-ip>` (step 9) |
 | `lock-ssh` refuses: admin problems | no `--admin` named, admin is root/`vlacky`, has no usable plain key (forced-command keys do not count), or cannot authenticate full sudo (sudo-group membership alone, or a restricted rule next to a full password rule, is not enough: the refusal prints the exact `passwd <admin>` command) | create/fix the admin account in step 2 (`--admin`, sudo group, plain key, `passwd <admin>`), then prove step 4 (both key logins plus `sudo -k`/`sudo -v`) |
-| `lock-ssh` refuses: node key expiry / unreadable status | key expiry still enabled for this node in the Tailscale admin console, or `jq`/status output unavailable (the check fails closed) | disable expiry there (step 3) before locking down; pass `--allow-key-expiry` only if you accept the node dropping off the tailnet at expiry — restoring it afterwards means re-authenticating the node (`tailscale up` from a console/rescue login, step 9) |
+| `lock-ssh` refuses: node key expiry / unreadable status | key expiry still enabled for this node in the Tailscale admin console, or the status is not a JSON object with `.Self` (invalid JSON fails closed too) | disable expiry there (step 3) before locking down; pass `--allow-key-expiry` only if you accept the node dropping off the tailnet at expiry — restoring it afterwards needs a console login on the running server, or rescue case 2 with only `ENABLED=no`, admin login over the public IP, `sudo tailscale up`, disable expiry, `sudo ufw enable` (step 9) |
 | `lock-ssh` refuses: stored ufw rules | `ufw show added` already contains allow rules not limited to `tailscale0` (they exist even while ufw is inactive) | review and remove the listed rules yourself with the printed `ufw delete …` commands (the script never deletes silently and never runs `ufw reset`), then re-run |
 | Server unreachable after an update | a kernel security update completed but the restart in `/var/run/reboot-required` has not happened — or the reboot itself needs a login you may not have | if admin SSH over Tailscale still answers: `sudo systemctl reboot` as admin, then the after-reboot checks in "Reboots and security updates". If no login answers, that fix cannot be typed anywhere: use the provider's rescue mode mount procedure from step 9 (case 2) |
 | Agents start but `GODOT_CONSOLE` is empty | they were started by the user service before `tools` ran, or `environment.d` was not picked up | re-run `tools` (it applies `set-environment`), restart the user manager session (re-login over Tailscale), redo the probe in step 5 |

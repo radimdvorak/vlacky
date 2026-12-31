@@ -259,8 +259,9 @@ jobs:
             "$stub_full/ps" "$stub_full/ss"
           # sshd/systemctl stubs up front: session derivation reads
           # the listen ports from `sshd -T` (root-only on a real
-          # host) and the ssh.socket ListenStream. Modes via
-          # STUB_SSHD_MODE=good|bad for the effective-config check.
+          # host) and the ssh.socket Listen property (Ubuntu 24.04
+          # has no ListenStream; Listen prints "ADDR:PORT (Stream)"
+          # per socket). Modes via STUB_SSHD_MODE=good|bad.
           stub_sshd="$RUNNER_TEMP/stubs-sshd"
           mkdir -p "$stub_sshd"
           cat > "$stub_sshd/sshd" <<'STUBEOF'
@@ -285,7 +286,8 @@ jobs:
           cat > "$stub_sshd/systemctl" <<'STUBEOF'
           #!/bin/sh
           case "$*" in
-            *ListenStream*) echo '0.0.0.0:22' ;;
+            *ListenStream*) : ;;
+            *Listen*) printf '%s\n' '0.0.0.0:22331 (Stream)' '[::]:22331 (Stream)' ;;
             *) exit 0 ;;
           esac
           STUBEOF
@@ -414,6 +416,12 @@ jobs:
             restricted-plus-full)
               printf '%s\n' '    (ALL : ALL) ALL'
               printf '%s\n' '    (root) NOPASSWD: /usr/bin/systemctl' ;;
+            full-then-nopasswd)
+              printf '%s\n' '    (ALL : ALL) ALL'
+              printf '%s\n' '    (ALL) NOPASSWD: ALL' ;;
+            nopasswd-then-full)
+              printf '%s\n' '    (ALL) NOPASSWD: ALL'
+              printf '%s\n' '    (ALL : ALL) ALL' ;;
           esac
           STUBEOF
           cat > "$stub_sudo/passwd" <<'STUBEOF'
@@ -440,6 +448,15 @@ jobs:
           sudo_case "NOPASSWD full rule accepted with locked password" \
             full-nopasswd L 0
           sudo_case "full rule + usable password accepted" full-passwd P 0
+          # Last full rule wins: a later NOPASSWD full rule is
+          # passwordless; a later password full rule overrides an
+          # earlier NOPASSWD one and needs a usable password.
+          sudo_case "full then NOPASSWD full + locked password accepted" \
+            full-then-nopasswd L 0
+          sudo_case "NOPASSWD full then full + locked password refused" \
+            nopasswd-then-full L 1
+          sudo_case "NOPASSWD full then full + usable password accepted" \
+            nopasswd-then-full P 0
           # IPv4-mapped peers are normalised; every octet is
           # range-checked (100.64.0.0/10 only).
           (
@@ -485,17 +502,40 @@ jobs:
           STUBEOF
           cat > "$stub_sshd/ufw" <<'STUBEOF'
           #!/bin/sh
+          # Real formats (ufw/backend_iptables.py get_status): plain
+          # `ufw status` prints "Status: active" + rules ONLY; the
+          # Default line exists only in `ufw status verbose`.
           case "$*" in
             *'show added'*)
-              if [ "${STUB_UFW_MODE:-clean}" = "bad" ]; then
-                printf '%s\n' 'ufw allow 22/tcp' \
-                  'ufw allow in on tailscale0 to any port 22 proto tcp'
+              case "${STUB_UFW_MODE:-clean}" in
+                bad)
+                  printf '%s\n' 'ufw allow 22/tcp' \
+                    'ufw allow in on tailscale0 to any port 22 proto tcp' ;;
+                limit)
+                  printf '%s\n' 'ufw limit 22/tcp' ;;
+                route)
+                  printf '%s\n' \
+                    'ufw route allow in on eth0 from any to any port 80 proto tcp' \
+                    'ufw route limit in on eth0 from any to any port 81 proto tcp' ;;
+                showfail)
+                  echo 'ERROR: unknown rule' >&2; exit 1 ;;
+                *)
+                  printf '%s\n' '(None)' ;;
+              esac ;;
+            'status verbose'*)
+              printf '%s\n' 'Status: active' 'Logging: on (low)'
+              if [ "${STUB_UFW_MODE:-clean}" = "wrongdefaults" ]; then
+                printf '%s\n' 'Default: allow (incoming), allow (outgoing), disabled (routed)'
               else
-                printf '%s\n' '(None)'
+                printf '%s\n' 'Default: deny (incoming), allow (outgoing), disabled (routed)'
               fi ;;
             status)
-              printf '%s\n' 'Status: active' '' \
-                'Default: deny (incoming), allow (outgoing), disabled (routed)' ;;
+              printf '%s\n' 'Status: active' ;;
+            *'default deny'*)
+              if [ "${STUB_UFW_MODE:-clean}" = "failmid" ]; then
+                echo 'ERROR: permission denied' >&2; exit 1
+              fi
+              echo 'Default incoming policy changed to deny' ;;
             *) echo 'Rule added' ;;
           esac
           STUBEOF
@@ -520,6 +560,17 @@ jobs:
           sess_case "forwarded socket alone proves nothing" \
             forward-only ''
           sess_case "disagreeing session sockets refuse" disagree ''
+          # Listen ports: the ssh.socket Listen property (not the
+          # nonexistent ListenStream) contributes its port; the
+          # sshd -T port line contributes its own.
+          ports_out="$(env PATH="$stub_sshd:$PATH" \
+            bash -c '. tools/server-setup.sh; listen_ports' 2>/dev/null || true)"
+          if printf '%s\n' "$ports_out" | grep -qx '22' \
+            && printf '%s\n' "$ports_out" | grep -qx '22331'; then
+            echo "ok: listen_ports parses the Listen property"
+          else
+            echo "FAIL: listen_ports (got: $ports_out)"; fail=1
+          fi
           # ufw precheck: a stored non-tailscale allow rule refuses
           # (with the delete command printed); tailscale0-only is ok.
           expect_fail "stored ufw rule beyond tailscale0 refused" \
@@ -531,6 +582,25 @@ jobs:
             || { echo "FAIL: ufw precheck delete commands"; fail=1; }
           expect_ok "stored ufw rules limited to tailscale0 pass" \
             env PATH="$stub_sshd:$PATH" STUB_UFW_MODE=clean \
+              bash -c '. tools/server-setup.sh; ufw_precheck'
+          expect_fail "stored ufw limit rule refused" \
+            "stored ufw rules beyond tailscale0" \
+            env PATH="$stub_sshd:$PATH" STUB_UFW_MODE=limit \
+              bash -c '. tools/server-setup.sh; ufw_precheck'
+          grep -q 'ufw delete limit 22/tcp' "$RUNNER_TEMP/out.txt" \
+            && echo "ok: ufw precheck prints the limit delete command" \
+            || { echo "FAIL: ufw precheck limit delete command"; fail=1; }
+          expect_fail "stored ufw route rules refused" \
+            "stored ufw rules beyond tailscale0" \
+            env PATH="$stub_sshd:$PATH" STUB_UFW_MODE=route \
+              bash -c '. tools/server-setup.sh; ufw_precheck'
+          grep -q 'ufw route delete allow in on eth0' "$RUNNER_TEMP/out.txt" \
+            && grep -q 'ufw route delete limit in on eth0' "$RUNNER_TEMP/out.txt" \
+            && echo "ok: route rules delete as ufw route delete" \
+            || { echo "FAIL: route delete commands"; fail=1; }
+          expect_fail "ufw show added failure refuses" \
+            "cannot read stored ufw rules" \
+            env PATH="$stub_sshd:$PATH" STUB_UFW_MODE=showfail \
               bash -c '. tools/server-setup.sh; ufw_precheck'
           # Node-key expiry fails closed (stub JSON with a real
           # future expiry); --allow-key-expiry proceeds with a
@@ -562,6 +632,28 @@ jobs:
             env PATH="$stub_exp2:$stub_full:$stub_sshd:$PATH" \
               bash tools/server-setup.sh lock-ssh --dry-run \
                 --user vlackytest --admin "$me"
+          # Non-empty but invalid JSON, and a JSON object without
+          # .Self, count as unreadable -- never as "no expiry".
+          stub_exp3="$RUNNER_TEMP/stubs-exp3"
+          stub_exp4="$RUNNER_TEMP/stubs-exp4"
+          mkdir -p "$stub_exp3" "$stub_exp4"
+          printf '%s\n' '#!/bin/sh' 'case "$*" in' \
+            '*--json*) printf "%s\n" "this is not json" ;;' \
+            '*) exit 0 ;;' 'esac' > "$stub_exp3/tailscale"
+          printf '%s\n' '#!/bin/sh' 'case "$*" in' \
+            '*--json*) printf "%s\n" "{\"BackendState\": \"Running\"}" ;;' \
+            '*) exit 0 ;;' 'esac' > "$stub_exp4/tailscale"
+          chmod +x "$stub_exp3/tailscale" "$stub_exp4/tailscale"
+          expect_fail "lock-ssh refuses invalid-json tailscale status" \
+            "cannot read the Tailscale status JSON" \
+            env PATH="$stub_exp3:$stub_full:$stub_sshd:$PATH" \
+              bash tools/server-setup.sh lock-ssh --dry-run \
+                --user vlackytest --admin "$me"
+          expect_fail "lock-ssh refuses tailscale status without .Self" \
+            "cannot read the Tailscale status JSON" \
+            env PATH="$stub_exp4:$stub_full:$stub_sshd:$PATH" \
+              bash tools/server-setup.sh lock-ssh --dry-run \
+                --user vlackytest --admin "$me"
           # Effective sshd config: a wrong sshd -T dump rolls the
           # drop-in back (nothing stays installed); a good dump
           # installs it. Stubbed sshd/systemctl/ufw; the drop-in
@@ -590,10 +682,59 @@ jobs:
                 --user vlackytest --admin "$me"
           if [ -s "$dropin_test" ]; then
             echo "ok: drop-in installed on matching dump"
-            rm -f "$dropin_test"
           else
             echo "FAIL: no drop-in after matching dump"; fail=1
           fi
+          # Rerun rollback: the drop-in already exists with identical
+          # content. A later mismatch must restore that exact prior
+          # state, never delete the existing lockdown.
+          cp "$dropin_test" "$RUNNER_TEMP/dropin-saved.conf"
+          expect_fail "sshd -T mismatch on rerun rolls back" \
+            "does not show the expected lockdown" \
+            sudo -n env PATH="$stub_full:$stub_sshd:$PATH" \
+              STUB_SSHD_MODE=bad STUB_UFW_MODE=clean \
+              STUB_ALLOWUSERS="$me vlackytest" \
+              VLACKY_SSHD_DROPIN="$dropin_test" \
+              bash tools/server-setup.sh lock-ssh \
+                --user vlackytest --admin "$me"
+          if [ -f "$dropin_test" ] \
+            && cmp -s "$dropin_test" "$RUNNER_TEMP/dropin-saved.conf"; then
+            echo "ok: rerun rollback preserved the identical drop-in"
+          else
+            echo "FAIL: rerun rollback altered the existing drop-in"; fail=1
+          fi
+          # Post-reload ufw branch (the matching-dump run above is
+          # the success case, verified via `ufw status verbose`):
+          # a failure mid-commands and wrong defaults must report
+          # the applied state, never claim success.
+          expect_fail "ufw failure mid-commands reports applied state" \
+            "ufw step failed after the sshd reload" \
+            sudo -n env PATH="$stub_full:$stub_sshd:$PATH" \
+              STUB_SSHD_MODE=good STUB_UFW_MODE=failmid \
+              STUB_ALLOWUSERS="$me vlackytest" \
+              VLACKY_SSHD_DROPIN="$dropin_test" \
+              bash tools/server-setup.sh lock-ssh \
+                --user vlackytest --admin "$me"
+          grep -q "FAILED while applying ufw" "$RUNNER_TEMP/out.txt" \
+            && echo "ok: mid-ufw failure printed the applied state" \
+            || { echo "FAIL: mid-ufw failure output"; fail=1; }
+          if [ -s "$dropin_test" ]; then
+            echo "ok: drop-in remains after mid-ufw failure (applied)"
+          else
+            echo "FAIL: drop-in missing after mid-ufw failure"; fail=1
+          fi
+          expect_fail "wrong ufw defaults detected after enable" \
+            "ufw verification failed after the sshd reload" \
+            sudo -n env PATH="$stub_full:$stub_sshd:$PATH" \
+              STUB_SSHD_MODE=good STUB_UFW_MODE=wrongdefaults \
+              STUB_ALLOWUSERS="$me vlackytest" \
+              VLACKY_SSHD_DROPIN="$dropin_test" \
+              bash tools/server-setup.sh lock-ssh \
+                --user vlackytest --admin "$me"
+          grep -q "FAILED to verify ufw" "$RUNNER_TEMP/out.txt" \
+            && echo "ok: wrong defaults printed the applied state" \
+            || { echo "FAIL: wrong-defaults output"; fail=1; }
+          rm -f "$dropin_test" "$RUNNER_TEMP/dropin-saved.conf"
           # system refuses symlinked ~/.ssh / authorized_keys of the
           # account (root never follows user-controlled symlinks;
           # the work happens as the account). Throwaway user only.
@@ -623,4 +764,13 @@ jobs:
           grep -q "tailscale: up" "$RUNNER_TEMP/out.txt" \
             && echo "ok: check parses real BackendState JSON" \
             || { echo "FAIL: check tailscale line"; fail=1; }
+          # Doctor executes code from the clone: from another
+          # unprivileged account check must WARN, not run it.
+          sudo -n install -d -m 755 /home/vlackytest/git/vlacky/tools
+          sudo -n install -m 644 /dev/null /home/vlackytest/git/vlacky/tools/vlacky.py
+          expect_fail "check warns instead of running doctor as another user" \
+            "doctor not run from this account" \
+            env PATH="$stub_sshd:$PATH" \
+              bash tools/server-setup.sh check \
+                --user vlackytest --admin "$me"
           exit "$fail"
