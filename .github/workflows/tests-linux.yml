@@ -237,32 +237,107 @@ jobs:
           expect_fail "--android without licences" "accept-android-licenses" \
             bash tools/server-setup.sh tools --android
           expect_ok "tools --dry-run" bash tools/server-setup.sh tools --dry-run
-          stub_dir="$RUNNER_TEMP/stubs"
-          mkdir -p "$stub_dir" "$HOME/.ssh"
-          printf '#!/bin/sh\nexit 0\n' > "$stub_dir/tailscale"
-          chmod +x "$stub_dir/tailscale"
+          # Stubs use the real output formats: `tailscale status
+          # --json` prints "BackendState": "Running" (with a space),
+          # ps -o ppid=,comm= per pid, and ss -tnp lines ending in
+          # users:(("sshd",pid=N,fd=M)). The ps stub models the chain
+          # shell -> sudo(4242) -> sshd(4241); ss reads $STUB_PEER_IP.
+          stub_ts="$RUNNER_TEMP/stubs-ts"
+          stub_full="$RUNNER_TEMP/stubs-full"
+          mkdir -p "$stub_ts" "$stub_full" "$HOME/.ssh"
+          printf '%s\n' '#!/bin/sh' 'case "$*" in' \
+            '*--json*) printf "%s\n" "{\"BackendState\": \"Running\", \"Self\": {\"KeyExpiry\": \"0001-01-01T00:00:00Z\"}}" ;;' \
+            '*) exit 0 ;;' 'esac' > "$stub_ts/tailscale"
+          cp "$stub_ts/tailscale" "$stub_full/tailscale"
+          printf '%s\n' '#!/bin/sh' 'for last; do :; done' 'case "$last" in' \
+            '4242) echo " 4241 sudo" ;;' '4241) echo " 1 sshd" ;;' \
+            '*) echo " 4242 bash" ;;' 'esac' > "$stub_full/ps"
+          printf '%s\n' '#!/bin/sh' \
+            'echo "ESTAB 0 0 100.64.1.1:22 ${STUB_PEER_IP:-100.64.1.2}:51000 users:((\"sshd\",pid=4241,fd=5))"' \
+            > "$stub_full/ss"
+          chmod +x "$stub_ts/tailscale" "$stub_full/tailscale" \
+            "$stub_full/ps" "$stub_full/ss"
           if [ ! -s "$HOME/.ssh/authorized_keys" ]; then
             printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 stub@example\n' \
               > "$HOME/.ssh/authorized_keys"
           fi
           me="$(whoami)"
-          export PATH="$stub_dir:$PATH"
-          expect_fail "lock-ssh without SSH over Tailscale" \
-            "does not provably arrive over Tailscale" \
-            env -u SSH_CONNECTION bash tools/server-setup.sh lock-ssh --user "$me"
-          expect_fail "lock-ssh from a public address" \
-            "does not provably arrive over Tailscale" \
-            env SSH_CONNECTION="203.0.113.9 51000 10.0.0.1 22" \
-              bash tools/server-setup.sh lock-ssh --user "$me"
-          expect_fail "lock-ssh user without a key" "has no SSH key" \
-            env SSH_CONNECTION="100.64.1.2 51000 100.64.1.1 22" \
-              bash tools/server-setup.sh lock-ssh --dry-run --user nobody
+          # Spoofed SSH_CONNECTION alone must not prove anything:
+          # with only the tailscale stub (real ps/ss, no sshd
+          # ancestor in this shell) the derivation fails closed.
+          expect_fail "lock-ssh trusts no spoofed SSH_CONNECTION" \
+            "cannot prove this session" \
+            env PATH="$stub_ts:$PATH" \
+              SSH_CONNECTION="100.64.1.2 51000 100.64.1.1 22" \
+              bash tools/server-setup.sh lock-ssh --dry-run \
+                --user "$me" --admin "$me"
+          expect_fail "lock-ssh from a public peer address" \
+            "is not a Tailscale address" \
+            env PATH="$stub_full:$PATH" STUB_PEER_IP="203.0.113.9" \
+              bash tools/server-setup.sh lock-ssh --dry-run \
+                --user "$me" --admin "$me"
+          expect_fail "lock-ssh admin equals agents' user" \
+            "three different accounts" \
+            env PATH="$stub_full:$PATH" \
+              bash tools/server-setup.sh lock-ssh --dry-run \
+                --user "$me" --admin "$me"
+          expect_fail "lock-ssh admin without sudo" "has no sudo" \
+            env PATH="$stub_full:$PATH" \
+              bash tools/server-setup.sh lock-ssh --dry-run \
+                --user "$me" --admin nobody
+          expect_fail "system --admin equals --user" "must differ" \
+            bash tools/server-setup.sh system --dry-run \
+              --user vlacky --admin vlacky
+          # Success path needs a second account with a key: create
+          # the throwaway CI-only user (runners have passwordless sudo).
+          if ! id vlackytest >/dev/null 2>&1; then
+            sudo -n useradd -m vlackytest || fail=1
+          fi
+          if id vlackytest >/dev/null 2>&1; then
+            printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 stub@example\n' \
+              > "$RUNNER_TEMP/vlackytest.keys"
+            sudo -n install -d -m 700 /home/vlackytest/.ssh
+            sudo -n install -m 600 "$RUNNER_TEMP/vlackytest.keys" \
+              /home/vlackytest/.ssh/authorized_keys
+            sudo -n chown vlackytest:vlackytest \
+              /home/vlackytest/.ssh/authorized_keys
+            # The dry-run runs unprivileged and must read the key
+            # file; the real (root) lock-ssh path needs no such help.
+            sudo -n chmod 755 /home/vlackytest
+            sudo -n chmod 711 /home/vlackytest/.ssh
+            sudo -n chmod 644 /home/vlackytest/.ssh/authorized_keys
+          fi
           expect_ok "lock-ssh dry-run over Tailscale" \
-            env SSH_CONNECTION="100.64.1.2 51000 100.64.1.1 22" \
-              bash tools/server-setup.sh lock-ssh --dry-run --user "$me"
+            env PATH="$stub_full:$PATH" \
+              bash tools/server-setup.sh lock-ssh --dry-run \
+                --user vlackytest --admin "$me"
           grep -q "tailscale0" "$RUNNER_TEMP/out.txt" \
-            && echo "ok: lock-ssh dry-run prints firewall actions" \
+            && grep -q "AllowUsers $me vlackytest" "$RUNNER_TEMP/out.txt" \
+            && echo "ok: lock-ssh dry-run prints firewall + AllowUsers" \
             || { echo "FAIL: lock-ssh dry-run output"; fail=1; }
+          # merge_plain_keys: forced-command source lines dropped,
+          # keys added later kept, duplicates by (type, material).
+          (
+            . tools/server-setup.sh
+            printf '%s\n' \
+              'command="echo nope" ssh-ed25519 AAAAFFFF forced' \
+              'ssh-ed25519 AAAABBBB src-key' \
+              > "$RUNNER_TEMP/merge-src.keys"
+            printf '%s\n' \
+              'ssh-ed25519 AAAACCCC later-key' \
+              > "$RUNNER_TEMP/merge-dest.keys"
+            merge_plain_keys "$RUNNER_TEMP/merge-src.keys" \
+              "$RUNNER_TEMP/merge-dest.keys" || exit 1
+            grep -q AAAAFFFF "$RUNNER_TEMP/merge-dest.keys" && exit 1
+            grep -q AAAABBBB "$RUNNER_TEMP/merge-dest.keys" || exit 1
+            grep -q AAAACCCC "$RUNNER_TEMP/merge-dest.keys" || exit 1
+            exit 0
+          ) && echo "ok: merge_plain_keys" \
+            || { echo "FAIL: merge_plain_keys"; fail=1; }
           expect_fail "check reports missing required parts" "FAIL" \
-            bash tools/server-setup.sh check --user "$me"
+            env PATH="$stub_ts:$PATH" \
+              bash tools/server-setup.sh check --user "$me" --admin "$me"
+          grep -q "tailscale: up" "$RUNNER_TEMP/out.txt" \
+            && echo "ok: check parses real BackendState JSON" \
+            || { echo "FAIL: check tailscale line"; fail=1; }
           exit "$fail"

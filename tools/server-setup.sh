@@ -3,9 +3,11 @@
 # (see docs/dev/linux-server.md). Local, idempotent setup in separate
 # subcommands so no step can lock you out:
 #
-#   system     (root)  apt packages, unprivileged user, SSH key, swap,
-#                      unattended security upgrades, linger, Tailscale
-#                      (install only; `tailscale up` stays interactive)
+#   system     (root)  apt packages, unprivileged agents' user plus a
+#                      separate sudo admin account (SSH keys merged, never
+#                      overwritten), swap, unattended security upgrades,
+#                      linger, Tailscale (install only; `tailscale up`
+#                      stays interactive)
 #   tools      (user)  Node.js, Godot + templates, optional Android SDK,
 #                      clone to ~/git/vlacky, environment files
 #   lock-ssh   (root)  Tailscale-only firewall + key-only SSH, refused
@@ -54,6 +56,7 @@ REPO_URL="https://github.com/radimdvorak/vlacky.git"
 DRY_RUN=0
 TEST_SKIP=0
 USER_NAME="vlacky"
+ADMIN_NAME=""
 SWAP_GB=4
 TIMEOUT_SCALE="4"
 WITH_ANDROID=0
@@ -73,7 +76,10 @@ Usage: bash tools/server-setup.sh <system|tools|lock-ssh|check> [options]
   check      read-only summary; exits non-zero on a missing required part
 
 Options:
-  --user NAME            unprivileged user (default: vlacky)
+  --user NAME            unprivileged agents' user (default: vlacky)
+  --admin NAME           separate sudo admin account for SSH after
+                         lockdown (default: the invoking SUDO_USER;
+                         required when there is none, e.g. a root image)
   --swap-gb N            swap file size in GiB for system (default: 4;
                          0 = none; skipped when swap already exists)
   --timeout-scale N      VLACKY_TIMEOUT_SCALE for tools (default: 4;
@@ -167,6 +173,14 @@ parse_options() {
             --user=*)
                 USER_NAME="${1#--user=}"
                 validate_username "$USER_NAME" ;;
+            --admin)
+                [ "$#" -ge 2 ] || die_usage "--admin needs a value"
+                ADMIN_NAME="$2"
+                validate_username "$ADMIN_NAME"
+                shift ;;
+            --admin=*)
+                ADMIN_NAME="${1#--admin=}"
+                validate_username "$ADMIN_NAME" ;;
             --swap-gb)
                 [ "$#" -ge 2 ] || die_usage "--swap-gb needs a value"
                 SWAP_GB="$2"
@@ -223,6 +237,77 @@ require_ubuntu2404_x86_64() {
 
 user_home() {
     getent passwd "$1" 2>/dev/null | cut -d: -f6 || true
+}
+
+# Effective admin account: --admin wins, else the invoking SUDO_USER
+# (never root). Empty when neither exists; callers decide whether
+# that is an error (system/lock-ssh) or a warning (check).
+resolve_admin_name() {
+    if [ -n "$ADMIN_NAME" ]; then
+        printf '%s\n' "$ADMIN_NAME"
+    elif [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+        printf '%s\n' "$SUDO_USER"
+    else
+        printf '%s\n' ""
+    fi
+}
+
+# A "plain" authorized_keys line: a bare key with no leading options
+# (forced commands such as command="...", from=, no-pty and friends
+# are restricting options this script must never copy, never trust
+# as a login key, and never deduplicate against).
+plain_key_filter() {
+    # awk program: print the line when $1 is a plain key type and
+    # $2 looks like base64 key material.
+    printf '%s\n' '$1 ~ /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|sk-ssh-ed25519@openssh.com|sk-ecdsa-sha2-nistp256@openssh.com)$/ && NF >= 2 && $2 ~ /^[A-Za-z0-9+\/=_-]+$/'
+}
+
+has_usable_key() {
+    local file="$1"
+    [ -f "$file" ] || return 1
+    awk "$(plain_key_filter)" "$file" 2>/dev/null | grep -q .
+}
+
+# Merge plain keys from $1 into $2: existing lines of $2 (including
+# keys its owner added later) stay verbatim and first; plain source
+# keys missing by (type, material) are appended. Option-prefixed
+# source lines are dropped. Returns non-zero when not one usable
+# plain key remains. $2 need not exist.
+merge_plain_keys() {
+    local src="$1" dest="$2" tmp ids
+    tmp="$(mktemp "${TMPDIR:-/tmp}/vlacky-keys-XXXXXXXX")"
+    ids="$(mktemp "${TMPDIR:-/tmp}/vlacky-keyids-XXXXXXXX")"
+    if [ -f "$dest" ]; then
+        awk "$(plain_key_filter)" "$dest" 2>/dev/null \
+            | cut -d' ' -f1,2 > "$ids" || true
+    fi
+    # A sentinel keeps NR==FNR simple when there are no existing ids.
+    if [ ! -s "$ids" ]; then
+        printf '__none__ __none__\n' > "$ids"
+    fi
+    {
+        if [ -f "$dest" ]; then
+            cat "$dest"
+        fi
+        awk '
+            function plain() {
+                return ($1 ~ /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|sk-ssh-ed25519@openssh.com|sk-ecdsa-sha2-nistp256@openssh.com)$/) && NF >= 2 && $2 ~ /^[A-Za-z0-9+\/=_-]+$/
+            }
+            NR == FNR { seen[$1 " " $2] = 1; next }
+            plain() { k = $1 " " $2; if (!(k in seen)) { seen[k] = 1; print } }
+        ' "$ids" "$src"
+    } > "$tmp" || true
+    rm -f "$ids"
+    if awk "$(plain_key_filter)" "$tmp" | grep -q .; then
+        if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then
+            rm -f "$tmp"
+            return 0
+        fi
+        mv "$tmp" "$dest"
+        return 0
+    fi
+    rm -f "$tmp"
+    return 1
 }
 
 # Install $2's content to $1 (mode $3) only when it differs.
@@ -283,7 +368,7 @@ system_packages() {
     printf '%s\n' \
         ca-certificates curl gnupg git python3 unzip jq xvfb xauth \
         libgl1-mesa-dri gh openjdk-17-jdk-headless openssh-server ufw \
-        unattended-upgrades sudo
+        unattended-upgrades sudo procps iproute2
 }
 
 system_apt_install() {
@@ -299,34 +384,47 @@ system_apt_install() {
     if [ "$restore_policy" -eq 1 ]; then
         trap - EXIT
         policy_rcd_restore
+        # policy-rc.d does not stop preset-enabled socket activation
+        # from starting ssh at the next boot of a shared-netns test
+        # distro; disable the units outright in test mode.
+        systemctl disable --now ssh.socket ssh.service >/dev/null 2>&1 || true
+        test_skip_note "ssh.socket/ssh.service enablement (test mode only)"
     fi
 }
 
-system_user() {
-    local home
-    if id "$USER_NAME" >/dev/null 2>&1; then
-        note "user exists: $USER_NAME"
+system_create_account() {
+    local name="$1" is_admin="$2" home
+    if id "$name" >/dev/null 2>&1; then
+        note "user exists: $name"
     else
-        run_cmd useradd --create-home --shell /bin/bash "$USER_NAME"
+        run_cmd useradd --create-home --shell /bin/bash "$name"
+    fi
+    if [ "$is_admin" -eq 1 ]; then
+        # Sudo group only. This script never writes a NOPASSWD sudoers
+        # rule; a passwordless rule an image already ships stays the
+        # image's own choice. A script-created admin starts with a
+        # locked password: set one interactively (passwd <admin>) in
+        # a root session before relying on sudo (see the server doc).
+        run_cmd usermod -aG sudo "$name"
     fi
     if [ "$DRY_RUN" -eq 0 ]; then
-        usermod --shell /bin/bash "$USER_NAME" \
-            || die "could not set the shell of $USER_NAME to /bin/bash"
-        # Locked password by construction: no password login, and no
-        # passwordless sudo (the user is not put in any admin group).
-        home="$(user_home "$USER_NAME")"
-        [ -n "$home" ] || die "no home directory for $USER_NAME in passwd"
+        usermod --shell /bin/bash "$name" \
+            || die "could not set the shell of $name to /bin/bash"
+        # Locked password by construction: no password login. The
+        # agents' user also gets no sudo membership at all.
+        home="$(user_home "$name")"
+        [ -n "$home" ] || die "no home directory for $name in passwd"
         mkdir -p "$home/.ssh"
         chmod 700 "$home/.ssh"
-        chown "$USER_NAME" "$home/.ssh"
+        chown "$name" "$home/.ssh"
     fi
 }
 
-system_ssh_key() {
-    local home src=""
-    home="$(user_home "$USER_NAME")"
+system_keys_for() {
+    local name="$1" home src=""
+    home="$(user_home "$name")"
     if [ -z "$home" ]; then
-        home="/home/$USER_NAME"
+        home="/home/$name"
     fi
     if [ -n "${SUDO_USER:-}" ] && [ -s "/home/$SUDO_USER/.ssh/authorized_keys" ]; then
         src="/home/$SUDO_USER/.ssh/authorized_keys"
@@ -335,20 +433,20 @@ system_ssh_key() {
     fi
     if [ -z "$src" ]; then
         if [ "$DRY_RUN" -eq 1 ]; then
-            printf '[dry-run] copy the existing authorized_keys from /root/.ssh or the invoking sudo user to %s/.ssh/authorized_keys (none found right now)\n' "$home"
+            printf '[dry-run] merge plain SSH keys from /root/.ssh or the invoking sudo user into %s/.ssh/authorized_keys (none found right now)\n' "$home"
             return 0
         fi
         die "no authorized_keys found in /root/.ssh or the invoking sudo user's ~/.ssh to copy; add your public key there first (never a private key)"
     fi
-    note "SSH key source: $src (contents are not printed)"
+    note "SSH key source for $name: $src (contents are not printed)"
     if [ "$DRY_RUN" -eq 1 ]; then
-        printf '[dry-run] install -m 0600 %s %s/.ssh/authorized_keys\n' \
+        printf '[dry-run] merge plain keys from %s into %s/.ssh/authorized_keys (existing keys kept, option-prefixed lines dropped)\n' \
             "$src" "$home"
-        printf '[dry-run] chown -R %s %s/.ssh\n' "$USER_NAME" "$home"
         return 0
     fi
-    install -m 0600 "$src" "$home/.ssh/authorized_keys"
-    chown -R "$USER_NAME" "$home/.ssh"
+    merge_plain_keys "$src" "$home/.ssh/authorized_keys" \
+        || die "no usable plain SSH key for $name in $src or $home/.ssh/authorized_keys; refusing to leave the account without a login key (keys with forced commands/options do not count)"
+    chown "$name" "$home/.ssh/authorized_keys"
     chmod 700 "$home/.ssh"
     chmod 600 "$home/.ssh/authorized_keys"
 }
@@ -436,6 +534,23 @@ system_tailscale() {
 }
 
 cmd_system() {
+    local admin
+    admin="$(resolve_admin_name)"
+    if [ "$USER_NAME" = "root" ]; then
+        die_usage "--user must be the unprivileged agents' user, not root"
+    fi
+    if [ -n "$admin" ] && [ "$admin" = "root" ]; then
+        die_usage "--admin must be a separate non-root account"
+    fi
+    if [ -n "$admin" ] && [ "$admin" = "$USER_NAME" ]; then
+        die_usage "--admin must differ from the agents' user (--user $USER_NAME)"
+    fi
+    if [ -z "$admin" ] && [ "$DRY_RUN" -eq 0 ]; then
+        die_usage "--admin NAME is required when not run via sudo (no SUDO_USER): name the separate sudo account that keeps SSH administration after lockdown"
+    fi
+    if [ -z "$admin" ]; then
+        admin="admin"
+    fi
     require_root
     require_ubuntu2404_x86_64
     if [ "$TEST_SKIP" -eq 1 ]; then
@@ -443,8 +558,10 @@ cmd_system() {
         note "starts during apt and unattended-upgrades enable are skipped."
     fi
     system_apt_install
-    system_user
-    system_ssh_key
+    system_create_account "$USER_NAME" 0
+    system_create_account "$admin" 1
+    system_keys_for "$USER_NAME"
+    system_keys_for "$admin"
     system_swap
     system_unattended
     if [ "$DRY_RUN" -eq 0 ]; then
@@ -587,14 +704,17 @@ tools_android() {
         export JAVA_HOME="$java_home"
     fi
     note "accepting Android SDK licences for this user (sdkmanager --licenses)..."
-    # pipefail would report SIGPIPE from `yes` (141) once sdkmanager
-    # exits without reading all input, so judge only sdkmanager here.
+    # Judge only sdkmanager: with pipefail off, `yes` dying by SIGPIPE
+    # (141) once sdkmanager exits without reading all input must not
+    # fail the step, and the || context keeps set -e from exiting on
+    # the pipeline before the status is recorded.
+    local licenses_status=0
     set +o pipefail
-    yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null 2>&1
-    local licenses_status=$?
+    yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null 2>&1 \
+        || licenses_status=$?
     set -o pipefail
     if [ "$licenses_status" -ne 0 ]; then
-        die "sdkmanager --licenses failed"
+        die "sdkmanager --licenses failed (exit $licenses_status)"
     fi
     "$manager" --sdk_root="$sdk" \
         "platform-tools" \
@@ -760,8 +880,87 @@ client_ip_is_tailscale() {
     esac
 }
 
+# Read one field of `tailscale status --json` with jq (real output
+# format: e.g. "BackendState": "Running" — note the space, which a
+# grep pattern must not assume). Prints empty when tailscale/jq/the
+# field is unavailable; never fails the caller (see the audit note
+# in cmd_check: under set -e + pipefail an unguarded substitution
+# here used to end the script silently).
+ts_json_field() {
+    local expr="$1"
+    if command -v tailscale >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+        tailscale status --json 2>/dev/null | jq -r "$expr // empty" 2>/dev/null || true
+    fi
+}
+
+# The admin account can sudo: sudo-group membership, or a sudoers
+# rule `sudo -l -U` can verify (looked at as root on the real path).
+# Note: `sudo -l -U` exits 0 even for "is not allowed" when run as
+# root, so the verdict must come from its output text.
+admin_sudo_ok() {
+    local name="$1"
+    if id -nG "$name" 2>/dev/null | tr ' ' '\n' | grep -qx sudo; then
+        return 0
+    fi
+    sudo -n -l -U "$name" 2>/dev/null | grep -q "may run the following commands"
+}
+
+# Client address of the SSH session this script runs in, derived
+# from the process tree — never from SSH_CONNECTION alone: sudo
+# strips that variable, and a spoofable variable proves nothing.
+# Walk parents to the session sshd, then read its socket peer with
+# ss. Fails closed (non-zero, no output) when no sshd ancestor or
+# no matching socket exists: local consoles, tmux panes detached
+# from their session and `tailscale ssh` sessions all refuse.
+# Real formats taken from ps/ss themselves: ps -o ppid=,comm= and
+# `ss -tnp` lines ending in users:(("sshd",pid=N,fd=M)).
+session_client_ip() {
+    local pid="$$" ppid comm sid_pid="" peer addr="" hops=0
+    local ps_line=""
+    while [ "$pid" -gt 1 ] && [ "$hops" -lt 40 ]; do
+        ps_line="$(ps -o ppid= -o comm= -p "$pid" 2>/dev/null || true)"
+        [ -n "$ps_line" ] || return 1
+        read -r ppid comm <<< "$ps_line"
+        if [ "$comm" = "sshd" ]; then
+            sid_pid="$pid"
+            break
+        fi
+        case "$ppid" in
+            ''|*[!0-9]*) return 1 ;;
+        esac
+        pid="$ppid"
+        hops=$((hops + 1))
+    done
+    [ -n "$sid_pid" ] || return 1
+    # Peer = the second host:port token on the sshd line. Field
+    # positions are not stable (the state filter drops the State
+    # column in this iproute2), token shape is.
+    peer="$(ss -tnp state established 2>/dev/null \
+        | awk -v p="pid=$sid_pid," '
+            index($0, p) {
+                for (i = 1; i <= NF; i++) {
+                    if ($i ~ /:[0-9]+$/ && $i !~ /^users:/) {
+                        n++
+                        if (n == 2) { print $i; exit }
+                    }
+                }
+            }' || true)"
+    [ -n "$peer" ] || return 1
+    case "$peer" in
+        \[*)
+            addr="${peer#\[}"
+            addr="${addr%%\]*}"
+            ;;
+        *)
+            addr="${peer%:*}"
+            ;;
+    esac
+    [ -n "$addr" ] || return 1
+    printf '%s\n' "$addr"
+}
+
 cmd_lock_ssh() {
-    local home client_ip=""
+    local home admin_home admin client_ip=""
     # Proofs first (also in dry-run, so refusals are testable):
     # Tailscale must be installed and up...
     command -v tailscale >/dev/null 2>&1 \
@@ -769,25 +968,57 @@ cmd_lock_ssh() {
     if ! tailscale status >/dev/null 2>&1; then
         die "tailscale is not up ('tailscale status' failed); refusing to lock SSH"
     fi
-    # ...and this SSH session must arrive over a Tailscale address.
-    if [ -n "${SSH_CONNECTION:-}" ]; then
-        client_ip="$(printf '%s\n' "$SSH_CONNECTION" | cut -d' ' -f1)"
+    # ...a node-key expiry would silently cut this path later: warn
+    # loudly (disable expiry in the Tailscale admin console first).
+    local key_expiry=""
+    key_expiry="$(ts_json_field '.Self.KeyExpiry')"
+    if [ -n "$key_expiry" ] && [ "$key_expiry" != "0001-01-01T00:00:00Z" ]; then
+        note "WARNING: this node's Tailscale key expires at $key_expiry."
+        note "WARNING: disable key expiry for this server in the Tailscale"
+        note "WARNING: admin console before locking SSH down (see the doc:"
+        note "WARNING: after expiry the node leaves the tailnet and only the"
+        note "WARNING: provider rescue console can bring it back)."
     fi
-    if [ -z "$client_ip" ] || ! client_ip_is_tailscale "$client_ip"; then
-        die "this session does not provably arrive over Tailscale (SSH_CONNECTION client='${client_ip:-unset}'); refusing to lock SSH"
+    # ...and this session must provably arrive over Tailscale.
+    if ! client_ip="$(session_client_ip)"; then
+        die "cannot prove this session arrives over SSH (no sshd ancestor/socket found; SSH_CONNECTION is deliberately not trusted and sudo strips it anyway); refusing to lock SSH. Run this from a fresh OpenSSH shell over the Tailscale address, not a console, tmux pane or 'tailscale ssh' session"
+    fi
+    if ! client_ip_is_tailscale "$client_ip"; then
+        die "this SSH session's client address $client_ip is not a Tailscale address; refusing to lock SSH"
+    fi
+    # ...the separate admin account must exist, keep sudo and a key,
+    # so administration survives PermitRootLogin no.
+    admin="$(resolve_admin_name)"
+    if [ -z "$admin" ]; then
+        die "no admin account named: pass --admin NAME (the separate sudo account that keeps SSH after lockdown)"
+    fi
+    if [ "$admin" = "root" ] || [ "$admin" = "$USER_NAME" ] || [ "$USER_NAME" = "root" ]; then
+        die "admin ($admin), agents' user ($USER_NAME) and root must be three different accounts (admin is not root and not the agents' user); refusing to lock SSH"
+    fi
+    if ! id "$admin" >/dev/null 2>&1; then
+        die "admin account $admin does not exist; refusing to lock SSH"
+    fi
+    if ! admin_sudo_ok "$admin"; then
+        die "admin account $admin has no sudo (not in the sudo group and no verifiable sudoers rule); refusing to lock SSH"
+    fi
+    admin_home="$(user_home "$admin")"
+    if [ -z "$admin_home" ] || ! has_usable_key "$admin_home/.ssh/authorized_keys"; then
+        die "admin account $admin has no usable plain SSH key in $admin_home/.ssh/authorized_keys; refusing to lock SSH"
     fi
     home="$(user_home "$USER_NAME")"
-    if [ -z "$home" ] || [ ! -s "$home/.ssh/authorized_keys" ]; then
-        die "user $USER_NAME has no SSH key in $home/.ssh/authorized_keys; refusing to lock SSH"
+    if [ -z "$home" ] || ! has_usable_key "$home/.ssh/authorized_keys"; then
+        die "user $USER_NAME has no usable plain SSH key in $home/.ssh/authorized_keys; refusing to lock SSH"
     fi
-    note "proofs ok: Tailscale up, this session is from $client_ip, $USER_NAME has a key"
+    note "proofs ok: Tailscale up, this session is from $client_ip, admin $admin (sudo, key), $USER_NAME (key)"
     require_root
 
     local tmp backup=""
     tmp="$(mktemp "${TMPDIR:-/tmp}/vlacky-sshd-dropin-XXXXXXXX")"
-    cat > "$tmp" <<'EOF'
-# Managed by vlacky server-setup.sh lock-ssh. Key-only SSH; root login
-# off. Undo instructions are printed by the script and documented in
+    {
+        cat <<'EOF'
+# Managed by vlacky server-setup.sh lock-ssh. Key-only SSH for the
+# admin and agents' accounts only; root and password login off.
+# Undo instructions are printed by the script and documented in
 # docs/dev/linux-server.md. The 00- prefix wins by first-match order.
 PasswordAuthentication no
 KbdInteractiveAuthentication no
@@ -797,8 +1028,11 @@ AuthenticationMethods publickey
 PermitRootLogin no
 PermitEmptyPasswords no
 EOF
+        printf 'AllowUsers %s %s\n' "$admin" "$USER_NAME"
+    } > "$tmp"
     if [ "$DRY_RUN" -eq 1 ]; then
         printf '[dry-run] install -m 0644 %s %s\n' "$tmp" "$SSHD_DROPIN"
+        sed 's/^/[dry-run] sshd: /' "$tmp"
         printf '[dry-run] sshd -t must pass, then reload ssh (socket-activated on Ubuntu 24.04)\n'
         printf '[dry-run] ufw allow in on tailscale0; ufw default deny incoming; ufw default allow outgoing; ufw --force enable\n'
         rm -f "$tmp"
@@ -873,8 +1107,13 @@ check_line() {
     printf '[%s] %s: %s\n' "$status" "$name" "$detail"
 }
 
+# Audit note (set -e + pipefail): every command substitution below
+# that pipes through grep/head/awk either runs in a condition or is
+# guarded with || true, so a failing probe (tailscale down, missing
+# binary output, ...) degrades to a WARN/FAIL line instead of ending
+# the script silently mid-summary.
 cmd_check() {
-    local home repo doctor_args=""
+    local home repo doctor_args="" admin admin_home=""
     home="$(user_home "$USER_NAME")"
     if [ -z "$home" ]; then
         home="$HOME"
@@ -905,44 +1144,53 @@ cmd_check() {
 
     local godot="$home/opt/godot-${GODOT_VERSION}/Godot_v${GODOT_VERSION}-stable_linux.x86_64"
     if [ -x "$godot" ]; then
-        check_line PASS godot "$("$godot" --version 2>/dev/null | head -1)"
+        check_line PASS godot "$("$godot" --version 2>/dev/null | head -1 || true)"
     else
         check_line FAIL godot "Godot $GODOT_VERSION not found at $godot (run the tools step)"
     fi
 
     if command -v git >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
-        check_line PASS tools "$(git --version | head -1); $(python3 --version 2>&1)"
+        check_line PASS tools "$(git --version 2>/dev/null | head -1 || true); $(python3 --version 2>&1 || true)"
     else
         check_line FAIL tools "git and/or python3 missing from PATH"
     fi
 
     local disk_free mem_total swap_state="none"
-    disk_free="$(df -h "$home" 2>/dev/null | awk 'NR==2 {print $4" free of "$2}')"
+    disk_free="$(df -h "$home" 2>/dev/null | awk 'NR==2 {print $4" free of "$2}' || true)"
     check_line PASS disk "${disk_free:-unknown} on $home"
-    mem_total="$(awk '/^MemTotal/ {printf "%d MB", $2/1024}' /proc/meminfo 2>/dev/null)"
+    mem_total="$(awk '/^MemTotal/ {printf "%d MB", $2/1024}' /proc/meminfo 2>/dev/null || true)"
     check_line PASS memory "${mem_total:-unknown}"
     if command -v swapon >/dev/null 2>&1 \
         && [ -n "$(swapon --show=NAME --noheadings 2>/dev/null)" ]; then
-        swap_state="$(swapon --show=NAME,SIZE --noheadings 2>/dev/null | tr '\n' ' ')"
+        swap_state="$(swapon --show=NAME,SIZE --noheadings 2>/dev/null | tr '\n' ' ' || true)"
         check_line PASS swap "$swap_state"
     else
         check_line WARN swap "no active swap (the system step normally creates one)"
     fi
 
     if command -v tailscale >/dev/null 2>&1; then
-        local ts_state
-        ts_state="$(tailscale status --json 2>/dev/null \
-            | grep -o '"BackendState":"[^"]*"' | head -1 | cut -d'"' -f4)"
+        local ts_state ts_expiry=""
+        ts_state="$(ts_json_field '.BackendState')"
         case "$ts_state" in
             Running)
                 check_line PASS tailscale "up ($ts_state)" ;;
             "")
-                check_line WARN tailscale "installed but 'tailscale status' gave no BackendState (not up?)" ;;
+                check_line WARN tailscale "installed but 'tailscale status --json' gave no BackendState (not up?)" ;;
             *)
                 check_line WARN tailscale "installed, BackendState=$ts_state (run: tailscale up)" ;;
         esac
+        ts_expiry="$(ts_json_field '.Self.KeyExpiry')"
+        if [ -n "$ts_expiry" ] && [ "$ts_expiry" != "0001-01-01T00:00:00Z" ]; then
+            check_line WARN tailscale-key-expiry "node key expires at $ts_expiry (disable expiry in the Tailscale admin console; see the doc)"
+        fi
     else
         check_line WARN tailscale "not installed (run the system step)"
+    fi
+
+    if [ -e /var/run/reboot-required ]; then
+        check_line WARN reboot "a restart is pending (/var/run/reboot-required present, usually a kernel security update); restart at a quiet moment, see docs/dev/linux-server.md"
+    else
+        check_line PASS reboot "no restart pending"
     fi
 
     if [ -f "$SSHD_DROPIN" ]; then
@@ -950,19 +1198,50 @@ cmd_check() {
     else
         check_line WARN ssh "no lockdown drop-in (password/root SSH still as the distro left it; see lock-ssh)"
     fi
-    if [ -s "$home/.ssh/authorized_keys" ]; then
-        check_line PASS ssh-key "$USER_NAME has a key in $home/.ssh/authorized_keys"
+    if has_usable_key "$home/.ssh/authorized_keys"; then
+        check_line PASS ssh-key "$USER_NAME has a usable plain key in $home/.ssh/authorized_keys"
     else
-        check_line FAIL ssh-key "$USER_NAME has no key in $home/.ssh/authorized_keys"
+        check_line FAIL ssh-key "$USER_NAME has no usable plain key in $home/.ssh/authorized_keys (forced-command/option-only keys do not count)"
+    fi
+    admin="$(resolve_admin_name)"
+    if [ -z "$admin" ] && id ubuntu >/dev/null 2>&1; then
+        admin="ubuntu"
+    fi
+    if [ -z "$admin" ]; then
+        check_line WARN admin "no admin account identified (pass --admin; needed for SSH administration after lock-ssh)"
+    elif ! id "$admin" >/dev/null 2>&1; then
+        check_line FAIL admin "admin account $admin does not exist"
+    else
+        admin_home="$(user_home "$admin")"
+        if admin_sudo_ok "$admin"; then
+            check_line PASS admin "$admin exists and can sudo"
+        else
+            check_line FAIL admin "$admin exists but has no sudo (not in the sudo group, no verifiable sudoers rule)"
+        fi
+        if [ -n "$admin_home" ] && [ -r "$admin_home/.ssh/authorized_keys" ]; then
+            if has_usable_key "$admin_home/.ssh/authorized_keys"; then
+                check_line PASS admin-key "$admin has a usable plain key"
+            else
+                check_line FAIL admin-key "$admin has no usable plain key in $admin_home/.ssh/authorized_keys"
+            fi
+        elif [ -n "$admin_home" ] && [ "$(id -un 2>/dev/null || true)" != "$admin" ] \
+            && [ "${EUID:-$(id -u 2>/dev/null || echo 0)}" != "0" ]; then
+            # Another user's 0700 .ssh cannot even be stat'ed from
+            # here; that proves nothing either way (lock-ssh runs
+            # as root and verifies for real).
+            check_line WARN admin-key "cannot verify $admin's key from this account (run check as admin or root)"
+        else
+            check_line FAIL admin-key "$admin has no usable plain key in $admin_home/.ssh/authorized_keys"
+        fi
     fi
 
     if command -v gh >/dev/null 2>&1; then
-        check_line PASS gh "$(gh --version 2>/dev/null | head -1)"
+        check_line PASS gh "$(gh --version 2>/dev/null | head -1 || true)"
     else
         check_line WARN gh "gh not found (needed for GitHub work from the server)"
     fi
     if command -v java >/dev/null 2>&1; then
-        check_line PASS java "$(java -version 2>&1 | head -1)"
+        check_line PASS java "$(java -version 2>&1 | head -1 || true)"
     else
         check_line FAIL java "java not found (JDK 17 needed for Android builds)"
     fi
@@ -981,6 +1260,7 @@ cmd_check() {
 
     if [ -f "$repo/tools/vlacky.py" ]; then
         local doctor_out doctor_code=0
+        # shellcheck disable=SC2086  # doctor_args is "" or --android
         doctor_out="$(python3 "$repo/tools/vlacky.py" doctor $doctor_args 2>&1)" \
             || doctor_code=$?
         if [ "$doctor_code" -eq 0 ]; then
@@ -1031,4 +1311,8 @@ main() {
     esac
 }
 
-main "$@"
+# Run only when executed, not when sourced (offline tests source the
+# helper functions such as merge_plain_keys/session derivation).
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    main "$@"
+fi
