@@ -1816,7 +1816,9 @@ class _OsFileLock:
         deadline = time.monotonic() + self.timeout
         while True:
             try:
-                if self.platform_name == "win32":
+                # Mechanism follows the host OS (tests simulate a
+                # foreign platform_name on the same host).
+                if os.name == "nt":
                     import msvcrt
                     handle.seek(0)
                     msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
@@ -1840,7 +1842,7 @@ class _OsFileLock:
         if handle is None:
             return
         try:
-            if self.platform_name == "win32":
+            if os.name == "nt":
                 import msvcrt
                 handle.seek(0)
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)

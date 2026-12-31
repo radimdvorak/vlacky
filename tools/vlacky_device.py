@@ -221,6 +221,15 @@ def _iso_now() -> str:
 
 
 def _parse_iso(text: str) -> Optional[datetime]:
+    # PowerShell writes 7 fractional digits (.NET ticks); strptime
+    # %f accepts at most 6, so normalize the fraction first. (This
+    # was the root cause of the native-lock Linux failure: the
+    # owner's own start time never parsed, so every live lock
+    # looked stale.)
+    match = re.match(r"^(.*T\d\d:\d\d:\d\d)\.(\d+)Z$", text or "")
+    if match:
+        fraction = (match.group(2) + "000000")[:6]
+        text = "%s.%sZ" % (match.group(1), fraction)
     try:
         return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.%fZ").replace(
             tzinfo=timezone.utc)
