@@ -276,7 +276,7 @@ try {
     Assert-DraftRefused '*právě těchto osm souborů*' 'A draft missing the Linux tar.'
     Set-Draft "$root\set7"
     Copy-Item -LiteralPath "$set\Vlacky-$release-linux-x86_64.tar.gz" -Destination $fakeGitHub.Store
-    Assert-DraftRefused '*není v podepsaném manifestu*' 'A draft Linux tar without a linux_tar entry.'
+    Assert-DraftRefused '*nemá linux_tar*osm souborů*' 'A draft Linux tar without a linux_tar entry.'
     Set-Draft
     $fakeGitHub.Releases[1] = New-FakeRelease "v$release" $true (@(Get-SetNames $release) + 'extra.exe') 2
     Assert-DraftRefused '*právě těchto osm souborů*' 'A draft with an extra file.'
@@ -332,16 +332,18 @@ try {
     $fakeGitHub.Push = $false
     Assert-DraftRefused '*nemá zápis*' 'A read-only token.'
 
-    # The complete seven-file set is accepted; mismatched Linux combinations are refused before upload.
+    # The complete seven-file set is refused by the Actions publication steps before any GitHub
+    # call; it remains valid only through the local tools/release.ps1 fallback, which never uses
+    # release-ci.ps1 (its seven-file coverage lives in the release.ps1 fixtures of the verifier).
     Reset-FakeGitHub
-    Invoke-TestPublish -Directory "$root\set7" -Of $release
-    Assert-Release (@(Get-ChildItem -LiteralPath $fakeGitHub.Store).Count -eq 7) 'The complete seven-file set must be accepted.'
+    Assert-Rejected { Invoke-TestPublish -Directory "$root\set7" -Of $release } '*nemá linux_tar*osm souborů*' 'The seven-file set must be refused by Actions publication.'
+    Assert-Release ($fakeGitHub.Calls.Count -eq 0) 'A refused seven-file set must not reach GitHub.'
     $stray = "$root\set7-stray"
     New-Item -ItemType Directory -Path $stray | Out-Null
     Copy-Item -Path "$root\set7\*" -Destination $stray
     Copy-Item -LiteralPath "$set\Vlacky-$release-linux-x86_64.tar.gz" -Destination $stray
     Reset-FakeGitHub
-    Assert-Rejected { Invoke-TestPublish -Directory $stray -Of $release } '*není v podepsaném manifestu*' 'A Linux tar without a linux_tar entry must be refused before upload.'
+    Assert-Rejected { Invoke-TestPublish -Directory $stray -Of $release } '*nemá linux_tar*osm souborů*' 'A Linux tar without a linux_tar entry must be refused before upload.'
     Assert-Release ($fakeGitHub.Calls.Count -eq 0) 'A refused stray-tar set must never reach GitHub.'
     $missingTar = "$root\set-missing-tar"
     New-Item -ItemType Directory -Path $missingTar | Out-Null

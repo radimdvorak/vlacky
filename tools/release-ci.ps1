@@ -75,9 +75,11 @@ function Write-Summary([string]$Text) {
     if ($env:GITHUB_STEP_SUMMARY) { [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "$Text — https://github.com/$repository/releases`n", [Text.UTF8Encoding]::new($false)) }
 }
 
-# Everything must follow from the signature over latest.json: the described files are exactly
-# those present (six, plus the Linux tar when the manifest has linux_tar) and SHA256SUMS.txt is
-# exactly their list. The Actions path always signs with linux_tar; the local fallback has none.
+# Everything must follow from the signature over latest.json: the seven described files plus the
+# Linux tar are exactly those present and SHA256SUMS.txt is exactly their list. Both Actions
+# publication steps (Publish and PublishDraft) use this, so the complete eight-file set with
+# linux_tar in the manifest is always required here; the local tools/release.ps1 fallback does
+# not use this script and stays a seven-file release.
 function Assert-SignedReleaseSet([string]$Directory) {
     $checksums = Get-RequiredFile $Directory 'SHA256SUMS.txt'
     $feedPath = Join-Path $Directory 'latest.json'
@@ -86,19 +88,16 @@ function Assert-SignedReleaseSet([string]$Directory) {
     $feed = [IO.File]::ReadAllText($feedPath) | ConvertFrom-Json
     $base = "https://github.com/$repository/releases/download/v$Version"
     if ($feed.version -cne $Version -or $feed.version_code -ne $code -or $feed.package -cne $config.package) { throw 'Manifest patří k jiné verzi nebo balíčku.' }
-    $hasLinux = $null -ne $feed.PSObject.Properties['linux_tar']
     $linuxName = Get-LinuxArtifactName
-    $linuxPresent = Test-Path -LiteralPath (Join-Path $Directory $linuxName) -PathType Leaf
-    if ($hasLinux -and -not $linuxPresent) { throw "Soubor neodpovídá podepsanému manifestu: $linuxName" }
-    if (-not $hasLinux -and $linuxPresent) { throw "Soubor není v podepsaném manifestu: $linuxName" }
-    $names = @(Get-ArtifactNames)
-    if ($hasLinux) { $names += $linuxName }
+    if ($null -eq $feed.PSObject.Properties['linux_tar']) { throw "Podepsané vydání nemá linux_tar; publikovat lze jen úplných osm souborů včetně Linux tar.gz: $linuxName" }
+    if (-not (Test-Path -LiteralPath (Join-Path $Directory $linuxName) -PathType Leaf)) { throw "Soubor neodpovídá podepsanému manifestu: $linuxName" }
+    $names = @(Get-ArtifactNames) + @($linuxName)
     $artifacts = @($names | ForEach-Object { Get-RequiredFile $Directory $_ })
     $entries = @(
             @{Name="Vlacky-$Version.apk"; Data=$feed},
             @{Name="Vlacky-$Version-windows-x64.msi"; Data=$feed.windows},
-            @{Name="Vlacky-$Version-windows-x64.zip"; Data=$feed.windows_zip})
-    if ($hasLinux) { $entries += @{Name=$linuxName; Data=$feed.linux_tar} }
+            @{Name="Vlacky-$Version-windows-x64.zip"; Data=$feed.windows_zip},
+            @{Name=$linuxName; Data=$feed.linux_tar})
     foreach ($entry in $entries) {
         $file = Get-Item -LiteralPath (Join-Path $Directory $entry.Name)
         if ($entry.Data.url -cne "$base/$($entry.Name)" -or $entry.Data.size -ne $file.Length -or $entry.Data.sha256 -cne (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()) { throw "Soubor neodpovídá podepsanému manifestu: $($entry.Name)" }

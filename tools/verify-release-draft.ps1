@@ -313,7 +313,7 @@ function Invoke-ReleaseVerification {
         if ($null -ne $latestObj) {
             $latestNotes = [string](Get-ReleaseVerifyProp $latestObj 'notes')
             $latestSourceCommit = [string](Get-ReleaseVerifyProp $latestObj 'source_commit')
-            $effectiveAssets = @(Get-ReleaseVerifyExpectedAssetsForManifest $Version ($null -ne (Get-ReleaseVerifyProp $latestObj 'linux_tar')))
+            $effectiveAssets = @(Get-ReleaseVerifyExpectedAssetsForManifest $Version (Test-ReleaseVerifyLinuxTarPresent $latestObj))
         }
     }
     $script:VerifyChecks['expected-assets'] = Test-ReleaseVerifyAssets $effectiveAssets $actualAssets
@@ -339,7 +339,7 @@ function Invoke-ReleaseVerification {
     if ($null -eq $changelogText) {
         $script:VerifyChecks['release-notes'] = New-ReleaseVerifyCheck 'release-notes' 'UNVERIFIED' "CHANGELOG.md not readable at source commit '$candidateCommit' (git show; no working-copy fallback)"
     } else {
-        $notesResult = Test-ReleaseVerifyNotes -Changelog $changelogText -Version $Version -Body $bodyText -LatestNotes $latestNotes
+        $notesResult = Test-ReleaseVerifyNotes -Changelog $changelogText -Version $Version -Body $bodyText -LatestNotes $latestNotes -HasLinuxTar (Test-ReleaseVerifyLinuxTarPresent $latestObj)
         $script:VerifyChecks['release-notes'] = $notesResult.Check
     }
     if (-not $downloadOk) {

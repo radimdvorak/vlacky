@@ -32,8 +32,12 @@ $bodyFixture = $notesFixture + $downloads + "`n`nSource commit: $commit"
 $notesResult = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body $bodyFixture -LatestNotes $notesFixture
 Assert-VerifyTool ($notesResult.Check.Status -eq 'PASS' -and $notesResult.SourceCommit -eq $commit) 'Consistent notes/body/footer must pass.'
 $linuxSentence = "`nLinux x86_64: experimentální archiv; rozbalte a spusťte ``./Vlacky.x86_64``, aktualizuje se ručně."
+$r = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body ($notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit") -LatestNotes $notesFixture -HasLinuxTar $true
+Assert-VerifyTool ($r.Check.Status -eq 'PASS') 'Body with the Linux download sentence must pass for the eight-file set.'
 $r = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body ($notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit") -LatestNotes $notesFixture
-Assert-VerifyTool ($r.Check.Status -eq 'PASS') 'Body with the Linux download sentence must pass.'
+Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'no linux_tar') 'Linux sentence on a seven-file set must fail.'
+$r = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body $bodyFixture -LatestNotes $notesFixture -HasLinuxTar $true
+Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'lacks the Linux download sentence') 'Missing Linux sentence on an eight-file set must fail.'
 $longSummary = ('x' * 141) + "`n`n- item"
 $longSummaryChangelog = "## [$version] - 2026-12-16`n`n$longSummary`n"
 $longSummaryBody = $longSummary + $downloads + "`n`nSource commit: $commit"
@@ -137,6 +141,14 @@ $r = Invoke-ManifestFixture $true $manifestFiles8 -LinuxSize 1
 Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'linux_tar size mismatch') 'A linux_tar size mismatch must fail.'
 $r = Invoke-ManifestFixture $true $manifestFiles8 -LinuxUrl 'https://example.com/Vlacky-1.2.3-linux-x86_64.tar.gz'
 Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'linux_tar url mismatch') 'A linux_tar url mismatch must fail.'
+$feedNullObj = (New-ManifestFixture $true | ConvertFrom-Json)
+$feedNullObj.linux_tar = $null
+$r = Test-ReleaseVerifyLatestManifest -LatestJsonText ($feedNullObj | ConvertTo-Json -Depth 6) -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -FileInfo $manifestFiles8
+Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'linux_tar entry is null') 'A null linux_tar entry must fail, not look absent.'
+$feedTextObj = (New-ManifestFixture $true | ConvertFrom-Json)
+$feedTextObj.linux_tar = 'junk'
+$r = Test-ReleaseVerifyLatestManifest -LatestJsonText ($feedTextObj | ConvertTo-Json -Depth 6) -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -FileInfo $manifestFiles8
+Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'linux_tar entry is null') 'A non-object linux_tar entry must fail.'
 
 function New-CiCheckRun([string]$Name, [string]$Conclusion = 'success', [string]$Status = 'completed', [string]$Head = $commit) {
     return @{ name = $Name; status = $Status; conclusion = $Conclusion; head_sha = $Head }
@@ -565,6 +577,30 @@ try {
         $result = Invoke-VerifyFixture
         Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'latest-manifest') -match 'FAIL.*linux_tar sha256 mismatch') 'A linux_tar hash mismatch must fail.'
     } finally { [IO.File]::WriteAllText((Join-Path $assetStoreLinux 'latest.json'), $oldFeedLinux, [Text.UTF8Encoding]::new($false)) }
+    # linux_tar: null still selects the eight-file set and must fail the manifest check.
+    $assetStoreNull = Join-Path $tempRoot 'assets-linux-null'
+    New-Item -ItemType Directory -Path $assetStoreNull | Out-Null
+    Copy-Item -Path (Join-Path $assetStoreLinux '*') -Destination $assetStoreNull
+    $feedNullCli = [IO.File]::ReadAllText((Join-Path $assetStoreNull 'latest.json')) | ConvertFrom-Json
+    $feedNullCli.linux_tar = $null
+    [IO.File]::WriteAllText((Join-Path $assetStoreNull 'latest.json'), ($feedNullCli | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $global:fakeVerifyGh = New-FixtureState
+    $global:fakeVerifyGh.AssetStore = $assetStoreNull
+    $global:fakeVerifyGh.Releases[0].assets = @((Get-ReleaseVerifyExpectedAssetsForManifest $version $true) | ForEach-Object { [ordered]@{ name = $_; state = 'uploaded'; size = 1 } })
+    $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit"
+    $result = Invoke-VerifyFixture
+    Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'latest-manifest') -match 'FAIL.*linux_tar entry is null') 'A null linux_tar entry must fail end to end.'
+    # Eight-file manifest but the body lacks the Linux sentence.
+    $global:fakeVerifyGh = New-FixtureState
+    $global:fakeVerifyGh.AssetStore = $assetStoreLinux
+    $global:fakeVerifyGh.Releases[0].assets = @((Get-ReleaseVerifyExpectedAssetsForManifest $version $true) | ForEach-Object { [ordered]@{ name = $_; state = 'uploaded'; size = 1 } })
+    $result = Invoke-VerifyFixture
+    Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'release-notes') -match 'FAIL.*lacks the Linux download sentence') 'An eight-file draft without the Linux sentence must fail.'
+    # Seven-file manifest but the body carries the Linux sentence.
+    $global:fakeVerifyGh = New-FixtureState
+    $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit"
+    $result = Invoke-VerifyFixture
+    Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'release-notes') -match 'FAIL.*no linux_tar') 'A seven-file draft with the Linux sentence must fail.'
     # Wrong name/version
     $global:fakeVerifyGh = New-FixtureState
     $global:fakeVerifyGh.Releases[0].name = 'Vláčky 1.2.4'
