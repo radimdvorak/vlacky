@@ -23,6 +23,12 @@
 
 set -euo pipefail
 
+# Every parsed command (sudo -l, passwd -S, ufw, systemctl, ss,
+# swapon, sshd -T, ...) must answer in C locale, or the fixed-string
+# matches below break on a localized system. Nothing here needs the
+# caller's locale (doctor included: it works the same in C).
+export LC_ALL=C
+
 # --- Pinned downloads (verify before extracting anything) -------------
 # Godot 4.7.2: SHA-512 values are the same pins as
 # .github/workflows/build.yml (linux job) and release.yml, from the
@@ -1052,8 +1058,18 @@ sudo_full_rules() {
                 split(runas, rp, ":")
                 user = rp[1]
                 gsub(/^[[:space:]]+|[[:space:]]+$/, "", user)
-                nopass = (rest ~ /^NOPASSWD:/) ? 1 : 0
-                while (rest ~ /^[A-Z_]+:/) sub(/^[A-Z_]+:[[:space:]]*/, "", rest)
+                # Peel every leading tag (SETENV:, NOPASSWD:,
+                # PASSWD:, NOEXEC:, ...); the LAST of NOPASSWD: /
+                # PASSWD: decides, so SETENV: NOPASSWD: counts as
+                # passwordless and NOPASSWD: PASSWD: does not.
+                nopass = 0
+                while (match(rest, /^[A-Z_]+:/)) {
+                    tag = substr(rest, 1, RLENGTH - 1)
+                    if (tag == "NOPASSWD") nopass = 1
+                    else if (tag == "PASSWD") nopass = 0
+                    rest = substr(rest, RLENGTH + 1)
+                    sub(/^[[:space:]]+/, "", rest)
+                }
                 if ((user == "ALL" || user == "root") && rest == "ALL") {
                     print nopass ? "FULL_NOPASSWD" : "FULL_PASSWD"
                 }
@@ -1105,7 +1121,8 @@ listen_ports() {
     ensure_privsep_dir
     local ports="" from_config=""
     ports="$({
-        sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }' || true
+        sshd -T -C user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=22 2>/dev/null \
+            | awk '$1 == "port" { print $2 }' || true
         systemctl show ssh.socket -p Listen --value 2>/dev/null \
             | tr ' ' '\n' \
             | awk '
@@ -1184,8 +1201,10 @@ session_client_ip() {
                 return 0
             }
             function has_sid(line,   n, a, j) {
+                # The comma terminator matters: pid=424 must not
+                # match pid=4241 (split dropped the comma).
                 n = split(pids, a, ",")
-                for (j = 1; j <= n; j++) if (a[j] != "" && index(line, a[j])) return 1
+                for (j = 1; j <= n; j++) if (a[j] != "" && index(line, a[j] ",")) return 1
                 return 0
             }
             {
@@ -1233,8 +1252,16 @@ rollback_dropin() {
 # One sshd -T dump must show the lockdown values and AllowUsers with
 # exactly the admin and agents' accounts (AllowUsers accumulates
 # across include files, so the full set is compared, not a subset).
+# DenyUsers/DenyGroups/AllowGroups refuse outright (named in the
+# message): their pattern semantics are not evaluated here.
 sshd_dump_ok() {
-    local dump="$1" admin="$2" user="$3" allowed=""
+    local dump="$1" admin="$2" user="$3" allowed="" directive=""
+    directive="$(printf '%s\n' "$dump" \
+        | grep -oiE '^(denyusers|denygroups|allowgroups)' | head -n 1 || true)"
+    if [ -n "$directive" ]; then
+        warn "effective sshd config sets $directive; refusing (remove it; patterns are not evaluated)"
+        return 1
+    fi
     printf '%s\n' "$dump" | grep -qi '^passwordauthentication no$' || return 1
     printf '%s\n' "$dump" | grep -qi '^kbdinteractiveauthentication no$' || return 1
     printf '%s\n' "$dump" | grep -qi '^permitrootlogin no$' || return 1
@@ -1244,19 +1271,24 @@ sshd_dump_ok() {
     [ " $allowed" = " $admin $user " ] || [ " $allowed" = " $user $admin " ]
 }
 
-# Effective-configuration proof after sshd -t: the base dump and a
-# per-connection dump for root, admin and agents' user from the
-# derived client address must all show the lockdown. Any mismatch
-# refuses (caller rolls back) before any reload or firewall change.
+# Effective-configuration proof after sshd -t: per-connection dumps
+# for root, admin and agents' user -- from the Tailscale client
+# address AND from a public documentation address, so a Match block
+# cannot reopen password or root login for outside addresses --
+# must all show the lockdown. Every dump uses a complete -C spec
+# (user, host, addr, laddr, lport): a bare sshd -T fails outright
+# when a Match block needs connection data (verified against real
+# sshd with a Match Address config). Any mismatch refuses (caller
+# rolls back) before any reload or firewall change.
 sshd_effective_ok() {
-    local admin="$1" user="$2" client_ip="$3" dump="" acct=""
+    local admin="$1" user="$2" client_ip="$3" dump="" acct="" addr=""
     ensure_privsep_dir
-    dump="$(sshd -T 2>/dev/null)" || return 1
-    sshd_dump_ok "$dump" "$admin" "$user" || return 1
     for acct in root "$admin" "$user"; do
-        dump="$(sshd -T -C "user=$acct,host=localhost,addr=$client_ip" 2>/dev/null)" \
-            || return 1
-        sshd_dump_ok "$dump" "$admin" "$user" || return 1
+        for addr in "$client_ip" "203.0.113.1"; do
+            dump="$(sshd -T -C "user=$acct,host=localhost,addr=$addr,laddr=$addr,lport=22" 2>/dev/null)" \
+                || return 1
+            sshd_dump_ok "$dump" "$admin" "$user" || return 1
+        done
     done
     return 0
 }
@@ -1274,10 +1306,16 @@ ufw_precheck() {
         die "cannot read stored ufw rules ('ufw show added' failed); refusing to lock SSH"
     fi
     # allow AND limit let traffic in (limit only throttles new
-    # connections); route rules are the forwarding variant.
+    # connections); route rules are the forwarding variant. Only
+    # two shapes are accepted as harmless: inbound on tailscale0
+    # exactly, and pure outbound allow/limit. Everything else
+    # refuses -- a substring test for "on tailscale0" would let
+    # through route rules mentioning it, comments containing it,
+    # and interfaces like tailscale01.
     bad="$(printf '%s\n' "$added" \
         | grep -E '^ufw ((route )?(allow|limit) |(insert|prepend) )' \
-        | grep -v 'on tailscale0' || true)"
+        | grep -vE '^ufw (allow|limit) in on tailscale0( |$)' \
+        | grep -vE '^ufw (allow|limit) out( |$)' || true)"
     if [ -n "$bad" ]; then
         note "refusing: stored ufw rules already allow incoming traffic beyond tailscale0:"
         printf '%s\n' "$bad" | sed 's/^/  stored: /'
@@ -1512,7 +1550,15 @@ agent_binary_version() {
     if [ "$(id -un 2>/dev/null || true)" = "$USER_NAME" ]; then
         "$1" --version 2>/dev/null
     elif [ "$(id -u)" -eq 0 ]; then
-        runuser -u "$USER_NAME" -- "$1" --version 2>/dev/null
+        # runuser keeps the caller's directory, which the agents'
+        # user often cannot read (/root, /home/ubuntu): start from
+        # their home (or /) instead.
+        local thome=""
+        thome="$(user_home "$USER_NAME")"
+        # shellcheck disable=SC2016  # script for the user's bash -c
+        runuser -u "$USER_NAME" -- bash -c \
+            'cd "$1" 2>/dev/null || cd /; shift; exec "$@"' \
+            _ "$thome" "$1" --version 2>/dev/null
     else
         return 126
     fi
@@ -1714,13 +1760,13 @@ cmd_check() {
             if [ -n "$doctor_args" ]; then
                 # shellcheck disable=SC2016  # script for the user's bash -c
                 doctor_out="$(runuser -u "$USER_NAME" -- bash -c \
-                    '. "$1/.config/vlacky/env.sh" >/dev/null 2>&1; exec python3 "$2" doctor "$3"' \
+                    'cd "$1" 2>/dev/null || cd /; . "$1/.config/vlacky/env.sh" >/dev/null 2>&1; exec python3 "$2" doctor "$3"' \
                     _ "$home" "$repo/tools/vlacky.py" "$doctor_args" 2>&1)" \
                     || doctor_code=$?
             else
                 # shellcheck disable=SC2016  # script for the user's bash -c
                 doctor_out="$(runuser -u "$USER_NAME" -- bash -c \
-                    '. "$1/.config/vlacky/env.sh" >/dev/null 2>&1; exec python3 "$2" doctor' \
+                    'cd "$1" 2>/dev/null || cd /; . "$1/.config/vlacky/env.sh" >/dev/null 2>&1; exec python3 "$2" doctor' \
                     _ "$home" "$repo/tools/vlacky.py" 2>&1)" \
                     || doctor_code=$?
             fi
