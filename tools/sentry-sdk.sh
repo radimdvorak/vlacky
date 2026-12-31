@@ -120,6 +120,12 @@ if [[ -n $dsn ]]; then
     config_partial=$(mktemp "$destination/diagnostics/.sentry-json-XXXXXXXX")
     jq -n --arg dsn "$dsn" '{dsn: $dsn}' > "$config_partial"
     chmod 644 -- "$config_partial"
-    mv -f -- "$config_partial" "$destination/diagnostics/sentry.json"
+    # -T keeps mv from moving the file *inside* a directory that sits at
+    # the target path; refuse a directory (or any symlink) there outright
+    # instead of silently replacing a link (-d follows symlinks).
+    if [[ -d $destination/diagnostics/sentry.json || -L $destination/diagnostics/sentry.json ]]; then
+        fail 'diagnostics/sentry.json je adresář nebo symbolický odkaz.'
+    fi
+    mv -fT -- "$config_partial" "$destination/diagnostics/sentry.json"
 fi
 echo "Sentry SDK $version připraveno (SHA-256 ověřen)."

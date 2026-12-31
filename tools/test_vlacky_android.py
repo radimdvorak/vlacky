@@ -2194,6 +2194,35 @@ class LinuxSentryStagingTests(unittest.TestCase):
                          {"dsn": self.DSN})
         self.assertNotIn(self.DSN, result.stdout + result.stderr)
 
+    def assert_dsn_write_refused(self, result, inside):
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(self.DSN, result.stdout + result.stderr)
+        # Nothing may have been moved inside the blocking directory,
+        # and the temp config must be cleaned up.
+        self.assertEqual(list(inside.iterdir()), [])
+        self.assertEqual(
+            [p.name for p in (self.project / "diagnostics").iterdir()
+             if p.name.startswith(".sentry-json-")], [])
+
+    def test_dsn_write_refuses_directory_at_target(self):
+        # mv -fT: a directory at the target fails instead of receiving
+        # the temp file inside it.
+        self.config.unlink()
+        self.config.mkdir()
+        result = self.run_script(_zip_bytes(self.entries()), dsn=self.DSN)
+        self.assert_dsn_write_refused(result, self.config)
+
+    def test_dsn_write_refuses_symlink_to_directory_at_target(self):
+        # mv -fT alone would happily replace the symlink itself; the
+        # script must refuse a symlink-to-directory target instead.
+        elsewhere = self.base / "elsewhere"
+        elsewhere.mkdir()
+        self.config.unlink()
+        self.config.symlink_to(elsewhere, target_is_directory=True)
+        result = self.run_script(_zip_bytes(self.entries()), dsn=self.DSN)
+        self.assert_dsn_write_refused(result, elsewhere)
+        self.assertTrue(self.config.is_symlink())
+
     def test_concurrent_runs_into_one_project(self):
         # Large members keep the runs writing at the same time.
         entries = self.entries()
@@ -2250,6 +2279,123 @@ class LinuxSentryStagingTests(unittest.TestCase):
             link.external_attr = (stat.S_IFLNK | 0o777) << 16
             bundle.writestr(link, "/etc/passwd")
         self.assert_refused(self.run_script(buffer.getvalue()), "odkaz")
+
+
+@unittest.skipUnless(sys.platform.startswith("linux")
+                     and shutil.which("bash"),
+                     "tools/linux-launcher.sh runs on Linux with bash")
+class LinuxLauncherTests(unittest.TestCase):
+    """tools/linux-launcher.sh (packaged as Vlacky.sh) against a fake
+    game binary that dumps its environment and argv as JSON (offline)."""
+
+    def setUp(self):
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.base = Path(self._temp.name)
+        # A directory with spaces: quoting must survive everywhere.
+        self.game = self.base / "game dir with spaces"
+        self.game.mkdir(parents=True)
+        launcher = self.game / "Vlacky.sh"
+        shutil.copyfile(REPO_ROOT / "tools" / "linux-launcher.sh", launcher)
+        launcher.chmod(0o755)
+        fake = self.game / "Vlacky.x86_64"
+        python = os.path.abspath(sys.executable)
+        fake.write_text(
+            "#!%s\n"
+            "import json, os, sys\n"
+            "sys.stdout.write(json.dumps(\n"
+            "    {'env': dict(os.environ), 'argv': sys.argv[1:]}))\n"
+            % python, encoding="utf-8")
+        fake.chmod(0o755)
+        self.launcher = launcher
+
+    def run_launcher(self, env, args=(), target=None, cwd=None):
+        result = subprocess.run(
+            [str(target or self.launcher), *args],
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+            env=env, cwd=cwd)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def base_env(self):
+        return {
+            "PATH": "/usr/bin:/bin",
+            "HOME": "/home/tester",
+            "DISPLAY": ":99",
+            "XAUTHORITY": "/home/tester/.Xauthority",
+            "WAYLAND_DISPLAY": "wayland-1",
+            "XDG_RUNTIME_DIR": "/run/user/1000",
+            "XDG_DATA_HOME": "/home/tester/.local/share",
+            "LANG": "cs_CZ.UTF-8",
+            "LIBGL_ALWAYS_SOFTWARE": "1",
+            "LD_LIBRARY_PATH": "/opt/game-libs",
+            "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+            "PULSE_SERVER": "unix:/run/user/1000/pulse/native",
+            "TZ": "Europe/Prague",
+        }
+
+    def test_allowlisted_forwarded_secrets_dropped(self):
+        env = self.base_env()
+        secrets = {
+            "GH_TOKEN": "gh-secret-value",
+            "USER": "tester",
+            "LOGNAME": "tester",
+            "SENTRY_DSN": "https://public@example.invalid/42",
+            "MY_SECRET_TOKEN": "another-secret",
+            "VLACKY_SECRET_CANARY": "do_not_leak",
+            "SSH_AUTH_SOCK": "/run/ssh-agent",
+            "SHELL": "/bin/bash",
+            "PWD": "/tmp/secret-pwd",
+            "OLDPWD": "/tmp/secret-oldpwd",
+        }
+        env.update(secrets)
+        seen = self.run_launcher(env)["env"]
+        for name, value in self.base_env().items():
+            self.assertEqual(seen.get(name), value, name)
+        for name in secrets:
+            self.assertNotIn(name, seen)
+        for value in secrets.values():
+            self.assertNotIn(value, seen.values())
+        # Allowlisted but unset in the caller: must not be created.
+        # (LC_CTYPE is excluded: bash itself may default it.)
+        for name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
+                     "MESA_LOADER_DRIVER_OVERRIDE", "PIPEWIRE_REMOTE",
+                     "TMPDIR", "LC_TIME"):
+            self.assertNotIn(name, seen)
+
+    def test_arguments_forwarded_verbatim(self):
+        args = ["--display-driver", "x11", "--quit-after", "120",
+                "arg with spaces", "--flag=value with spaces", ""]
+        seen = self.run_launcher(self.base_env(), args)
+        self.assertEqual(seen["argv"], args)
+
+    def test_path_fallback_when_unset_or_empty(self):
+        env = self.base_env()
+        del env["PATH"]
+        env["GH_TOKEN"] = "gh-secret-value"
+        seen = self.run_launcher(env)["env"]
+        # Bash supplies its own default when PATH is unset; either way
+        # the game must receive a usable system search path.
+        self.assertIn("/usr/bin", seen.get("PATH", "").split(":"))
+        self.assertNotIn("GH_TOKEN", seen)
+
+        env = self.base_env()
+        env["PATH"] = ""
+        seen = self.run_launcher(env)["env"]
+        self.assertEqual(seen.get("PATH"), "/usr/local/bin:/usr/bin:/bin")
+
+    def test_invoked_via_symlink_from_other_directory(self):
+        link_dir = self.base / "link dir"
+        link_dir.mkdir()
+        link = link_dir / "Vlacky-link.sh"
+        link.symlink_to(self.launcher)
+        env = self.base_env()
+        env["DISPLAY"] = ":7"
+        seen = self.run_launcher(env, ["--flag"], target=link,
+                                 cwd=str(link_dir))
+        self.assertEqual(seen["argv"], ["--flag"])
+        self.assertEqual(seen["env"].get("DISPLAY"), ":7")
+        self.assertEqual(seen["env"].get("HOME"), "/home/tester")
 
 
 class _DoctorRunCmd:

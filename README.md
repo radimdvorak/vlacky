@@ -48,7 +48,7 @@ Pokud instalátor nejde otevřít přímo ze hry, zavři hru, stáhni MSI z odka
 
 Přenosná varianta: rozbal celý `Vlacky-<verze>-windows-x64.zip` a spusť `Vlacky.exe`; `Vlacky.pck` musí zůstat vedle něj. MSI i EXE zatím nemají podpis Authenticode. Obě varianty používají stejné uložené kolejiště v uživatelských datech Godotu.
 
-**Linux (experimentální):** stáhni `Vlacky-<verze>-linux-x86_64.tar.gz`, rozbal ho a spusť `./Vlacky.x86_64`. Balíček je experimentální a aktualizuje se ručně (novou verzi stáhni ze stejné stránky). Hlášení chyb je v něm dobrovolné a ve výchozím stavu vypnuté; před zapnutím si přečti [upozornění pro Linux](PRIVACY.md).
+**Linux (experimentální):** stáhni `Vlacky-<verze>-linux-x86_64.tar.gz`, rozbal ho a spusť `./Vlacky.sh`. Balíček je experimentální a aktualizuje se ručně (novou verzi stáhni ze stejné stránky). Hlášení chyb je v něm dobrovolné a ve výchozím stavu vypnuté; před zapnutím si přečti [upozornění pro Linux](PRIVACY.md).
 
 ## Ukládání
 
@@ -258,7 +258,7 @@ If the installer cannot be opened directly from the game, close the game, downlo
 
 Portable variant: extract the whole `Vlacky-<version>-windows-x64.zip` and run `Vlacky.exe`; `Vlacky.pck` must stay next to it. The MSI and EXE are not yet signed with Authenticode. Both variants use the same saved layout in Godot's user data.
 
-**Linux (experimental):** download `Vlacky-<version>-linux-x86_64.tar.gz`, extract it and run `./Vlacky.x86_64`. The package is experimental and updates manually (download a new version from the same page). Crash reports in it are optional and off by default; read the [note for Linux](PRIVACY.md#english) before turning them on.
+**Linux (experimental):** download `Vlacky-<version>-linux-x86_64.tar.gz`, extract it and run `./Vlacky.sh`. The package is experimental and updates manually (download a new version from the same page). Crash reports in it are optional and off by default; read the [note for Linux](PRIVACY.md#english) before turning them on.
 
 ### Saving
 

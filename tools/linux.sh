@@ -66,11 +66,18 @@ test -s "$package/libsentry.linux.release.x86_64.so" && test -x "$package/crashp
     exit 1
 }
 
-# Run the packaged game with separate storage, config and cache.
+# Clean-environment launcher: the game must be started through Vlacky.sh,
+# so a native minidump cannot contain the player's shell environment.
+install -m 0755 -- "$root/tools/linux-launcher.sh" "$package/Vlacky.sh"
+test -x "$package/Vlacky.sh"
+
+# Run the packaged game with separate storage, config and cache, through
+# the launcher: this also proves XDG_*, LIBGL_ALWAYS_SOFTWARE and the
+# forwarded command line arguments survive the clean environment.
 mkdir -p "$stage/user/data" "$stage/user/config" "$stage/user/cache"
 XDG_DATA_HOME="$stage/user/data" XDG_CONFIG_HOME="$stage/user/config" XDG_CACHE_HOME="$stage/user/cache" \
     LIBGL_ALWAYS_SOFTWARE=1 timeout 60s xvfb-run -a \
-    "$package/Vlacky.x86_64" --display-driver x11 --rendering-method gl_compatibility \
+    "$package/Vlacky.sh" --display-driver x11 --rendering-method gl_compatibility \
     --audio-driver Dummy --quit-after 120 2>&1 | tee "$stage/game.log"
 check_log "$stage/game.log"
 grep -q 'OpenGL API .*Compatibility' "$stage/game.log"
@@ -96,7 +103,7 @@ test -s "$package/licenses/Godot-third-party.txt"
 cp -- "$root/LICENSE" "$package/licenses/Vlacky.txt"
 cp -- "$root/assets/icons/tabler/LICENSE" "$package/licenses/Tabler.txt"
 cp -- "$project/diagnostics/Sentry-LICENSE.txt" "$package/licenses/Sentry-LICENSE.txt"
-printf 'Vláčky %s pro Linux x86_64 (OpenGL) – experimentální verze.\nRozbalte archiv a spusťte ./Vlacky.x86_64.\nAktualizace se stahuje ručně; hlášení chyb (Sentry) je dobrovolné a ve výchozím stavu vypnuté;\ndospělý ho může zapnout v nabídce ☰ → Pro rodiče → Hlášení chyb.\n' "$version" > "$package/CTI-ME.txt"
+printf 'Vláčky %s pro Linux x86_64 (OpenGL) – experimentální verze.\nRozbalte archiv a spusťte ./Vlacky.sh.\nVlacky.sh spouští hru jen s nezbytnými systémovými proměnnými (obraz, zvuk, jazyk, uživatelská složka),\ntakže hesla a přístupové klíče z vašeho prostředí neodejdou ve výpisu po pádu. Přímé spuštění ./Vlacky.x86_64 se nedoporučuje.\nAktualizace se stahuje ručně; hlášení chyb (Sentry) je dobrovolné a ve výchozím stavu vypnuté;\ndospělý ho může zapnout v nabídce ☰ → Pro rodiče → Hlášení chyb.\n' "$version" > "$package/CTI-ME.txt"
 
 mkdir -p "$(dirname -- "$output")"
 tar -C "$stage" -czf "$output" Vlacky

@@ -23,7 +23,7 @@ Po zapnutí hra při pádu nebo chybě pošle technickou zprávu službě [Sentr
 
 Hra do zprávy nepřidává uložený svět, screenshoty, logy, jméno ani jiné osobní údaje.
 
-**Pozor u Linuxu:** při pádu celé hry se posílá také výpis části její paměti (minidump). V něm mohou být proměnné prostředí systému, tedy i uživatelské jméno, cesta k domovské složce a hesla nebo přístupové klíče, pokud je v nich máš nastavené. Cesty k souborům hry, které mohou obsahovat uživatelské jméno, bývají i v ostatních zprávách. Pokud to nechceš, nech hlášení chyb v Linuxu vypnuté.
+**Pozor u Linuxu:** při pádu celé hry se posílá také výpis části její paměti (minidump). Hru proto doporučujeme spouštět přes `./Vlacky.sh` (ne přímo `./Vlacky.x86_64`): ten ji startuje jen s minimálními systémovými proměnnými potřebnými pro obraz, zvuk, jazyk a uživatelskou složku, takže hesla a přístupové klíče z vašeho prostředí se do výpisu nedostanou. I tak v něm mohou být domácí složka (`HOME`, může obsahovat uživatelské jméno), cesty k souborům hry a číslo instalace Sentry (`device_unique_identifier`). Přímé spuštění `./Vlacky.x86_64` naopak předá do výpisu celé prostředí shellu. Pokud to nechceš, nech hlášení chyb v Linuxu vypnuté.
 
 IP adresu a údaje o uživateli Sentry podle nastavení projektu odstraňuje. Zprávy slouží jen k opravě chyb a čte je jen autor hry.
 
@@ -77,7 +77,7 @@ When turned on, after a crash or an error the game sends a technical report to [
 
 The game does not add the saved world, screenshots, logs, a name or other personal data to the report.
 
-**Note for Linux:** when the whole game crashes, a dump of part of its memory (a minidump) is sent too. It can contain the system's environment variables, including your user name, the path of your home folder and any passwords or access keys you have set in them. Paths of the game's files, which may contain the user name, can appear in other reports too. If you do not want this, leave crash reports off on Linux.
+**Note for Linux:** when the whole game crashes, a dump of part of its memory (a minidump) is sent too. Start the game through `./Vlacky.sh` (not directly via `./Vlacky.x86_64`): it starts the game with only the minimal system variables needed for display, sound, language and the user folder, so passwords and access keys from your environment do not end up in the dump. Even then, the dump can contain your home folder (`HOME`, which may contain your user name), paths of the game's files and the Sentry installation ID (`device_unique_identifier`). Starting `./Vlacky.x86_64` directly passes your full shell environment into the dump. If you do not want this, leave crash reports off on Linux.
 
 According to the project settings, Sentry removes the IP address and user data. The reports serve only to fix bugs and are read only by the game's author.
 

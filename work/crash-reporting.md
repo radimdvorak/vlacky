@@ -50,17 +50,30 @@ On the tablet the same diagnostic app can be tried later. During measurement, al
 
 ## Linux package
 
-`tools/linux.sh` calls `tools/sentry-sdk.sh`, which stages the pinned SDK 2.5.0 (x86_64 only, SHA-256 verified) into the temporary project. The archive is cached in `${TMPDIR:-/tmp}/vlacky-sentry-sdk-<uid>/2.5.0/` (one per user). The DSN comes from `diagnostics/sentry.json` unless `SENTRY_DSN` is set. The export puts `libsentry.linux.release.x86_64.so` and `crashpad_handler` next to the executable; the build fails without them.
+`tools/linux.sh` calls `tools/sentry-sdk.sh`, which stages the pinned SDK 2.5.0 (x86_64 only, SHA-256 verified) into the temporary project. The archive is cached in `${TMPDIR:-/tmp}/vlacky-sentry-sdk-<uid>/2.5.0/` (one per user). The DSN comes from `diagnostics/sentry.json` unless `SENTRY_DSN` is set. The export puts `libsentry.linux.release.x86_64.so` and `crashpad_handler` next to the executable; the build fails without them. When `SENTRY_DSN` is set, the temporary `diagnostics/sentry.json` is installed with `mv -fT` and refused outright when a directory or a symlink sits at the target, so the temp file can never be moved silently inside a directory.
+
+The package also contains `Vlacky.sh` (mode 0755, from `tools/linux-launcher.sh`), and `CTI-ME.txt` tells the player to start the game with `./Vlacky.sh`. The launcher resolves its own directory (following symlinks; paths with spaces are quoted throughout) and `exec`s `Vlacky.x86_64` through `env -i`, forwarding the caller's command line arguments unchanged and only these variables, when set and non-empty in the caller's environment (unset variables are not created; a missing or empty `PATH` falls back to `/usr/local/bin:/usr/bin:/bin`):
+
+- Core/paths: `HOME`, `PATH`, `TMPDIR`
+- Display/desktop: `DISPLAY`, `XAUTHORITY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `XDG_SESSION_TYPE`, `XDG_CURRENT_DESKTOP`, `XDG_DATA_DIRS`
+- Session bus: `DBUS_SESSION_BUS_ADDRESS`
+- Audio: `PULSE_SERVER`, `PULSE_RUNTIME_PATH`, `PIPEWIRE_RUNTIME_DIR`, `PIPEWIRE_REMOTE`, `ALSA_CONFIG_PATH`
+- Locale/time: `LANG`, `LANGUAGE`, `LC_ALL`, `LC_CTYPE`, `LC_MESSAGES`, `LC_NUMERIC`, `LC_TIME`, `TZ`
+- Graphics/loader: `LIBGL_ALWAYS_SOFTWARE`, `DRI_PRIME`, `__GLX_VENDOR_LIBRARY_NAME`, `__NV_PRIME_RENDER_OFFLOAD`, `MESA_LOADER_DRIVER_OVERRIDE`, `MESA_GL_VERSION_OVERRIDE`, `GALLIUM_DRIVER`, `LD_LIBRARY_PATH`
+
+Everything else is dropped, in particular `USER`, `LOGNAME`, `SHELL`, `PWD`, `OLDPWD`, `SSH_*` and `*_TOKEN` / `*_KEY` / `*_SECRET` / `*_PASSWORD` / `SENTRY_DSN`: none of it is needed to run the game, and none of it may reach a minidump. `HOME` is forwarded (the user folder lives under it), so the home path — which may contain the user name — and, through file paths, the Sentry installation ID (`device_unique_identifier`) can still appear in reports; `PRIVACY.md` says so. No `eval` is used to build the environment.
 
 Verified 2026-12-31 on the Linux VPS:
 
 - `tools/check-crash-sdk.gd` against the staged project: 0 failures, transport not initialized.
 - A throwaway release export with the production `_configure` options and a fake endpoint on `127.0.0.1` delivered an error message, a session and, after `OS.crash`, a minidump through `crashpad_handler`. Nothing was sent to Sentry.
-- **The minidump contains the process environment** (main thread stack): 50 of 51 variables of the test shell, including `HOME`, `USER` and a token. SDK 2.5.0 exposes no option to disable only native crash capture. `PRIVACY.md` warns about it; the decision whether to ship this is open.
+- **Direct launch of `Vlacky.x86_64`: the minidump contains the process environment** (main thread stack): 50 of 51 variables of the test shell, including `HOME`, `USER` and a token. SDK 2.5.0 exposes no option to disable only native crash capture. This is why the package ships the `Vlacky.sh` launcher above; launching the binary directly remains exposed, as `PRIVACY.md` states.
+- **Launch through `Vlacky.sh`:** a throwaway export of the current tree with the launcher installed, consent on, production `_configure` options and an `http://127.0.0.1` DSN (throwaway autoload probe in the temporary copy only; the copy's `diagnostics/sentry.json` was blanked so production code could never initialize against the real DSN). After `OS.crash` the fake endpoint received the session envelopes and a minidump upload (302 224 bytes decompressed, `MDMP` magic present). With `VLACKY_SECRET_CANARY=do_not_leak_9f3a7c` and a `GH_TOKEN` exported in the caller shell, neither the canary name or value, nor `GH_TOKEN`, nor `USER=` appears in any received body; `HOME=` does appear, as documented. Without consent the same launcher made zero requests and `crashpad_handler` was never observed during the run. Nothing was sent to Sentry.
+- Offline tests (`LinuxLauncherTests` in `tools/test_vlacky_android.py`, run by CI): a fake game binary in a path with spaces, also invoked through a symlink, dumps its environment/argv; allowlisted variables arrive verbatim, unset ones are not created, `GH_TOKEN`/`USER`/`LOGNAME`/`SENTRY_DSN`/`MY_SECRET_TOKEN` are absent, `PATH` falls back when unset/empty, and arguments (including ones with spaces and `--flags`) arrive verbatim. The DSN-write refusal above is covered in `LinuxSentryStagingTests` for both a directory and a symlink-to-directory at the target.
 - The reports carried the SDK's installation ID in `contexts.device.device_unique_identifier` even after `remove_user()`. Not checked on Windows or Android.
 - The SDK writes `user://sentry.dat` (installation ID) when the library loads, also without consent; nothing is sent.
 
-Not verified: delivery to the Sentry project, symbolication of Linux stacks, the project's "Store Native Crash Reports" setting, the offline queue, desktops other than this VPS.
+Not verified: delivery to the Sentry project, symbolication of Linux stacks, the project's "Store Native Crash Reports" setting, the offline queue, desktops other than this VPS. The VPS build of `tools/linux.sh` extracted the four X11 client libraries (`libxcursor1`, `libxinerama1`, `libxi6`, `libxfixes3`) into a private temp directory instead of installing them system-wide; no system packages were changed.
 
 ## Symbols and verification on PC
 

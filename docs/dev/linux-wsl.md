@@ -251,6 +251,15 @@ the game until an adult turns it on. The smoke run needs the X11 client librarie
 Godot loads at runtime (for example `libxcursor1`, `libxinerama1`, `libxi6`); a
 minimal server may lack them.
 
+The resulting package starts with `./Vlacky.sh`: a clean-environment
+launcher (`tools/linux-launcher.sh` installed as `Vlacky.sh`, mode 0755)
+that `exec`s `Vlacky.x86_64` through `env -i` and forwards only a strict
+allowlist of desktop/runtime variables (paths, display/XDG, session bus,
+audio, locale/time, graphics/loader; the exact list is in
+[crash-reporting.md](../../work/crash-reporting.md#linux-package)).
+The `linux.sh` smoke run above already goes through the launcher, and
+`CTI-ME.txt` in the package tells players to use it.
+
 Cleanup, once the smoke and export outputs are no longer needed: delete
 `$smoke_dir` and the download temp directories created by the recipes
 above (`vlacky-godot-*` and `vlacky-godot-templates-*` under
