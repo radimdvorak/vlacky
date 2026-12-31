@@ -45,7 +45,7 @@ param(
     [ValidateRange(0,600)][double]$SteadyFromSeconds = 0,
     [ValidateRange(1,1000)][double]$HitchThreshold = 0,
     [ValidateRange(1,1000)][double]$HitchMinorThreshold = 0,
-    [ValidateSet('near','cab','both','map')][string]$HitchViews = 'both',
+    [ValidateSet('near','cab','both','map','overview')][string]$HitchViews = 'both',
     [switch]$HitchNoProbes,
     # VII-A one-factor hitch switches (hitch_gameplay only; defaults are production).
     [ValidateSet('','off','on')][string]$HitchShadows = '',

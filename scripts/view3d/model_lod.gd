@@ -1153,11 +1153,13 @@ func _conifers(parts: Array) -> Array:
 	return found.values()
 
 
-## Snowy canopies need a brighter base than the ordinary foliage material.
+## Snowy canopies need a brighter base than the ordinary foliage material. Back faces are
+## culled: crowns are closed, and the open foot of a conifer tier is not seen from the
+## distance at which the far canopy stands.
 func _hlod_material(winter: bool) -> StandardMaterial3D:
-	if not winter: return view.material(Color.WHITE, false, true)
+	if not winter: return view.material(Color.WHITE, true, true)
 	if _hlod_winter_material == null:
-		_hlod_winter_material = view.material(Color.WHITE, false, true).duplicate()
+		_hlod_winter_material = view.material(Color.WHITE, true, true).duplicate()
 		_hlod_winter_material.albedo_color = Color(1.15, 1.15, 1.15)
 	return _hlod_winter_material
 

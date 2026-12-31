@@ -8,6 +8,9 @@ const Atlas := preload("res://scripts/vehicle_atlas.gd")
 const WashArt := preload("res://scripts/wash_art.gd")
 const DriveAudio := preload("res://scripts/free_drive_audio.gd")
 const CAR_HORN := preload("res://sounds/effects/car-horn.wav")
+## Vehicles whose 2D drawing was skipped while the 3D view culled the map;
+## the view calls `redraw_after_cull` on them when the map is shown again.
+const CULLED_DRAWS := "road_car_culled_draws"
 const HALF_LENGTH := 16.0
 const MAX_SPEED := 80.0
 const ACCEL := 65.0
@@ -418,10 +421,29 @@ func refresh_visual() -> void:
 	var state := [kind, color, stopped, waiting, dwell_remaining, world._evening, rotation if stopped and not free_drive else 0.0, parked_lot != null, junction_held, blinker_lit() if signal_side != 0 else 0, free_braking if free_drive else false, steer_step() if free_drive else 0, mud_now, mud_now > 0 and world._season == "winter"]
 	if state != _visual:
 		_visual = state
-		queue_redraw()
+		if not _skip_culled_drawing(): queue_redraw()
+
+
+## In 3D the vehicle keeps driving but the window culls the map: its 2D picture would only
+## redraw the shared vehicle sheet off screen. Queues the vehicle for the return.
+func _skip_culled_drawing() -> bool:
+	if not is_inside_tree() or get_viewport().canvas_cull_mask & visibility_layer != 0: return false
+	add_to_group(CULLED_DRAWS)
+	return true
+
+
+## One up-to-date redraw of a vehicle whose drawing was skipped in 3D.
+func redraw_after_cull() -> void:
+	remove_from_group(CULLED_DRAWS)
+	queue_redraw()
 
 
 func _draw() -> void:
+	# Also for the redraws asked outside `refresh_visual` (season, evening, drag).
+	if _skip_culled_drawing():
+		Art.skipped_draws += 1
+		return
+	Art.drawn += 1
 	var atlas := Atlas.find(self)
 	var lights: bool = world._evening and parked_lot == null  # Parked cars switch off.
 	var brake := braking()
