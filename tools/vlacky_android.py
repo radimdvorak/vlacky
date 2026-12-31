@@ -1005,6 +1005,26 @@ def _remove_portable(path: Path, temp: Path) -> bool:
         return False
 
 
+_ATTEMPT_NAME_RE = re.compile(r"^vlacky-attempt-[a-f0-9]{32}$")
+
+
+def _remove_attempt_dir(path: Path, temp: Path) -> bool:
+    resolved = Path(path).resolve()
+    root = Path(temp).resolve()
+    if resolved.parent != root or not _ATTEMPT_NAME_RE.match(resolved.name):
+        print("Warning: refusing to remove unexpected attempt path: %s"
+              % path)
+        return False
+    if not resolved.exists():
+        return True
+    try:
+        shutil.rmtree(resolved)
+        return True
+    except OSError:
+        print("Warning: attempt directory remains: %s" % resolved)
+        return False
+
+
 def apk_build_record_path(apk: Path) -> Path:
     return Path(str(apk) + ".build.json")
 
@@ -1514,26 +1534,45 @@ def _checked(backend, argv: Sequence[str], cwd: Path,
                                 base_name, timeout_seconds, log_file,
                                 platform_name, attempts=attempts)
     tool = Path(argv[0]).name if argv else step
+    error = _outcome_error(outcome, step, tool, timeout_seconds, log_dir,
+                           log_file)
+    if error is not None:
+        raise error
+
+
+def _outcome_error(outcome: _StepOutcome, step: str, tool: str,
+                   timeout_seconds: int, log_dir: Path,
+                   log_file: Optional[Path]) -> Optional[AndroidError]:
     if outcome.timed_out:
-        raise AndroidError(
+        return AndroidError(
             "%s did not exit within %d seconds (its process tree was "
             "stopped); see logs in %s" % (step, timeout_seconds, log_dir))
     if outcome.exit_code != 0:
-        raise AndroidError(
+        return AndroidError(
             "%s failed: tool %s exited with %s; see logs in %s"
             % (step, tool, outcome.exit_code, log_dir))
     if log_file is not None and not outcome.log_readable:
-        raise AndroidError(
+        return AndroidError(
             "%s failed: the engine log %s could not be read strictly; "
             "refusing to treat it as error-free" % (step, log_file))
     if log_file is not None and outcome.log_errors:
-        raise AndroidError(
+        return AndroidError(
             "%s failed: the engine log holds error lines (exit 0 is not "
             "enough); see %s" % (step, log_file))
     if not outcome.tree_stopped:
-        raise AndroidError(
+        return AndroidError(
             "%s failed: the process tree could not be confirmed stopped"
             % step)
+    return None
+
+
+def _is_repeatable_outcome(outcome: _StepOutcome) -> bool:
+    if not outcome.tree_stopped:
+        return False
+    if outcome.timed_out:
+        return True
+    return bool(outcome.crashed and outcome.log_readable
+                and not outcome.log_errors)
 
 
 def _surviving_gradle_pids(stage: Path, platform_name: str, backend
@@ -1664,6 +1703,224 @@ def _checked_godot(backend, argv, cwd, env, log_dir, step, base_name,
     check_no_gradle_survivors(stage, platform_name, backend)
     if primary is not None:
         raise primary
+
+
+class _OutputLock:
+    """Per-output publish lock (<apk>.lock, created exclusively).
+
+    Held only around the remove-old and publish+sidecar phases: the
+    export itself writes to a private attempt path, so concurrent
+    builds to the same output cannot corrupt each other's files, and
+    the final rename is atomic under the lock.
+    """
+
+    def __init__(self, final: Path, platform_name: str) -> None:
+        self.final = Path(final)
+        self.lock_path = self.final.with_name(self.final.name + ".lock")
+        self.platform_name = platform_name
+        self.token = secrets.token_hex(16)
+        self._fd: Optional[int] = None
+
+    def _holder_dead(self) -> bool:
+        try:
+            data = json.loads(self.lock_path.read_text(encoding="utf-8"))
+            pid = int(data.get("pid") or 0)
+        except (OSError, ValueError, AttributeError):
+            return False
+        if pid <= 0:
+            return False
+        if self.platform_name == "win32":
+            try:
+                proc = subprocess.run(
+                    ["tasklist", "/FI", "PID eq %d" % pid],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    timeout=15, env=sanitized_environ(os.environ))
+                return str(pid).encode() not in (proc.stdout or b"")
+            except (OSError, subprocess.TimeoutExpired):
+                return False
+        return not _pid_alive(pid)
+
+    def acquire(self, timeout: float = 600.0) -> None:
+        self.final.parent.mkdir(parents=True, exist_ok=True)
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                self._fd = os.open(str(self.lock_path),
+                                   os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                                   0o600)
+                os.write(self._fd, json.dumps(
+                    {"pid": os.getpid(), "token": self.token}).encode())
+                return
+            except FileExistsError:
+                if self._holder_dead():
+                    try:
+                        self.lock_path.unlink()
+                        continue
+                    except OSError:
+                        pass
+                if time.monotonic() >= deadline:
+                    raise AndroidError(
+                        "another Android build is publishing to %s "
+                        "(lock %s); refusing to race it"
+                        % (self.final, self.lock_path))
+                time.sleep(0.05)
+
+    def release(self) -> None:
+        if self._fd is not None:
+            try:
+                os.close(self._fd)
+            except OSError:
+                pass
+            self._fd = None
+        try:
+            data = json.loads(self.lock_path.read_text(encoding="utf-8"))
+            if data.get("token") == self.token:
+                self.lock_path.unlink()
+        except (OSError, ValueError, AttributeError):
+            pass
+
+
+def _tool_in_build_tools(tools: AndroidTools, stem: str,
+                         platform_name: str) -> Path:
+    build_tools = Path(tools.build_tools)
+    for suffix in ("", ".exe", ".bat"):
+        candidate = build_tools / (stem + suffix)
+        if candidate.is_file():
+            return candidate
+    raise AndroidError(
+        "%s not found in build-tools %s" % (stem, tools.build_tools))
+
+
+def _expected_package(variant: str) -> str:
+    if variant in ("performance-probe", "view3d-probe", "walk-probe",
+                   "game-benchmark"):
+        return BENCHMARK_PACKAGE
+    return ANDROID_PACKAGE
+
+
+def _zipalign_and_sign(unsigned_apk: Path, attempt_dir: Path, *,
+                       tools: AndroidTools, platform_name: str,
+                       signing_values: dict, backend, env: Mapping[str, str],
+                       log_dir: Path, stage: Path) -> Path:
+    """Align + sign the unsigned export in its own step (item 1).
+
+    The keystore password exists only in the signer/keytool child
+    environment (``env:`` references in argv, never the value itself);
+    Godot and Gradle never see credentials.
+    """
+    zipalign = zipalign_path(tools, platform_name)
+    aligned = attempt_dir / "aligned.apk"
+    _checked(backend, [str(zipalign), "-f", "-p", "4",
+                       str(unsigned_apk), str(aligned)],
+             stage, env, log_dir, "zipalign", "zipalign", 0, None,
+             platform_name)
+    _checked(backend, [str(zipalign), "-c", "-p", "4", str(aligned)],
+             stage, env, log_dir, "zipalign verify", "zipalign-verify",
+             0, None, platform_name)
+    signer_env = dict(env)
+    signer_env["VLACKY_SIGNER_KS_PASS"] = signing_values["password"]
+    signer_env["VLACKY_SIGNER_KEY_PASS"] = signing_values["password"]
+    signed = attempt_dir / "signed.apk"
+    _checked(backend,
+             apksigner_argv(tools, platform_name) + [
+                 "sign", "--ks", signing_values["path"],
+                 "--ks-key-alias", signing_values["alias"],
+                 "--ks-pass", "env:VLACKY_SIGNER_KS_PASS",
+                 "--key-pass", "env:VLACKY_SIGNER_KEY_PASS",
+                 "--out", str(signed), str(aligned)],
+             stage, signer_env, log_dir, "apksigner sign",
+             "apksigner-sign", 0, None, platform_name)
+    cert_file = attempt_dir / "signer-cert.der"
+    keytool = _join_exe(Path(tools.jdk) / "bin", "keytool", platform_name)
+    _checked(backend,
+             [str(keytool), "-exportcert", "-keystore",
+              signing_values["path"], "-alias", signing_values["alias"],
+              "-storepass", "env:VLACKY_SIGNER_KS_PASS",
+              "-file", str(cert_file)],
+             stage, signer_env, log_dir, "keytool exportcert",
+             "keytool-cert", 0, None, platform_name)
+    if not cert_file.is_file() or cert_file.stat().st_size == 0:
+        raise AndroidError(
+            "keytool did not export the signing certificate; refusing "
+            "to trust the signed APK unverified")
+    expected_digest = file_digest(cert_file, "sha256").lower()
+    _checked(backend,
+             apksigner_argv(tools, platform_name)
+             + ["verify", "--print-certs", str(signed)],
+             stage, env, log_dir, "apksigner verify certs",
+             "apksigner-certs", 0, None, platform_name)
+    certs_log = log_dir / "apksigner-certs.out"
+    text, ok = runner.read_log_text_strict(certs_log, attempts=5,
+                                           delay=0.02)
+    digests = set()
+    if ok:
+        digests = {d.lower() for d in re.findall(
+            r"certificate SHA-256 digest:\s*([0-9a-fA-F]{64})", text)}
+    if expected_digest not in digests:
+        raise AndroidError(
+            "the signed APK is not signed by the expected keystore "
+            "certificate (expected SHA-256 %s, apksigner reports %s); "
+            "refusing to publish it"
+            % (expected_digest,
+               ", ".join(sorted(digests)) or "no certificate"))
+    return signed
+
+
+def _validate_attempt_apk(apk: Path, *, expected_package: str,
+                          version: str, version_code: int,
+                          architecture: str, signing: str,
+                          tools: AndroidTools, platform_name: str,
+                          backend, env: Mapping[str, str], log_dir: Path,
+                          stage: Path) -> None:
+    """Package, version, ABI and signing checks on the attempt file."""
+    aapt = _tool_in_build_tools(tools, "aapt", platform_name)
+    _checked(backend, [str(aapt), "dump", "badging", str(apk)],
+             stage, env, log_dir, "aapt badging", "aapt-badging", 0, None,
+             platform_name)
+    text, ok = runner.read_log_text_strict(log_dir / "aapt-badging.out",
+                                           attempts=5, delay=0.02)
+    match = re.search(
+        r"package: name='([^']+)' versionCode='([^']*)' "
+        r"versionName='([^']*)'", text if ok else "")
+    if not match:
+        raise AndroidError(
+            "attempt APK badging could not be parsed; refusing to "
+            "publish it (see logs in %s)" % log_dir)
+    package, code_text, name_text = match.groups()
+    if package != expected_package or \
+            code_text != str(version_code) or name_text != version:
+        raise AndroidError(
+            "attempt APK identity mismatch: package=%s versionCode=%s "
+            "versionName=%s (expected package=%s versionCode=%d "
+            "versionName=%s); refusing to publish"
+            % (package, code_text, name_text, expected_package,
+               version_code, version))
+    if not zipfile.is_zipfile(apk):
+        raise AndroidError("attempt APK %s is not a zip archive" % apk)
+    with zipfile.ZipFile(apk) as zf:
+        abis = {name.split("/")[1] for name in zf.namelist()
+                if name.startswith("lib/") and name.count("/") >= 2}
+    expected_abi = "arm64-v8a" if architecture == "arm64" else "x86_64"
+    if expected_abi not in abis:
+        raise AndroidError(
+            "attempt APK lacks the %s ABI (contains: %s); refusing to "
+            "publish" % (expected_abi, ", ".join(sorted(abis)) or "none"))
+    if signing == "unsigned":
+        outcome = _run_backend_step(
+            backend, apksigner_argv(tools, platform_name)
+            + ["verify", str(apk)],
+            stage, env, log_dir, "apksigner unsigned check",
+            "apksigner-unsigned", 0, None, platform_name, attempts=1)
+        if outcome.exit_code == 0:
+            raise AndroidError(
+                "unsigned attempt APK unexpectedly verifies as signed; "
+                "refusing to publish it as unsigned")
+    elif signing == "debug":
+        _checked(backend, apksigner_argv(tools, platform_name)
+                 + ["verify", "--verbose", str(apk)],
+                 stage, env, log_dir, "apksigner verify", "apksigner",
+                 0, None, platform_name)
+    # keystore: certificate already verified in _zipalign_and_sign.
 
 
 # --- Portable editor, Android plugin and Sentry SDK ------------------------
@@ -2237,6 +2494,8 @@ def run_android_build(
     stage: Optional[Path] = None
     portable: Optional[Path] = None
     log_dir: Optional[Path] = None
+    output_lock: Optional[_OutputLock] = None
+    attempt_dirs: List[Path] = []
     completed = False
     # SIGINT and SIGTERM both go through the runner's verified cleanup
     # (owned trees stopped, then exit 130).
@@ -2421,27 +2680,25 @@ def run_android_build(
                         / "vlacky.apk").resolve()
         out_path.parent.mkdir(parents=True, exist_ok=True)
         record_path = apk_build_record_path(out_path)
+        output_lock = _OutputLock(out_path, platform_name)
+        output_lock.acquire()
         try:
-            out_path.unlink(missing_ok=True)
-        except TypeError:  # Python 3.9 has no missing_ok on unlink
-            if out_path.exists():
-                out_path.unlink()
-        try:
-            record_path.unlink(missing_ok=True)
-        except (TypeError, OSError):
-            if record_path.exists():
-                try:
-                    record_path.unlink()
-                except OSError:
-                    pass
+            try:
+                out_path.unlink(missing_ok=True)
+            except TypeError:  # Python 3.9 has no missing_ok on unlink
+                if out_path.exists():
+                    out_path.unlink()
+            try:
+                record_path.unlink(missing_ok=True)
+            except (TypeError, OSError):
+                if record_path.exists():
+                    try:
+                        record_path.unlink()
+                    except OSError:
+                        pass
+        finally:
+            output_lock.release()
 
-        export_env = child_env
-        if signing == "keystore":
-            # Replaced by the separate signer step below (item 1 of the
-            # fix round): Godot/Gradle never see signing credentials.
-            export_env = _child_env(environ, tools,
-                                    extra_signing=_signing_env(
-                                        environ, platform_name))
         _checked_godot(backend,
                  [str(portable_godot), "--headless", "--path", str(stage),
                   "--editor", "--import", "--quit", "--log-file",
@@ -2450,31 +2707,87 @@ def run_android_build(
                  timeout_seconds, engine_log, platform_name, stage)
         export_mode = ("--export-release" if signing in ("unsigned", "keystore")
                        else "--export-debug")
-        _checked_godot(backend,
-                 [str(portable_godot), "--headless", "--path", str(stage),
-                  "--log-file", str(engine_log), export_mode, "Android",
-                  str(out_path)],
-                 stage, export_env, log_dir, "Android export", "export",
-                 timeout_seconds, engine_log, platform_name, stage)
-        if not out_path.is_file():
-            raise AndroidError(
-                "export did not create the APK %s; engine log: %s"
-                % (out_path, engine_log))
-        _assert_apk_has_no_desktop_sentry_libs(out_path)
-        if signing != "unsigned":
-            _checked(backend, apksigner_argv(tools, platform_name)
-                     + ["verify", "--verbose", str(out_path)],
-                     stage, child_env, log_dir, "apksigner verify",
-                     "apksigner", 0, None, platform_name)
-        size_mb = out_path.stat().st_size / (1024 * 1024)
-        print("APK: %s (%.1f MB), version %s, code %d"
-              % (out_path, size_mb, version, version_code))
-        effective = runner.get_source_provenance_after_run(
-            provenance_start, root, git_runner)
-        record = write_apk_build_record(out_path, effective,
-                                        tools.godot_version_text)
-        print("APK build record: %s (%s)"
-              % (record["Status"], Path(record["Path"]).name))
+        # Each export attempt writes to a fresh private path; only a
+        # validated attempt is ever published, atomically, under the
+        # per-output lock. Godot/Gradle never see signing credentials:
+        # keystore signing is the separate zipalign+apksigner step.
+        candidate: Optional[Path] = None
+        for attempt_number in (1, 2):
+            attempt_dir = temp / ("vlacky-attempt-" + secrets.token_hex(16))
+            attempt_dir.mkdir(parents=True)
+            _make_owner_only(attempt_dir)
+            attempt_dirs.append(attempt_dir)
+            attempt_apk = attempt_dir / "attempt.apk"
+            outcome = _run_backend_step(
+                backend,
+                [str(portable_godot), "--headless", "--path", str(stage),
+                 "--log-file", str(engine_log), export_mode, "Android",
+                 str(attempt_apk)],
+                stage, child_env, log_dir, "Android export", "export",
+                timeout_seconds, engine_log, platform_name, attempts=1)
+            primary: Optional[BaseException] = None
+            try:
+                error = _outcome_error(outcome, "Android export", "godot",
+                                       timeout_seconds, log_dir, engine_log)
+                if error is not None:
+                    raise error
+            except BaseException as exc:
+                primary = exc
+            check_no_gradle_survivors(stage, platform_name, backend)
+            if primary is not None:
+                if attempt_number == 1 and \
+                        _is_repeatable_outcome(outcome):
+                    print("Warning: Android export %s (exit %s); "
+                          "repeating it to a fresh attempt path."
+                          % ("timed out" if outcome.timed_out else "crashed",
+                             outcome.exit_code))
+                    continue
+                raise primary
+            if not attempt_apk.is_file():
+                raise AndroidError(
+                    "export did not create the APK %s; engine log: %s"
+                    % (attempt_apk, engine_log))
+            _assert_apk_has_no_desktop_sentry_libs(attempt_apk)
+            candidate = attempt_apk
+            if signing == "keystore":
+                candidate = _zipalign_and_sign(
+                    attempt_apk, attempt_dir, tools=tools,
+                    platform_name=platform_name,
+                    signing_values=signing_values, backend=backend,
+                    env=child_env, log_dir=log_dir, stage=stage)
+            _validate_attempt_apk(
+                candidate, expected_package=_expected_package(variant),
+                version=version, version_code=version_code,
+                architecture=architecture, signing=signing, tools=tools,
+                platform_name=platform_name, backend=backend,
+                env=child_env, log_dir=log_dir, stage=stage)
+            break
+        if candidate is None:
+            raise AndroidError("export produced no validated APK")
+        output_lock.acquire()
+        try:
+            partial_final = out_path.with_name(
+                out_path.name + ".part-" + secrets.token_hex(8))
+            try:
+                shutil.copyfile(candidate, partial_final)
+                os.replace(partial_final, out_path)
+            finally:
+                try:
+                    if partial_final.exists():
+                        partial_final.unlink()
+                except OSError:
+                    pass
+            size_mb = out_path.stat().st_size / (1024 * 1024)
+            print("APK: %s (%.1f MB), version %s, code %d"
+                  % (out_path, size_mb, version, version_code))
+            effective = runner.get_source_provenance_after_run(
+                provenance_start, root, git_runner)
+            record = write_apk_build_record(out_path, effective,
+                                            tools.godot_version_text)
+            print("APK build record: %s (%s)"
+                  % (record["Status"], Path(record["Path"]).name))
+        finally:
+            output_lock.release()
         completed = True
         _write_machine_config(tools, environ, platform_name)
         return EXIT_PASS
@@ -2491,6 +2804,10 @@ def run_android_build(
         return EXIT_INTERRUPTED
     finally:
         restore_signals()
+        if output_lock is not None:
+            output_lock.release()
+        for attempt_dir in attempt_dirs:
+            _remove_attempt_dir(attempt_dir, temp_root(environ))
         if stage is not None and completed:
             try:
                 remove_export_stage(stage, temp_root(environ))

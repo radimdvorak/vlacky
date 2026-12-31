@@ -88,6 +88,11 @@ if "jar" in exe:
         zf.writestr("Dummy.class", b"class")
     raise SystemExit(int(behavior.get("jar_exit", 0)))
 if "keytool" in exe:
+    if "-exportcert" in argv:
+        cert_file = opt_after("-file")
+        with open(cert_file, "wb") as fh:
+            fh.write(b"cert-der")
+        raise SystemExit(int(behavior.get("keytool_exit", 0)))
     target = opt_after("-keystore")
     with open(target, "wb") as fh:
         fh.write(b"keystore-bytes")
@@ -97,7 +102,60 @@ is_apksigner = exe.startswith("apksigner") or "apksigner.jar" in joined
 if "apksigner" in joined and not is_apksigner:
     raise SystemExit(99)
 if is_apksigner:
-    raise SystemExit(int(behavior.get("apksigner_exit", 0)))
+    if "sign" in argv:
+        out = opt_after("--out")
+        src = argv[-1]
+        entries = []
+        try:
+            with zipfile.ZipFile(src) as zf:
+                entries = [(n, zf.read(n)) for n in zf.namelist()]
+        except Exception:
+            entries = []
+        with zipfile.ZipFile(out, "w") as zf:
+            for name, data in entries:
+                zf.writestr(name, data)
+            zf.writestr("META-INF/MANIFEST.MF", b"manifest")
+            zf.writestr("META-INF/CERT.SF", b"sig")
+        raise SystemExit(int(behavior.get("sign_exit", 0)))
+    if "--print-certs" in argv:
+        hashlib = __import__("hashlib")
+        digest = behavior.get("cert_digest_override") or hashlib.sha256(b"cert-der").hexdigest()
+        print("Signer #1 certificate SHA-256 digest: " + digest)
+        raise SystemExit(int(behavior.get("apksigner_exit", 0)))
+    if behavior.get("apksigner_exit") is not None:
+        raise SystemExit(int(behavior["apksigner_exit"]))
+    try:
+        with zipfile.ZipFile(argv[-1]) as zf:
+            signed = "META-INF/CERT.SF" in zf.namelist()
+    except Exception:
+        signed = False
+    raise SystemExit(0 if signed else 1)
+for stem in ("aapt", "zipalign"):
+    if stem in exe and not exe.startswith(stem):
+        raise SystemExit(99)
+if exe.startswith("aapt"):
+    try:
+        with open(os.path.join(os.getcwd(), "export_presets.cfg"), encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        text = ""
+    import re
+    def field(name):
+        m = re.search(re.escape(name) + r'\s*=\s*"?([^"\n]*)"?', text)
+        return m.group(1).strip() if m else ""
+    package = behavior.get("badging_package") or field("package/unique_name") or "cz.vlacky.hra"
+    version_name = behavior.get("badging_version_name") or field("version/name") or "1.0"
+    version_code = behavior.get("badging_version_code") or field("version/code") or "1"
+    print("package: name='%s' versionCode='%s' versionName='%s'" % (package, version_code, version_name))
+    raise SystemExit(int(behavior.get("aapt_exit", 0)))
+if exe.startswith("zipalign"):
+    if "-c" in argv:
+        raise SystemExit(int(behavior.get("zipalign_verify_exit", 0)))
+    src, dst = argv[-2], argv[-1]
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w") as zout:
+        for name in zin.namelist():
+            zout.writestr(name, zin.read(name))
+    raise SystemExit(int(behavior.get("zipalign_exit", 0)))
 # Godot calls.
 is_import = "--import" in argv
 is_export = any(a.startswith("--export-") for a in argv)
@@ -160,18 +218,27 @@ if is_export:
     code = exits[min(attempt - 1, len(exits) - 1)] if exits else 0
     if code == 0:
         out_apk = argv[-1]
-        if behavior.get("zip_apk"):
-            abi = behavior.get("zip_abi", "arm64-v8a")
-            with zipfile.ZipFile(out_apk, "w") as zf:
-                zf.writestr("AndroidManifest.xml", b"manifest")
-                zf.writestr("lib/%s/libgodot.so" % abi, b"so")
-                if behavior.get("signed_apk"):
-                    zf.writestr("META-INF/CERT.SF", b"sig")
-                if behavior.get("apk_linux"):
-                    zf.writestr("addons/sentry/bin/linux/x86_64/libsentry.so", b"linux")
-        else:
-            with open(out_apk, "wb") as fh:
-                fh.write(b"FAKE-APK-BYTES")
+        abi = behavior.get("zip_abi")
+        if not abi and stage:
+            try:
+                with open(os.path.join(stage, "export_presets.cfg"), encoding="utf-8") as fh:
+                    preset_text = fh.read()
+            except OSError:
+                preset_text = ""
+            if "architectures/arm64-v8a=true" in preset_text:
+                abi = "arm64-v8a"
+            elif "architectures/x86_64=true" in preset_text:
+                abi = "x86_64"
+            else:
+                abi = "arm64-v8a"
+        debug_export = "--export-debug" in argv
+        with zipfile.ZipFile(out_apk, "w") as zf:
+            zf.writestr("AndroidManifest.xml", b"manifest")
+            zf.writestr("lib/%s/libgodot.so" % abi, b"so")
+            if debug_export or behavior.get("signed_apk"):
+                zf.writestr("META-INF/CERT.SF", b"sig")
+            if behavior.get("apk_linux"):
+                zf.writestr("addons/sentry/bin/linux/x86_64/libsentry.so", b"linux")
     raise SystemExit(int(code))
 raise SystemExit(int(behavior.get("godot_exit", 0)))
 """
@@ -362,6 +429,8 @@ def make_sdk(directory: Path, platform: str, *, platforms=(34, 35),
         (tools_dir / signer).write_bytes(b"signer")
         if complete:
             (tools_dir / aapt).write_bytes(b"aapt")
+            (tools_dir / ("zipalign.exe" if platform == "win32"
+                          else "zipalign")).write_bytes(b"zipalign")
             if apksigner_jar:
                 lib = tools_dir / "lib"
                 lib.mkdir(parents=True, exist_ok=True)
@@ -880,7 +949,9 @@ class BuildIntegrationTests(FixtureTestCase):
         code, out, err, backend = self.fx.run_build(environ=self.env())
         self.assertEqual(code, 0, err)
         apk = self.base / "out" / "vlacky.apk"
-        self.assertEqual(apk.read_bytes(), b"FAKE-APK-BYTES")
+        with zipfile.ZipFile(apk) as zf:
+            self.assertIn("lib/arm64-v8a/libgodot.so", zf.namelist())
+            self.assertIn("META-INF/CERT.SF", zf.namelist())
         # Sidecar schema, key names and value types.
         record = json.loads(android.apk_build_record_path(apk).read_text(
             encoding="utf-8"))
@@ -924,7 +995,9 @@ class BuildIntegrationTests(FixtureTestCase):
         self.assertIn('package/unique_name="cz.vlacky.hra"', preset)
         project = self.fx.captured_text("project.godot")
         self.assertIn('config/version="0.22.1"', project)
-        # Call order: javac, jar, keytool, import, export, apksigner.
+        # Call order: javac, jar, keytool, import, export, aapt,
+        # apksigner verify (attestation runs only through the apksigner
+        # process; javac/jar/keytool here are the debug keystore prep).
         kinds = []
         for launch in backend.launches:
             exe = Path(launch["argv"][0]).name
@@ -941,12 +1014,14 @@ class BuildIntegrationTests(FixtureTestCase):
                 self.assertIn("--editor", args)
             elif any(a.startswith("--export-") for a in args):
                 kinds.append("export")
+            elif exe.startswith("aapt"):
+                kinds.append("aapt")
             elif "apksigner" in exe:
                 kinds.append("apksigner")
             else:
                 kinds.append(exe)
         self.assertEqual(kinds, ["javac", "jar", "keytool", "import",
-                                 "export", "apksigner"])
+                                 "export", "aapt", "apksigner"])
         self.assertNotIn("adb", out + err)
 
     def test_apksigner_prefers_java_jar_when_present(self):
@@ -971,16 +1046,56 @@ class BuildIntegrationTests(FixtureTestCase):
         self.assertFalse(any("keytool" in Path(l["argv"][0]).name
                              for l in backend2.launches))
 
-    def test_unsigned_release_skips_apksigner_and_verifies_gradle(self):
+    def test_unsigned_release_skips_apksigner_signing_and_verifies(self):
         code, _out, err, backend = self.fx.run_build(
             environ=self.env(), signing="unsigned", version="9.9.9")
         self.assertEqual(code, 0, err)
         self.assertTrue(self.fx.captured()["verification_metadata"])
-        self.assertFalse(any("apksigner" in Path(l["argv"][0]).name
-                             for l in backend.launches))
+        # No signing step, but the unsigned APK must fail signature
+        # verification: that attestation runs exactly once.
+        signer_launches = [l for l in backend.launches
+                           if "apksigner" in Path(l["argv"][0]).name
+                           or "apksigner.jar" in " ".join(l["argv"])]
+        self.assertEqual(len(signer_launches), 1)
+        self.assertIn("verify", signer_launches[0]["argv"])
+        self.assertNotIn("sign", signer_launches[0]["argv"])
+        self.assertFalse(any(
+            Path(l["argv"][0]).name.startswith("zipalign")
+            for l in backend.launches))
         preset = self.fx.captured_text("export_presets.cfg")
         self.assertIn("package/signed=false", preset)
         self.assertIn("version/code=9009009", preset)
+
+    def test_attempt_package_mismatch_is_not_published(self):
+        # Fix item 8: a validated-attempt mismatch (benchmark package
+        # in a game build) must never reach the output path.
+        code, _out, err, _b = self.fx.run_build(
+            behavior={"badging_package": "cz.vlacky.hra.benchmark"},
+            environ=self.env())
+        self.assertEqual(code, 1)
+        self.assertIn("identity mismatch", err)
+        self.assertFalse((self.base / "out" / "vlacky.apk").exists())
+        self.assertFalse(android.apk_build_record_path(
+            self.base / "out" / "vlacky.apk").exists())
+
+    def test_crashed_first_attempt_retried_to_fresh_path(self):
+        # Fix item 8: the repeat export goes to a NEW attempt path;
+        # the crashed attempt's file never counts as the result.
+        behavior = {"capture": str(self.fx.capture)}
+        backend = FakeBackend(
+            behavior,
+            exit_code_overrides=[0, 0, 0, 0, -1073741824])
+        code, _out, err, _b = self.fx.run_build(
+            environ=self.env(), backend=backend)
+        self.assertEqual(code, 0, err)
+        exports = [l for l in backend.launches
+                   if any(a.startswith("--export-") for a in l["argv"])]
+        self.assertEqual(len(exports), 2)
+        self.assertNotEqual(exports[0]["argv"][-1], exports[1]["argv"][-1])
+        self.assertNotEqual(
+            exports[1]["argv"][-1],
+            str(self.base / "out" / "vlacky.apk"))
+        self.assertTrue((self.base / "out" / "vlacky.apk").is_file())
 
     def test_walk_probe_build(self):
         code, _out, err, _backend = self.fx.run_build(
@@ -1436,7 +1551,11 @@ class SecretsTests(FixtureTestCase):
         for secret in (SECRET_PASSWORD, SECRET_ALIAS, SECRET_KEYSTORE):
             self.assertNotIn(secret, text)
 
-    def test_keystore_secrets_only_in_export_env(self):
+    def test_keystore_secrets_only_in_signer_steps(self):
+        # Fix item 1: Godot/Gradle never see credentials. The export
+        # runs unsigned; only zipalign+apksigner sign (password through
+        # env: references, value only in the signer child env), and
+        # the published APK is verified against the keystore cert.
         code, out, err, backend = self.fx.run_build(
             environ=self.keystore_env(), signing="keystore")
         self.assertEqual(code, 0, err)
@@ -1444,30 +1563,59 @@ class SecretsTests(FixtureTestCase):
         sidecar = android.apk_build_record_path(
             self.base / "out" / "vlacky.apk").read_text(encoding="utf-8")
         self.assert_secret_absent(sidecar)
+        saw_sign = saw_exportcert = False
         for launch in backend.launches:
-            self.assert_secret_absent(" ".join(launch["argv"]))
+            joined = " ".join(launch["argv"])
+            self.assertNotIn(SECRET_PASSWORD, joined)
+            # The keystore path and alias are signer arguments
+            # (--ks/--ks-key-alias have no env: form); the password
+            # never appears in any argv.
+            self.assertNotIn("env:" + SECRET_PASSWORD, joined)
             env = launch["env"]
-            is_export = any(a.startswith("--export-")
-                            for a in launch["argv"])
-            if is_export:
-                self.assertEqual(
-                    env.get("GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD"),
-                    SECRET_PASSWORD)
-                self.assertEqual(
-                    env.get("GODOT_ANDROID_KEYSTORE_RELEASE_USER"),
-                    SECRET_ALIAS)
-                self.assertEqual(
-                    env.get("GODOT_ANDROID_KEYSTORE_RELEASE_PATH"),
-                    self._keystore_path)
+            argv = launch["argv"]
+            is_signer = "sign" in argv and any(
+                "apksigner" in a for a in argv)
+            is_cert_export = "-exportcert" in argv
+            if is_signer:
+                saw_sign = True
+                self.assertIn("env:VLACKY_SIGNER_KS_PASS", argv)
+                self.assertIn("env:VLACKY_SIGNER_KEY_PASS", argv)
+                self.assertIn("--ks", argv)
+                self.assertIn("--ks-key-alias", argv)
+                self.assertEqual(env.get("VLACKY_SIGNER_KS_PASS"),
+                                 SECRET_PASSWORD)
+                self.assertEqual(env.get("VLACKY_SIGNER_KEY_PASS"),
+                                 SECRET_PASSWORD)
+            elif is_cert_export:
+                saw_exportcert = True
+                self.assertEqual(env.get("VLACKY_SIGNER_KS_PASS"),
+                                 SECRET_PASSWORD)
             else:
+                self.assertNotIn(SECRET_ALIAS, joined)
                 for name in (android.KEYSTORE_PATH_ENV,
                              android.KEYSTORE_ALIAS_ENV,
                              android.KEYSTORE_PASSWORD_ENV,
                              android.KEYSTORE_PASSWORD_FILE_ENV,
                              "GODOT_ANDROID_KEYSTORE_RELEASE_PATH",
                              "GODOT_ANDROID_KEYSTORE_RELEASE_USER",
-                             "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD"):
+                             "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD",
+                             "VLACKY_SIGNER_KS_PASS",
+                             "VLACKY_SIGNER_KEY_PASS"):
                     self.assertNotIn(name, env)
+        self.assertTrue(saw_sign)
+        self.assertTrue(saw_exportcert)
+        with zipfile.ZipFile(self.base / "out" / "vlacky.apk") as zf:
+            self.assertIn("META-INF/CERT.SF", zf.namelist())
+
+    def test_keystore_certificate_mismatch_is_refused(self):
+        # Fix item 1: the signed APK must verify against the
+        # keystore's own certificate.
+        code, _out, err, _b = self.fx.run_build(
+            behavior={"cert_digest_override": "00" * 32},
+            environ=self.keystore_env(), signing="keystore")
+        self.assertEqual(code, 1)
+        self.assertIn("certificate", err)
+        self.assertFalse((self.base / "out" / "vlacky.apk").exists())
 
     def test_debug_build_strips_signing_env_everywhere(self):
         code, out, err, backend = self.fx.run_build(
@@ -1505,11 +1653,13 @@ class SecretsTests(FixtureTestCase):
         self.assertNotIn("file-password", out + err)
         self.assertNotIn(str(password_file), out + err)
         for launch in backend.launches:
-            if any(a.startswith("--export-") for a in launch["argv"]):
+            argv = launch["argv"]
+            is_signer = "sign" in argv and any(
+                "apksigner" in a for a in argv)
+            if is_signer or "-exportcert" in argv:
                 # Only the trailing CRLF is stripped; spaces stay.
                 self.assertEqual(
-                    launch["env"].get(
-                        "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD"),
+                    launch["env"].get("VLACKY_SIGNER_KS_PASS"),
                     " file-password ")
             else:
                 self.assertNotIn("file-password",
