@@ -104,6 +104,7 @@ $sourceProvenance = Get-SourceProvenance -ProjectRoot $projectRoot
 # app sees exactly the fixture and profile keys it recognises.
 $Fixture = $Fixture.ToLowerInvariant()
 $Profile = @($Profile | ForEach-Object { $_.ToLowerInvariant() })
+$HitchViews = $HitchViews.ToLowerInvariant()
 if ($Scenario -and $PSBoundParameters.ContainsKey('Profile')) { throw 'Scénář se kombinuje jen s -Fixture, ne s -Profile.' }
 if ($Scenario -and ($Play -or $PlayOnly -or $FixedStep -or $LongRun)) { throw 'Scénář se kombinuje jen s -Fixture regular nebo stress.' }
 if ($Scenario -and $PeopleOnly) { throw 'Scénář se nekombinuje s -PeopleOnly.' }
