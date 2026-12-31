@@ -1305,6 +1305,7 @@ def main(
     device_tool_runner=None,
     device_sleep=None,
     device_monotonic=None,
+    device_server_checker=None,
 ) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -1410,6 +1411,7 @@ def main(
             adb_override=device_adb_override,
             lock_backend=device_lock_backend,
             lock_temp_root=device_lock_temp_root,
+            server_checker=device_server_checker,
             retry_delay=0.0 if device_sleep is not None else 0.7)
         if args.command == "device":
             return vlacky_device.run_device(**common)

@@ -60,6 +60,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 from dataclasses import dataclass, field
@@ -586,7 +587,7 @@ def _default_wslpath_runner(script: Path, which, environ) -> str:
 
 def _launch_holder(serials, *, temp_root, platform_name, environ, which,
                    holder_script, powershell_cmd, wslpath_runner,
-                   popen_factory) -> HolderDeviceLock:
+                   popen_factory, startup_timeout: float = 30.0) -> HolderDeviceLock:
     script = Path(holder_script)
     if powershell_cmd:
         prefix = list(powershell_cmd)
@@ -620,38 +621,102 @@ def _launch_holder(serials, *, temp_root, platform_name, environ, which,
     except OSError as exc:
         raise DeviceLockError(
             "cannot start the ADB lock holder (%s)" % exc)
-    line = ""
-    try:
-        raw = proc.stdout.readline() if proc.stdout is not None else b""
-        line = raw.decode("utf-8", errors="replace").strip() \
-            if isinstance(raw, bytes) else str(raw or "").strip()
-    except (OSError, ValueError):
-        line = ""
-    payload = None
-    try:
-        payload = json.loads(line) if line else None
-    except ValueError:
-        payload = None
-    if not isinstance(payload, dict) or not payload.get("ok"):
-        error = ""
-        if isinstance(payload, dict):
-            error = str(payload.get("error") or "")
+    # Fix D2-15: bounded startup (30 s) with stderr drained into a
+    # tail buffer, and teardown guaranteed from spawn on - including
+    # a signal arriving between spawn and session creation, which
+    # surfaces here as an exception and still tears the holder down.
+    stderr_tail: List[str] = []
+
+    def _drain_stderr() -> None:
         try:
-            proc.wait(timeout=5)
+            if proc.stderr is None:
+                return
+            for raw_line in proc.stderr:
+                text = raw_line.decode("utf-8", errors="replace") \
+                    if isinstance(raw_line, bytes) else str(raw_line)
+                stderr_tail.append(text.rstrip())
+                del stderr_tail[:-200]
+        except (OSError, ValueError):
+            pass
+
+    def _teardown() -> None:
+        try:
+            if proc.stdin is not None:
+                proc.stdin.close()
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=2)
         except Exception:
             try:
-                proc.kill()
+                proc.terminate()
             except Exception:
                 pass
-        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            try:
+                proc.wait(timeout=2)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                try:
+                    proc.wait(timeout=2)
+                except Exception:
+                    pass
+        for stream in (proc.stdout, proc.stderr):
             try:
                 if stream is not None:
                     stream.close()
             except Exception:
                 pass
-        raise DeviceLockError(
-            "ADB lock holder refused the lock%s"
-            % ((": " + error) if error else " (no JSON response)"))
+
+    drain = threading.Thread(target=_drain_stderr, daemon=True)
+    drain.start()
+    read_result: List[object] = []
+
+    def _read_first_line() -> None:
+        try:
+            raw = proc.stdout.readline() if proc.stdout is not None else b""
+            read_result.append(raw)
+        except (OSError, ValueError) as exc:
+            read_result.append(exc)
+
+    try:
+        reader = threading.Thread(target=_read_first_line, daemon=True)
+        reader.start()
+        reader.join(startup_timeout)
+        if reader.is_alive():
+            _teardown()
+            raise DeviceLockError(
+                "ADB lock holder did not answer within %g s; killed it"
+                " (stderr tail: %s)"
+                % (startup_timeout,
+                   " | ".join(stderr_tail[-5:]) or "(empty)"))
+        raw = read_result[0] if read_result else b""
+        if isinstance(raw, BaseException):
+            raw = b""
+        line = raw.decode("utf-8", errors="replace").strip() \
+            if isinstance(raw, bytes) else str(raw or "").strip()
+        payload = None
+        try:
+            payload = json.loads(line) if line else None
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict) or not payload.get("ok"):
+            error = ""
+            if isinstance(payload, dict):
+                error = str(payload.get("error") or "")
+            _teardown()
+            raise DeviceLockError(
+                "ADB lock holder refused the lock%s%s"
+                % ((": " + error) if error else " (no JSON response)",
+                   ("; stderr tail: " + " | ".join(stderr_tail[-5:]))
+                   if stderr_tail else ""))
+    except BaseException:
+        # Teardown was already attempted on the refusal paths; this
+        # covers signals/interruption between spawn and session.
+        _teardown()
+        raise
     records = []
     for entry in payload.get("locks") or []:
         records.append(LockRecord(
@@ -673,7 +738,8 @@ def acquire_device_lock(serials: Sequence[str], *,
                         holder_script: Optional[Path] = None,
                         powershell_cmd: Optional[Sequence[str]] = None,
                         wslpath_runner=None,
-                        popen_factory=subprocess.Popen) -> DeviceLock:
+                        popen_factory=subprocess.Popen,
+                        holder_startup_timeout: float = 30.0) -> DeviceLock:
     """Lock every serial (deterministic sorted order, all-or-nothing).
 
     backend "auto": holder on Windows and on WSL (interop), native lock
@@ -698,7 +764,8 @@ def acquire_device_lock(serials: Sequence[str], *,
             holder_script=holder_script or (SCRIPTS_DIR / HOLDER_SCRIPT_NAME),
             powershell_cmd=powershell_cmd,
             wslpath_runner=wslpath_runner or _default_wslpath_runner,
-            popen_factory=popen_factory)
+            popen_factory=popen_factory,
+            startup_timeout=holder_startup_timeout)
     if backend == "holder":
         raise DeviceLockError("holder backend requested off Windows/WSL")
     if not platform_name.startswith("linux"):
@@ -779,6 +846,25 @@ def _assert_allowed(arguments: Sequence[str]) -> None:
             "command" % GAME_PACKAGE)
 
 
+_REMOTE_SAFE_RE = re.compile(r"^[A-Za-z0-9_@%+=:,./~+-]+$")
+_REMOTE_APK_RE = re.compile(r"^/data/app/[A-Za-z0-9._~=+\-/]+/base\.apk$")
+_HITCH_NAME_RE = re.compile(r"^hitch-[A-Za-z0-9][A-Za-z0-9._-]*\.json$")
+
+
+def _quote_remote_arg(arg: str) -> str:
+    """Quote one shell argument for the device-side shell (D2-14)."""
+    if arg and _REMOTE_SAFE_RE.match(arg):
+        return arg
+    return "'" + arg.replace("'", "'\\''") + "'"
+
+
+def _validate_remote_apk_path(path: str) -> None:
+    if not _REMOTE_APK_RE.match(path or ""):
+        raise DeviceError(
+            "remote APK path %r does not match the strict "
+            "/data/app/.../base.apk shape; refusing to use it" % path)
+
+
 class AdbClient:
     """SDK adb only; explicit -H/-P for a remote server; retry semantics
     of Invoke-AdbRetry including wireless reconnect by address."""
@@ -813,7 +899,13 @@ class AdbClient:
             argv += ["-H", self.server[0], "-P", str(self.server[1])]
         if with_device:
             argv += ["-s", self.device]
-        return argv + [str(a) for a in arguments]
+        args = [str(a) for a in arguments]
+        if args and args[0] == "shell":
+            # Fix D2-14: adb joins shell arguments with spaces on
+            # the device side; quote anything outside a safe
+            # charset so one argument stays one argument.
+            args = [args[0]] + [_quote_remote_arg(a) for a in args[1:]]
+        return argv + args
 
     def run_raw(self, arguments: Sequence[str], *,
                 with_device: bool = True,
@@ -977,7 +1069,9 @@ def _windows_listening_exe(port: int, environ: Mapping[str, str],
                     pid = None
     if not pid:
         return None
-    powershell = (which("powershell") or which("pwsh")) if which else None
+    if which is None:
+        which = vlacky.make_which(environ)
+    powershell = which("powershell") or which("pwsh")
     if not powershell:
         return None
     try:
@@ -1339,6 +1433,12 @@ def get_installed_evidence(client: AdbClient, package: str,
         return evidence
     evidence.pm_path_ok = True
     evidence.paths = parse_pm_paths(pm.output)
+    for path in evidence.paths:
+        if not _REMOTE_APK_RE.match(path):
+            # Fix D2-14: strict shape for device-reported APK paths.
+            evidence.hash_error = (
+                "remote APK path failed strict validation: %s" % path)
+            return evidence
     if evidence.paths:
         dump = client.retry(["shell", "dumpsys", "package", package])
         if dump.code == 0:
@@ -1861,6 +1961,7 @@ def open_device_session(*, device: str, server: Optional[str] = None,
 
 def _pull_installed_base(client: AdbClient, remote_path: str,
                          temp_root: Path) -> Optional[Path]:
+    _validate_remote_apk_path(remote_path)  # fix D2-14
     local = Path(temp_root) / ("vlacky-installed-apk-%s.apk"
                                % secrets.token_hex(16))
     result = client.retry(["pull", remote_path, str(local)], timeout=600)
@@ -2452,6 +2553,27 @@ def validate_view3d(*, profiles: Sequence[str], fixture: str,
     if timeout_seconds is not None and not 30 <= timeout_seconds <= 900:
         raise DeviceUsageError(
             "--timeout-seconds must be between 30 and 900")
+    # Fix D2-16: the same numeric ranges as the PowerShell
+    # ValidateRange attributes (0/"" remain the unset sentinels).
+    if hitch.measure_seconds != 0 and \
+            not 1 <= hitch.measure_seconds <= 600:
+        raise DeviceUsageError(
+            "--measure-seconds must be between 1 and 600")
+    if hitch.hitch_threshold != 0 and \
+            not 1 <= hitch.hitch_threshold <= 1000:
+        raise DeviceUsageError(
+            "--hitch-threshold must be between 1 and 1000")
+    if not 0.25 <= hitch.hitch_viewport_scale <= 1.0:
+        raise DeviceUsageError(
+            "--hitch-viewport-scale must be between 0.25 and 1.0")
+    if hitch.hitch_views not in ("near", "cab", "both", "map"):
+        raise DeviceUsageError(
+            "--hitch-views must be one of near, cab, both, map")
+    if hitch.hitch_shadows not in ("", "on", "off"):
+        raise DeviceUsageError("--hitch-shadows must be on or off")
+    if hitch.hitch_walk_limit not in ("", "0", "8", "16", "32"):
+        raise DeviceUsageError(
+            "--hitch-walk-limit must be one of 0, 8, 16, 32")
 
 
 def build_benchmark_request(*, fixture: str, action: str, request_id: str,
@@ -2601,16 +2723,18 @@ def _start_probe(session: DeviceSession, directory: Path, request_id: str,
 def _write_benchmark_request(session: DeviceSession, directory: Path,
                              fixture: str, action: str, request_id: str,
                              hitch: HitchOptions,
-                             request_path: str) -> None:
+                             request_path: str) -> dict:
+    """Push the request JSON (via a .tmp sibling); returns the dict
+    actually sent so results can record it (fix D2-16)."""
     request = build_benchmark_request(
         fixture=fixture, action=action, request_id=request_id, hitch=hitch)
     local = directory / ("request-%s.json" % secrets.token_hex(16))
     local.write_text(json.dumps(request, separators=(",", ":")),
                      encoding="utf-8")
+    temporary = request_path + ".tmp"
     try:
         external = request_path[: request_path.rfind("/")]
         session.client.shell("mkdir", "-p", external)
-        temporary = request_path + ".tmp"
         session.client.checked(["push", str(local), temporary],
                                timeout=300)
         remote = session.client.shell("sha256sum", temporary)
@@ -2625,6 +2749,9 @@ def _write_benchmark_request(session: DeviceSession, directory: Path,
             local.unlink()
         except OSError:
             pass
+        # Fix D2-16: never leave the remote .tmp request behind.
+        session.client.shell("rm", "-f", temporary, optional=True)
+    return request
 
 
 def _clear_hitch_files(session: DeviceSession, remote_files: str,
@@ -2636,7 +2763,7 @@ def _clear_hitch_files(session: DeviceSession, remote_files: str,
         leftovers = [n.strip() for n in
                      session.client.shell("ls", remote_files,
                                           optional=True)
-                     if re.fullmatch(r"hitch-.*\.json", n.strip())]
+                     if _HITCH_NAME_RE.match(n.strip())]
         if leftovers:
             raise DeviceError(
                 "could not delete old hitch files before the run "
@@ -2654,8 +2781,15 @@ def _pull_hitch_files(session: DeviceSession, directory: Path,
     try:
         for name in names:
             name = name.strip()
-            if re.fullmatch(r"hitch-.*\.json", name):
+            if _HITCH_NAME_RE.match(name):
                 local = directory / ("%s-%s" % (setting, name))
+                # Fix D2-14: the destination must stay inside the
+                # run directory (pattern already forbids separators;
+                # verify anyway).
+                if local.resolve().parent != directory.resolve():
+                    raise DeviceError(
+                        "hitch file name %r escapes the run "
+                        "directory; refusing to pull it" % name)
                 session.client.checked(
                     ["pull", "%s/%s" % (remote_files, name), str(local)],
                     timeout=300)
@@ -2836,8 +2970,9 @@ def _run_view3d_profile(session: DeviceSession, *, directory: Path,
     _stop_probe(session, directory)
     if setting in HITCH_PROFILES:
         _clear_hitch_files(session, remote_files, verify=True)
-    _write_benchmark_request(session, directory, fixture, setting,
-                             request_id, hitch, request_path)
+    sent_request = _write_benchmark_request(
+        session, directory, fixture, setting, request_id, hitch,
+        request_path)
     boundary_line = _start_probe(session, directory, request_id,
                                  process_holder)
     profile_timeout = timeout_seconds if timeout_seconds is not None else \
@@ -2941,6 +3076,8 @@ def _run_view3d_profile(session: DeviceSession, *, directory: Path,
             "scenario activity did not happen in %s: %s"
             % (setting, directory))
     return {
+        # Fix D2-16: the request parameters actually sent.
+        "request": sent_request,
         "metadata": metadata,
         "results": results,
         "windows": _json_payloads(lines, "BENCH_3D_WINDOW {"),
@@ -3191,6 +3328,16 @@ def run_benchmark(*, root, kind: str, device: str,
         if kind not in ("performance", "view3d"):
             raise DeviceUsageError(
                 "unknown --kind %r (known: performance, view3d)" % (kind,))
+        # Fix D2-16: PowerShell ValidateSet/ValidateRange values.
+        if rendering_method and rendering_method not in \
+                android_mod.RENDERING_METHODS:
+            raise DeviceUsageError(
+                "unknown --rendering-method %r (known: %s)"
+                % (rendering_method,
+                   ", ".join(android_mod.RENDERING_METHODS)))
+        if not 0 <= picture_factor <= 4:
+            raise DeviceUsageError(
+                "--picture-factor must be between 0 and 4")
         if kind == "performance":
             if reuse_installed:
                 raise DeviceUsageError(

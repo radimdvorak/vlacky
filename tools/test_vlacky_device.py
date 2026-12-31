@@ -242,7 +242,9 @@ if cmd == "shell":
         if scenario.get("pm_exit"):
             print("error: closed", file=sys.stderr)
             raise SystemExit(int(scenario["pm_exit"]))
-        if scenario.get("installed", True):
+        if scenario.get("pm_path_text") is not None:
+            out(scenario["pm_path_text"])
+        elif scenario.get("installed", True):
             extra = scenario.get("extra_paths", [])
             out("package:/data/app/~~fake/base.apk")
             for p in extra:
@@ -294,6 +296,8 @@ if cmd == "shell":
         raise SystemExit(int(scenario.get("mv_exit", 0)))
     if sub[0] == "rm":
         pattern = sub[-1]
+        if len(pattern) >= 2 and pattern[0] == "'" and pattern[-1] == "'":
+            pattern = pattern[1:-1].replace("'\\''", "'")
         for key in list(store.keys()):
             if fnmatch.fnmatch(key, pattern):
                 del store[key]
@@ -601,6 +605,54 @@ def assert_no_forbidden(case, fx: DeviceFixture):
 
 
 class LockBehaviourTests(FixtureTestCase):
+    def test_holder_startup_timeout_tears_down(self):
+        # Fix D2-15: a holder that never answers is killed after
+        # the bounded startup window, stderr drained into the error.
+        import threading as _threading
+
+        class BlockingStdout:
+            def readline(self):
+                _threading.Event().wait(30)
+                return b""
+
+            def close(self):
+                pass
+
+        class FakeProc:
+            def __init__(self):
+                self.stdin = io.BytesIO()
+                self.stdout = BlockingStdout()
+                self.stderr = io.BytesIO(b"holder-boom\n")
+                self.terminated = False
+                self.killed = False
+
+            def wait(self, timeout=None):
+                return 0
+
+            def poll(self):
+                return 0
+
+            def terminate(self):
+                self.terminated = True
+
+            def kill(self):
+                self.killed = True
+
+        proc = FakeProc()
+
+        def factory(argv, **kwargs):
+            return proc
+
+        with self.assertRaises(device_mod.DeviceLockError) as caught:
+            device_mod.acquire_device_lock(
+                ["FAKE-001"], environ=self.fx.environ(),
+                platform_name="win32", temp_root=self.fx.locktemp,
+                backend="holder", which=lambda name: "powershell",
+                popen_factory=factory, holder_startup_timeout=0.5)
+        self.assertIn("did not answer within 0.5 s",
+                      str(caught.exception))
+        self.assertIn("holder-boom", str(caught.exception))
+
     def test_second_acquire_refused_while_held(self):
         first = device_mod.acquire_device_lock(
             ["FAKE-001"], environ=self.fx.environ(),
@@ -1070,6 +1122,25 @@ class EvidenceAndReuseTests(FixtureTestCase):
         self.assertTrue(evidence.pm_path_ok)
         self.assertEqual(evidence.paths, [])
         self.assertEqual(evidence.sha256, "")
+
+    def test_evidence_rejects_nonconforming_remote_apk_path(self):
+        # Fix D2-14: device-reported paths must match the strict shape.
+        self.fx.write_scenario({"pm_path_text": "package:/etc/passwd"})
+        evidence = device_mod.get_installed_evidence(
+            self.client(), device_mod.BENCHMARK_PACKAGE, self.fx.tmp)
+        self.assertTrue(evidence.pm_path_ok)
+        self.assertIn("strict validation", evidence.hash_error)
+        self.assertEqual(evidence.sha256, "")
+
+    def test_shell_arguments_quoted_for_device(self):
+        # Fix D2-14.
+        client = self.client()
+        argv = client.build_argv(
+            ["shell", "rm", "-f", "/data/app/x y/hitch-*.json"])
+        self.assertIn("'/data/app/x y/hitch-*.json'", argv)
+        safe = client.build_argv(
+            ["shell", "sha256sum", "/data/app/~~a+b/base.apk"])
+        self.assertIn("/data/app/~~a+b/base.apk", safe)
 
     def test_evidence_absent_confirmed_by_pm_list(self):
         # Fix D2-11: pm path exit 1 + successful empty exact-match
@@ -1584,6 +1655,15 @@ class View3dRequestTests(unittest.TestCase):
                  hitch=device_mod.HitchOptions(hitch_traffic_off=True)),
             dict(profiles=("drive_preset",), fixture="village",
                  hitch=device_mod.HitchOptions(measure_seconds=5.0)),
+            # Fix D2-16: PowerShell numeric ranges.
+            dict(profiles=("hitch_gameplay",), fixture="stress",
+                 hitch=device_mod.HitchOptions(measure_seconds=601.0)),
+            dict(profiles=("hitch_gameplay",), fixture="stress",
+                 hitch=device_mod.HitchOptions(hitch_threshold=1001.0)),
+            dict(profiles=("hitch_gameplay",), fixture="stress",
+                 hitch=device_mod.HitchOptions(hitch_viewport_scale=0.1)),
+            dict(profiles=("hitch_gameplay",), fixture="stress",
+                 hitch=device_mod.HitchOptions(hitch_views="bogus")),
         ]
         for kwargs in bad:
             with self.assertRaises(device_mod.DeviceUsageError,
@@ -1850,6 +1930,7 @@ class CliWiringTests(FixtureTestCase):
             device_lock_temp_root=self.fx.locktemp,
             device_tool_runner=self.fx.tool_runner,
             device_sleep=self.fx.clock.sleep,
+            device_server_checker=lambda adb, server, environ: None,
             device_monotonic=self.fx.clock.monotonic)
 
     def test_main_device_reports_identity(self):
