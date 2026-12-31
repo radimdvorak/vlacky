@@ -27,19 +27,29 @@ environment file (default 4) so agents inherit it.
 
 ## Safety shape
 
-- One unprivileged user (default `vlacky`), key-only SSH, no password
-  login, no passwordless sudo, no sudo membership at all. Day-to-day
-  work needs no root: packages are installed by `system`, everything
-  else lives in the user's home directory.
+- Two accounts, kept apart on purpose. The agents' user (default
+  `vlacky`) is unprivileged: locked password, no sudo membership at
+  all, everything in its home directory. A separate admin account
+  (`--admin`, default the invoking sudo user) keeps key login and
+  sudo, so administration survives lockdown: root login is disabled
+  and nobody is ever left with only the rescue console. The script
+  puts the admin in the `sudo` group but never creates a passwordless
+  sudo rule; where the provider image already ships one for its
+  default user, that stays the image's own arrangement (see step 2).
+  SSH login is restricted to exactly these two accounts.
 - `lock-ssh` is a separate, deliberately late step. It refuses to run
-  unless Tailscale is up, this very SSH session arrives over a
-  Tailscale address (100.64.0.0/10 or fd7a:115c:a1e0::/48), and the
-  user has an SSH key. It then disables password and root login
-  through `/etc/ssh/sshd_config.d/00-vlacky-lockdown.conf` (validated
-  with `sshd -t`, rolled back on failure) and enables `ufw` with
-  incoming allowed on `tailscale0` only, IPv4 and IPv6. Ubuntu 24.04
-  ssh is socket-activated; the script reloads `ssh.service` instead
-  of restarting a daemon of its own.
+  unless Tailscale is up, this very SSH session provably arrives over
+  a Tailscale address (100.64.0.0/10 or fd7a:115c:a1e0::/48; proven
+  from the sshd process tree and its socket, never from a variable
+  alone — `sudo` strips `SSH_CONNECTION`), the admin exists with
+  sudo and a key, and both users have a usable plain SSH key. It then
+  disables password and root login and sets
+  `AllowUsers <admin> <user>` through
+  `/etc/ssh/sshd_config.d/00-vlacky-lockdown.conf` (validated with
+  `sshd -t`, rolled back on failure) and enables `ufw` with incoming
+  allowed on `tailscale0` only, IPv4 and IPv6. Ubuntu 24.04 ssh is
+  socket-activated; the script reloads `ssh.service` instead of
+  restarting a daemon of its own.
 - Undoing `lock-ssh` never needs the network: use the provider's
   rescue console (a root shell on the server console), remove the
   drop-in, `ufw disable`, reload ssh. The script prints these exact
@@ -60,67 +70,107 @@ environment file (default 4) so agents inherit it.
 ### 1. Provider side (your PC's browser)
 
 - Create the server (Ubuntu 24.04 x86_64) and make sure you can log
-  in as root with an SSH key; keep that first session open until the
-  new user is proven (step 6).
+  in (as the image's default user, or as root on a root image) with
+  an SSH key. Keep that first session open until both Tailscale
+  logins are proven (step 4).
 - If the provider allows it, note where its firewall panel and its
   rescue console are; you may close the public SSH port there after
   `lock-ssh` as defence in depth. The in-server `ufw` rules are the
   primary control.
 
-### 2. Minimal bootstrap as root (SSH from your PC)
+### 2. Bootstrap and `system` — two image tracks
 
 The script itself comes from a clone — never pipe a remote script
-into a shell for our own tools:
+into a shell for our own tools. Your public key must already log
+you in on the image account (for example `ubuntu`, or `root` on a
+root image); `system` merges its *plain* key into both new accounts
+without overwriting keys added later, and it refuses option-prefixed
+keys (a forced command such as OVH-style "Please login as the user
+ubuntu" lines in `/root/.ssh/authorized_keys` do not count as a
+login key — use the image user whose file holds the plain key).
+Private keys never go on the server.
+
+**Track A — image with a sudo user** (the usual OVH-style Ubuntu
+image; the default user often already has passwordless sudo from
+the image — the script neither creates nor removes that rule):
 
 ```bash
+ssh ubuntu@<server-public-ip>
+sudo apt-get update && sudo apt-get install -y --no-install-recommends git ca-certificates
+git clone https://github.com/radimdvorak/vlacky.git ~/git/vlacky
+cd ~/git/vlacky
+sudo bash tools/server-setup.sh system --user vlacky --admin ubuntu
+```
+
+**Track B — root-only image:**
+
+```bash
+ssh root@<server-public-ip>
 apt-get update && apt-get install -y --no-install-recommends git ca-certificates
 git clone https://github.com/radimdvorak/vlacky.git ~/git/vlacky
 cd ~/git/vlacky
+bash tools/server-setup.sh system --user vlacky --admin <admin-name>
+passwd <admin-name>    # interactive: the script-created admin starts
+                       # with a locked password; set one now so its
+                       # sudo (group membership only, never a
+                       # passwordless rule from this script) can be
+                       # authenticated with a password afterwards
 ```
 
-Your public key must already be in `/root/.ssh/authorized_keys` (or
-in the invoking sudo user's `~/.ssh/authorized_keys`); `system`
-copies it to the new user. Private keys never go on the server.
-
-### 3. `system` (root)
-
-```bash
-bash tools/server-setup.sh system --user vlacky
-```
-
-This installs the packages the tools need (`git`, `python3`, `jq`,
-`xvfb`/`xauth`, Mesa GL, `gh`, headless OpenJDK 17, `openssh-server`,
-`ufw`, `unattended-upgrades`), creates the unprivileged `vlacky`
-user with a locked password and `/bin/bash`, copies the SSH key,
-creates a swap file (`--swap-gb`, default 4; skipped when swap
-already exists), enables unattended security upgrades, enables
-lingering for the user (so the systemd user service — and with it
+`--admin` defaults to the invoking `SUDO_USER` when run under `sudo`
+(track A can omit it); on track B it is required and names the
+account the script creates. In both tracks `system` installs the
+packages the tools need (`git`, `python3`, `jq`, `xvfb`/`xauth`,
+Mesa GL, `gh`, headless OpenJDK 17, `openssh-server`, `ufw`,
+`unattended-upgrades`, `procps`/`iproute2`), creates the
+unprivileged `vlacky` user (locked password, `/bin/bash`) and the
+admin account (sudo group), merges the SSH key into both, creates
+a swap file (`--swap-gb`, default 4; skipped when swap already
+exists), enables unattended security upgrades, enables lingering
+for the agents' user (so the systemd user service — and with it
 Relay — runs from boot), and installs Tailscale from its official
-signed apt repository. It does **not** run `tailscale up`; connecting
-the machine to your tailnet is interactive and yours:
+signed apt repository. It does **not** run `tailscale up`.
+
+### 3. Tailscale up, and disable node-key expiry
+
+Connect the machine to your tailnet interactively (track A: prefix
+with `sudo`; track B: in the root session):
 
 ```bash
 tailscale up        # follow the printed sign-in link as you
 ```
 
-Unattended upgrades cover security patches only; ordinary package
-upgrades remain a manual, deliberate step.
+Then, in the Tailscale admin console, open this server's machine
+settings and **disable key expiry** for it — before `lock-ssh`.
+Node keys expire by default. If this node's key expires after
+lockdown, the node drops off your tailnet, and with SSH and Relay
+only reachable over Tailscale both become unreachable; the only way
+back is the provider rescue console (`tailscale up` again there).
+`lock-ssh` warns loudly when the status shows an expiry (and
+`check` reports it as a warning), but disabling it is a console
+action only you can do. Unattended upgrades cover security patches
+only; ordinary package upgrades remain a manual, deliberate step.
 
-### 4. Prove the new login over Tailscale (second terminal)
+### 4. Prove both logins over Tailscale (new terminals)
 
-Before anything locks down, prove the path you will depend on:
+Before anything locks down, prove both paths you will depend on:
 
 ```bash
-ssh vlacky@<server-tailscale-ip>     # key login, no password prompt
+ssh <admin-name>@<server-tailscale-ip>   # key login (track A: ubuntu)
+ssh vlacky@<server-tailscale-ip>         # key login, no password prompt
 ```
 
-Keep the original root session open as a fallback throughout.
+Keep the original public-IP session open until **both** are proven;
+it is your fallback if anything goes wrong.
 
 ### 5. `tools` (as the vlacky user, no root)
 
-Log in as `vlacky` (over Tailscale is fine) and run:
+Log in as `vlacky` over Tailscale. That account has no clone yet —
+make its own, then run the step from it:
 
 ```bash
+ssh vlacky@<server-tailscale-ip>
+git clone https://github.com/radimdvorak/vlacky.git ~/git/vlacky
 cd ~/git/vlacky
 bash tools/server-setup.sh tools --android --accept-android-licenses
 ```
@@ -205,33 +255,72 @@ missing (doctor failure, no Node 22+, no Godot, no clone, no JDK).
 On a slow core, `Quick` is the smoke test; `Full` is the first-month
 measurement below, not a per-change gate.
 
-### 9. `lock-ssh` (root, over Tailscale)
+### 9. `lock-ssh` (admin over Tailscale, via sudo)
 
-Open an SSH session **as root over the Tailscale address** (root key
-login still works at this point):
+Run this from a **fresh OpenSSH shell of the admin account over the
+Tailscale address** — not a console, not a detached tmux pane and
+not `tailscale ssh` (the script proves the session from its sshd
+process tree and socket; those prove nothing and fail closed).
+`sudo` strips `SSH_CONNECTION`, which is exactly why the proof
+walks the process tree instead of trusting that variable:
 
 ```bash
-ssh root@<server-tailscale-ip>
+ssh <admin-name>@<server-tailscale-ip>
+git clone https://github.com/radimdvorak/vlacky.git ~/git/vlacky   # if not present
 cd ~/git/vlacky
-bash tools/server-setup.sh lock-ssh --user vlacky
+sudo bash tools/server-setup.sh lock-ssh --user vlacky --admin <admin-name>
 ```
 
-The script proves Tailscale is up, that this session's client
-address is a Tailscale address, and that `vlacky` has a key; then it
-writes the sshd drop-in, validates it with `sshd -t`, reloads ssh
+(Before lockdown, a root shell over Tailscale works too; the admin
+path above is the one that keeps working afterwards.) The script
+proves Tailscale is up (warning loudly if the node key has an
+expiry — step 3), that this session's client address is a
+Tailscale address, that the admin exists, is neither root nor
+`vlacky`, can sudo and has a key, and that `vlacky` has a key; then
+it writes the sshd drop-in (`AllowUsers <admin> vlacky`, password
+and root login off), validates it with `sshd -t`, reloads ssh
 (socket-activated on Ubuntu 24.04) and enables `ufw` default-deny
 incoming with `tailscale0` allowed. It prints the undo steps (also
-below). Afterwards, in a new terminal:
+below). Afterwards, in new terminals:
 
 ```bash
-ssh vlacky@<server-tailscale-ip>     # must still work, key only
-ssh root@<server-tailscale-ip>       # must now be refused
+ssh <admin-name>@<server-tailscale-ip>   # must still work, key only
+ssh vlacky@<server-tailscale-ip>         # must still work, key only
+ssh root@<server-tailscale-ip>           # must now be refused
 ```
 
 Undo from the provider's rescue console (root shell, no SSH): remove
 `/etc/ssh/sshd_config.d/00-vlacky-lockdown.conf`, `ufw disable`,
 then `systemctl reload ssh` (or `restart ssh`). Test key login
 before closing the console.
+
+### Reboots and security updates
+
+Kernel security updates land only with a restart; unattended
+upgrades never reboot this server by themselves. `check` reports a
+pending restart as a warning, and the file itself tells the truth:
+
+```bash
+ls /var/run/reboot-required            # present = restart pending
+bash tools/server-setup.sh check       # the reboot line says the same
+```
+
+Restart at a quiet moment (no thread working on the server — agents
+and Relay stop with the machine):
+
+```bash
+sudo systemctl reboot                  # as the admin account
+```
+
+Right after the first setup, do one deliberate **first reboot test**
+before relying on the server: reboot once, wait a minute, then from
+another tailnet device prove that Tailscale is back, SSH key login
+works for both accounts, linger is on (`loginctl show-user vlacky`
+shows `Linger=yes`), the Relay user service and agents answer, the
+environment probe from step 5 still sees the values, and `check`
+passes. Only then is "it comes back by itself" a fact rather than
+an assumption. Repeat the same five checks after every later
+restart.
 
 ## What must never be on the server
 
@@ -325,8 +414,11 @@ To remove the server entirely:
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `lock-ssh` refuses: not over Tailscale | you ran it from the provider-IP root session, or from a console | `ssh root@<tailscale-ip>` first (step 9) |
-| `lock-ssh` refuses: no key | step 4 key login never set up, or wrong `--user` | copy the key with the `system` step's mechanism; prove step 4 |
+| `lock-ssh` refuses: cannot prove this session | you ran it from a console, a detached tmux pane, `tailscale ssh`, or set `SSH_CONNECTION` by hand (sudo strips it; the script derives the peer from the sshd process tree and fails closed) | run it via `sudo` from a fresh OpenSSH admin shell over the Tailscale address (step 9) |
+| `lock-ssh` refuses: client address is not Tailscale | the session arrived over the public IP | reconnect over `<server-tailscale-ip>` (step 9) |
+| `lock-ssh` refuses: admin problems | no `--admin` named, admin is root/`vlacky`, has no sudo, or no usable plain key (forced-command keys do not count) | create/fix the admin account in step 2 (`--admin`, sudo group, plain key), then prove step 4 for both accounts |
+| `lock-ssh` warns: node key expires | key expiry still enabled for this node in the Tailscale admin console | disable it there (step 3) before locking down; otherwise the node leaves the tailnet at expiry and only the rescue console (`tailscale up`) brings it back |
+| Server unreachable after an update | a kernel security update is waiting for the restart in `/var/run/reboot-required` | reboot at a quiet moment (`sudo systemctl reboot` as admin), then the after-reboot checks in "Reboots and security updates" |
 | Agents start but `GODOT_CONSOLE` is empty | they were started by the user service before `tools` ran, or `environment.d` was not picked up | re-run `tools` (it applies `set-environment`), restart the user manager session (re-login over Tailscale), redo the probe in step 5 |
 | Suites time out although the scale is set | the agent environment lacks `VLACKY_TIMEOUT_SCALE` (see above), or the suite needs more than the scale allows | probe the service env; pass `--timeout-scale` explicitly for that run and record it in the measuring table |
 | `doctor --android` fails `android-jdk` | JDK 17 headless missing or `JAVA_HOME` points elsewhere | re-run `system` (installs `openjdk-17-jdk-headless`), check the env file |

@@ -940,7 +940,8 @@ A rented Ubuntu 24.04 x86_64 server can run the same Python tools
 headlessly (agents through Relay), with the timeout scale above
 making the slower core usable. `tools/server-setup.sh` prepares
 such a machine in separate, lockout-safe steps (`system`, `tools`,
-`lock-ssh`, `check`); the full order, the manual Relay/agent and
+`lock-ssh`, `check`; the agents' user stays sudo-less, a separate
+admin account keeps SSH administration); the full order, the manual Relay/agent and
 `gh` steps, what must never be on the server, and how to measure
 whether the machine is fast enough are in
 [linux-server.md](linux-server.md).
