@@ -45,7 +45,7 @@ param(
     [ValidateRange(0,600)][double]$SteadyFromSeconds = 0,
     [ValidateRange(1,1000)][double]$HitchThreshold = 0,
     [ValidateRange(1,1000)][double]$HitchMinorThreshold = 0,
-    [ValidateSet('near','cab','both','map')][string]$HitchViews = 'both',
+    [ValidateSet('near','cab','both','map','overview')][string]$HitchViews = 'both',
     [switch]$HitchNoProbes,
     # VII-A one-factor hitch switches (hitch_gameplay only; defaults are production).
     [ValidateSet('','off','on')][string]$HitchShadows = '',
@@ -117,6 +117,7 @@ if (@($RequestProfiles | Where-Object { $_ -eq 'hitch_gameplay' }).Count) {
 if ($HitchThreshold -gt 0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchThreshold applies only to -Profile hitch_gameplay.' }
 if ($HitchMinorThreshold -gt 0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchMinorThreshold applies only to -Profile hitch_gameplay.' }
 if ($HitchViews -ne 'both' -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchViews applies only to -Profile hitch_gameplay.' }
+if ($HitchViews -eq 'overview' -and $Fixture -notin @('village', 'town', 'waterside')) { throw '-HitchViews overview applies only to finished-world fixtures (village, town or waterside).' }
 if ($HitchNoProbes -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchNoProbes applies only to -Profile hitch_gameplay.' }
 if ($HitchShadows -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchShadows applies only to -Profile hitch_gameplay.' }
 if ($HitchWalkShader -and ($HitchWalkLimit -ne '16' -or -not ($RequestProfiles -contains 'hitch_gameplay'))) { throw '-HitchWalkShader requires hitch_gameplay and -HitchWalkLimit 16.' }

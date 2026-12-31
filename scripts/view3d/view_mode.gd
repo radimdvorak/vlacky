@@ -619,7 +619,7 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 	if not show_game_toolbar: world._toolbar.visible = not shown
 	# The 2D world keeps simulating; only its drawing is culled in 3D.
 	get_viewport().canvas_cull_mask = OVERLAY_BIT if shown else ALL_LAYERS
-	# Figures and yards skip their 2D drawing while culled; draw their current state once now.
+	# Figures, yards and vehicles skip their 2D drawing while culled; draw their current state once now.
 	if not shown:
 		view.end_wish_warm()
 		get_tree().call_group("cargo_culled_figures", "redraw_after_cull")  # Cargo.CULLED_FIGURES
@@ -628,6 +628,7 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 		get_tree().call_group("rail_crossing_culled_draws", "redraw_after_cull")  # RailFeature.CULLED_CROSSINGS
 		get_tree().call_group("rail_crossings_culled_draws", "redraw_after_cull")  # RailCrossings.CULLED_DRAWS
 		get_tree().call_group("train_culled_indicators", "redraw_after_cull")  # Train.CULLED_INDICATORS
+		get_tree().call_group("road_car_culled_draws", "redraw_after_cull")  # RoadCar.CULLED_DRAWS
 		world._roads.refresh_signal_visuals()
 	world._toolbar.set_view(mode)
 	if not shown and not _view_before.is_empty():

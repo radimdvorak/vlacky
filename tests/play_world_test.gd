@@ -3,6 +3,7 @@ extends "res://tests/play_suite_base.gd"
 const BoatSupport := preload("res://tests/boat_test_support.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 const WorldPresets := preload("res://scripts/world_presets/world_presets.gd")
+const WorldPlan := preload("res://scripts/world_presets/plan.gd")
 const BuildingAids := preload("res://scripts/building_aids.gd")
 const CrossingRules := preload("res://scripts/walkway_crossings.gd")
 
@@ -1441,6 +1442,14 @@ func _generated_world() -> void:
 	_check(sample == repeat and sample != Main.WorldGenerator.generate(1730), "Seeded generator is repeatable and different seeds produce different terrain")
 	_check(sample.landscape.values().count("forest") > 500 and sample.landscape.values().count("field") > 100 and sample.lakes.size() in [1, 2], "Large generated area contains coherent forest, fields, lakes and open meadow")
 	_check(sample.landscape.values().count("forest") == 3884 and sample.landscape.values().count("field") == 891 and sample.lakes[0][0].round() == Vector2(-906, 1186) and sample.streams[0][5].round() == Vector2(-2768, 1033), "The random country of a seed stays as it was before the finished worlds shared it")
+	var woods_options := {"forest": WorldPlan.FOREST_FROM, "forest_frequency": WorldPlan.FOREST_FREQUENCY}
+	var woods := Main.WorldGenerator.generate(1729, woods_options)
+	var fine := Main.WorldGenerator.generate(1729, {"forest": WorldPlan.FOREST_FROM})
+	_check(woods == Main.WorldGenerator.generate(1729, woods_options) and woods.landscape != fine.landscape, "The forest frequency of the finished worlds gives another forest, the same one every time")
+	_check(_interior_share(woods.landscape) > 0.5 and _interior_share(woods.landscape) > _interior_share(fine.landscape) + 0.08, "The forest frequency of the finished worlds gathers the trees into coherent woods (%.2f against %.2f)" % [_interior_share(woods.landscape), _interior_share(fine.landscape)])
+	var grown: int = woods.landscape.values().count("forest")
+	var former: int = Main.WorldGenerator.generate(1729, {"forest": 0.28}).landscape.values().count("forest")
+	_check(grown > former * 1.15 and grown < sample.landscape.values().count("forest"), "The woods of the finished worlds are clearly larger than before (%d against %d cells) and still smaller than in the plain country" % [grown, former])
 	var clear := true
 	for cell in sample.landscape:
 		if ((Vector2(cell) + Vector2.ONE * 0.5) * Main.Landscape.CELL).length() < 550: clear = false
@@ -1483,6 +1492,21 @@ func _generated_world() -> void:
 	_check(not _world._toolbar.reset_pending and _world._tracks.size() == 1, "Focus loss cancels pending generated world without losing railway")
 
 
+## Share of forest cells with forest on at least six of their eight sides.
+func _interior_share(cells: Dictionary) -> float:
+	var forest := 0
+	var inside := 0
+	for cell in cells:
+		if cells[cell] != "forest": continue
+		forest += 1
+		var around := 0
+		for y in range(-1, 2):
+			for x in range(-1, 2):
+				if (x != 0 or y != 0) and cells.get(cell + Vector2i(x, y)) == "forest": around += 1
+		if around >= 6: inside += 1
+	return float(inside) / maxi(1, forest)
+
+
 ## What a finished world must have; everything else depends on the seed.
 const FINISHED_SEEDS := 5
 
@@ -1507,6 +1531,7 @@ func _finished_worlds() -> void:
 			if kind == "town" and WorldPresets.Checklist.counts(_world).get("forest ring", 0) == 1: ring_drawings[built.plan.drawing] = true
 			_check(faults.is_empty(), "%s of seed %d is a complete, sound world %s" % [kind, seed_value, faults])
 			if seed_value > 1: continue
+			_check(_interior_share(_world._landscape.cells) > 0.5, "%s stands among coherent woods (%.2f)" % [kind, _interior_share(_world._landscape.cells)])
 			var saved := Main.WorldStore.encode(data)
 			await _fresh()
 			Main.WorldStore.restore(_world, JSON.parse_string(saved))

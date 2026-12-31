@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Hotové světy Vesnička, Městečko a U vody mají o něco větší a souvislejší lesy.
+
 ## [0.58.2] – 2026-12-30
 
 Plynulejší 3D v husté dopravě na tabletu a čistší napojování silnic s Mřížkou.

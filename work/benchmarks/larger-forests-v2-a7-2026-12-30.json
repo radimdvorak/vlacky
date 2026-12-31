@@ -1,0 +1,1074 @@
+{
+ "date": "2026-12-30",
+ "device": "Galaxy Tab A7 (SM-T500)",
+ "gpu": "Adreno (TM) 610",
+ "renderer": "gl_compatibility/OpenGL ES",
+ "godot": "4.7.2.stable",
+ "limit_p95_ms": 40,
+ "tool": "tools/experiment-3d-android.ps1 (-KeepInstalled -ReuseInstalled, frame guard on, fixtures with seed 1)",
+ "base": "009e5d91d0259e3f01f6f67ce614d00356093237",
+ "candidate": "10ff77c571372bc35160620c328aeb2d0d1b3c77",
+ "change": "finished worlds: forest level 0.28 -> 0.16, forest noise frequency 0.002 -> 0.0012",
+ "sessions": "v2, base, then confirmatory repeats v2-repeat, base-repeat (village and waterside gameplay)",
+ "notes": "One base-repeat start of village gameplay was aborted after its overview view with 'application exited' (the failure dump shows the process still resumed, no crash or kill in logcat); it is not included and was rerun.",
+ "runs": [
+  {
+   "session": "v2",
+   "fixture": "village",
+   "profile": "gameplay",
+   "started_at": "2026-12-30T21:35:23.297Z",
+   "provenance": "verified",
+   "commit": "10ff77c571372bc35160620c328aeb2d0d1b3c77",
+   "dirty": false,
+   "apk_sha256": "f602ccf7f01376d4e6de4e0dd1cd381ef9ece526e81d439c222217037cbbe247",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "map",
+     "p95_ms": 17.796,
+     "mean_ms": 16.916,
+     "p50_ms": 16.65,
+     "p99_ms": 25.089,
+     "max_ms": 189.353,
+     "frames": 1065,
+     "draw_calls_mean": 234.976,
+     "primitives_mean": 77489.106,
+     "car_distance_world": 4978.938,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "overview",
+     "p95_ms": 47.403,
+     "mean_ms": 31.494,
+     "p50_ms": 31.016,
+     "p99_ms": 51.444,
+     "max_ms": 55.016,
+     "frames": 572,
+     "draw_calls_mean": 387.154,
+     "primitives_mean": 240674.677,
+     "car_distance_world": 5081.384,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "near",
+     "p95_ms": 31.617,
+     "mean_ms": 26.853,
+     "p50_ms": 27.72,
+     "p99_ms": 35.482,
+     "max_ms": 46.699,
+     "frames": 671,
+     "draw_calls_mean": 261.271,
+     "primitives_mean": 210525.578,
+     "car_distance_world": 5078.831,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "cab",
+     "p95_ms": 49.804,
+     "mean_ms": 34.095,
+     "p50_ms": 33.961,
+     "p99_ms": 53.546,
+     "max_ms": 56.293,
+     "frames": 528,
+     "draw_calls_mean": 314.867,
+     "primitives_mean": 257106.261,
+     "car_distance_world": 5000.154,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "driver",
+     "p95_ms": 32.426,
+     "mean_ms": 26.062,
+     "p50_ms": 25.387,
+     "p99_ms": 36.524,
+     "max_ms": 100.668,
+     "frames": 691,
+     "draw_calls_mean": 313.496,
+     "primitives_mean": 197840.773,
+     "car_distance_world": 5069.311,
+     "train_distance_world": 726.992
+    }
+   ],
+   "fixture_stats": {
+    "landscape_cells": 4084,
+    "trees": 6326,
+    "static_nodes": 697,
+    "houses": 14,
+    "roads": 4,
+    "snapshot_sha256": "3cf3850f22aea0e6b9cd963a9da77850f832eb02f99f4fae4f8c65d702fc625a"
+   }
+  },
+  {
+   "session": "v2",
+   "fixture": "town",
+   "profile": "gameplay",
+   "started_at": "2026-12-30T21:41:51.010Z",
+   "provenance": "verified",
+   "commit": "10ff77c571372bc35160620c328aeb2d0d1b3c77",
+   "dirty": false,
+   "apk_sha256": "f602ccf7f01376d4e6de4e0dd1cd381ef9ece526e81d439c222217037cbbe247",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "map",
+     "p95_ms": 23.195,
+     "mean_ms": 18.989,
+     "p50_ms": 18.421,
+     "p99_ms": 29.478,
+     "max_ms": 188.687,
+     "frames": 949,
+     "draw_calls_mean": 291.476,
+     "primitives_mean": 126005.011,
+     "car_distance_world": 7263.235,
+     "train_distance_world": 1119.742
+    },
+    {
+     "mode": "overview",
+     "p95_ms": 38.964,
+     "mean_ms": 31.647,
+     "p50_ms": 31.125,
+     "p99_ms": 43.068,
+     "max_ms": 49.641,
+     "frames": 569,
+     "draw_calls_mean": 425.782,
+     "primitives_mean": 250814.912,
+     "car_distance_world": 7288.877,
+     "train_distance_world": 1120.822
+    },
+    {
+     "mode": "near",
+     "p95_ms": 33.554,
+     "mean_ms": 27.086,
+     "p50_ms": 26.984,
+     "p99_ms": 37.892,
+     "max_ms": 40.506,
+     "frames": 665,
+     "draw_calls_mean": 307.931,
+     "primitives_mean": 202077.711,
+     "car_distance_world": 7299.383,
+     "train_distance_world": 1130.686
+    },
+    {
+     "mode": "cab",
+     "p95_ms": 39.318,
+     "mean_ms": 31.562,
+     "p50_ms": 31.138,
+     "p99_ms": 47.06,
+     "max_ms": 60.081,
+     "frames": 571,
+     "draw_calls_mean": 283.52,
+     "primitives_mean": 206158.382,
+     "car_distance_world": 7294.53,
+     "train_distance_world": 1131.504
+    },
+    {
+     "mode": "driver",
+     "p95_ms": 32.172,
+     "mean_ms": 26.062,
+     "p50_ms": 25.466,
+     "p99_ms": 39.878,
+     "max_ms": 106.646,
+     "frames": 691,
+     "draw_calls_mean": 261.201,
+     "primitives_mean": 184521.437,
+     "car_distance_world": 7282.171,
+     "train_distance_world": 1118.952
+    }
+   ],
+   "fixture_stats": {
+    "landscape_cells": 3768,
+    "trees": 5895,
+    "static_nodes": 743,
+    "houses": 30,
+    "roads": 6,
+    "snapshot_sha256": "e6c11b37d1ffa998b3da1fbd5add6293cb60f3c58420b17bcba1d9a2ac76c1b0"
+   }
+  },
+  {
+   "session": "v2",
+   "fixture": "waterside",
+   "profile": "gameplay",
+   "started_at": "2026-12-30T21:45:28.651Z",
+   "provenance": "verified",
+   "commit": "10ff77c571372bc35160620c328aeb2d0d1b3c77",
+   "dirty": false,
+   "apk_sha256": "f602ccf7f01376d4e6de4e0dd1cd381ef9ece526e81d439c222217037cbbe247",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "map",
+     "p95_ms": 20.028,
+     "mean_ms": 17.732,
+     "p50_ms": 17.134,
+     "p99_ms": 25.336,
+     "max_ms": 190.224,
+     "frames": 1016,
+     "draw_calls_mean": 249.724,
+     "primitives_mean": 94264.486,
+     "car_distance_world": 6214.125,
+     "train_distance_world": 3205.108
+    },
+    {
+     "mode": "overview",
+     "p95_ms": 40.001,
+     "mean_ms": 33.59,
+     "p50_ms": 33.253,
+     "p99_ms": 45.29,
+     "max_ms": 56.339,
+     "frames": 536,
+     "draw_calls_mean": 409.317,
+     "primitives_mean": 250182.203,
+     "car_distance_world": 6245.382,
+     "train_distance_world": 3213.065
+    },
+    {
+     "mode": "near",
+     "p95_ms": 29.67,
+     "mean_ms": 26.003,
+     "p50_ms": 26.194,
+     "p99_ms": 37.55,
+     "max_ms": 47.741,
+     "frames": 693,
+     "draw_calls_mean": 271.127,
+     "primitives_mean": 186210.941,
+     "car_distance_world": 6255.003,
+     "train_distance_world": 3217.359
+    },
+    {
+     "mode": "cab",
+     "p95_ms": 40.037,
+     "mean_ms": 32.606,
+     "p50_ms": 32.151,
+     "p99_ms": 45.365,
+     "max_ms": 63.557,
+     "frames": 553,
+     "draw_calls_mean": 318.846,
+     "primitives_mean": 205917.539,
+     "car_distance_world": 6252.369,
+     "train_distance_world": 3218.527
+    },
+    {
+     "mode": "driver",
+     "p95_ms": 34.919,
+     "mean_ms": 27.346,
+     "p50_ms": 26.868,
+     "p99_ms": 42.108,
+     "max_ms": 55.754,
+     "frames": 659,
+     "draw_calls_mean": 306.117,
+     "primitives_mean": 224714.05,
+     "car_distance_world": 6252.687,
+     "train_distance_world": 3209.644
+    }
+   ],
+   "fixture_stats": {
+    "landscape_cells": 3926,
+    "trees": 6178,
+    "static_nodes": 735,
+    "houses": 15,
+    "roads": 5,
+    "snapshot_sha256": "9b3822b075fb3b63b07f8bc5ad038bd234917ba6e5cbeda5209c5b976749abf9"
+   }
+  },
+  {
+   "session": "v2",
+   "fixture": "village",
+   "profile": "drive_preset",
+   "started_at": "2026-12-30T21:49:05.103Z",
+   "provenance": "verified",
+   "commit": "10ff77c571372bc35160620c328aeb2d0d1b3c77",
+   "dirty": false,
+   "apk_sha256": "f602ccf7f01376d4e6de4e0dd1cd381ef9ece526e81d439c222217037cbbe247",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "preset_chase_1",
+     "p95_ms": 39.46,
+     "mean_ms": 30.99,
+     "p50_ms": 30.7,
+     "p99_ms": 47.74,
+     "max_ms": 82.16,
+     "frames": 2421,
+     "draw_calls_mean": 301.8,
+     "primitives_mean": 230785,
+     "car_distance_world": 15208.8,
+     "train_distance_world": 6214.5,
+     "variant": "preset",
+     "driven": 8252.1
+    }
+   ],
+   "fixture_stats": {}
+  },
+  {
+   "session": "v2",
+   "fixture": "village",
+   "profile": "preset_build",
+   "started_at": "2026-12-30T21:50:54.602Z",
+   "provenance": "verified",
+   "commit": "10ff77c571372bc35160620c328aeb2d0d1b3c77",
+   "dirty": false,
+   "apk_sha256": "f602ccf7f01376d4e6de4e0dd1cd381ef9ece526e81d439c222217037cbbe247",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "village_1",
+     "seed": 1,
+     "build_ms": 1100.7,
+     "frame_max_ms": 145.7,
+     "variant": 0
+    },
+    {
+     "mode": "village_2",
+     "seed": 2,
+     "build_ms": 1083.3,
+     "frame_max_ms": 143.5,
+     "variant": 0
+    },
+    {
+     "mode": "village_3",
+     "seed": 3,
+     "build_ms": 1149.8,
+     "frame_max_ms": 143.7,
+     "variant": 0
+    }
+   ],
+   "fixture_stats": {}
+  },
+  {
+   "session": "v2",
+   "fixture": "town",
+   "profile": "preset_build",
+   "started_at": "2026-12-30T21:51:24.767Z",
+   "provenance": "verified",
+   "commit": "10ff77c571372bc35160620c328aeb2d0d1b3c77",
+   "dirty": false,
+   "apk_sha256": "f602ccf7f01376d4e6de4e0dd1cd381ef9ece526e81d439c222217037cbbe247",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "town_1",
+     "seed": 1,
+     "build_ms": 1950.9,
+     "frame_max_ms": 143.1,
+     "variant": 0
+    },
+    {
+     "mode": "town_2",
+     "seed": 2,
+     "build_ms": 1714.7,
+     "frame_max_ms": 141.5,
+     "variant": 0
+    },
+    {
+     "mode": "town_3",
+     "seed": 3,
+     "build_ms": 1626.5,
+     "frame_max_ms": 138.2,
+     "variant": 0
+    }
+   ],
+   "fixture_stats": {}
+  },
+  {
+   "session": "base",
+   "fixture": "village",
+   "profile": "gameplay",
+   "started_at": "2026-12-30T21:53:04.319Z",
+   "provenance": "verified",
+   "commit": "009e5d91d0259e3f01f6f67ce614d00356093237",
+   "dirty": false,
+   "apk_sha256": "c4dca12dc58bfb17d846f3b878814ec7d93006eb60d733684d8dd7a431e5872c",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "map",
+     "p95_ms": 17.715,
+     "mean_ms": 16.884,
+     "p50_ms": 16.646,
+     "p99_ms": 23.963,
+     "max_ms": 186.622,
+     "frames": 1067,
+     "draw_calls_mean": 234.874,
+     "primitives_mean": 76504.768,
+     "car_distance_world": 4975.808,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "overview",
+     "p95_ms": 36.719,
+     "mean_ms": 30.541,
+     "p50_ms": 30.254,
+     "p99_ms": 48.986,
+     "max_ms": 53.607,
+     "frames": 590,
+     "draw_calls_mean": 399.149,
+     "primitives_mean": 227230.259,
+     "car_distance_world": 5077.241,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "near",
+     "p95_ms": 30.113,
+     "mean_ms": 26.087,
+     "p50_ms": 26.92,
+     "p99_ms": 32.271,
+     "max_ms": 46.087,
+     "frames": 691,
+     "draw_calls_mean": 260.295,
+     "primitives_mean": 187436.479,
+     "car_distance_world": 5080.027,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "cab",
+     "p95_ms": 49.534,
+     "mean_ms": 33.867,
+     "p50_ms": 33.863,
+     "p99_ms": 54.425,
+     "max_ms": 56.028,
+     "frames": 532,
+     "draw_calls_mean": 315.216,
+     "primitives_mean": 234601.637,
+     "car_distance_world": 4997.68,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "driver",
+     "p95_ms": 31.944,
+     "mean_ms": 25.193,
+     "p50_ms": 24.803,
+     "p99_ms": 35.422,
+     "max_ms": 90.318,
+     "frames": 715,
+     "draw_calls_mean": 320.432,
+     "primitives_mean": 176509.474,
+     "car_distance_world": 4984.534,
+     "train_distance_world": 726.992
+    }
+   ],
+   "fixture_stats": {
+    "landscape_cells": 2918,
+    "trees": 3992,
+    "static_nodes": 696,
+    "houses": 14,
+    "roads": 4,
+    "snapshot_sha256": "5d986ec919b63b4e0963aec066ffd28c82d3af3d81e6411bf8ee23fa5b1cdad6"
+   }
+  },
+  {
+   "session": "base",
+   "fixture": "town",
+   "profile": "gameplay",
+   "started_at": "2026-12-30T21:58:28.318Z",
+   "provenance": "verified",
+   "commit": "009e5d91d0259e3f01f6f67ce614d00356093237",
+   "dirty": false,
+   "apk_sha256": "c4dca12dc58bfb17d846f3b878814ec7d93006eb60d733684d8dd7a431e5872c",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "map",
+     "p95_ms": 22.731,
+     "mean_ms": 18.737,
+     "p50_ms": 18.182,
+     "p99_ms": 29.205,
+     "max_ms": 188.416,
+     "frames": 961,
+     "draw_calls_mean": 291.765,
+     "primitives_mean": 123701.502,
+     "car_distance_world": 7252.236,
+     "train_distance_world": 1105.346
+    },
+    {
+     "mode": "overview",
+     "p95_ms": 38.07,
+     "mean_ms": 30.828,
+     "p50_ms": 30.339,
+     "p99_ms": 42.707,
+     "max_ms": 46.748,
+     "frames": 584,
+     "draw_calls_mean": 433.736,
+     "primitives_mean": 238576.137,
+     "car_distance_world": 7281.476,
+     "train_distance_world": 1125.211
+    },
+    {
+     "mode": "near",
+     "p95_ms": 31.561,
+     "mean_ms": 26.308,
+     "p50_ms": 26.443,
+     "p99_ms": 35.291,
+     "max_ms": 42.657,
+     "frames": 685,
+     "draw_calls_mean": 307.588,
+     "primitives_mean": 180666.401,
+     "car_distance_world": 7298.398,
+     "train_distance_world": 1136.192
+    },
+    {
+     "mode": "cab",
+     "p95_ms": 39.111,
+     "mean_ms": 31.096,
+     "p50_ms": 30.635,
+     "p99_ms": 44.374,
+     "max_ms": 52.717,
+     "frames": 580,
+     "draw_calls_mean": 290.976,
+     "primitives_mean": 195419.517,
+     "car_distance_world": 7300.384,
+     "train_distance_world": 1127.713
+    },
+    {
+     "mode": "driver",
+     "p95_ms": 31.95,
+     "mean_ms": 25.276,
+     "p50_ms": 24.373,
+     "p99_ms": 43.258,
+     "max_ms": 142.863,
+     "frames": 713,
+     "draw_calls_mean": 263.735,
+     "primitives_mean": 156361.031,
+     "car_distance_world": 7278.635,
+     "train_distance_world": 1130.349
+    }
+   ],
+   "fixture_stats": {
+    "landscape_cells": 2733,
+    "trees": 3851,
+    "static_nodes": 743,
+    "houses": 30,
+    "roads": 6,
+    "snapshot_sha256": "46fbb698fa18c26d2b432cf670f60dc216b3947e37ddeac2d91283b1255b3f5d"
+   }
+  },
+  {
+   "session": "base",
+   "fixture": "waterside",
+   "profile": "gameplay",
+   "started_at": "2026-12-30T22:01:55.113Z",
+   "provenance": "verified",
+   "commit": "009e5d91d0259e3f01f6f67ce614d00356093237",
+   "dirty": false,
+   "apk_sha256": "c4dca12dc58bfb17d846f3b878814ec7d93006eb60d733684d8dd7a431e5872c",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "map",
+     "p95_ms": 19.908,
+     "mean_ms": 17.719,
+     "p50_ms": 17.036,
+     "p99_ms": 24.758,
+     "max_ms": 189.212,
+     "frames": 1016,
+     "draw_calls_mean": 249.771,
+     "primitives_mean": 93679.98,
+     "car_distance_world": 6206.511,
+     "train_distance_world": 3201.296
+    },
+    {
+     "mode": "overview",
+     "p95_ms": 38.284,
+     "mean_ms": 32.429,
+     "p50_ms": 32.162,
+     "p99_ms": 45.239,
+     "max_ms": 58.525,
+     "frames": 556,
+     "draw_calls_mean": 422.306,
+     "primitives_mean": 239827.117,
+     "car_distance_world": 6254.346,
+     "train_distance_world": 3217.212
+    },
+    {
+     "mode": "near",
+     "p95_ms": 30.706,
+     "mean_ms": 26.172,
+     "p50_ms": 26.378,
+     "p99_ms": 38.124,
+     "max_ms": 47.885,
+     "frames": 688,
+     "draw_calls_mean": 275.128,
+     "primitives_mean": 179832.606,
+     "car_distance_world": 6248.777,
+     "train_distance_world": 3215.595
+    },
+    {
+     "mode": "cab",
+     "p95_ms": 39.85,
+     "mean_ms": 33.106,
+     "p50_ms": 33.15,
+     "p99_ms": 45.511,
+     "max_ms": 60.102,
+     "frames": 544,
+     "draw_calls_mean": 318.869,
+     "primitives_mean": 204508.572,
+     "car_distance_world": 6247.142,
+     "train_distance_world": 3212.316
+    },
+    {
+     "mode": "driver",
+     "p95_ms": 33.91,
+     "mean_ms": 26.853,
+     "p50_ms": 26.531,
+     "p99_ms": 40.104,
+     "max_ms": 50.942,
+     "frames": 671,
+     "draw_calls_mean": 313.56,
+     "primitives_mean": 214129.413,
+     "car_distance_world": 6248.784,
+     "train_distance_world": 3214.122
+    }
+   ],
+   "fixture_stats": {
+    "landscape_cells": 2826,
+    "trees": 4049,
+    "static_nodes": 732,
+    "houses": 15,
+    "roads": 5,
+    "snapshot_sha256": "1ac30d82bdfd3db1e10065434ba3040aefbb72a7c0c1311abf48839cecb72943"
+   }
+  },
+  {
+   "session": "base",
+   "fixture": "village",
+   "profile": "drive_preset",
+   "started_at": "2026-12-30T22:05:21.318Z",
+   "provenance": "verified",
+   "commit": "009e5d91d0259e3f01f6f67ce614d00356093237",
+   "dirty": false,
+   "apk_sha256": "c4dca12dc58bfb17d846f3b878814ec7d93006eb60d733684d8dd7a431e5872c",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "preset_chase_1",
+     "p95_ms": 38.06,
+     "mean_ms": 30.09,
+     "p50_ms": 29.78,
+     "p99_ms": 47.11,
+     "max_ms": 85.08,
+     "frames": 2493,
+     "draw_calls_mean": 302.7,
+     "primitives_mean": 204540,
+     "car_distance_world": 15215.9,
+     "train_distance_world": 6203.9,
+     "variant": "preset",
+     "driven": 8244.6
+    }
+   ],
+   "fixture_stats": {}
+  },
+  {
+   "session": "base",
+   "fixture": "village",
+   "profile": "preset_build",
+   "started_at": "2026-12-30T22:07:08.775Z",
+   "provenance": "verified",
+   "commit": "009e5d91d0259e3f01f6f67ce614d00356093237",
+   "dirty": false,
+   "apk_sha256": "c4dca12dc58bfb17d846f3b878814ec7d93006eb60d733684d8dd7a431e5872c",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "village_1",
+     "seed": 1,
+     "build_ms": 1082.4,
+     "frame_max_ms": 147.0,
+     "variant": 0
+    },
+    {
+     "mode": "village_2",
+     "seed": 2,
+     "build_ms": 1057.8,
+     "frame_max_ms": 144.6,
+     "variant": 0
+    },
+    {
+     "mode": "village_3",
+     "seed": 3,
+     "build_ms": 1148.0,
+     "frame_max_ms": 136.6,
+     "variant": 0
+    }
+   ],
+   "fixture_stats": {}
+  },
+  {
+   "session": "base",
+   "fixture": "town",
+   "profile": "preset_build",
+   "started_at": "2026-12-30T22:07:37.301Z",
+   "provenance": "verified",
+   "commit": "009e5d91d0259e3f01f6f67ce614d00356093237",
+   "dirty": false,
+   "apk_sha256": "c4dca12dc58bfb17d846f3b878814ec7d93006eb60d733684d8dd7a431e5872c",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "town_1",
+     "seed": 1,
+     "build_ms": 1923.7,
+     "frame_max_ms": 150.0,
+     "variant": 0
+    },
+    {
+     "mode": "town_2",
+     "seed": 2,
+     "build_ms": 1661.1,
+     "frame_max_ms": 147.6,
+     "variant": 0
+    },
+    {
+     "mode": "town_3",
+     "seed": 3,
+     "build_ms": 1620.6,
+     "frame_max_ms": 137.9,
+     "variant": 0
+    }
+   ],
+   "fixture_stats": {}
+  },
+  {
+   "session": "v2-repeat",
+   "fixture": "village",
+   "profile": "gameplay",
+   "started_at": "2026-12-30T22:08:32.433Z",
+   "provenance": "verified",
+   "commit": "10ff77c571372bc35160620c328aeb2d0d1b3c77",
+   "dirty": false,
+   "apk_sha256": "f602ccf7f01376d4e6de4e0dd1cd381ef9ece526e81d439c222217037cbbe247",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "map",
+     "p95_ms": 17.701,
+     "mean_ms": 16.914,
+     "p50_ms": 16.651,
+     "p99_ms": 25.103,
+     "max_ms": 189.569,
+     "frames": 1065,
+     "draw_calls_mean": 235.108,
+     "primitives_mean": 77469.628,
+     "car_distance_world": 4976.834,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "overview",
+     "p95_ms": 47.639,
+     "mean_ms": 31.534,
+     "p50_ms": 30.967,
+     "p99_ms": 51.15,
+     "max_ms": 67.21,
+     "frames": 571,
+     "draw_calls_mean": 387.154,
+     "primitives_mean": 240674.701,
+     "car_distance_world": 5070.351,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "near",
+     "p95_ms": 31.11,
+     "mean_ms": 26.86,
+     "p50_ms": 27.536,
+     "p99_ms": 36.022,
+     "max_ms": 49.071,
+     "frames": 671,
+     "draw_calls_mean": 261.271,
+     "primitives_mean": 210525.578,
+     "car_distance_world": 5084.524,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "cab",
+     "p95_ms": 50.142,
+     "mean_ms": 34.119,
+     "p50_ms": 33.842,
+     "p99_ms": 54.663,
+     "max_ms": 63.225,
+     "frames": 528,
+     "draw_calls_mean": 314.867,
+     "primitives_mean": 257416.941,
+     "car_distance_world": 4996.865,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "driver",
+     "p95_ms": 32.491,
+     "mean_ms": 26.053,
+     "p50_ms": 25.382,
+     "p99_ms": 37.083,
+     "max_ms": 104.324,
+     "frames": 692,
+     "draw_calls_mean": 313.681,
+     "primitives_mean": 198137.21,
+     "car_distance_world": 5072.735,
+     "train_distance_world": 726.992
+    }
+   ],
+   "fixture_stats": {
+    "landscape_cells": 4084,
+    "trees": 6326,
+    "static_nodes": 697,
+    "houses": 14,
+    "roads": 4,
+    "snapshot_sha256": "3cf3850f22aea0e6b9cd963a9da77850f832eb02f99f4fae4f8c65d702fc625a"
+   }
+  },
+  {
+   "session": "v2-repeat",
+   "fixture": "waterside",
+   "profile": "gameplay",
+   "started_at": "2026-12-30T22:13:54.356Z",
+   "provenance": "verified",
+   "commit": "10ff77c571372bc35160620c328aeb2d0d1b3c77",
+   "dirty": false,
+   "apk_sha256": "f602ccf7f01376d4e6de4e0dd1cd381ef9ece526e81d439c222217037cbbe247",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "map",
+     "p95_ms": 20.944,
+     "mean_ms": 18.512,
+     "p50_ms": 18.114,
+     "p99_ms": 26.993,
+     "max_ms": 187.911,
+     "frames": 973,
+     "draw_calls_mean": 249.215,
+     "primitives_mean": 94213.296,
+     "car_distance_world": 6218.186,
+     "train_distance_world": 3205.754
+    },
+    {
+     "mode": "overview",
+     "p95_ms": 39.41,
+     "mean_ms": 33.612,
+     "p50_ms": 33.451,
+     "p99_ms": 47.102,
+     "max_ms": 59.999,
+     "frames": 536,
+     "draw_calls_mean": 409.317,
+     "primitives_mean": 250182.203,
+     "car_distance_world": 6249.452,
+     "train_distance_world": 3213.779
+    },
+    {
+     "mode": "near",
+     "p95_ms": 29.784,
+     "mean_ms": 25.977,
+     "p50_ms": 26.087,
+     "p99_ms": 35.377,
+     "max_ms": 46.816,
+     "frames": 693,
+     "draw_calls_mean": 271.127,
+     "primitives_mean": 186211.18,
+     "car_distance_world": 6244.542,
+     "train_distance_world": 3215.709
+    },
+    {
+     "mode": "cab",
+     "p95_ms": 39.415,
+     "mean_ms": 32.506,
+     "p50_ms": 32.11,
+     "p99_ms": 43.381,
+     "max_ms": 56.809,
+     "frames": 554,
+     "draw_calls_mean": 319.002,
+     "primitives_mean": 205984.143,
+     "car_distance_world": 6253.493,
+     "train_distance_world": 3212.753
+    },
+    {
+     "mode": "driver",
+     "p95_ms": 34.715,
+     "mean_ms": 27.32,
+     "p50_ms": 26.996,
+     "p99_ms": 39.918,
+     "max_ms": 57.171,
+     "frames": 660,
+     "draw_calls_mean": 306.22,
+     "primitives_mean": 224573.623,
+     "car_distance_world": 6251.25,
+     "train_distance_world": 3217.106
+    }
+   ],
+   "fixture_stats": {
+    "landscape_cells": 3926,
+    "trees": 6178,
+    "static_nodes": 735,
+    "houses": 15,
+    "roads": 5,
+    "snapshot_sha256": "9b3822b075fb3b63b07f8bc5ad038bd234917ba6e5cbeda5209c5b976749abf9"
+   }
+  },
+  {
+   "session": "base-repeat",
+   "fixture": "village",
+   "profile": "gameplay",
+   "started_at": "2026-12-30T22:31:25.322Z",
+   "provenance": "verified",
+   "commit": "009e5d91d0259e3f01f6f67ce614d00356093237",
+   "dirty": false,
+   "apk_sha256": "c4dca12dc58bfb17d846f3b878814ec7d93006eb60d733684d8dd7a431e5872c",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "map",
+     "p95_ms": 17.731,
+     "mean_ms": 16.916,
+     "p50_ms": 16.664,
+     "p99_ms": 24.446,
+     "max_ms": 195.376,
+     "frames": 1065,
+     "draw_calls_mean": 234.91,
+     "primitives_mean": 76512.932,
+     "car_distance_world": 4973.893,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "overview",
+     "p95_ms": 36.007,
+     "mean_ms": 30.481,
+     "p50_ms": 30.423,
+     "p99_ms": 47.588,
+     "max_ms": 51.868,
+     "frames": 591,
+     "draw_calls_mean": 399.149,
+     "primitives_mean": 227230.237,
+     "car_distance_world": 5077.699,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "near",
+     "p95_ms": 30.056,
+     "mean_ms": 26.033,
+     "p50_ms": 26.712,
+     "p99_ms": 32.858,
+     "max_ms": 43.993,
+     "frames": 692,
+     "draw_calls_mean": 260.292,
+     "primitives_mean": 187436.718,
+     "car_distance_world": 5082.169,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "cab",
+     "p95_ms": 48.954,
+     "mean_ms": 33.904,
+     "p50_ms": 33.444,
+     "p99_ms": 53.3,
+     "max_ms": 64.42,
+     "frames": 531,
+     "draw_calls_mean": 315.218,
+     "primitives_mean": 234690.06,
+     "car_distance_world": 5001.325,
+     "train_distance_world": 726.992
+    },
+    {
+     "mode": "driver",
+     "p95_ms": 31.946,
+     "mean_ms": 25.157,
+     "p50_ms": 24.658,
+     "p99_ms": 36.273,
+     "max_ms": 93.031,
+     "frames": 716,
+     "draw_calls_mean": 320.263,
+     "primitives_mean": 176404.443,
+     "car_distance_world": 4995.501,
+     "train_distance_world": 726.992
+    }
+   ],
+   "fixture_stats": {
+    "landscape_cells": 2918,
+    "trees": 3992,
+    "static_nodes": 696,
+    "houses": 14,
+    "roads": 4,
+    "snapshot_sha256": "5d986ec919b63b4e0963aec066ffd28c82d3af3d81e6411bf8ee23fa5b1cdad6"
+   }
+  },
+  {
+   "session": "base-repeat",
+   "fixture": "waterside",
+   "profile": "gameplay",
+   "started_at": "2026-12-30T22:34:43.649Z",
+   "provenance": "verified",
+   "commit": "009e5d91d0259e3f01f6f67ce614d00356093237",
+   "dirty": false,
+   "apk_sha256": "c4dca12dc58bfb17d846f3b878814ec7d93006eb60d733684d8dd7a431e5872c",
+   "error_lines": 0,
+   "views": [
+    {
+     "mode": "map",
+     "p95_ms": 20.046,
+     "mean_ms": 18.246,
+     "p50_ms": 17.982,
+     "p99_ms": 26.383,
+     "max_ms": 189.177,
+     "frames": 987,
+     "draw_calls_mean": 249.485,
+     "primitives_mean": 93652.575,
+     "car_distance_world": 6215.623,
+     "train_distance_world": 3201.743
+    },
+    {
+     "mode": "overview",
+     "p95_ms": 38.913,
+     "mean_ms": 32.413,
+     "p50_ms": 32.207,
+     "p99_ms": 43.911,
+     "max_ms": 52.783,
+     "frames": 556,
+     "draw_calls_mean": 422.306,
+     "primitives_mean": 239827.117,
+     "car_distance_world": 6258.555,
+     "train_distance_world": 3221.506
+    },
+    {
+     "mode": "near",
+     "p95_ms": 30.45,
+     "mean_ms": 26.222,
+     "p50_ms": 26.388,
+     "p99_ms": 38.227,
+     "max_ms": 55.215,
+     "frames": 687,
+     "draw_calls_mean": 275.15,
+     "primitives_mean": 179833.07,
+     "car_distance_world": 6247.389,
+     "train_distance_world": 3210.759
+    },
+    {
+     "mode": "cab",
+     "p95_ms": 40.555,
+     "mean_ms": 33.172,
+     "p50_ms": 33.252,
+     "p99_ms": 47.668,
+     "max_ms": 59.371,
+     "frames": 543,
+     "draw_calls_mean": 318.915,
+     "primitives_mean": 204494.241,
+     "car_distance_world": 6251.193,
+     "train_distance_world": 3218.767
+    },
+    {
+     "mode": "driver",
+     "p95_ms": 34.305,
+     "mean_ms": 26.851,
+     "p50_ms": 26.401,
+     "p99_ms": 39.624,
+     "max_ms": 48.871,
+     "frames": 671,
+     "draw_calls_mean": 313.389,
+     "primitives_mean": 214406.827,
+     "car_distance_world": 6251.288,
+     "train_distance_world": 3215.372
+    }
+   ],
+   "fixture_stats": {
+    "landscape_cells": 2826,
+    "trees": 4049,
+    "static_nodes": 732,
+    "houses": 15,
+    "roads": 5,
+    "snapshot_sha256": "1ac30d82bdfd3db1e10065434ba3040aefbb72a7c0c1311abf48839cecb72943"
+   }
+  }
+ ]
+}

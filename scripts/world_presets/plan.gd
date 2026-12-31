@@ -6,8 +6,15 @@ const Generator := preload("res://scripts/world_generator.gd")
 const Landscape := preload("res://scripts/landscape.gd")
 const HOUSES := ["cottage", "cottage", "townhouse"]
 const TOWN := ["townhouse", "townhouse", "cottage"]
-## Smaller forests than the plain generated country (0.08): a settlement and its forest together must stay smooth on a tablet.
-const FOREST_FROM := 0.28
+## Forests of the finished worlds: smaller than in the plain generated country (level 0.08), gathered into coherent woods
+## (lower noise frequency than its 0.002), so more forest cells are interior ones, where 3D far thinning and the far
+## canopy apply. Before HLOD back-face culling and skipping culled 2D RoadCar redraws, Galaxy Tab A7 exceeded the 40 ms P95
+## limit in village overview (39.9-45.4 ms) and town cab (40.1-40.7 ms): work/benchmarks/larger-forests-v1-a7-2026-12-31.json.
+## With those optimizations (e2c80069), village overview is 35.03-35.11 ms (45 s hitch_gameplay: P95 35.73 ms, 2.27% >= 40 ms),
+## town cab is 39.69-39.80 ms, and waterside overview/cab are 38.49 / 39.77 ms:
+## work/benchmarks/larger-forests-v1-opt-a7-2026-12-31.json.
+const FOREST_FROM := 0.22
+const FOREST_FREQUENCY := 0.0013
 ## Handle length of a quarter circle drawn as one Bezier curve.
 const ARC := 0.5523
 var rng := RandomNumberGenerator.new()
@@ -168,7 +175,7 @@ func vehicle(kind: String, x: float, y: float) -> void:
 ## meadow. Trees keep their own distance from roads; fields stay wholly off them. Lakes lie on the side away from
 ## the settlement (`lake_side`, unmirrored).
 func country(seed_value: int, open: Array, lake_side: float, water := {}) -> void:
-	ground = Generator.generate(seed_value, {"side": lake_side * flip.y, "water": water, "forest": FOREST_FROM})
+	ground = Generator.generate(seed_value, {"side": lake_side * flip.y, "water": water, "forest": FOREST_FROM, "forest_frequency": FOREST_FREQUENCY})
 	var cells: Dictionary = ground.landscape
 	var areas: Array = open.map(func(area): return Rect2(area.position * flip, area.size * flip).abs())
 	for cell in cells.keys():

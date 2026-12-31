@@ -150,7 +150,7 @@ var _hlod_used: Dictionary = {}
 var drawn_trees := 0
 var drawn_hlod := 0
 var _acc_trees := [0, 0, 0]
-var _hlod_winter_material: StandardMaterial3D
+var _hlod_winter_materials: Dictionary = {}
 var _glass: Dictionary = {}
 
 var animal_templates: Dictionary = {}
@@ -1153,13 +1153,18 @@ func _conifers(parts: Array) -> Array:
 	return found.values()
 
 
-## Snowy canopies need a brighter base than the ordinary foliage material.
+## Snowy canopies need a brighter base than the ordinary foliage material. Back faces are
+## culled: crowns are closed, and the open foot of a conifer tier is not seen from the
+## distance at which the far canopy stands.
 func _hlod_material(winter: bool) -> StandardMaterial3D:
-	if not winter: return view.material(Color.WHITE, false, true)
-	if _hlod_winter_material == null:
-		_hlod_winter_material = view.material(Color.WHITE, false, true).duplicate()
-		_hlod_winter_material.albedo_color = Color(1.15, 1.15, 1.15)
-	return _hlod_winter_material
+	var source: StandardMaterial3D = view.material(Color.WHITE, true, true)
+	if not winter: return source
+	var cached: StandardMaterial3D = _hlod_winter_materials.get(source)
+	if cached == null:
+		cached = source.duplicate()
+		cached.albedo_color = Color(1.15, 1.15, 1.15)
+		_hlod_winter_materials[source] = cached
+	return cached
 
 ## A copy of a coarser crown with its horizontal size moved towards the reference
 ## level's (the baked resource stays as it is). Scaled about the trunk axis, the
