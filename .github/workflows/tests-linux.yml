@@ -181,3 +181,5 @@ jobs:
         run: python3 tools/test_vlacky_runner.py
       - name: Testy Stage C
         run: python3 tools/test_vlacky_stagec.py
+      - name: Testy Stage D (Android)
+        run: python3 tools/test_vlacky_android.py

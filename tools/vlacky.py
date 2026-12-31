@@ -47,6 +47,18 @@ directly, otherwise through the external xvfb-run); `--xvfb` is
 auto|always|never. Exit codes: 0 = pass (no findings), 1 = findings,
 engine/timeout/environment failure or missing output, 2 = usage
 error, 130 = interrupted (cleanup attempted, no result file).
+
+Stage D1 adds the shared Python Android build tooling (implementation
+in tools/vlacky_android.py; the PowerShell scripts stay the default):
+
+    python tools/vlacky.py doctor --android [--jdk PATH] [--sdk PATH]
+    python tools/vlacky.py build --platform android [--variant NAME] ...
+    python tools/vlacky.py templates --platform android [--archive TPZ]
+
+`doctor --android` is read-only and never invokes adb. `build` never
+invokes adb either (installing/measuring is Stage D2). The crash,
+shadow and upload probes and -WriteGradleVerification stay
+PowerShell-only.
 """
 from __future__ import annotations
 
@@ -586,6 +598,9 @@ def run_doctor(
     run_cmd: Optional[RunCommand] = None,
     user_reader: Optional[Callable[[], str]] = None,
     version_info: Optional[Sequence[int]] = None,
+    android: bool = False,
+    jdk_override: Optional[str] = None,
+    sdk_override: Optional[str] = None,
 ) -> DoctorResult:
     """Collect all doctor checks without mutating the machine or checkout."""
     environ = os.environ if environ is None else environ
@@ -669,6 +684,15 @@ def run_doctor(
             )
     result.checks.append(_export_check(root, environ, platform_name))
     result.checks.append(_import_cache_check(root))
+    if android:
+        # Stage D1: file-existence checks only. This never runs adb (or
+        # javac): a different adb would kill a running SDK adb server.
+        import vlacky_android
+
+        result.checks.extend(vlacky_android.android_doctor_checks(
+            environ, platform_name, jdk_override=jdk_override,
+            sdk_override=sdk_override,
+            godot_version=EXPECTED_GODOT_VERSION_STR))
     return result
 
 
@@ -797,6 +821,17 @@ def _choice_list_type(name: str, allowed: Sequence[str]):
     return convert
 
 
+def _picture_factor_type(value: str) -> float:
+    try:
+        parsed = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("invalid number: %r" % value)
+    if not 0 <= parsed <= 4:
+        raise argparse.ArgumentTypeError(
+            "picture factor must be between 0 and 4 (got %s)" % value)
+    return parsed
+
+
 def _baseline_ref_type(value: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", value):
         raise argparse.ArgumentTypeError(
@@ -834,6 +869,25 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="treat warnings as failures (exit 1)",
     )
+    doctor.add_argument(
+        "--android",
+        action="store_true",
+        help="also check the Android build prerequisites (JDK 17, "
+        "Android SDK/platform/build-tools, Android templates); "
+        "read-only, never invokes adb, missing prerequisites FAIL",
+    )
+    doctor.add_argument(
+        "--jdk",
+        default=None,
+        help="JDK 17 root for --android (wins over JAVA_HOME/discovery)",
+    )
+    doctor.add_argument(
+        "--sdk",
+        default=None,
+        help="Android SDK root for --android (wins over "
+        "ANDROID_HOME/ANDROID_SDK_ROOT/discovery)",
+    )
+    import vlacky_android
     import vlacky_runner
 
     test = subparsers.add_parser(
@@ -1019,6 +1073,72 @@ def build_parser() -> argparse.ArgumentParser:
     capture.add_argument(
         "--timeout-seconds", type=_ranged_int_type("timeout", 1, 1800),
         default=300, metavar="S", help="wall-clock limit (default: 300)")
+
+    build = subparsers.add_parser(
+        "build",
+        help="build an Android APK (opt-in Stage D1; tools/android.ps1 "
+        "remains the default and stays untouched)")
+    build.add_argument("--platform", required=True, choices=("android",),
+                       help="target platform (only android is ported)")
+    build.add_argument("--root", default=None,
+                       help="project root (default: repository with tools/)")
+    build.add_argument("--godot", default=None,
+                       help="Godot executable path (overrides "
+                       "GODOT_CONSOLE and PATH)")
+    build.add_argument("--jdk", default=None,
+                       help="JDK 17 root (overrides JAVA_HOME/discovery)")
+    build.add_argument("--sdk", default=None,
+                       help="Android SDK root (overrides "
+                       "ANDROID_HOME/ANDROID_SDK_ROOT/discovery)")
+    build.add_argument("--variant", choices=list(vlacky_android.VARIANTS),
+                       default="game",
+                       help="APK variant (default: game; the crash, "
+                       "shadow and upload probes stay PowerShell-only)")
+    build.add_argument("--signing", choices=list(
+        vlacky_android.SIGNING_MODES), default="debug",
+        help="debug (default), unsigned release, or keystore release "
+        "(keystore path/alias and exactly one password source only from "
+        "VLACKY_ANDROID_KEYSTORE_* environment variables)")
+    build.add_argument("--architecture",
+                       choices=list(vlacky_android.ARCHITECTURES),
+                       default="arm64", help="CPU architecture")
+    build.add_argument("--rendering-method",
+                       choices=list(vlacky_android.RENDERING_METHODS),
+                       default="", help="renderer baked into this build only")
+    build.add_argument("--picture-factor",
+                       type=_picture_factor_type, default=0.0, metavar="N",
+                       help="fixed picture factor 0-4 for the build "
+                       "(0 = project default)")
+    build.add_argument("--walk-mode", choices=list(
+        vlacky_android.WALK_MODES), default="",
+        help="walk-probe only: baked walk variant")
+    build.add_argument("--walk-limit", choices=list(
+        vlacky_android.WALK_LIMITS), default="",
+        help="walk-probe only: baked animated-character limit")
+    build.add_argument("--version", default=None,
+                       help="version x.y.z (default: updates/release.json)")
+    build.add_argument("--output", default=None,
+                       help="APK output path (default: a fresh temp path)")
+    build.add_argument("--timeout-seconds",
+                       type=_ranged_int_type("timeout", 1, 86400),
+                       default=vlacky_android.DEFAULT_GODOT_TIMEOUT_SECONDS,
+                       metavar="S",
+                       help="per-Godot-call guard in seconds "
+                       "(default: 1200, the PowerShell 20-minute guard)")
+
+    templates = subparsers.add_parser(
+        "templates",
+        help="install the Android export templates from the pinned "
+        "official archive (opt-in Stage D1)")
+    templates.add_argument("--platform", choices=("android",),
+                           default="android",
+                           help="template set (only android is ported)")
+    templates.add_argument("--archive", default=None,
+                           help="local .tpz archive to install instead of "
+                           "downloading (still SHA-512 verified first)")
+    templates.add_argument("--godot", default=None,
+                           help="Godot executable used only to resolve the "
+                           "templates version (default: GODOT_CONSOLE/PATH)")
     return parser
 
 
@@ -1035,6 +1155,10 @@ def main(
     runner_git_runner=None,
     runner_conflict_scanner=None,
     runner_godot_version_func=None,
+    android_backend=None,
+    android_git_runner=None,
+    android_version_runner=None,
+    android_fetcher=None,
 ) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -1104,6 +1228,30 @@ def main(
             season=args.season or "", phase=args.phase or "",
             tag=args.tag or "", live=args.live,
             timeout_seconds=args.timeout_seconds, xvfb=args.xvfb, **common)
+    if args.command == "build":
+        import vlacky_android
+
+        return vlacky_android.run_android_build(
+            root, variant=args.variant, signing=args.signing,
+            architecture=args.architecture,
+            rendering_method=args.rendering_method,
+            picture_factor=args.picture_factor, walk_mode=args.walk_mode,
+            walk_limit=args.walk_limit, version=args.version,
+            output=args.output, godot_override=args.godot,
+            jdk_override=args.jdk, sdk_override=args.sdk,
+            timeout_seconds=args.timeout_seconds, environ=environ,
+            platform_name=platform_name, which=which,
+            user_reader=user_reader, version_runner=android_version_runner,
+            backend=android_backend, git_runner=android_git_runner,
+            fetcher=android_fetcher)
+    if args.command == "templates":
+        import vlacky_android
+
+        return vlacky_android.run_templates(
+            archive=args.archive, godot_override=args.godot,
+            environ=environ, platform_name=platform_name, which=which,
+            user_reader=user_reader, version_runner=android_version_runner,
+            fetcher=android_fetcher)
     if args.command != "doctor":  # pragma: no cover - argparse enforces this
         parser.error("unknown command %r" % args.command)
     result = run_doctor(
@@ -1115,6 +1263,9 @@ def main(
         run_cmd=run_cmd,
         user_reader=user_reader,
         version_info=version_info,
+        android=args.android,
+        jdk_override=args.jdk,
+        sdk_override=args.sdk,
     )
     if args.json:
         sys.stdout.write(format_json(result, strict=args.strict))

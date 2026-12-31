@@ -10,7 +10,11 @@ default and is untouched. Stage C adds opt-in Python commands for the
 exploratory simulations, the PC performance probe and PNG captures
 (`simulate-building`, `simulate-play`, `performance-probe`, `capture`);
 the PowerShell scripts stay the default on Windows and are untouched.
-Both are documented at the end of this document.
+Stage D1 adds the shared Python Android build tooling (`doctor
+--android`, `build --platform android`, `templates --platform android`,
+implementation in `tools/vlacky_android.py`); the PowerShell Android
+scripts stay the default and are untouched. All stages are documented
+at the end of this document.
 
 ## Principles
 
@@ -256,9 +260,10 @@ above (`vlacky-godot-*` and `vlacky-godot-templates-*` under
 | `tests/run.ps1`, `tests/godot-import.ps1` | Windows only | Win32 job objects, CIM/WMI, `%TEMP%` | default stays; core ported to the Python runner |
 | `tools/preflight.ps1`, `provenance-common.ps1` | Windows only | CIM process scan, User env scope | provenance + conflict scan ported into the Python runner; the scripts themselves stay for benchmarks |
 | `tools/*_probe.ps1`, `simulate_*.ps1`, captures | Windows only; Python equivalents (Stage C) | shared tracked-process helpers | Stage C opt-in commands below; the scripts stay the default |
-| `tools/android*.ps1`, `install-android.ps1`, `performance_android.ps1`, `adb-lock-common.ps1` | Windows only | `adb.exe` paths, `%LOCALAPPDATA%` config/signing | later; lock semantics preserved |
+| `tools/android*.ps1` (build half), `build-android-plugin.ps1`, `sentry-sdk.ps1` | Windows only; Python equivalent (Stage D1) | `adb.exe` paths in discovery, `%APPDATA%` templates | opt-in `build --platform android`; scripts stay the default |
+| `install-android.ps1`, `performance_android.ps1`, `adb-lock-common.ps1`, device measurement scripts | Windows only | device lock, `adb` | Stage D2 (not implemented); lock semantics preserved there |
 | `tools/windows*.ps1`, `release*.ps1` | Windows only | MSI, `makecab`, Windows Installer | stay Windows-hosted |
-| `tools/export-templates.ps1` | Windows only | `%APPDATA%` destination | Linux steps already in CI; doctor checks presence |
+| `tools/export-templates.ps1` | Windows only; Python equivalent (Stage D1) | `%APPDATA%` destination | opt-in `templates --platform android`; doctor checks presence |
 
 ## Stage B: shared Python test runner (implemented, opt-in)
 
@@ -533,6 +538,134 @@ Unit tests (offline; fake Godot/backend/git, no real Godot):
 python3 tools/test_vlacky_stagec.py
 ```
 
+## Stage D1: shared Python Android build (opt-in)
+
+`python3 tools/vlacky.py` adds three Android commands on the Stage B
+backend (`tools/vlacky_android.py`): the environment check, the APK
+build and the template installer. The PowerShell entry points
+(`tools/android.ps1`, `tools/build-android-plugin.ps1`,
+`tools/sentry-sdk.ps1`, `tools/export-templates.ps1`) stay the default
+on Windows and are untouched. **None of these commands invokes `adb`**
+(doctor only checks that the SDK's `platform-tools/adb` exists), and
+none installs or measures on a device: that stays with the PowerShell
+measurement scripts (Stage D2, not implemented). Exit codes: `0`
+success, `1` build/environment failure, `2` usage error, `130`
+interrupted (owned process trees stopped).
+
+```bash
+python3 tools/vlacky.py doctor --android
+python3 tools/vlacky.py templates --platform android
+python3 tools/vlacky.py build --platform android
+python3 tools/vlacky.py build --platform android --variant walk-probe \
+    --walk-mode a7r --walk-limit 16 --picture-factor 2
+python3 tools/vlacky.py build --platform android --signing unsigned \
+    --version 1.2.3 --output /tmp/vlacky.apk
+```
+
+- **Prerequisites.** A stable native Godot (as for doctor), a **JDK 17**
+  (`bin/javac` plus a `release` file with `JAVA_VERSION="17.`; Ubuntu:
+  `apt install openjdk-17-jdk`, found under `/usr/lib/jvm/*17*` or via
+  `JAVA_HOME`) and an **Android SDK** (via `--sdk`, `ANDROID_HOME`,
+  `ANDROID_SDK_ROOT` or `~/Android/Sdk` on Linux; on Windows the
+  PowerShell discovery order including the saved machine config and
+  `%LOCALAPPDATA%\Android\Sdk` is mirrored). Explicit `--jdk`/`--sdk`
+  win. A PATH `adb` is never picked, and a Windows SDK under
+  `/mnt/<letter>/` is rejected on Linux. Doctor `--android` reports
+  each prerequisite as its own FAIL/PASS check (`android-jdk`,
+  `android-sdk`, `android-platform` = highest `android-NN`,
+  `android-build-tools` = highest build-tools with `apksigner` and
+  `aapt`, `android-templates`); without `--android`, doctor output and
+  exit codes are unchanged. A real SDK install (cmdline-tools,
+  platform, build-tools) is done with Google's `sdkmanager` outside
+  this tool; the tool only verifies the layout it needs.
+- **Templates.** `templates --platform android` downloads the official
+  `Godot_v<version>-stable_export_templates.tpz` over HTTPS (no `gh`
+  needed), verifies the SHA-512 pinned as `GODOT_TEMPLATES_SHA512` in
+  `.github/workflows/build.yml` **before** extraction, and publishes
+  the three Android templates only once a staging copy is complete; a
+  valid existing installation is never overwritten by a partial one.
+  `--archive <tpz>` installs a local archive instead (still verified
+  first). A Godot version without a pin is refused, never silently
+  trusted. A drift test fails if the Python pin and the workflow pin
+  separate.
+- **Build.** `--variant game` (default), `performance-probe`,
+  `view3d-probe`, `walk-probe` or `game-benchmark`, with `--walk-mode`,
+  `--walk-limit`, `--architecture arm64|x86_64`, `--rendering-method`,
+  `--picture-factor`, `--version` (default `updates/release.json`),
+  `--output`, `--godot`, `--jdk`, `--sdk`, `--root` and
+  `--timeout-seconds` (per-Godot-call guard, default 1200 s like the
+  PowerShell 20-minute guard, with one repeat on timeout/crash under
+  the PowerShell conditions). The combination rules mirror
+  `android.ps1` (`unsigned` only for the standalone game release APK,
+  `game-benchmark` only as a debug build, walk options only for
+  `walk-probe`). The isolated stage in temp, the file selection
+  (`git ls-files` plus untracked-not-ignored minus the PowerShell
+  exclusions), the portable per-run editor copy
+  (`shutdown_adb_on_exit = false`, your editor settings are never
+  touched), single-thread import, Gradle properties and pin, dependency
+  verification for `unsigned`, the engine-log error check even at exit
+  0, pre-build removal of the old APK and sidecar, `apksigner verify`
+  and the `<apk>.build.json` sidecar (same schema as
+  `Get-ApkBuildProvenance` accepts) all match the PowerShell build. The
+  checkout is never modified; the stage is kept on failure and removed
+  (guarded) on success - a cleanup failure after a verified APK is a
+  warning, not a failed build. Where PowerShell's silent string
+  replaces could leave the package name, main scene or signing flag
+  unchanged, the Python build fails loudly instead: a benchmark APK
+  never carries `cz.vlacky.hra`. Linux specifics: `gradlew` gets its
+  executable bit back after extraction, zip extraction rejects path
+  traversal and symlinks, the classpath uses `:` and no `.bat`/`.exe`
+  tool names are used. Downloads are pinned and published atomically:
+  the Sentry SDK keeps its PowerShell SHA-256; the godot-lib AAR pin in
+  `tools/vlacky_android.py` was derived from the already-cached file
+  the PowerShell script downloaded unpinned (so it now refuses other
+  Godot versions until a pin is added), and `gh` is not required.
+  Deliberate deviations: the portable editor directory is per-run
+  instead of the shared PowerShell one (concurrent builds cannot
+  corrupt it; it is removed afterwards), the machine tool config is
+  written on Windows only, and a few validation rules are stricter
+  (walk options without `walk-probe`, architecture values in the
+  preset) because they fail loudly instead of building the wrong APK.
+- **Signing.** Default is `--signing debug` (the per-platform Godot
+  debug keystore, created only if missing and never overwritten).
+  `--signing unsigned` produces the unsigned release APK with the
+  pinned Gradle verification metadata. `--signing keystore` takes the
+  keystore path, alias and password **only** from the environment:
+  `VLACKY_ANDROID_KEYSTORE_PATH`, `VLACKY_ANDROID_KEYSTORE_ALIAS` and
+  exactly one of `VLACKY_ANDROID_KEYSTORE_PASSWORD` or
+  `VLACKY_ANDROID_KEYSTORE_PASSWORD_FILE` (a file this tool reads,
+  stripping only a trailing CR/LF). There is no default location:
+  without the explicit variables it is a usage error. On POSIX a
+  keystore or password file readable by group/others or not owned by
+  you (`chmod 600`) is refused. Secrets are never taken from argv,
+  never logged, never in results, and are removed from every child
+  environment except the Godot export call. The tool never reads,
+  copies or looks for the real key or password by itself, and never
+  looks into the Windows production signing directory
+  (`%LOCALAPPDATA%\Vlacky\signing`); point the variables at your own
+  copy instead. The update-feed private key in that directory is **not**
+  needed for APK signing and must not be copied to the keystore
+  location. Family Link limit: a debug-signed benchmark APK cannot
+  update a benchmark package installed with the release key - the two
+  signatures differ, and the tools must never uninstall the installed
+  package to get around that (see
+  [android-perf.md](android-perf.md#family-link-and-the-package)).
+- **What stays in PowerShell.** The crash, shadow and upload probes,
+  `-WriteGradleVerification` (`tools/gradle-verification.ps1`), and
+  everything device-side (install, device lock, measurement) stay
+  PowerShell-only. On Windows the Python build still needs
+  `powershell.exe`/`pwsh` for the Stage B process-tree supervisor, as
+  in Stage B/C. The real (non-fake) Android export was not run by the
+  Stage D1 worker (the tablet was in use by another thread; no `adb`
+  may run then) - the lead runs the real builds.
+
+Unit tests (offline; fake JDK/SDK/Godot/tools/archives, no device, no
+`adb`, no network):
+
+```bash
+python3 tools/test_vlacky_android.py
+```
+
 ## Troubleshooting
 
 | Doctor result | Meaning | Fix |
@@ -545,3 +678,7 @@ python3 tools/test_vlacky_stagec.py
 | Python runner refuses to start on Windows | `powershell.exe`/`pwsh` or the supervisor script is missing | install PowerShell in PATH (the Win32 supervisor needs it); the PowerShell runner itself is unaffected |
 | Stage C windowed run fails (`xvfb-run` / display) | no `DISPLAY` session and no `xvfb-run` in PATH | use WSLg/desktop, or install `xvfb` and `xauth`; `--xvfb auto` picks the available mode |
 | Stage C command exits 1 with findings | the simulation, probe or capture actually found something (or an output is missing) | read `result.json` `reasons` in the printed run directory; a replay file reproduces simulation findings |
+| `doctor --android` FAIL `android-jdk`/`android-sdk` | no JDK 17 or Android SDK in discovery order | pass `--jdk`/`--sdk`, set `JAVA_HOME`/`ANDROID_HOME`, or install them (a Windows SDK under `/mnt/<letter>/` is rejected on Linux) |
+| `doctor --android` FAIL `android-templates` | Android templates missing | run `python3 tools/vlacky.py templates --platform android` |
+| `build --signing keystore` exits 2 | `VLACKY_ANDROID_KEYSTORE_*` variables missing or both password sources set | set path, alias and exactly one of the password / password-file variables; there is no default location |
+| `build` refuses a keystore/password file | POSIX file is group/other-readable or not owned by you | `chmod 600` the file you own; never point the variables at the update-feed key |

@@ -1,0 +1,2093 @@
+#!/usr/bin/env python3
+"""Shared Python Android build tooling (opt-in, standard library only).
+
+Stage D1 ports the build half of the PowerShell Android tooling so one
+implementation works on Windows, native Linux and WSL2. The PowerShell
+scripts stay the default and stay byte-identical:
+``tools/android.ps1``, ``tools/android-common.ps1`` (tool resolution),
+``tools/build-android-plugin.ps1``, ``tools/sentry-sdk.ps1`` and
+``tools/export-templates.ps1`` are the sources of truth mirrored here.
+
+Commands (wired in ``tools/vlacky.py``):
+
+    python tools/vlacky.py doctor --android [--jdk PATH] [--sdk PATH]
+    python tools/vlacky.py build --platform android [--variant NAME]
+        [--signing debug|unsigned|keystore] [--architecture arm64|x86_64]
+        [--rendering-method METHOD] [--picture-factor N]
+        [--walk-mode MODE] [--walk-limit N] [--version x.y.z]
+        [--output PATH] [--godot PATH] [--jdk PATH] [--sdk PATH]
+        [--root PATH] [--timeout-seconds S]
+    python tools/vlacky.py templates --platform android [--archive TPZ]
+        [--godot PATH]
+
+``doctor --android`` is read-only and never invokes adb (it only checks
+that ``platform-tools/adb`` exists). The build never invokes adb either:
+installing/measuring on a device is Stage D2, not implemented here.
+
+Deliberately PowerShell-only (not ported): the crash, shadow and upload
+probes and ``-WriteGradleVerification`` (``tools/gradle-verification.ps1``
+regenerates the pinned Gradle checksums on Windows).
+
+Signing secrets: with ``--signing keystore`` the keystore path, alias and
+password are read only from the environment variables
+``VLACKY_ANDROID_KEYSTORE_PATH``, ``VLACKY_ANDROID_KEYSTORE_ALIAS`` and
+exactly one of ``VLACKY_ANDROID_KEYSTORE_PASSWORD`` (the password itself)
+or ``VLACKY_ANDROID_KEYSTORE_PASSWORD_FILE`` (a path this tool reads; only
+a trailing CR/LF is stripped from the file content). There is no default
+or implicit location: without the explicit variables, ``keystore`` is a
+usage error. On POSIX a keystore or password file readable by group or
+others, or not owned by the current user, is refused. The secrets are
+never accepted from argv, never logged and never put in results; they are
+stripped from every child environment except the Godot export call,
+which receives them as the ``GODOT_ANDROID_KEYSTORE_RELEASE_*`` variables
+Godot reads. This module never reads, copies or looks for the real
+keystore or password on its own, and never looks into the production
+signing directory used by the PowerShell scripts
+(``%LOCALAPPDATA%\\Vlacky\\signing``); the ``keystore`` path is whatever
+the caller put in the environment variable. The update-feed private key
+from that directory is not needed for APK signing and must not be copied
+to where these variables point.
+
+Exit codes: 0 = success, 1 = build/environment failure, 2 = usage error,
+130 = interrupted (owned process trees are stopped first).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, List, Mapping, Optional, Sequence, Tuple
+from urllib import request as _urlrequest
+
+sys.dont_write_bytecode = True
+
+import vlacky  # noqa: E402
+import vlacky_runner as runner  # noqa: E402
+
+EXIT_PASS = 0
+EXIT_FAIL = 1
+EXIT_USAGE = 2
+EXIT_INTERRUPTED = 130
+
+DEFAULT_GODOT_TIMEOUT_SECONDS = 1200
+
+APK_BUILD_RECORD_FORMAT = "vlacky-apk-build-record/1"
+ANDROID_PACKAGE = "cz.vlacky.hra"
+BENCHMARK_PACKAGE = "cz.vlacky.hra.benchmark"
+
+VARIANTS: Tuple[str, ...] = (
+    "game", "performance-probe", "view3d-probe", "walk-probe",
+    "game-benchmark")
+SIGNING_MODES: Tuple[str, ...] = ("debug", "unsigned", "keystore")
+WALK_MODES: Tuple[str, ...] = (
+    "shader", "rigid", "a7", "a7r", "a7s", "a7x", "a7l", "joint", "jointr",
+    "scale", "closeup", "a7wish", "a7wish_live", "a7res", "a7res80",
+    "a7sync", "a7final")
+WALK_LIMITS: Tuple[str, ...] = ("0", "8", "16", "32")
+RENDERING_METHODS: Tuple[str, ...] = (
+    "gl_compatibility", "mobile", "forward_plus")
+RENDERING_FEATURES = {
+    "gl_compatibility": "GL Compatibility",
+    "mobile": "Mobile",
+    "forward_plus": "Forward Plus",
+}
+ARCHITECTURES: Tuple[str, ...] = ("arm64", "x86_64")
+
+# Signing environment variables (the only accepted source; see module
+# docstring). The Godot-side names are what the engine reads for a
+# release export.
+KEYSTORE_PATH_ENV = "VLACKY_ANDROID_KEYSTORE_PATH"
+KEYSTORE_ALIAS_ENV = "VLACKY_ANDROID_KEYSTORE_ALIAS"
+KEYSTORE_PASSWORD_ENV = "VLACKY_ANDROID_KEYSTORE_PASSWORD"
+KEYSTORE_PASSWORD_FILE_ENV = "VLACKY_ANDROID_KEYSTORE_PASSWORD_FILE"
+SIGNING_ENV_VARS: Tuple[str, ...] = (
+    KEYSTORE_PATH_ENV, KEYSTORE_ALIAS_ENV, KEYSTORE_PASSWORD_ENV,
+    KEYSTORE_PASSWORD_FILE_ENV,
+    "GODOT_ANDROID_KEYSTORE_RELEASE_PATH",
+    "GODOT_ANDROID_KEYSTORE_RELEASE_USER",
+    "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD")
+
+# Download pins. Sentry and the templates keep the PowerShell/workflow
+# pins. The godot-lib AAR pin was derived from the AAR already cached by
+# tools/build-android-plugin.ps1 on the development machine (the
+# PowerShell script itself downloads it unpinned via `gh`); it is a pin
+# against that cache, not an independently verified upstream hash.
+SENTRY_SDK_VERSION = "2.5.0"
+SENTRY_SDK_SHA256 = (
+    "32e11abe7adbc180a4dd849ae4345fc15514ca7d5404f6a20433021aecb22beb")
+SENTRY_SDK_URL = (
+    "https://github.com/getsentry/sentry-godot/releases/download/"
+    "2.5.0/sentry-godot-2.5.0%2B96bfb46.zip")
+GODOT_LIB_SHA256 = {
+    "4.7.2": "8791eecfe7c96a4de2d188a0bccfe9b83b92589a5a6825847473416a990e8629",
+}
+# Keep in sync with GODOT_TEMPLATES_SHA512 in .github/workflows/build.yml
+# (guarded by a test that fails on drift).
+GODOT_TEMPLATES_SHA512 = {
+    "4.7.2": (
+        "ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f4"
+        "0980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079"),
+}
+ANDROID_TEMPLATE_FILES: Tuple[str, ...] = (
+    "android_source.zip", "android_debug.apk", "android_release.apk")
+
+_SINGLE_THREAD_IMPORT = "\n[editor]\n\nimport/use_multiple_threads=false\n"
+
+_VERSION_RE = re.compile(
+    r"^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$")
+_GODOT_STABLE_RE = re.compile(r"^(\d+\.\d+\.\d+)\.stable\b")
+_STAGE_NAME_RE = re.compile(r"^vlacky-export-[a-f0-9]{32}$")
+_PORTABLE_NAME_RE = re.compile(
+    r"^vlacky-godot-\d+\.\d+\.\d+(?:-[a-f0-9]{32})?$")
+
+
+class AndroidError(Exception):
+    """Build/environment failure (exit 1 unless exit_code says otherwise)."""
+
+    def __init__(self, message: str, exit_code: int = EXIT_FAIL) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
+
+
+class AndroidUsageError(AndroidError):
+    def __init__(self, message: str) -> None:
+        super().__init__(message, exit_code=EXIT_USAGE)
+
+
+class _Interrupted(Exception):
+    pass
+
+
+def get_release_code(version: str) -> int:
+    """Port of Get-ReleaseCode (tools/android-common.ps1)."""
+    match = _VERSION_RE.match(version or "")
+    if not match:
+        raise AndroidUsageError(
+            "version must be x.y.z; each part 0-999 without leading zeros "
+            "(got %r)" % (version,))
+    code = (int(match.group(1)) * 1000000 + int(match.group(2)) * 1000
+            + int(match.group(3)))
+    if code <= 1:
+        raise AndroidUsageError(
+            "use a version of at least 0.0.2 (the original debug APK had "
+            "code 1)")
+    return code
+
+
+def validate_build_options(*, variant: str, signing: str,
+                           architecture: str, rendering_method: str,
+                           picture_factor: float, walk_mode: str,
+                           walk_limit: str) -> None:
+    """Mirror the android.ps1 combination rules for the ported variants.
+
+    PowerShell expresses release builds with ``-Release`` plus the
+    ``-Unsigned`` switch; here ``signing`` carries that: ``unsigned``
+    and ``keystore`` are the release exports, ``debug`` is the debug
+    export. The crash/shadow/upload probes stay PowerShell-only, so
+    their mutual-exclusion rules have no Python counterpart.
+    """
+    if variant not in VARIANTS:
+        raise AndroidUsageError("unknown variant %r (known: %s)"
+                                % (variant, ", ".join(VARIANTS)))
+    if signing not in SIGNING_MODES:
+        raise AndroidUsageError("unknown signing mode %r (known: %s)"
+                                % (signing, ", ".join(SIGNING_MODES)))
+    if architecture not in ARCHITECTURES:
+        raise AndroidUsageError("unknown architecture %r (known: %s)"
+                                % (architecture, ", ".join(ARCHITECTURES)))
+    if rendering_method and rendering_method not in RENDERING_METHODS:
+        raise AndroidUsageError(
+            "unknown rendering method %r (known: %s)"
+            % (rendering_method, ", ".join(RENDERING_METHODS)))
+    if not 0 <= picture_factor <= 4:
+        raise AndroidUsageError(
+            "picture factor must be between 0 and 4 (got %r)"
+            % (picture_factor,))
+    if walk_mode and walk_mode not in WALK_MODES:
+        raise AndroidUsageError("unknown walk mode %r (known: %s)"
+                                % (walk_mode, ", ".join(WALK_MODES)))
+    if walk_limit and walk_limit not in WALK_LIMITS:
+        raise AndroidUsageError("unknown walk limit %r (known: %s)"
+                                % (walk_limit, ", ".join(WALK_LIMITS)))
+    release = signing in ("unsigned", "keystore")
+    if variant == "game-benchmark" and release:
+        raise AndroidUsageError(
+            "game-benchmark is a debug package; combine it with "
+            "--signing debug (it signs with the debug key so a seeded "
+            "test world can be copied in with run-as)")
+    if signing == "unsigned" and variant != "game":
+        raise AndroidUsageError(
+            "unsigned is only for a standalone release APK; use it with "
+            "the game variant and no probe")
+    if variant != "walk-probe" and (walk_mode or walk_limit):
+        raise AndroidUsageError(
+            "--walk-mode/--walk-limit only apply to --variant walk-probe")
+
+
+# --- Paths, platform names and tool discovery ------------------------------
+# Discovery mirrors Resolve-AndroidTools (tools/android-common.ps1) with
+# Linux equivalents. It only stats files: doctor never runs javac or adb.
+
+
+def temp_root(environ: Mapping[str, str]) -> Path:
+    for name in ("TMPDIR", "TEMP", "TMP"):
+        value = (environ.get(name) or "").strip()
+        if value:
+            return Path(value).expanduser().resolve()
+    return Path(tempfile.gettempdir()).resolve()
+
+
+def _exe_name(stem: str, platform_name: str) -> str:
+    return stem + (".exe" if platform_name == "win32" else "")
+
+
+def _join_exe(directory: Path, stem: str, platform_name: str) -> Path:
+    return directory / _exe_name(stem, platform_name)
+
+
+def templates_dir(environ: Mapping[str, str], platform_name: str,
+                  version: str) -> Path:
+    """Export-templates directory for one Godot x.y.z version."""
+    version_dir = "%s.stable" % version
+    if platform_name == "win32":
+        appdata = environ.get("APPDATA") or ""
+        base = Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"
+        return base / "Godot" / "export_templates" / version_dir
+    return (runner.xdg_data_home(environ) / "godot" / "export_templates"
+            / version_dir)
+
+
+def debug_keystore_path(environ: Mapping[str, str],
+                        platform_name: str) -> Path:
+    """Godot's per-platform debug keystore (created only when missing)."""
+    if platform_name == "win32":
+        appdata = environ.get("APPDATA") or ""
+        base = Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"
+        return base / "Godot" / "keystores" / "debug.keystore"
+    return (runner.xdg_data_home(environ) / "godot" / "keystores"
+            / "debug.keystore")
+
+
+def machine_config_path(environ: Mapping[str, str],
+                        platform_name: str) -> Optional[Path]:
+    """%LOCALAPPDATA%\\Vlacky\\android-tools.json (Windows only, as in PS)."""
+    if platform_name != "win32":
+        return None
+    local = environ.get("LOCALAPPDATA") or ""
+    if not local:
+        return None
+    return Path(local) / "Vlacky" / "android-tools.json"
+
+
+def _read_machine_config(environ: Mapping[str, str],
+                         platform_name: str) -> dict:
+    path = machine_config_path(environ, platform_name)
+    if path is None:
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _is_windows_drive_mount(path) -> bool:
+    normalized = str(path).replace("\\", "/")
+    return re.match(r"/mnt/[A-Za-z](/|$)", normalized) is not None
+
+
+def _valid_jdk(candidate: str, platform_name: str) -> bool:
+    if not candidate:
+        return False
+    root = Path(candidate).expanduser()
+    if platform_name.startswith("linux") and _is_windows_drive_mount(root):
+        return False
+    if not _join_exe(root / "bin", "javac", platform_name).is_file():
+        return False
+    try:
+        release = (root / "release").read_text(encoding="utf-8",
+                                               errors="replace")
+    except OSError:
+        return False
+    return re.search(r"(?m)^JAVA_VERSION=\"17\.", release) is not None
+
+
+def _jdk_candidates(explicit: Optional[str], environ: Mapping[str, str],
+                    platform_name: str, machine: Mapping[str, str]) -> List[str]:
+    candidates: List[str] = []
+    if explicit:
+        candidates.append(explicit)
+    candidates.append(environ.get("JAVA_HOME") or "")
+    # The saved config only fills an unset slot, as in Resolve-AndroidTools.
+    if not explicit and not environ.get("JAVA_HOME"):
+        saved = machine.get("Jdk")
+        if saved:
+            candidates.append(str(saved))
+    if platform_name == "win32":
+        local = environ.get("LOCALAPPDATA") or ""
+        if local:
+            candidates.append(str(Path(local) / "Vlacky" / "tools" / "jdk-17"))
+        program_files = environ.get("ProgramFiles") or r"C:\Program Files"
+        for parent_name in ("Eclipse Adoptium", "Microsoft", "Java"):
+            parent = Path(program_files) / parent_name
+            try:
+                children = sorted(p for p in parent.iterdir() if p.is_dir())
+            except OSError:
+                continue
+            candidates.extend(
+                str(p) for p in children if "17" in p.name)
+    elif platform_name.startswith("linux"):
+        jvm = Path("/usr/lib/jvm")
+        try:
+            children = sorted(p for p in jvm.iterdir() if p.is_dir())
+        except OSError:
+            children = []
+        candidates.extend(str(p) for p in children if "17" in p.name)
+    return candidates
+
+
+def find_jdk(explicit: Optional[str], environ: Mapping[str, str],
+             platform_name: str,
+             machine: Optional[Mapping[str, str]] = None) -> Optional[str]:
+    """First valid JDK 17 in Resolve-AndroidTools order, or None."""
+    if machine is None:
+        machine = _read_machine_config(environ, platform_name)
+    for candidate in _jdk_candidates(explicit, environ, platform_name,
+                                     machine):
+        if _valid_jdk(candidate, platform_name):
+            return str(Path(candidate).expanduser())
+    return None
+
+
+def _valid_sdk(candidate: str, platform_name: str) -> bool:
+    if not candidate:
+        return False
+    root = Path(candidate).expanduser()
+    # A Windows SDK under /mnt/<letter>/ cannot drive a native Linux
+    # build; it is rejected, never silently used.
+    if platform_name.startswith("linux") and _is_windows_drive_mount(root):
+        return False
+    return _join_exe(root / "platform-tools", "adb",
+                     platform_name).is_file()
+
+
+def _sdk_candidates(explicit: Optional[str], environ: Mapping[str, str],
+                    platform_name: str,
+                    machine: Mapping[str, str]) -> List[str]:
+    candidates: List[str] = []
+    if explicit:
+        candidates.append(explicit)
+    candidates.append(environ.get("ANDROID_HOME") or "")
+    candidates.append(environ.get("ANDROID_SDK_ROOT") or "")
+    if (not explicit and not environ.get("ANDROID_HOME")
+            and not environ.get("ANDROID_SDK_ROOT")):
+        saved = machine.get("Sdk")
+        if saved:
+            candidates.append(str(saved))
+    if platform_name == "win32":
+        local = environ.get("LOCALAPPDATA") or ""
+        if local:
+            candidates.append(str(Path(local) / "Android" / "Sdk"))
+        else:
+            candidates.append(
+                str(Path.home() / "AppData" / "Local" / "Android" / "Sdk"))
+    elif platform_name.startswith("linux"):
+        home = environ.get("HOME") or str(Path.home())
+        candidates.append(str(Path(home) / "Android" / "Sdk"))
+    return candidates
+
+
+def find_sdk(explicit: Optional[str], environ: Mapping[str, str],
+             platform_name: str,
+             machine: Optional[Mapping[str, str]] = None) -> Optional[str]:
+    """First SDK root with platform-tools/adb in discovery order.
+
+    A PATH adb is never considered: only the SDK's own adb counts.
+    """
+    if machine is None:
+        machine = _read_machine_config(environ, platform_name)
+    for candidate in _sdk_candidates(explicit, environ, platform_name,
+                                     machine):
+        if _valid_sdk(candidate, platform_name):
+            return str(Path(candidate).expanduser())
+    return None
+
+
+def find_platform(sdk: str) -> Optional[Path]:
+    """Highest platforms/android-NN directory, or None."""
+    platforms = Path(sdk) / "platforms"
+    best: Optional[Tuple[int, Path]] = None
+    try:
+        children = list(platforms.iterdir())
+    except OSError:
+        return None
+    for child in children:
+        match = re.fullmatch(r"android-(\d+)", child.name)
+        if match and child.is_dir():
+            number = int(match.group(1))
+            if best is None or number > best[0]:
+                best = (number, child)
+    return best[1] if best else None
+
+
+def _build_tools_name_key(name: str) -> Optional[Tuple[int, ...]]:
+    parts = name.split(".")
+    if not parts or not all(part.isdigit() for part in parts):
+        return None
+    return tuple(int(part) for part in parts)
+
+
+def _has_tool_file(directory: Path, stem: str, platform_name: str) -> bool:
+    # Windows build-tools ship apksigner.bat/aapt.exe, Linux ships the
+    # bare names; accept any of the three shapes.
+    for suffix in ("", ".exe", ".bat"):
+        if (directory / (stem + suffix)).is_file():
+            return True
+    return False
+
+
+def find_build_tools(sdk: str, platform_name: str) -> Optional[Path]:
+    """Highest build-tools directory holding apksigner and aapt."""
+    root = Path(sdk) / "build-tools"
+    best: Optional[Tuple[Tuple[int, ...], Path]] = None
+    try:
+        children = list(root.iterdir())
+    except OSError:
+        return None
+    for child in children:
+        key = _build_tools_name_key(child.name)
+        if key is None or not child.is_dir():
+            continue
+        if not (_has_tool_file(child, "apksigner", platform_name)
+                and _has_tool_file(child, "aapt", platform_name)):
+            continue
+        if best is None or key > best[0]:
+            best = (key, child)
+    return best[1] if best else None
+
+
+@dataclass(frozen=True)
+class AndroidTools:
+    godot: str
+    version: str  # x.y.z of the stable Godot build
+    godot_version_text: str  # full first --version line
+    jdk: str
+    sdk: str
+    platform: Path  # platforms/android-NN (holds android.jar)
+    build_tools: Path
+    adb: Path
+    templates: Path
+
+
+# (exit code, stdout, stderr); exit code None means timeout/spawn error.
+VersionRunner = Callable[[str], Tuple[Optional[int], str, str]]
+
+
+def default_version_runner(godot: str) -> Tuple[Optional[int], str, str]:
+    try:
+        proc = subprocess.run([godot, "--version"], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, timeout=15)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None, "", str(exc)
+    return (proc.returncode,
+            proc.stdout.decode("utf-8", errors="replace"),
+            proc.stderr.decode("utf-8", errors="replace"))
+
+
+def _godot_candidates(explicit: Optional[str], environ: Mapping[str, str],
+                      platform_name: str, which: vlacky.WhichCommand,
+                      user_reader: Callable[[], str],
+                      machine: Mapping[str, str]) -> List[str]:
+    # Resolve-AndroidTools order: explicit, process env, User env, saved
+    # machine config, then PATH godot/godot4.
+    candidates: List[str] = []
+    if explicit:
+        candidates.append(explicit)
+    env_value = (environ.get("GODOT_CONSOLE") or "").strip()
+    if env_value:
+        candidates.append(env_value)
+    if platform_name == "win32":
+        user_value = (user_reader() or "").strip()
+        if user_value:
+            candidates.append(user_value)
+    saved = machine.get("Godot")
+    if saved:
+        candidates.append(str(saved))
+    for cmd in ("godot", "godot4"):
+        found = which(cmd)
+        if found:
+            candidates.append(found)
+    return candidates
+
+
+def resolve_android_tools(
+        godot_override: Optional[str] = None,
+        jdk_override: Optional[str] = None,
+        sdk_override: Optional[str] = None,
+        *,
+        environ: Optional[Mapping[str, str]] = None,
+        platform_name: Optional[str] = None,
+        which: Optional[vlacky.WhichCommand] = None,
+        user_reader: Optional[Callable[[], str]] = None,
+        version_runner: Optional[VersionRunner] = None) -> AndroidTools:
+    """Port of Resolve-AndroidTools; raises AndroidError on any gap."""
+    environ = os.environ if environ is None else environ
+    platform_name = sys.platform if platform_name is None else platform_name
+    which = vlacky.make_which(environ) if which is None else which
+    if user_reader is None:
+        user_reader = (vlacky._registry_user_godot_console
+                       if platform_name == "win32" else (lambda: ""))
+    version_runner = (default_version_runner if version_runner is None
+                      else version_runner)
+    machine = _read_machine_config(environ, platform_name)
+
+    godot = ""
+    for candidate in _godot_candidates(godot_override, environ,
+                                       platform_name, which, user_reader,
+                                       machine):
+        if candidate:
+            godot = candidate
+            break
+    if not godot:
+        raise AndroidError(
+            "Godot not found: pass --godot, set GODOT_CONSOLE, save it in "
+            "the machine config, or put godot/godot4 in PATH")
+    expanded = Path(godot).expanduser()
+    if not expanded.is_absolute() and which(godot) and not expanded.is_file():
+        godot = which(godot)
+    try:
+        godot_path = str(Path(godot).expanduser().resolve())
+    except (OSError, RuntimeError) as exc:
+        raise AndroidError("cannot resolve Godot path %r: %s" % (godot, exc))
+    code, out, _err = version_runner(godot_path)
+    version_text = ""
+    for line in out.splitlines():
+        if line.strip():
+            version_text = line.strip()
+            break
+    if code != 0:
+        raise AndroidError("Godot --version failed for %s (exit %s)"
+                           % (godot_path, code))
+    match = _GODOT_STABLE_RE.match(version_text)
+    if not match:
+        raise AndroidError(
+            "Android builds require a stable Godot x.y.z (got %r from %s)"
+            % (version_text or "empty --version output", godot_path))
+    version = match.group(1)
+
+    jdk = find_jdk(jdk_override, environ, platform_name, machine)
+    if not jdk:
+        raise AndroidError(
+            "JDK 17 not found (bin/javac plus a release file with "
+            "JAVA_VERSION=\"17.\"); pass --jdk, set JAVA_HOME, or install "
+            "a JDK 17")
+    sdk = find_sdk(sdk_override, environ, platform_name, machine)
+    if not sdk:
+        raise AndroidError(
+            "Android SDK not found (a root with platform-tools/adb); "
+            "pass --sdk or set ANDROID_HOME")
+    platform = find_platform(sdk)
+    build_tools = find_build_tools(sdk, platform_name)
+    if platform is None or build_tools is None:
+        raise AndroidError(
+            "Android SDK %s lacks a platforms/android-NN directory or a "
+            "build-tools directory with apksigner and aapt" % sdk)
+    return AndroidTools(
+        godot=godot_path, version=version, godot_version_text=version_text,
+        jdk=jdk, sdk=sdk, platform=platform, build_tools=build_tools,
+        adb=_join_exe(Path(sdk) / "platform-tools", "adb", platform_name),
+        templates=templates_dir(environ, platform_name, version))
+
+
+def android_doctor_checks(
+        environ: Mapping[str, str], platform_name: str,
+        jdk_override: Optional[str] = None,
+        sdk_override: Optional[str] = None,
+        godot_version: Optional[str] = None) -> List[vlacky.Check]:
+    """doctor --android checks (file existence only; adb is never run)."""
+    version = godot_version or vlacky.EXPECTED_GODOT_VERSION_STR
+    machine = _read_machine_config(environ, platform_name)
+    checks: List[vlacky.Check] = []
+
+    jdk = find_jdk(jdk_override, environ, platform_name, machine)
+    if jdk:
+        checks.append(vlacky.Check(
+            "android-jdk", vlacky.STATUS_PASS, "JDK 17 at %s" % jdk))
+    else:
+        checks.append(vlacky.Check(
+            "android-jdk", vlacky.STATUS_FAIL,
+            "JDK 17 not found (bin/javac plus a release file with "
+            "JAVA_VERSION=\"17.\"); pass --jdk, set JAVA_HOME, or install "
+            "a JDK 17 (see docs/dev/linux-wsl.md)"))
+
+    sdk = find_sdk(sdk_override, environ, platform_name, machine)
+    if not sdk:
+        hint = "pass --sdk or set ANDROID_HOME"
+        if platform_name.startswith("linux"):
+            hint += ("; a Windows SDK under /mnt/<letter>/ is rejected - "
+                     "use a native Linux SDK (~/Android/Sdk)")
+        checks.append(vlacky.Check(
+            "android-sdk", vlacky.STATUS_FAIL,
+            "Android SDK not found (no root with platform-tools/adb); "
+            + hint))
+        checks.append(vlacky.Check(
+            "android-platform", vlacky.STATUS_FAIL,
+            "no SDK root, so no platforms/android-NN can be checked"))
+        checks.append(vlacky.Check(
+            "android-build-tools", vlacky.STATUS_FAIL,
+            "no SDK root, so no build-tools can be checked"))
+    else:
+        adb = _join_exe(Path(sdk) / "platform-tools", "adb", platform_name)
+        checks.append(vlacky.Check(
+            "android-sdk", vlacky.STATUS_PASS,
+            "Android SDK at %s (adb at %s; existence only, never run)"
+            % (sdk, adb)))
+        platform = find_platform(sdk)
+        if platform is not None:
+            checks.append(vlacky.Check(
+                "android-platform", vlacky.STATUS_PASS,
+                "highest platform %s" % platform))
+        else:
+            checks.append(vlacky.Check(
+                "android-platform", vlacky.STATUS_FAIL,
+                "no platforms/android-NN directory under %s" % sdk))
+        build_tools = find_build_tools(sdk, platform_name)
+        if build_tools is not None:
+            checks.append(vlacky.Check(
+                "android-build-tools", vlacky.STATUS_PASS,
+                "highest build-tools %s (apksigner and aapt present)"
+                % build_tools))
+        else:
+            checks.append(vlacky.Check(
+                "android-build-tools", vlacky.STATUS_FAIL,
+                "no build-tools directory with apksigner and aapt under %s"
+                % sdk))
+
+    templates = templates_dir(environ, platform_name, version)
+    missing = [name for name in ANDROID_TEMPLATE_FILES
+               if not (templates / name).is_file()]
+    if missing:
+        checks.append(vlacky.Check(
+            "android-templates", vlacky.STATUS_FAIL,
+            "Android templates missing in %s: %s; install them with "
+            "'python tools/vlacky.py templates --platform android'"
+            % (templates, ", ".join(missing))))
+    else:
+        checks.append(vlacky.Check(
+            "android-templates", vlacky.STATUS_PASS,
+            "Android templates present in %s" % templates))
+    return checks
+
+
+# --- Hashing, downloads and safe zip extraction ----------------------------
+
+Fetcher = Callable[[str, Path], None]
+
+
+def _default_fetcher(url: str, dest: Path) -> None:
+    request = _urlrequest.Request(
+        url, headers={"User-Agent": "vlacky-android-tools"})
+    with _urlrequest.urlopen(request, timeout=300) as response:
+        with open(dest, "wb") as handle:
+            shutil.copyfileobj(response, handle, length=1024 * 1024)
+
+
+def file_digest(path: Path, algorithm: str = "sha256") -> str:
+    digest = hashlib.new(algorithm)
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def fetch_verified(url: str, cache_path: Path, algorithm: str,
+                   expected_hex: str, fetcher: Optional[Fetcher] = None,
+                   label: str = "download") -> Path:
+    """Return a hash-verified cache file, downloading atomically if needed.
+
+    A cached file is re-verified on every use (as the PowerShell Sentry
+    script does). A download lands in a unique partial file, is verified
+    there, and only then published over the cache path with os.replace,
+    so a concurrent or interrupted download never leaves a truncated
+    file at the cache path.
+    """
+    fetcher = _default_fetcher if fetcher is None else fetcher
+    expected = expected_hex.lower()
+    if cache_path.is_file():
+        if file_digest(cache_path, algorithm) == expected:
+            return cache_path
+        raise AndroidError(
+            "%s: cached file %s does not match the pinned %s; delete it "
+            "and retry" % (label, cache_path, algorithm.upper()))
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    partial = cache_path.with_name(
+        "%s.part-%s" % (cache_path.name, secrets.token_hex(8)))
+    try:
+        fetcher(url, partial)
+        actual = file_digest(partial, algorithm)
+        if actual != expected:
+            raise AndroidError(
+                "%s: %s mismatch (expected %s, got %s); refusing the "
+                "download" % (label, algorithm.upper(), expected, actual))
+        os.replace(partial, cache_path)
+    except AndroidError:
+        raise
+    except Exception as exc:
+        raise AndroidError("%s: download failed: %s" % (label, exc))
+    finally:
+        try:
+            if partial.exists():
+                partial.unlink()
+        except OSError:
+            pass
+    return cache_path
+
+
+def _safe_member_target(dest_root: Path, name: str) -> Path:
+    if not name or name.startswith("/") or name.startswith("\\"):
+        raise AndroidError("unsafe zip entry name: %r" % (name,))
+    if re.match(r"^[A-Za-z]:", name):
+        raise AndroidError("unsafe zip entry name: %r" % (name,))
+    parts = name.replace("\\", "/").split("/")
+    if ".." in parts:
+        raise AndroidError(
+            "zip entry escapes its destination: %r" % (name,))
+    target = dest_root.joinpath(*parts)
+    resolved_root = dest_root.resolve()
+    resolved_target = target.resolve()
+    if resolved_target != resolved_root and resolved_root not in \
+            resolved_target.parents:
+        raise AndroidError("zip entry escapes its destination: %r" % (name,))
+    return target
+
+
+def safe_extract_zip(archive: Path, dest: Path,
+                     restore_modes: bool = False) -> List[str]:
+    """Extract a zip, rejecting traversal, absolute names and symlinks.
+
+    With restore_modes, unix modes from the archive are applied (masked
+    to permission bits): Python's zipfile drops them, which would leave
+    the extracted ``gradlew`` without its executable bit.
+    """
+    dest.mkdir(parents=True, exist_ok=True)
+    extracted: List[str] = []
+    with zipfile.ZipFile(archive) as zf:
+        for info in zf.infolist():
+            target = _safe_member_target(dest, info.filename)
+            mode = (info.external_attr >> 16) & 0xFFFF
+            if mode and (mode & 0o170000) == 0o120000:
+                raise AndroidError(
+                    "zip entry is a symlink, refusing to extract: %r"
+                    % (info.filename,))
+            if info.is_dir() or info.filename.endswith("/"):
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(info) as source, open(target, "wb") as out:
+                shutil.copyfileobj(source, out, length=1024 * 1024)
+            if restore_modes and info.create_system == 3 and mode:
+                try:
+                    os.chmod(target, mode & 0o777)
+                except OSError:
+                    pass
+            extracted.append(info.filename)
+    return extracted
+
+
+def _write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="")
+
+
+# --- Guarded stage cleanup and the APK build sidecar -----------------------
+
+
+def make_export_stage(temp: Path) -> Path:
+    """Create vlacky-export-<32 hex> under temp (the PS stage shape)."""
+    for _ in range(100):
+        candidate = temp / ("vlacky-export-" + secrets.token_hex(16))
+        try:
+            candidate.mkdir(parents=True)
+            return candidate
+        except FileExistsError:
+            continue
+    raise AndroidError("could not create a unique export stage directory")
+
+
+def remove_export_stage(path: Path, temp: Path,
+                        warn: Optional[Callable[[str], None]] = None
+                        ) -> bool:
+    """Remove a build stage, refusing any unexpected path (PS guard).
+
+    The resolved path must sit directly under the resolved temp root and
+    its name must match ``vlacky-export-<32 hex>``. A removal failure
+    after a verified APK is a warning, not a failed build.
+    """
+    warn = warn or (lambda message: print("Warning: " + message))
+    resolved = Path(path).resolve()
+    root = Path(temp).resolve()
+    if resolved.parent != root or not _STAGE_NAME_RE.match(resolved.name):
+        raise AndroidError(
+            "refusing to remove unexpected export stage path: %s" % path)
+    if not resolved.exists():
+        return True
+    try:
+        shutil.rmtree(resolved)
+        return True
+    except OSError:
+        warn("temporary export stage is still in use by another process; "
+             "the build is finished. The folder remains: %s" % resolved)
+        return False
+
+
+def _remove_portable(path: Path, temp: Path) -> bool:
+    resolved = Path(path).resolve()
+    root = Path(temp).resolve()
+    if resolved.parent != root or not _PORTABLE_NAME_RE.match(resolved.name):
+        raise AndroidError(
+            "refusing to remove unexpected portable editor path: %s" % path)
+    if not resolved.exists():
+        return True
+    try:
+        shutil.rmtree(resolved)
+        return True
+    except OSError:
+        print("Warning: portable editor directory remains: %s" % resolved)
+        return False
+
+
+def apk_build_record_path(apk: Path) -> Path:
+    return Path(str(apk) + ".build.json")
+
+
+def write_apk_build_record(apk: Path, source: Optional[runner.Provenance],
+                           godot_version_text: str) -> dict:
+    """Port of Write-ApkBuildRecord (tools/provenance-common.ps1).
+
+    Same schema, key names and value types, so the PowerShell
+    Get-ApkBuildProvenance accepts the sidecar unchanged.
+    """
+    apk = Path(apk)
+    if not apk.is_file():
+        raise AndroidError("cannot write APK build record: APK file not "
+                           "found: %s" % apk)
+    sha = file_digest(apk, "sha256")
+    status = "verified"
+    reason: Optional[str] = None
+    commit: Optional[str] = None
+    dirty: Optional[bool] = None
+    diff_hash: Optional[str] = None
+    godot: Optional[str] = None
+    if source is None:
+        status, reason = "unverified", "source provenance unavailable at build time"
+    elif source.status != "verified":
+        status = "unverified"
+        reason = source.reason or "source provenance unverified at build time"
+    elif not source.commit or not re.fullmatch(r"[0-9a-fA-F]{40}",
+                                                source.commit):
+        status, reason = "unverified", "build source commit is missing or invalid"
+    elif source.dirty and not (source.diff_hash
+                               and re.fullmatch(r"[0-9a-f]{12}",
+                                                source.diff_hash)):
+        status, reason = "unverified", "dirty build source has no valid DiffHash"
+    else:
+        commit = source.commit.lower()
+        dirty = bool(source.dirty)
+        diff_hash = source.diff_hash or None
+    text = (godot_version_text or "").strip()
+    if not text:
+        if status == "verified":
+            status, reason = "unverified", "Godot version unavailable at build time"
+    else:
+        godot = text
+    built_at = datetime.now(timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    record = {
+        "Format": APK_BUILD_RECORD_FORMAT,
+        "Status": status,
+        "Reason": reason,
+        "ApkSha256": sha,
+        "SourceCommit": commit,
+        "SourceDirty": dirty,
+        "SourceDiffHash": diff_hash,
+        "GodotVersion": godot,
+        "BuiltAt": built_at,
+    }
+    path = apk_build_record_path(apk)
+    partial = path.with_name("%s.%s.tmp" % (path.name, secrets.token_hex(8)))
+    try:
+        _write_text(partial, json.dumps(record, ensure_ascii=False, indent=2) + "\n")
+        os.replace(partial, path)
+    finally:
+        try:
+            if partial.exists():
+                partial.unlink()
+        except OSError:
+            pass
+    return {"Path": str(path), "Status": status, "Reason": reason,
+            "ApkSha256": sha}
+
+
+# --- Preset and project edits ----------------------------------------------
+# Identical in effect to the android.ps1 edits, except that every silent
+# string Replace that could leave the result unchanged fails loudly
+# instead: a benchmark APK must never carry the game package name, a
+# probe must never keep the game main scene, and an unsigned build must
+# never keep package/signed=true.
+
+
+def _replace_required(text: str, old: str, new: str, what: str) -> str:
+    if old not in text:
+        raise AndroidError(
+            "export preset/project edit failed: %s not found (expected "
+            "%r); the staged file does not match the shape tools/"
+            "android.ps1 edits" % (what, old))
+    return text.replace(old, new)
+
+
+def _replace_regex_required(text: str, pattern: str, replacement: str,
+                            what: str) -> str:
+    new_text, count = re.subn(pattern, replacement, text)
+    if count == 0:
+        raise AndroidError(
+            "export preset/project edit failed: %s not found (pattern "
+            "%r); the staged file does not match the shape tools/"
+            "android.ps1 edits" % (what, pattern))
+    return new_text
+
+
+def apply_preset_edits(text: str, *, version: str, version_code: int,
+                       signing: str, architecture: str, variant: str,
+                       debug_keystore: Path) -> str:
+    """Preset edits of android.ps1 lines 122-180 (ported variants only)."""
+    text = _replace_regex_required(
+        text, r"version/code=\d+", "version/code=%d" % version_code,
+        "version/code")
+    text = _replace_regex_required(
+        text, r'version/name="[^"]*"', 'version/name="%s"' % version,
+        "version/name")
+    if signing == "unsigned":
+        text = _replace_required(
+            text, "package/signed=true", "package/signed=false",
+            "package/signed=true")
+    if architecture == "x86_64":
+        text = _replace_required(
+            text, "architectures/arm64-v8a=true",
+            "architectures/arm64-v8a=false", "architectures/arm64-v8a=true")
+        text = _replace_required(
+            text, "architectures/x86_64=false", "architectures/x86_64=true",
+            "architectures/x86_64=false")
+    else:
+        text = _replace_required(
+            text, "architectures/arm64-v8a=true", "architectures/arm64-v8a=true",
+            "architectures/arm64-v8a=true")
+        if "architectures/x86_64=false" not in text:
+            raise AndroidError(
+                "export preset edit failed: architectures/x86_64=false "
+                "not found for the arm64 variant")
+    keystore_posix = str(debug_keystore).replace("\\", "/")
+    text += ('\nkeystore/debug="%s"\nkeystore/debug_user="androiddebugkey"\n'
+             'keystore/debug_password="android"\n' % keystore_posix)
+
+    if variant in ("performance-probe", "view3d-probe", "walk-probe"):
+        if variant != "performance-probe":
+            text = _replace_regex_required(
+                text, r", experiments/\*", "",
+                "the experiments/* export exclusion (the probe scene "
+                "lives under experiments/)")
+        text = _replace_required(
+            text, 'package/unique_name="%s"' % ANDROID_PACKAGE,
+            'package/unique_name="%s"' % BENCHMARK_PACKAGE,
+            "package/unique_name (benchmark package)")
+        text = _replace_required(
+            text, 'package/name="Vl\u00e1\u010dky"',
+            'package/name="Vl\u00e1\u010dky \u2013 m\u011b\u0159en\u00ed"',
+            "package/name")
+    if variant == "game-benchmark":
+        text = _replace_required(
+            text, 'package/unique_name="%s"' % ANDROID_PACKAGE,
+            'package/unique_name="%s"' % BENCHMARK_PACKAGE,
+            "package/unique_name (benchmark package)")
+        text = _replace_required(
+            text, 'package/name="Vl\u00e1\u010dky"',
+            'package/name="Vl\u00e1\u010dky \u2013 m\u011b\u0159en\u00ed"',
+            "package/name")
+        text = _replace_required(
+            text, 'package/unique_name="%s"' % BENCHMARK_PACKAGE,
+            'package/unique_name="%s"\npackage/debuggable=true'
+            % BENCHMARK_PACKAGE,
+            "package/unique_name (debuggable flag)")
+    return text
+
+
+def _format_picture_factor(value: float) -> str:
+    return "%g" % value
+
+
+def apply_project_edits(text: str, *, version: str, variant: str,
+                        rendering_method: str, walk_mode: str,
+                        walk_limit: str, picture_factor: float) -> str:
+    """project.godot edits of android.ps1 lines 169-211 (ported variants)."""
+    if variant in ("game-benchmark", "performance-probe", "view3d-probe",
+                    "walk-probe"):
+        text = _replace_required(
+            text,
+            'enabled=PackedStringArray("res://addons/android_updates/plugin.cfg")',
+            "enabled=PackedStringArray()",
+            "the android_updates editor plugin enable line")
+    if variant in ("performance-probe", "view3d-probe", "walk-probe"):
+        text = _replace_required(
+            text, 'run/main_scene="res://main.tscn"',
+            'run/main_scene="res://performance_probe.tscn"',
+            "run/main_scene (probe scene)")
+    if rendering_method:
+        feature = RENDERING_FEATURES[rendering_method]
+        text = _replace_required(
+            text, 'renderer/rendering_method="gl_compatibility"',
+            'renderer/rendering_method="%s"' % rendering_method,
+            "renderer/rendering_method")
+        text = _replace_required(
+            text, 'renderer/rendering_method.mobile="gl_compatibility"',
+            'renderer/rendering_method.mobile="%s"' % rendering_method,
+            "renderer/rendering_method.mobile")
+        text = _replace_required(
+            text, 'config/features=PackedStringArray("4.7", "GL Compatibility")',
+            'config/features=PackedStringArray("4.7", "%s")' % feature,
+            "config/features")
+    if variant == "walk-probe" and walk_mode:
+        text += '\n[experiment]\n\nwalk_mode="%s"\n' % walk_mode
+    if variant == "walk-probe" and walk_limit:
+        text += "\n[experiment]\n\nwalk_limit=%s\n" % walk_limit
+    if picture_factor and picture_factor > 0:
+        text += "\n[experiment]\n\npicture_factor=%s\n" % \
+            _format_picture_factor(picture_factor)
+    text = _replace_regex_required(
+        text, r'config/version="[^"]*"', 'config/version="%s"' % version,
+        "config/version")
+    return text + _SINGLE_THREAD_IMPORT
+
+
+# --- Stage file selection (mirrors android.ps1 lines 79-89) ----------------
+
+_STAGE_SKIP_RE = re.compile(r"^(\.git/|tests/|tools/|work/)", re.IGNORECASE)
+_STAGE_SKIP_SUFFIX_RE = re.compile(r"\.md$", re.IGNORECASE)
+
+
+def select_stage_files(root: Path,
+                       git_runner: runner.GitRunner) -> List[str]:
+    """git ls-files plus untracked-not-ignored, minus the PS exclusions."""
+    selected: List[str] = []
+    seen = set()
+    for args in (["ls-files"],
+                 ["ls-files", "--others", "--exclude-standard"]):
+        result = git_runner(args)
+        if not result.ok:
+            raise AndroidError(
+                "cannot list project files (git %s failed, exit %s)%s"
+                % (" ".join(args),
+                   "" if result.code is None else result.code,
+                   (": " + result.detail) if result.detail else ""))
+        for line in result.output.decode("utf-8", errors="replace") \
+                .splitlines():
+            relative = line.strip()
+            if not relative or relative in seen:
+                continue
+            seen.add(relative)
+            if _STAGE_SKIP_RE.match(relative) or \
+                    _STAGE_SKIP_SUFFIX_RE.search(relative):
+                continue
+            selected.append(relative)
+    return selected
+
+
+def copy_stage_files(root: Path, stage: Path, relatives: Sequence[str]) -> None:
+    """Copy existing regular files only; the checkout is never modified."""
+    for relative in relatives:
+        source = Path(root) / relative
+        if not source.is_file():
+            continue
+        destination = Path(stage) / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+        try:
+            shutil.copystat(source, destination)
+        except OSError:
+            pass
+
+
+# --- Checked tool execution over the shared runner backend -----------------
+# Port of Invoke-Checked (tools/android-common.ps1): non-Godot tools run
+# once with no limit and the exit code decides; Godot calls get the
+# 20-minute guard (timeout_seconds) with one repeat when they time out or
+# crash with an NTSTATUS/signal code, the tree is verified stopped, and
+# the engine log holds no error lines. The process trees themselves are
+# owned by the runner backend (POSIX sessions/pidfds, the Windows
+# supervisor), never by ad-hoc Popen handling here. Step arguments are
+# never printed: a signing step's arguments must not reach a log.
+
+
+def _log_file_errors(log_path: Optional[Path]) -> Tuple[bool, bool]:
+    """(has_errors, readable) for a Godot --log-file, PS rule plus strict read."""
+    if log_path is None:
+        return False, True
+    text, ok = runner.read_log_text_strict(Path(log_path), attempts=5,
+                                           delay=0.02)
+    if not ok:
+        return True, False
+    return bool(runner.get_engine_error_lines(text)), True
+
+
+def _is_crash_code(exit_code: Optional[int], platform_name: str) -> bool:
+    if exit_code is None:
+        return False
+    # NTSTATUS 0xC0000000-0xCFFFFFFF as a signed 32-bit code (Windows).
+    if -1073741824 <= exit_code < -805306368:
+        return True
+    # POSIX: subprocess reports death by signal as a negative code.
+    return platform_name != "win32" and exit_code < 0
+
+
+@dataclass
+class _StepOutcome:
+    exit_code: Optional[int] = None
+    timed_out: bool = False
+    crashed: bool = False
+    tree_stopped: bool = True
+    log_errors: bool = False
+    log_readable: bool = True
+    seconds: float = 0.0
+
+
+def _run_backend_step(backend, argv: Sequence[str], cwd: Path,
+                      env: Mapping[str, str], log_dir: Path, step: str,
+                      base_name: str, timeout_seconds: int,
+                      log_file: Optional[Path],
+                      platform_name: str) -> _StepOutcome:
+    """One backend run with the Invoke-Checked guard for Godot calls.
+
+    Godot calls (log_file given) run up to two attempts: a timeout or a
+    crash repeats once under the same conditions - verified tree stop
+    and no engine-log errors on the crashed attempt. Other tools run
+    once with no timeout. An interruption stops the owned tree and
+    raises _Interrupted.
+    """
+    guarded = log_file is not None
+    attempts = 2 if guarded else 1
+    outcome = _StepOutcome()
+    started_all = time.monotonic()
+    interrupted = False
+    for attempt in range(1, attempts + 1):
+        out_path = log_dir / (base_name + ".out")
+        err_path = log_dir / (base_name + ".err")
+        handle = None
+        started = time.monotonic()
+        outcome = _StepOutcome()
+        print("[%s] START %s attempt=%d/%d"
+              % (datetime.now().astimezone().strftime(
+                  "%Y-%m-%dT%H:%M:%S.%f%z"), step, attempt, attempts))
+        try:
+            handle = backend.launch_command(
+                list(argv), cwd, env, out_path, err_path,
+                timeout_seconds=timeout_seconds if guarded else 0,
+                spec_dir=log_dir, base_name=base_name)
+            backend.update_tracking(handle)
+            last_track = time.monotonic()
+            while not backend.poll(handle):
+                if guarded and timeout_seconds > 0 and \
+                        time.monotonic() - started > timeout_seconds:
+                    outcome.timed_out = True
+                    break
+                if time.monotonic() - last_track >= \
+                        runner.TRACK_INTERVAL_SECONDS:
+                    backend.update_tracking(handle)
+                    last_track = time.monotonic()
+                if backend.wait_exit(handle, runner.POLL_SECONDS):
+                    break
+                if backend.poll(handle):
+                    break
+            if outcome.timed_out:
+                stopped = False
+                for _try in range(3):
+                    if backend.terminate(handle):
+                        stopped = True
+                        break
+                    if backend.poll(handle):
+                        break
+                backend.wait_exit(handle, runner.CLEANUP_VERIFY_SECONDS)
+                outcome.tree_stopped = stopped
+                outcome.exit_code = backend.exit_code(handle) \
+                    if backend.poll(handle) else None
+            else:
+                if not backend.poll(handle):
+                    outcome.tree_stopped = backend.terminate(handle)
+                    backend.wait_exit(handle,
+                                      runner.CLEANUP_VERIFY_SECONDS)
+                else:
+                    outcome.tree_stopped = \
+                        backend.cleanup_after_exit(handle)
+                if backend.poll(handle):
+                    outcome.exit_code = backend.exit_code(handle)
+                    was_forced = getattr(backend, "was_forced", None)
+                    if was_forced is not None and was_forced(handle):
+                        outcome.timed_out = True
+        except (_Interrupted, KeyboardInterrupt):
+            interrupted = True
+        finally:
+            if handle is not None:
+                try:
+                    if not backend.poll(handle):
+                        stopped = backend.terminate(handle)
+                        backend.wait_exit(
+                            handle, runner.CLEANUP_VERIFY_SECONDS)
+                        outcome.tree_stopped = bool(stopped)
+                    else:
+                        outcome.tree_stopped = \
+                            backend.cleanup_after_exit(handle)
+                except Exception:
+                    outcome.tree_stopped = False
+                try:
+                    backend.close_files(handle)
+                except Exception:
+                    pass
+        outcome.seconds = time.monotonic() - started
+        if interrupted:
+            raise _Interrupted()
+        if guarded:
+            errors, readable = _log_file_errors(log_file)
+            outcome.log_errors = errors
+            outcome.log_readable = readable
+            crashed = (not outcome.timed_out
+                       and _is_crash_code(outcome.exit_code, platform_name))
+            outcome.crashed = crashed
+            repeat = attempt < attempts and outcome.tree_stopped and (
+                outcome.timed_out
+                or (crashed and readable and not errors))
+            print("[%s] %s step=%s attempt=%d/%d exit=%s elapsed=%.3fs"
+                  % (datetime.now().astimezone().strftime(
+                      "%Y-%m-%dT%H:%M:%S.%f%z"),
+                     "RETRY" if repeat else
+                     ("TIMEOUT" if outcome.timed_out else "FAILED"
+                      if outcome.exit_code not in (0, None) else "DONE"),
+                     step, attempt, attempts, outcome.exit_code,
+                     outcome.seconds))
+            if repeat:
+                if crashed:
+                    print("Warning: %s crashed (exit %s); repeating it "
+                          "(attempt %d of %d)."
+                          % (step, outcome.exit_code, attempt + 1, attempts))
+                else:
+                    print("Warning: %s did not exit within %d seconds; "
+                          "repeating it (attempt %d of %d)."
+                          % (step, timeout_seconds, attempt + 1, attempts))
+                continue
+            return outcome
+        print("[%s] %s step=%s attempt=%d/%d exit=%s elapsed=%.3fs"
+              % (datetime.now().astimezone().strftime(
+                  "%Y-%m-%dT%H:%M:%S.%f%z"),
+                 "DONE" if outcome.exit_code == 0 else "FAILED",
+                 step, attempt, attempts, outcome.exit_code,
+                 outcome.seconds))
+        return outcome
+    outcome.seconds = time.monotonic() - started_all
+    return outcome
+
+
+def _checked(backend, argv: Sequence[str], cwd: Path,
+             env: Mapping[str, str], log_dir: Path, step: str,
+             base_name: str, timeout_seconds: int,
+             log_file: Optional[Path], platform_name: str) -> None:
+    outcome = _run_backend_step(backend, argv, cwd, env, log_dir, step,
+                                base_name, timeout_seconds, log_file,
+                                platform_name)
+    tool = Path(argv[0]).name if argv else step
+    if outcome.timed_out:
+        raise AndroidError(
+            "%s did not exit within %d seconds (its process tree was "
+            "stopped); see logs in %s" % (step, timeout_seconds, log_dir))
+    if outcome.exit_code != 0:
+        raise AndroidError(
+            "%s failed: tool %s exited with %s; see logs in %s"
+            % (step, tool, outcome.exit_code, log_dir))
+    if log_file is not None and not outcome.log_readable:
+        raise AndroidError(
+            "%s failed: the engine log %s could not be read strictly; "
+            "refusing to treat it as error-free" % (step, log_file))
+    if log_file is not None and outcome.log_errors:
+        raise AndroidError(
+            "%s failed: the engine log holds error lines (exit 0 is not "
+            "enough); see %s" % (step, log_file))
+    if not outcome.tree_stopped:
+        raise AndroidError(
+            "%s failed: the process tree could not be confirmed stopped"
+            % step)
+
+
+# --- Portable editor, Android plugin and Sentry SDK ------------------------
+
+
+def prepare_portable_editor(tools: AndroidTools, temp: Path) -> Tuple[Path, Path]:
+    """Per-run portable editor copy; returns (portable_dir, godot_exe).
+
+    The PowerShell script shares one ``vlacky-godot-<version>``
+    directory across concurrent builds and copies into it in place.
+    Here every build gets its own ``vlacky-godot-<version>-<32 hex>``
+    directory, so two concurrent builds can neither corrupt the shared
+    copies nor overwrite each other's editor settings. The directory is
+    removed (guarded) after the build.
+    """
+    portable = temp / ("vlacky-godot-%s-%s"
+                       % (tools.version, secrets.token_hex(16)))
+    editor_data = portable / "editor_data"
+    templates = editor_data / "export_templates" / ("%s.stable" % tools.version)
+    templates.mkdir(parents=True)
+    _write_text(portable / "_sc_", "")
+    engine = Path(tools.godot)
+    candidates = [engine]
+    if engine.name.endswith("_console.exe"):
+        sibling = engine.with_name(engine.name[: -len("_console.exe")] + ".exe")
+        if sibling.is_file():
+            candidates.append(sibling)
+    for candidate in candidates:
+        shutil.copyfile(candidate, portable / candidate.name)
+        try:
+            shutil.copystat(candidate, portable / candidate.name)
+        except OSError:
+            pass
+    for name in ANDROID_TEMPLATE_FILES:
+        shutil.copyfile(tools.templates / name, templates / name)
+    minor = ".".join(tools.version.split(".")[:2])
+    settings = ('[gd_resource type="EditorSettings" format=3]\n\n[resource]\n'
+                'export/android/java_sdk_path = "%s"\n'
+                'export/android/android_sdk_path = "%s"\n'
+                'export/android/shutdown_adb_on_exit = false\n'
+                % (tools.jdk.replace("\\", "/"), tools.sdk.replace("\\", "/")))
+    _write_text(editor_data / ("editor_settings-%s.tres" % minor), settings)
+    return portable, portable / engine.name
+
+
+def build_android_plugin(tools: AndroidTools, destination: Path, *,
+                         backend, env: Mapping[str, str], log_dir: Path,
+                         temp: Path, platform_name: str,
+                         fetcher: Optional[Fetcher] = None,
+                         tools_dir: Optional[Path] = None) -> None:
+    """Port of tools/build-android-plugin.ps1 (updates.aar)."""
+    tools_dir = Path(__file__).resolve().parent if tools_dir is None \
+        else Path(tools_dir)
+    pin = GODOT_LIB_SHA256.get(tools.version)
+    if pin is None:
+        raise AndroidError(
+            "no pinned SHA-256 for godot-lib %s; refusing an unpinned "
+            "download (add a verified pin to GODOT_LIB_SHA256 in "
+            "tools/vlacky_android.py first)" % tools.version)
+    cache = temp / "vlacky-android-setup"
+    aar_name = "godot-lib.%s.stable.template_release.aar" % tools.version
+    aar = fetch_verified(
+        "https://github.com/godotengine/godot-builds/releases/download/"
+        "%s-stable/%s" % (tools.version, aar_name),
+        cache / aar_name, "sha256", pin, fetcher=fetcher,
+        label="godot-lib AAR")
+    work = temp / ("vlacky-plugin-" + secrets.token_hex(16))
+    try:
+        (work / "classes").mkdir(parents=True)
+        (work / "aar").mkdir(parents=True)
+        with zipfile.ZipFile(aar) as zf:
+            try:
+                info = zf.getinfo("classes.jar")
+            except KeyError:
+                raise AndroidError(
+                    "godot-lib AAR %s has no classes.jar entry" % aar_name)
+            target = _safe_member_target(work, "godot.jar")
+            with zf.open(info) as source, open(target, "wb") as out:
+                shutil.copyfileobj(source, out)
+        plugin_dir = tools_dir / "android-plugin"
+        sources = sorted(str(p) for p in plugin_dir.glob("*.java"))
+        if not sources:
+            raise AndroidError("no Android plugin sources in %s" % plugin_dir)
+        classpath = os.pathsep.join([str(tools.platform / "android.jar"),
+                                     str(work / "godot.jar")])
+        jdk_bin = Path(tools.jdk) / "bin"
+        _checked(backend,
+                 [_join_exe(jdk_bin, "javac", platform_name).__str__(),
+                  "-encoding", "UTF-8", "-source", "8", "-target", "8",
+                  "-classpath", classpath, "-d", str(work / "classes")]
+                 + sources,
+                 work, env, log_dir, "Android plugin javac", "plugin-javac",
+                 0, None, platform_name)
+        _checked(backend,
+                 [_join_exe(jdk_bin, "jar", platform_name).__str__(),
+                  "cf", str(work / "aar" / "classes.jar"),
+                  "-C", str(work / "classes"), "."],
+                 work, env, log_dir, "Android plugin jar", "plugin-jar",
+                 0, None, platform_name)
+        shutil.copyfile(plugin_dir / "AndroidManifest.xml",
+                        work / "aar" / "AndroidManifest.xml")
+        destination = Path(destination)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        partial = destination.with_name(
+            destination.name + ".part-" + secrets.token_hex(8))
+        try:
+            with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as zf:
+                for entry in sorted((work / "aar").iterdir()):
+                    if entry.is_file():
+                        zf.write(entry, entry.name)
+            os.replace(partial, destination)
+        finally:
+            try:
+                if partial.exists():
+                    partial.unlink()
+            except OSError:
+                pass
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def prepare_sentry_sdk(destination: Path, *, dsn: str, temp: Path,
+                       fetcher: Optional[Fetcher] = None) -> None:
+    """Port of tools/sentry-sdk.ps1 (pinned SHA-256, verified cache)."""
+    destination = Path(destination).resolve()
+    cache = temp / "vlacky-sentry-sdk" / SENTRY_SDK_VERSION
+    archive = fetch_verified(SENTRY_SDK_URL, cache / "sdk.zip", "sha256",
+                             SENTRY_SDK_SHA256, fetcher=fetcher,
+                             label="Sentry SDK")
+    unpacked = temp / ("vlacky-sentry-" + secrets.token_hex(16))
+    try:
+        safe_extract_zip(archive, unpacked)
+        source = unpacked / "addons" / "sentry"
+        if not source.is_dir():
+            raise AndroidError("Sentry SDK archive has no addons/sentry tree")
+        target = destination / "addons" / "sentry"
+        (target / "bin" / "windows").mkdir(parents=True, exist_ok=True)
+        for name in ("sentry.gdextension", "LICENSE.md"):
+            shutil.copyfile(source / name, target / name)
+        for src_rel, dst_rel in ((Path("bin/windows/x86_64"), Path("bin/windows")),
+                                 (Path("bin/android"), Path("bin"))):
+            src = source / src_rel
+            if not src.is_dir():
+                raise AndroidError("Sentry SDK archive is missing %s" % src_rel)
+            shutil.copytree(src, target / dst_rel / src.name, dirs_exist_ok=True)
+        license_dir = destination / "diagnostics"
+        license_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / "LICENSE.md",
+                        license_dir / "Sentry-LICENSE.txt")
+    finally:
+        shutil.rmtree(unpacked, ignore_errors=True)
+    if dsn:
+        if not re.fullmatch(
+                r"https://[A-Za-z0-9]+@[A-Za-z0-9.-]+(?::[0-9]+)?/[0-9]+",
+                dsn):
+            raise AndroidError(
+                "pass an HTTPS Sentry project DSN, not an access token")
+        _write_text(destination / "diagnostics" / "sentry.json",
+                    json.dumps({"dsn": dsn}, ensure_ascii=False, indent=2) + "\n")
+
+
+# --- Android templates installation ----------------------------------------
+
+
+def _templates_complete(directory: Path) -> bool:
+    for name in ANDROID_TEMPLATE_FILES:
+        path = Path(directory) / name
+        try:
+            if not path.is_file() or path.stat().st_size == 0:
+                return False
+        except OSError:
+            return False
+    return True
+
+
+def install_templates_from_archive(archive: Path, destination: Path) -> Path:
+    """Install the three Android templates from a .tpz archive atomically.
+
+    Entries are extracted into a staging sibling and only published
+    once all three templates are present and non-empty. A valid
+    existing installation is never overwritten by a partial one: if the
+    destination already holds all three files it is left untouched.
+    """
+    archive = Path(archive)
+    destination = Path(destination)
+    if _templates_complete(destination):
+        return destination
+    staging = destination.with_name(
+        destination.name + ".tmp-" + secrets.token_hex(8))
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            for name in ANDROID_TEMPLATE_FILES:
+                member = "templates/" + name
+                target = _safe_member_target(staging, name)
+                try:
+                    info = zf.getinfo(member)
+                except KeyError:
+                    raise AndroidError(
+                        "template archive %s is missing %s"
+                        % (archive.name, member))
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info) as source, open(target, "wb") as out:
+                    shutil.copyfileobj(source, out, length=1024 * 1024)
+        if not _templates_complete(staging):
+            raise AndroidError(
+                "extracted templates in %s are incomplete; refusing to "
+                "publish them" % staging)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.exists():
+            # Incomplete installation: move it aside, publish, then drop
+            # the old copy. On failure the old copy is restored.
+            aside = destination.with_name(
+                destination.name + ".old-" + secrets.token_hex(8))
+            os.replace(destination, aside)
+            try:
+                os.replace(staging, destination)
+            except OSError:
+                os.replace(aside, destination)
+                raise
+            shutil.rmtree(aside, ignore_errors=True)
+        else:
+            os.replace(staging, destination)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+    return destination
+
+
+def run_templates(*, archive: Optional[str] = None,
+                  godot_override: Optional[str] = None,
+                  version_override: Optional[str] = None,
+                  environ: Optional[Mapping[str, str]] = None,
+                  platform_name: Optional[str] = None,
+                  which: Optional[vlacky.WhichCommand] = None,
+                  user_reader: Optional[Callable[[], str]] = None,
+                  version_runner: Optional[VersionRunner] = None,
+                  fetcher: Optional[Fetcher] = None) -> int:
+    """`templates --platform android`: pinned archive, atomic install."""
+    environ = os.environ if environ is None else environ
+    platform_name = sys.platform if platform_name is None else platform_name
+    which = vlacky.make_which(environ) if which is None else which
+    if user_reader is None:
+        user_reader = (vlacky._registry_user_godot_console
+                       if platform_name == "win32" else (lambda: ""))
+    version_runner = (default_version_runner if version_runner is None
+                      else version_runner)
+    try:
+        if version_override:
+            version = version_override
+        else:
+            godot_path, _source = vlacky.resolve_godot(
+                godot_override, environ, platform_name, which, user_reader)
+            if not godot_path:
+                raise AndroidUsageError(
+                    "Godot not found: pass --godot or set GODOT_CONSOLE "
+                    "so the templates version can be resolved")
+            expanded = Path(godot_path).expanduser()
+            if expanded.is_absolute() or expanded.is_file():
+                resolved = str(expanded.resolve())
+            elif which(godot_path):
+                resolved = which(godot_path)
+            else:
+                resolved = godot_path
+            code, out, _err = version_runner(resolved)
+            text = ""
+            for line in out.splitlines():
+                if line.strip():
+                    text = line.strip()
+                    break
+            match = _GODOT_STABLE_RE.match(text) if code == 0 else None
+            if not match:
+                raise AndroidError(
+                    "cannot resolve a stable Godot x.y.z version from "
+                    "%s --version (exit %s)" % (resolved, code))
+            version = match.group(1)
+        if not _VERSION_RE.match(version):
+            raise AndroidUsageError("invalid Godot version %r" % (version,))
+        pin = GODOT_TEMPLATES_SHA512.get(version)
+        if pin is None:
+            raise AndroidError(
+                "no pinned SHA-512 for Godot %s export templates "
+                "(GODOT_TEMPLATES_SHA512 in .github/workflows/build.yml); "
+                "refusing an unpinned archive" % version)
+        temp = temp_root(environ)
+        if archive:
+            archive_path = Path(archive).expanduser().resolve()
+            if not archive_path.is_file():
+                raise AndroidUsageError(
+                    "template archive not found: %s" % archive_path)
+            actual = file_digest(archive_path, "sha512")
+            if actual.lower() != pin.lower():
+                raise AndroidError(
+                    "export templates: SHA-512 mismatch for %s "
+                    "(expected %s, got %s); refusing to extract"
+                    % (archive_path, pin, actual))
+        else:
+            name = "Godot_v%s-stable_export_templates.tpz" % version
+            archive_path = fetch_verified(
+                "https://github.com/godotengine/godot-builds/releases/"
+                "download/%s-stable/%s" % (version, name),
+                temp / "vlacky-android-setup" / name, "sha512", pin,
+                fetcher=fetcher, label="export templates")
+        destination = templates_dir(environ, platform_name, version)
+        install_templates_from_archive(archive_path, destination)
+        print("Android export templates (%s): %s" % (version, destination))
+        return EXIT_PASS
+    except _Interrupted:  # pragma: no cover - no child runs here
+        return EXIT_INTERRUPTED
+    except AndroidError as exc:
+        print("Error: %s" % (exc,), file=sys.stderr)
+        return exc.exit_code
+
+
+# --- The build itself -------------------------------------------------------
+
+
+def _child_env(environ: Mapping[str, str], tools: AndroidTools,
+               extra_signing: Optional[Mapping[str, str]] = None) -> dict:
+    """Child environment: signing secrets stripped unless explicitly given."""
+    env = dict(environ)
+    for name in SIGNING_ENV_VARS:
+        env.pop(name, None)
+    env["JAVA_HOME"] = tools.jdk
+    env["ANDROID_HOME"] = tools.sdk
+    env["ANDROID_SDK_ROOT"] = tools.sdk
+    if extra_signing:
+        env.update(extra_signing)
+    return env
+
+
+def _check_secret_file_permissions(path_text: str, env_name: str,
+                                   platform_name: str,
+                                   stat_result=None) -> Path:
+    """Validate a keystore/password file before the tool reads or uses it.
+
+    On POSIX the file must be a regular file owned by the current user
+    and must not be readable by group or others. Error messages name the
+    environment variable only, never the path or any file content.
+    """
+    path = Path(path_text).expanduser()
+    try:
+        result = stat_result if stat_result is not None else os.stat(path)
+    except OSError as exc:
+        raise AndroidError(
+            "the file named by %s cannot be stat'ed (%s); check that the "
+            "explicit %s path exists" % (env_name, exc.strerror or exc,
+                                         env_name))
+    if not stat.S_ISREG(result.st_mode):
+        raise AndroidError(
+            "the file named by %s is not a regular file" % env_name)
+    if platform_name.startswith("linux") or platform_name == "darwin":
+        getuid = getattr(os, "getuid", None)
+        if getuid is not None and result.st_uid != getuid():
+            raise AndroidError(
+                "refusing the file named by %s: it is not owned by the "
+                "current user" % env_name)
+        if result.st_mode & 0o077:
+            raise AndroidError(
+                "refusing the file named by %s: it is readable by group "
+                "or others; restrict it to the owner only (chmod 600)"
+                % env_name)
+    return path
+
+
+def _read_password_file(path_text: str, platform_name: str) -> str:
+    path = _check_secret_file_permissions(
+        path_text, KEYSTORE_PASSWORD_FILE_ENV, platform_name)
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise AndroidError(
+            "the password file named by %s cannot be read (%s)"
+            % (KEYSTORE_PASSWORD_FILE_ENV, exc.strerror or exc))
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise AndroidError(
+            "the password file named by %s is not valid UTF-8"
+            % KEYSTORE_PASSWORD_FILE_ENV)
+    # Strip only a trailing CR/LF (one CRLF pair, or one CR or LF).
+    if text.endswith("\r\n"):
+        text = text[:-2]
+    elif text.endswith("\n") or text.endswith("\r"):
+        text = text[:-1]
+    return text
+
+
+def _signing_env(environ: Mapping[str, str], platform_name: str) -> dict:
+    """Map VLACKY_ANDROID_KEYSTORE_* to the names Godot reads (export only).
+
+    Exactly one password source may be set: the password itself or a
+    password file path. Missing or conflicting variables are a usage
+    error; there is no default location. The keystore file itself is
+    validated (POSIX ownership/permissions) but not read here.
+    """
+    path = environ.get(KEYSTORE_PATH_ENV) or ""
+    alias = environ.get(KEYSTORE_ALIAS_ENV) or ""
+    password = environ.get(KEYSTORE_PASSWORD_ENV) or ""
+    password_file = environ.get(KEYSTORE_PASSWORD_FILE_ENV) or ""
+    missing = []
+    if not path:
+        missing.append(KEYSTORE_PATH_ENV)
+    if not alias:
+        missing.append(KEYSTORE_ALIAS_ENV)
+    if not password and not password_file:
+        missing.append("%s or %s" % (KEYSTORE_PASSWORD_ENV,
+                                     KEYSTORE_PASSWORD_FILE_ENV))
+    if missing:
+        raise AndroidUsageError(
+            "--signing keystore needs %s set in the environment (never "
+            "pass a keystore password on the command line); there is no "
+            "default keystore location" % ", ".join(missing))
+    if password and password_file:
+        raise AndroidUsageError(
+            "set exactly one of %s and %s, not both"
+            % (KEYSTORE_PASSWORD_ENV, KEYSTORE_PASSWORD_FILE_ENV))
+    _check_secret_file_permissions(path, KEYSTORE_PATH_ENV, platform_name)
+    if password_file:
+        password = _read_password_file(password_file, platform_name)
+        if not password:
+            raise AndroidError(
+                "the password file named by %s is empty after stripping "
+                "the trailing CR/LF" % KEYSTORE_PASSWORD_FILE_ENV)
+    return {
+        "GODOT_ANDROID_KEYSTORE_RELEASE_PATH": path,
+        "GODOT_ANDROID_KEYSTORE_RELEASE_USER": alias,
+        "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD": password,
+    }
+
+
+def _ensure_debug_keystore(tools: AndroidTools, *, backend,
+                           env: Mapping[str, str], log_dir: Path,
+                           temp: Path, environ: Mapping[str, str],
+                           platform_name: str) -> Path:
+    """Create the debug keystore only when missing; never overwrite it."""
+    keystore = debug_keystore_path(environ, platform_name)
+    if keystore.is_file():
+        return keystore
+    keystore.parent.mkdir(parents=True, exist_ok=True)
+    keytool = _join_exe(Path(tools.jdk) / "bin", "keytool", platform_name)
+    _checked(backend,
+             [str(keytool), "-genkeypair", "-keystore", str(keystore),
+              "-alias", "androiddebugkey", "-keyalg", "RSA", "-keysize",
+              "2048", "-validity", "10000", "-storepass", "android",
+              "-keypass", "android", "-dname",
+              "CN=Android Debug,O=Android,C=US"],
+             temp, env, log_dir, "debug keystore", "keytool", 0, None,
+             platform_name)
+    return keystore
+
+
+def _write_machine_config(tools: AndroidTools, environ: Mapping[str, str],
+                          platform_name: str) -> None:
+    path = machine_config_path(environ, platform_name)
+    if path is None:
+        return
+    try:
+        _write_text(path, json.dumps(
+            {"Godot": tools.godot, "Jdk": tools.jdk, "Sdk": tools.sdk},
+            ensure_ascii=False, indent=2) + "\n")
+    except OSError as exc:
+        # The verified APK and its sidecar already exist; a failed cache
+        # note must not turn the finished build into a failure.
+        print("Warning: could not save the machine tool config: %s" % exc)
+
+
+def run_android_build(
+        root: Path, *,
+        variant: str = "game",
+        signing: str = "debug",
+        architecture: str = "arm64",
+        rendering_method: str = "",
+        picture_factor: float = 0.0,
+        walk_mode: str = "",
+        walk_limit: str = "",
+        version: Optional[str] = None,
+        output: Optional[str] = None,
+        godot_override: Optional[str] = None,
+        jdk_override: Optional[str] = None,
+        sdk_override: Optional[str] = None,
+        timeout_seconds: int = DEFAULT_GODOT_TIMEOUT_SECONDS,
+        environ: Optional[Mapping[str, str]] = None,
+        platform_name: Optional[str] = None,
+        which: Optional[vlacky.WhichCommand] = None,
+        user_reader: Optional[Callable[[], str]] = None,
+        version_runner: Optional[VersionRunner] = None,
+        backend=None,
+        git_runner: Optional[runner.GitRunner] = None,
+        fetcher: Optional[Fetcher] = None,
+        announce: bool = True) -> int:
+    """`build --platform android`: port of tools/android.ps1 (build half).
+
+    Never invokes adb and never installs anything. Returns an exit code;
+    secrets are never printed or put in any result.
+    """
+    environ = os.environ if environ is None else environ
+    platform_name = sys.platform if platform_name is None else platform_name
+    which = vlacky.make_which(environ) if which is None else which
+    root = Path(root)
+    stage: Optional[Path] = None
+    portable: Optional[Path] = None
+    log_dir: Optional[Path] = None
+    completed = False
+    try:
+        validate_build_options(
+            variant=variant, signing=signing, architecture=architecture,
+            rendering_method=rendering_method,
+            picture_factor=picture_factor, walk_mode=walk_mode,
+            walk_limit=walk_limit)
+        if timeout_seconds <= 0:
+            raise AndroidUsageError("timeout-seconds must be positive")
+        if backend is None:
+            backend = runner.make_default_backend(platform_name, which)
+        if isinstance(backend, runner.WindowsBackend) \
+                and not backend.available:
+            raise AndroidError(
+                "Windows Python runner unavailable: PowerShell "
+                "(powershell.exe or pwsh) and "
+                "tools/win32-test-supervisor.ps1 are required for the "
+                "Win32 process-tree supervisor.")
+        if git_runner is None:
+            git_runner = runner.make_default_git_runner(root, which)
+        tools = resolve_android_tools(
+            godot_override, jdk_override, sdk_override, environ=environ,
+            platform_name=platform_name, which=which,
+            user_reader=user_reader, version_runner=version_runner)
+        if announce:
+            print("Godot %s.stable, JDK 17, SDK %s"
+                  % (tools.version, tools.sdk))
+        missing_templates = [name for name in ANDROID_TEMPLATE_FILES
+                             if not (tools.templates / name).is_file()]
+        if missing_templates:
+            raise AndroidError(
+                "Android export templates missing in %s: %s; install "
+                "them with 'python tools/vlacky.py templates --platform "
+                "android'" % (tools.templates, ", ".join(missing_templates)))
+        metadata_path = root / "updates" / "release.json"
+        try:
+            metadata = json.loads(
+                metadata_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise AndroidError(
+                "cannot read %s: %s" % (metadata_path, exc))
+        if not isinstance(metadata, dict):
+            raise AndroidError("%s is not a JSON object" % metadata_path)
+        if not version:
+            version = str(metadata.get("version") or "")
+        version_code = get_release_code(version)
+
+        temp = temp_root(environ)
+        temp.mkdir(parents=True, exist_ok=True)
+        provenance_start = runner.get_source_provenance(root, git_runner)
+        portable, portable_godot = prepare_portable_editor(tools, temp)
+        log_dir = Path(tempfile.mkdtemp(
+            prefix="vlacky-android-build-", dir=str(temp))).resolve()
+        child_env = _child_env(environ, tools)
+        engine_log = log_dir / "export.log"
+
+        stage = make_export_stage(temp)
+        copy_stage_files(root, stage, select_stage_files(root, git_runner))
+        android_dir = stage / "android"
+        android_dir.mkdir(parents=True, exist_ok=True)
+        safe_extract_zip(tools.templates / "android_source.zip",
+                         android_dir / "build", restore_modes=True)
+        _write_text(android_dir / ".build_version",
+                    "%s.stable" % tools.version)
+        _write_text(android_dir / ".gdignore", "")
+        gradle_properties = android_dir / "build" / "gradle.properties"
+        if not gradle_properties.is_file():
+            raise AndroidError("android_source.zip has no gradle.properties")
+        gradle_text = gradle_properties.read_text(
+            encoding="utf-8", errors="replace")
+        _write_text(gradle_properties,
+                    gradle_text + "\norg.gradle.daemon=false\n"
+                    "org.gradle.workers.max=2\n"
+                    "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\n")
+        distribution_sha = environ.get("GRADLE_DISTRIBUTION_SHA256") or ""
+        if distribution_sha:
+            wrapper = (android_dir / "build" / "gradle" / "wrapper"
+                       / "gradle-wrapper.properties")
+            if not wrapper.is_file():
+                raise AndroidError(
+                    "GRADLE_DISTRIBUTION_SHA256 is set but %s is missing"
+                    % wrapper)
+            _write_text(wrapper, wrapper.read_text(
+                encoding="utf-8", errors="replace")
+                + "\ndistributionSha256Sum=%s\n" % distribution_sha)
+        if signing == "unsigned":
+            verification_source = (Path(__file__).resolve().parent
+                                   / "gradle-verification-metadata.xml")
+            if not verification_source.is_file():
+                raise AndroidError(
+                    "pinned Gradle verification metadata missing: %s"
+                    % verification_source)
+            target = (android_dir / "build" / "gradle"
+                      / "verification-metadata.xml")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(verification_source, target)
+        build_android_plugin(
+            tools, stage / "addons" / "android_updates" / "bin" / "updates.aar",
+            backend=backend, env=child_env, log_dir=log_dir, temp=temp,
+            platform_name=platform_name, fetcher=fetcher)
+        prepare_sentry_sdk(stage, dsn=environ.get("SENTRY_DSN") or "",
+                           temp=temp, fetcher=fetcher)
+
+        debug_keystore = debug_keystore_path(environ, platform_name)
+        preset_path = stage / "export_presets.cfg"
+        if not preset_path.is_file():
+            raise AndroidError("staged export_presets.cfg is missing")
+        preset_text = preset_path.read_text(encoding="utf-8",
+                                            errors="replace")
+        preset_text = apply_preset_edits(
+            preset_text, version=version, version_code=version_code,
+            signing=signing, architecture=architecture, variant=variant,
+            debug_keystore=debug_keystore)
+        _write_text(preset_path, preset_text)
+
+        tools_dir = Path(__file__).resolve().parent
+        if variant in ("performance-probe", "view3d-probe", "walk-probe"):
+            shutil.copyfile(tools_dir / "performance_scene.gd",
+                            stage / "performance_scene.gd")
+            shutil.copyfile(tools_dir / "simulation_fixture.gd",
+                            stage / "simulation_fixture.gd")
+            probe_scene = ('[gd_scene load_steps=2 format=3]\n\n'
+                           '[ext_resource type="Script" '
+                           'path="res://performance_scene.gd" id="1"]\n\n'
+                           '[node name="PerformanceProbe" type="Node"]\n'
+                           'script = ExtResource("1")\n')
+            _write_text(stage / "performance_probe.tscn", probe_scene)
+            if variant == "view3d-probe":
+                shutil.copyfile(root / "experiments" / "view3d"
+                                / "tablet_entry.tscn",
+                                stage / "performance_probe.tscn")
+            if variant == "walk-probe":
+                shutil.copyfile(root / "experiments" / "view3d"
+                                / "walk_benchmark.tscn",
+                                stage / "performance_probe.tscn")
+
+        project_path = stage / "project.godot"
+        if not project_path.is_file():
+            raise AndroidError("staged project.godot is missing")
+        project_text = project_path.read_text(encoding="utf-8",
+                                              errors="replace")
+        _write_text(project_path, apply_project_edits(
+            project_text, version=version, variant=variant,
+            rendering_method=rendering_method, walk_mode=walk_mode,
+            walk_limit=walk_limit, picture_factor=picture_factor))
+        if rendering_method and announce:
+            print("Renderer in this build: %s" % rendering_method)
+        if picture_factor and picture_factor > 0 and announce:
+            print("Fixed picture factor: %s"
+                  % _format_picture_factor(picture_factor))
+
+        staged_metadata = dict(metadata)
+        staged_metadata["version"] = version
+        staged_metadata["version_code"] = version_code
+        _write_text(stage / "updates" / "release.json",
+                    json.dumps(staged_metadata, ensure_ascii=False,
+                               indent=2) + "\n")
+
+        if signing != "keystore":
+            _ensure_debug_keystore(tools, backend=backend, env=child_env,
+                                   log_dir=log_dir, temp=temp,
+                                   environ=environ,
+                                   platform_name=platform_name)
+
+        if output:
+            out_path = Path(output).expanduser().resolve()
+        else:
+            out_path = (temp / ("vlacky-android-" + secrets.token_hex(16))
+                        / "vlacky.apk").resolve()
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        record_path = apk_build_record_path(out_path)
+        try:
+            out_path.unlink(missing_ok=True)
+        except TypeError:  # Python 3.9 has no missing_ok on unlink
+            if out_path.exists():
+                out_path.unlink()
+        try:
+            record_path.unlink(missing_ok=True)
+        except (TypeError, OSError):
+            if record_path.exists():
+                try:
+                    record_path.unlink()
+                except OSError:
+                    pass
+
+        export_env = child_env
+        if signing == "keystore":
+            export_env = _child_env(environ, tools,
+                                    extra_signing=_signing_env(
+                                        environ, platform_name))
+        _checked(backend,
+                 [str(portable_godot), "--headless", "--path", str(stage),
+                  "--editor", "--import", "--quit", "--log-file",
+                  str(engine_log)],
+                 stage, child_env, log_dir, "Android import", "import",
+                 timeout_seconds, engine_log, platform_name)
+        export_mode = ("--export-release" if signing in ("unsigned", "keystore")
+                       else "--export-debug")
+        _checked(backend,
+                 [str(portable_godot), "--headless", "--path", str(stage),
+                  "--log-file", str(engine_log), export_mode, "Android",
+                  str(out_path)],
+                 stage, export_env, log_dir, "Android export", "export",
+                 timeout_seconds, engine_log, platform_name)
+        if not out_path.is_file():
+            raise AndroidError(
+                "export did not create the APK %s; engine log: %s"
+                % (out_path, engine_log))
+        if signing != "unsigned":
+            apksigner = _join_exe(tools.build_tools, "apksigner",
+                                  platform_name)
+            _checked(backend, [str(apksigner), "verify", "--verbose",
+                               str(out_path)],
+                     stage, child_env, log_dir, "apksigner verify",
+                     "apksigner", 0, None, platform_name)
+        size_mb = out_path.stat().st_size / (1024 * 1024)
+        print("APK: %s (%.1f MB), version %s, code %d"
+              % (out_path, size_mb, version, version_code))
+        effective = runner.get_source_provenance_after_run(
+            provenance_start, root, git_runner)
+        record = write_apk_build_record(out_path, effective,
+                                        tools.godot_version_text)
+        print("APK build record: %s (%s)"
+              % (record["Status"], Path(record["Path"]).name))
+        completed = True
+        _write_machine_config(tools, environ, platform_name)
+        return EXIT_PASS
+    except _Interrupted:
+        print("Interrupted; owned process trees were stopped. "
+              + ("Stage kept for inspection: %s" % stage if stage else ""),
+              file=sys.stderr)
+        return EXIT_INTERRUPTED
+    except AndroidError as exc:
+        print("Error: %s" % (exc,), file=sys.stderr)
+        return exc.exit_code
+    except KeyboardInterrupt:
+        print("Interrupted; owned process trees were stopped.", file=sys.stderr)
+        return EXIT_INTERRUPTED
+    finally:
+        if stage is not None and completed:
+            try:
+                remove_export_stage(stage, temp_root(environ))
+            except AndroidError as exc:
+                print("Warning: %s" % (exc,))
+            except Exception as exc:  # cleanup must not fail a verified build
+                print("Warning: could not remove the export stage: %s" % exc)
+        elif stage is not None:
+            print("Stage kept for inspection: %s" % stage)
+        if portable is not None:
+            try:
+                _remove_portable(portable, temp_root(environ))
+            except Exception as exc:
+                print("Warning: %s" % (exc,))
+        if log_dir is not None and completed:
+            shutil.rmtree(log_dir, ignore_errors=True)
+        elif log_dir is not None:
+            print("Logs: %s" % log_dir)
