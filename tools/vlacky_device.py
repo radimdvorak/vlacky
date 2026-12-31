@@ -1684,6 +1684,7 @@ def run_device(*, device: str, server: Optional[str] = None,
                retry_delay: float = 0.7) -> int:
     """`device --device ID`: read-only identity + installed evidence."""
     environ = os.environ if environ is None else environ
+    environ = runner.scrubbed_environ(environ)  # one scrubbed env (D1-3)
     platform_name = sys.platform if platform_name is None else platform_name
     restore_signals = runner._install_signal_handlers()
     try:
@@ -1729,6 +1730,7 @@ def run_install(*, device: str, apk: str, server: Optional[str] = None,
                 tool_runner: Optional[ToolRunner] = None) -> int:
     """`install --device ID --apk APK`: benchmark package only."""
     environ = os.environ if environ is None else environ
+    environ = runner.scrubbed_environ(environ)  # one scrubbed env (D1-3)
     platform_name = sys.platform if platform_name is None else platform_name
     restore_signals = runner._install_signal_handlers()
     try:
@@ -2655,8 +2657,13 @@ def run_benchmark(*, root, kind: str, device: str,
                   tool_runner: Optional[ToolRunner] = None) -> int:
     """`benchmark --device ID --kind performance|view3d` (lock held inside)."""
     environ = os.environ if environ is None else environ
+    # One scrubbed environment for every device-side child (fix
+    # D1-3), created once here. The D1 build below receives the raw
+    # environment so it can extract signing inputs itself (it then
+    # scrubs before any child of its own).
+    scrubbed = runner.scrubbed_environ(environ)
     platform_name = sys.platform if platform_name is None else platform_name
-    which = vlacky.make_which(environ) if which is None else which
+    which = vlacky.make_which(scrubbed) if which is None else which
     root = Path(root)
     hitch = hitch or HitchOptions()
     session = None
@@ -2698,11 +2705,12 @@ def run_benchmark(*, root, kind: str, device: str,
             fixture = fixture.lower()
             profiles = tuple(str(p).lower() for p in profiles)
         if git_runner is None:
-            git_runner = runner.make_default_git_runner(root, which)
+            git_runner = runner.make_default_git_runner(
+                root, which, env=scrubbed)
         started_at = datetime.now(timezone.utc)
         source_start = runner.get_source_provenance(root, git_runner)
         _assert_project_not_busy(root, platform_name, backend, which)
-        temp_root = android_mod.temp_root(environ)
+        temp_root = android_mod.temp_root(scrubbed)
         temp_root.mkdir(parents=True, exist_ok=True)
         if kind == "performance":
             directory = _new_run_dir(temp_root, "vlacky-tablet-probe-")
@@ -2716,7 +2724,7 @@ def run_benchmark(*, root, kind: str, device: str,
             apk_path = Path(apk).expanduser().resolve()
             tools = _resolve_tools_for_device(
                 godot_override=godot_override, jdk_override=jdk_override,
-                sdk_override=sdk_override, environ=environ,
+                sdk_override=sdk_override, environ=scrubbed,
                 platform_name=platform_name, which=which,
                 user_reader=user_reader, version_runner=version_runner,
                 adb_override=adb_override)
@@ -2738,7 +2746,7 @@ def run_benchmark(*, root, kind: str, device: str,
                 return build_code
             tools = _resolve_tools_for_device(
                 godot_override=godot_override, jdk_override=jdk_override,
-                sdk_override=sdk_override, environ=environ,
+                sdk_override=sdk_override, environ=scrubbed,
                 platform_name=platform_name, which=which,
                 user_reader=user_reader, version_runner=version_runner,
                 adb_override=adb_override)
@@ -2763,7 +2771,7 @@ def run_benchmark(*, root, kind: str, device: str,
         session = open_device_session(
             device=device, server=server, godot_override=godot_override,
             jdk_override=jdk_override, sdk_override=sdk_override,
-            environ=environ, platform_name=platform_name, which=which,
+            environ=scrubbed, platform_name=platform_name, which=which,
             user_reader=user_reader, version_runner=version_runner,
             adb_override=adb_override, retry_delay=retry_delay, sleep=sleep,
             monotonic=monotonic, lock_backend=lock_backend,
@@ -2777,7 +2785,7 @@ def run_benchmark(*, root, kind: str, device: str,
                     apk_provided=apk_provided, signing=signing,
                     build_type=build_type,
                     source_start=source_start, git_runner=git_runner,
-                    root=root, started_at=started_at, environ=environ,
+                    root=root, started_at=started_at, environ=scrubbed,
                     tool_runner=tool_runner)
             return _run_view3d(
                 session, directory=directory, apk=apk_path,
@@ -2788,7 +2796,7 @@ def run_benchmark(*, root, kind: str, device: str,
                 rendering_method=rendering_method or "",
                 picture_factor=picture_factor, source_start=source_start,
                 git_runner=git_runner, root=root, started_at=started_at,
-                environ=environ, tool_runner=tool_runner)
+                environ=scrubbed, tool_runner=tool_runner)
         finally:
             _force_stop_if_locked(session)
     except (KeyboardInterrupt, runner._Interrupted):

@@ -1316,6 +1316,48 @@ class BuildIntegrationTests(FixtureTestCase):
         self.assertTrue((self.base / "out" / "vlacky.apk").is_file())
 
 
+class StageSymlinkTests(FixtureTestCase):
+    def _symlink(self, target: Path, link: Path):
+        try:
+            link.symlink_to(target, target_is_directory=target.is_dir())
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink creation unavailable")
+
+    def test_symlink_resolving_outside_root_refused(self):
+        # Fix D1-2: staging must not silently follow a symlink out of
+        # the checkout (on the old code it copied the target content).
+        outside = self.base / "outside-secret.txt"
+        outside.write_text("secret", encoding="utf-8")
+        link = self.fx.root / "linked.gd"
+        self._symlink(outside, link)
+        if not link.is_symlink():
+            self.skipTest("symlink creation unavailable")
+        stage = self.base / "stage-out"
+        stage.mkdir()
+        with self.assertRaises(android.AndroidError) as caught:
+            android.copy_stage_files(self.fx.root, stage, ["linked.gd"])
+        self.assertIn("resolves outside", str(caught.exception))
+        self.assertFalse((stage / "linked.gd").exists())
+
+    def test_missing_listed_file_refused_not_skipped(self):
+        stage = self.base / "stage-missing"
+        stage.mkdir()
+        with self.assertRaises(android.AndroidError):
+            android.copy_stage_files(self.fx.root, stage, ["nope.gd"])
+
+    def test_keystore_path_inside_root_refused_in_debug_mode(self):
+        # Fix D1-2: the inside-checkout refusal applies in every
+        # signing mode when the path variables are set.
+        inside = self.fx.root / "throwaway.keystore"
+        inside.write_bytes(b"x")
+        env = self.fx.environ(
+            **{android.KEYSTORE_PATH_ENV: str(inside)})
+        code, _out, err, backend = self.fx.run_build(environ=env)
+        self.assertEqual(code, 1)
+        self.assertIn("lies inside the checkout", err)
+        self.assertFalse(backend.launches)
+
+
 class StageSelectionTests(unittest.TestCase):
     def test_selection_rules(self):
         git = FakeGit(

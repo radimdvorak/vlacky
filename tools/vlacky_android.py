@@ -1353,11 +1353,37 @@ def select_stage_files(root: Path,
 
 
 def copy_stage_files(root: Path, stage: Path, relatives: Sequence[str]) -> None:
-    """Copy existing regular files only; the checkout is never modified."""
+    """Copy staged files; the checkout is never modified.
+
+    Nothing is skipped silently (fix D1-2): a listed file that has
+    vanished, is not regular, or is a symlink resolving outside the
+    checkout refuses the build in every signing mode (a symlinked
+    keystore/password file inside the checkout must never be staged
+    by following the link out).
+    """
+    root_resolved = Path(root).resolve()
     for relative in relatives:
         source = Path(root) / relative
-        if not source.is_file():
-            continue
+        try:
+            info = os.lstat(source)
+        except OSError as exc:
+            raise AndroidError(
+                "cannot stage %s: it was listed by git but cannot be "
+                "read anymore (%s)" % (relative, exc))
+        if stat.S_ISLNK(info.st_mode):
+            resolved = source.resolve()
+            if resolved != root_resolved and \
+                    root_resolved not in resolved.parents:
+                raise AndroidError(
+                    "refusing to stage symlink %s: it resolves "
+                    "outside the checkout (%s)" % (relative, resolved))
+            if not resolved.is_file():
+                raise AndroidError(
+                    "refusing to stage symlink %s: its target is not "
+                    "a regular file" % relative)
+        elif not stat.S_ISREG(info.st_mode):
+            raise AndroidError(
+                "refusing to stage non-regular file: %s" % relative)
         destination = Path(stage) / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
@@ -2353,6 +2379,7 @@ def run_templates(*, archive: Optional[str] = None,
     """`templates --platform android`: pinned archive, atomic install."""
     environ = os.environ if environ is None else environ
     platform_name = sys.platform if platform_name is None else platform_name
+    environ = runner.scrubbed_environ(environ)  # one scrubbed env (D1-3)
     which = vlacky.make_which(environ) if which is None else which
     if user_reader is None:
         user_reader = (vlacky._registry_user_godot_console
@@ -2562,12 +2589,33 @@ def _validate_signing_inputs(root: Path, environ: Mapping[str, str],
     A keystore or password file inside the checkout would be copied
     into the export stage by the normal file selection, so it is
     refused up front (the error names the variable, never the path).
-    Returns the validated signing values for later steps, or None.
+    The inside-checkout refusal applies in EVERY signing mode
+    whenever the path variables are set (fix D1-2); only the full
+    keystore validation is keystore-only. Returns the validated
+    signing values for later steps, or None.
     """
+    root_resolved = Path(root).resolve()
     if signing != "keystore":
+        for env_name in (KEYSTORE_PATH_ENV, KEYSTORE_PASSWORD_FILE_ENV):
+            raw = environ.get(env_name) or ""
+            if not raw:
+                continue
+            try:
+                resolved = Path(raw).expanduser().resolve()
+            except (OSError, RuntimeError) as exc:
+                raise AndroidError(
+                    "cannot resolve the file named by %s: %s"
+                    % (env_name, exc))
+            if resolved == root_resolved or \
+                    root_resolved in resolved.parents:
+                raise AndroidError(
+                    "the file named by %s lies inside the checkout "
+                    "(%s); the stage file selection would copy it "
+                    "into the export. Move the signing file outside "
+                    "the project and point %s at the new location."
+                    % (env_name, root_resolved, env_name))
         return None
     values = _signing_env(environ, platform_name)
-    root_resolved = Path(root).resolve()
     candidates = [
         (KEYSTORE_PATH_ENV,
          values["GODOT_ANDROID_KEYSTORE_RELEASE_PATH"]),
@@ -2709,6 +2757,14 @@ def run_android_build(
             walk_limit=walk_limit)
         if timeout_seconds <= 0:
             raise AndroidUsageError("timeout-seconds must be positive")
+        # One scrubbed environment for every child (fix D1-3), created
+        # once here. Signing inputs are extracted from the raw
+        # environment first (validation only, no subprocess), then
+        # every child below - git, tools, Godot, holder - sees only
+        # the scrubbed copy.
+        signing_values = _validate_signing_inputs(root, environ, signing,
+                                                  platform_name)
+        environ = runner.scrubbed_environ(environ)
         # Short signer tools run directly (not through the Windows
         # supervisor) so the password never sits in the supervisor's
         # environment (fix D1-1). Fake backends in tests keep the
@@ -2725,15 +2781,11 @@ def run_android_build(
                 "Win32 process-tree supervisor.")
         if git_runner is None:
             git_runner = runner.make_default_git_runner(
-                root, which, env=sanitized_environ(environ))
+                root, which, env=environ)
         # Provenance snapshot before the first input is read (the stage
-        # is then a copy of exactly this source state).
+        # is then a copy of exactly this source state). Signing inputs
+        # were already resolved and validated above, before staging.
         provenance_start = runner.get_source_provenance(root, git_runner)
-        # Signing inputs are resolved and validated before any staging:
-        # a keystore or password file inside the checkout would be
-        # copied into the export stage by the file selection.
-        signing_values = _validate_signing_inputs(root, environ, signing,
-                                                  platform_name)
         tools = resolve_android_tools(
             godot_override, jdk_override, sdk_override, environ=environ,
             platform_name=platform_name, which=which,
