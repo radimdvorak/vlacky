@@ -1494,6 +1494,55 @@ class CliWiringTests(FixtureTestCase):
         self.assertEqual(code, 2)
         self.assertIn("--keep-installed is required", err.getvalue())
 
+    def _main_kwargs(self):
+        return dict(
+            environ=self.fx.environ(), platform_name=self.fx.platform,
+            which=self.fx.which, user_reader=lambda: "",
+            android_version_runner=self.fx.version_runner,
+            device_adb_override=str(self.fx.adb),
+            device_lock_temp_root=self.fx.locktemp,
+            device_tool_runner=self.fx.tool_runner,
+            device_sleep=self.fx.clock.sleep,
+            device_monotonic=self.fx.clock.monotonic)
+
+    def test_main_device_reports_identity(self):
+        # Fix item 15: device through main() end to end.
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            code = vlacky.main(["device", "--device", "FAKE-001"],
+                               **self._main_kwargs())
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn("FAKE-001", out.getvalue())
+        assert_no_forbidden(self, self.fx)
+
+    def test_main_install_benchmark_apk(self):
+        # Fix item 15: install through main() end to end.
+        apk = self.fx.supplied_apk()
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            code = vlacky.main(
+                ["install", "--device", "FAKE-001", "--apk", str(apk)],
+                **self._main_kwargs())
+        self.assertEqual(code, 0, err.getvalue())
+        installs = [a for a in self.fx.adb_argv()
+                    if "install" in [str(x) for x in a]]
+        self.assertTrue(installs)
+        flat = [str(x) for argv in installs for x in argv]
+        self.assertIn("--no-incremental", flat)
+        self.assertIn(str(apk), flat)
+        assert_no_forbidden(self, self.fx)
+
+    def test_main_device_requires_device_flag(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as caught:
+                vlacky.main(["device"], **self._main_kwargs())
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("--device", err.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

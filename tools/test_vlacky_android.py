@@ -1898,6 +1898,30 @@ class LinuxBuildTests(LinuxFixtureTestCase):
                              for l in backend.launches for a in l["argv"]))
 
 
+class _DoctorRunCmd:
+    """Minimal run_cmd fake for vlacky.main doctor tests."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, argv, timeout):
+        argv = list(argv)
+        self.calls.append(argv)
+        args = argv[1:]
+        if Path(argv[0]).name.startswith("git"):
+            if args == ["--version"]:
+                return 0, "git version 2.40.0\n", ""
+            if "--show-toplevel" in args:
+                return 0, argv[argv.index("-C") + 1] + "\n", ""
+            if "rev-parse" in args:
+                return 0, HEAD_SHA + "\n", ""
+            if "status" in args:
+                return 0, "", ""
+        if "--version" in args:
+            return 0, GODOT_VERSION_LINE + "\n", ""
+        return 1, "", "unexpected argv: %r" % (argv,)
+
+
 class CliWiringTests(FixtureTestCase):
     def test_build_templates_subcommands_parse(self):
         args = vlacky.build_parser().parse_args(
@@ -1913,6 +1937,72 @@ class CliWiringTests(FixtureTestCase):
         args = vlacky.build_parser().parse_args(
             ["doctor", "--android", "--jdk", "/j", "--sdk", "/s"])
         self.assertTrue(args.android)
+
+    def test_main_templates_android(self):
+        # Fix item 15: templates has no --root; main() must not crash
+        # with AttributeError and must install through the CLI wiring.
+        archive = self.base / "local.tpz"
+        archive.write_bytes(self.fx.tpz_bytes)
+        dest = android.templates_dir(self.fx.environ(), "win32", "4.7.2")
+        shutil.rmtree(dest)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            code = vlacky.main(
+                ["templates", "--platform", "android",
+                 "--archive", str(archive),
+                 "--godot", str(self.fx.godot)],
+                environ=self.fx.environ(), platform_name="win32",
+                which=lambda c: None, user_reader=lambda: "",
+                android_version_runner=self.fx.version_runner,
+                android_fetcher=self.fx.fetcher)
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertTrue((dest / "android_source.zip").is_file())
+
+    def test_main_build_android(self):
+        # Fix item 15: build through main() end to end (offline fakes).
+        out_apk = self.base / "out" / "cli.apk"
+        behavior = {"capture": str(self.fx.capture)}
+        backend = FakeBackend(behavior)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            code = vlacky.main(
+                ["build", "--platform", "android",
+                 "--root", str(self.fx.root),
+                 "--output", str(out_apk),
+                 "--godot", str(self.fx.godot),
+                 "--jdk", str(self.fx.jdk), "--sdk", str(self.fx.sdk)],
+                environ=self.fx.environ(), platform_name="win32",
+                which=lambda c: None, user_reader=lambda: "",
+                android_backend=backend,
+                android_git_runner=self.fx.git(),
+                android_version_runner=self.fx.version_runner,
+                android_fetcher=self.fx.fetcher)
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertTrue(out_apk.is_file())
+        self.assertTrue(android.apk_build_record_path(out_apk).is_file())
+
+    def test_main_doctor_android(self):
+        # Fix item 15: doctor --android through main(); read-only and
+        # never invokes adb.
+        runner = _DoctorRunCmd()
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            code = vlacky.main(
+                ["doctor", "--android", "--root", str(self.fx.root),
+                 "--godot", str(self.fx.godot),
+                 "--jdk", str(self.fx.jdk), "--sdk", str(self.fx.sdk)],
+                environ=self.fx.environ(), platform_name="win32",
+                which=lambda c: {"git": "git"}.get(c),
+                run_cmd=runner, user_reader=lambda: "",
+                version_info=(3, 12, 0))
+        self.assertEqual(code, 0, err.getvalue() + out.getvalue())
+        self.assertIn("android", out.getvalue().lower())
+        self.assertFalse(any(Path(c[0]).name == "adb" or
+                             c[0].endswith("adb.exe")
+                             for c in runner.calls))
 
 
 if __name__ == "__main__":
