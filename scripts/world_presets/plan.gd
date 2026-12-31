@@ -8,7 +8,8 @@ const HOUSES := ["cottage", "cottage", "townhouse"]
 const TOWN := ["townhouse", "townhouse", "cottage"]
 ## Forests of the finished worlds: smaller than in the plain generated country (level 0.08), gathered into coherent woods
 ## (lower noise frequency than its 0.002), so more forest cells are interior ones, where 3D far thinning and the far
-## canopy apply. Not measured on a device; the denser 0.16 / 0.0012 was over the 40 ms frame limit on Galaxy Tab A7.
+## canopy apply. On Galaxy Tab A7 these values were over the 40 ms P95 frame limit in the village overview (39.9 to 45.4 ms
+## in three sessions) and slightly in the town cab (40.1 to 40.7 ms): work/benchmarks/larger-forests-v1-a7-2026-12-31.json.
 const FOREST_FROM := 0.22
 const FOREST_FREQUENCY := 0.0013
 ## Handle length of a quarter circle drawn as one Bezier curve.
