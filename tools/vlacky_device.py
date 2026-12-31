@@ -3073,6 +3073,7 @@ def run_benchmark(*, root, kind: str, device: str,
                   apk: Optional[str] = None,
                   reuse_installed: bool = False,
                   timeout_seconds: Optional[int] = None,
+                  timeout_scale=None,
                   expected_cases: Optional[int] = None,
                   signing: str = "debug",
                   rendering_method: str = "",
@@ -3092,7 +3093,12 @@ def run_benchmark(*, root, kind: str, device: str,
                   backend=None, git_runner=None, fetcher=None,
                   tool_runner: Optional[ToolRunner] = None,
                   server_checker=None) -> int:
-    """`benchmark --device ID --kind performance|view3d` (lock held inside)."""
+    """`benchmark --device ID --kind performance|view3d` (lock held inside).
+
+    ``timeout_scale`` (else VLACKY_TIMEOUT_SCALE, else 1) scales only
+    the host-side APK build guard when the APK is built here; every
+    limit measured on the phone stays absolute.
+    """
     environ = os.environ if environ is None else environ
     # Every device-side child gets the scrubbed environment. The D1 build
     # receives the raw one, because it extracts the signing inputs itself.
@@ -3150,6 +3156,10 @@ def run_benchmark(*, root, kind: str, device: str,
                 "--expected-cases must be between 1 and 100")
 
     def body() -> int:
+        try:
+            scale = vlacky.resolve_timeout_scale(timeout_scale, environ)
+        except ValueError as exc:
+            raise DeviceUsageError(str(exc))
         validate()
         git = git_runner or runner.make_default_git_runner(
             root, which, env=scrubbed)
@@ -3171,6 +3181,7 @@ def run_benchmark(*, root, kind: str, device: str,
                 picture_factor=picture_factor, output=str(built),
                 godot_override=godot_override, jdk_override=jdk_override,
                 sdk_override=sdk_override, environ=environ,
+                timeout_scale=scale,
                 platform_name=platform_name, which=which,
                 user_reader=user_reader, version_runner=version_runner,
                 backend=backend, git_runner=git, fetcher=fetcher,

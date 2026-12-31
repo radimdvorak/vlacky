@@ -1030,6 +1030,62 @@ class BuildIntegrationTests(FixtureTestCase):
                                  "export", "aapt", "apksigner"])
         self.assertNotIn("adb", out + err)
 
+    def _guarded_timeouts(self, backend):
+        return [launch["timeout"] for launch in backend.launches
+                if launch["timeout"]]
+
+    def test_timeout_scale_env_scales_godot_guard(self):
+        code, _out, err, backend = self.fx.run_build(
+            environ=self.env(VLACKY_TIMEOUT_SCALE="2"))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self._guarded_timeouts(backend), [2400, 2400])
+
+    def test_timeout_scale_kwarg_scales_godot_guard(self):
+        code, _out, err, backend = self.fx.run_build(
+            environ=self.env(), timeout_scale=3)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self._guarded_timeouts(backend), [3600, 3600])
+
+    def test_explicit_timeout_stays_absolute_under_scale(self):
+        code, _out, err, backend = self.fx.run_build(
+            environ=self.env(VLACKY_TIMEOUT_SCALE="4"), timeout_seconds=9)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self._guarded_timeouts(backend), [9, 9])
+
+    def test_invalid_timeout_scale_env_is_usage_error(self):
+        code, _out, err, backend = self.fx.run_build(
+            environ=self.env(VLACKY_TIMEOUT_SCALE="bogus"))
+        self.assertEqual(code, 2, err)
+        self.assertIn("invalid VLACKY_TIMEOUT_SCALE", err)
+        self.assertEqual(backend.launches, [])
+
+    def test_signer_direct_timeout_is_forwarded(self):
+        log_dir = self.base / "signer-logs"
+        log_dir.mkdir(exist_ok=True)
+        with self.assertRaises(android.AndroidError) as caught:
+            android._signer_checked(
+                None, True,
+                [sys.executable, "-c", "import time; time.sleep(5)"],
+                self.base, {}, log_dir, "sleepy signer", "sleepy",
+                self.platform, timeout=0.2)
+        self.assertIn("timed out after 0.2s", str(caught.exception))
+
+    def test_version_probe_timeout_scales(self):
+        seen = {}
+
+        def fake_runner(godot, timeout=15):
+            seen["timeout"] = timeout
+            return 0, GODOT_VERSION_LINE + "\n", ""
+
+        env = self.env(VLACKY_TIMEOUT_SCALE="4")
+        with mock.patch.object(android, "default_version_runner",
+                               fake_runner):
+            android.resolve_android_tools(
+                environ=env, platform_name=self.platform,
+                which=lambda cmd: None, user_reader=lambda: "",
+                timeout_scale=4.0)
+        self.assertEqual(seen["timeout"], 60)
+
     def test_apksigner_prefers_java_jar_when_present(self):
         sdk_jar = make_sdk(self.base / "sdk-jar", "win32", apksigner_jar=True)
         env = self.env(ANDROID_HOME=str(sdk_jar))
