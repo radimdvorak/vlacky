@@ -454,8 +454,12 @@ class DeviceFixture:
         exe = Path(argv[0]).name.lower()
         if exe.startswith("aapt"):
             argv[0] = str(self.aapt)
-        elif exe.startswith("apksigner"):
-            argv[0] = str(self.apksigner)
+        elif exe.startswith("apksigner") or \
+                any("apksigner.jar" in str(a) for a in argv):
+            # Route java -jar apksigner.jar (and the .bat) to the fake.
+            rest = [a for a in argv[1:]
+                    if "apksigner.jar" not in str(a) and str(a) != "-jar"]
+            argv = [str(self.apksigner)] + rest
         try:
             proc = subprocess.run(argv, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, timeout=120,

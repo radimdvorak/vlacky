@@ -480,6 +480,39 @@ def find_build_tools(sdk: str, platform_name: str) -> Optional[Path]:
     return best[1] if best else None
 
 
+def apksigner_argv(tools: "AndroidTools", platform_name: str) -> List[str]:
+    """Exact apksigner invocation, resolved at tool discovery.
+
+    Preference: ``java -jar <build-tools>/lib/apksigner.jar`` with the
+    JDK 17 java binary (works identically on every platform — in
+    particular it needs no ``apksigner.bat``), then the platform-native
+    ``apksigner``/``apksigner.bat``/``apksigner.exe`` file.
+    """
+    jar = Path(tools.build_tools) / "lib" / "apksigner.jar"
+    if jar.is_file():
+        java = _join_exe(Path(tools.jdk) / "bin", "java", platform_name)
+        return [str(java), "-jar", str(jar)]
+    build_tools = Path(tools.build_tools)
+    for suffix in ("", ".exe", ".bat"):
+        candidate = build_tools / ("apksigner" + suffix)
+        if candidate.is_file():
+            return [str(candidate)]
+    raise AndroidError(
+        "apksigner not found in build-tools %s (expected lib/apksigner.jar "
+        "or apksigner[.bat])" % tools.build_tools)
+
+
+def zipalign_path(tools: "AndroidTools", platform_name: str) -> Path:
+    build_tools = Path(tools.build_tools)
+    for suffix in ("", ".exe"):
+        candidate = build_tools / ("zipalign" + suffix)
+        if candidate.is_file():
+            return candidate
+    raise AndroidError(
+        "zipalign not found in build-tools %s (needed to align the "
+        "unsigned export before keystore signing)" % tools.build_tools)
+
+
 @dataclass(frozen=True)
 class AndroidTools:
     godot: str
@@ -618,11 +651,13 @@ def resolve_android_tools(
         raise AndroidError(
             "Android SDK %s lacks a platforms/android-NN directory or a "
             "build-tools directory with apksigner and aapt" % sdk)
-    return AndroidTools(
+    tools = AndroidTools(
         godot=godot_path, version=version, godot_version_text=version_text,
         jdk=jdk, sdk=sdk, platform=platform, build_tools=build_tools,
         adb=_join_exe(Path(sdk) / "platform-tools", "adb", platform_name),
         templates=templates_dir(environ, platform_name, version))
+    apksigner_argv(tools, platform_name)  # resolve the exact tool now
+    return tools
 
 
 def android_doctor_checks(
@@ -726,47 +761,123 @@ def file_digest(path: Path, algorithm: str = "sha256") -> str:
     return digest.hexdigest()
 
 
+def _assert_safe_cache_parents(cache_path: Path, temp_root: Path) -> None:
+    """Refuse symlinked or foreign-owned cache parents on POSIX.
+
+    Every existing directory from temp_root down to the cache parent
+    must not be a symlink and (on POSIX) must be owned by the current
+    user; otherwise a planted link or another user's directory could
+    redirect the supposedly verified download.
+    """
+    if os.name != "posix":
+        return
+    getuid = getattr(os, "getuid", None)
+    root = Path(temp_root).resolve()
+    parent = Path(cache_path).parent
+    try:
+        relative = parent.resolve().relative_to(root)
+    except ValueError:
+        relative = None
+    chain = [root]
+    if relative is not None:
+        current = root
+        for part in relative.parts:
+            current = current / part
+            chain.append(current)
+    else:
+        chain = [parent]
+    for directory in chain:
+        try:
+            info = os.lstat(directory)
+        except OSError:
+            continue
+        if stat.S_ISLNK(info.st_mode):
+            raise AndroidError(
+                "refusing download cache under a symlinked directory: %s"
+                % directory)
+        if getuid is not None and info.st_uid != getuid():
+            raise AndroidError(
+                "refusing download cache under a directory owned by "
+                "another user: %s" % directory)
+
+
 def fetch_verified(url: str, cache_path: Path, algorithm: str,
                    expected_hex: str, fetcher: Optional[Fetcher] = None,
-                   label: str = "download") -> Path:
-    """Return a hash-verified cache file, downloading atomically if needed.
+                   label: str = "download",
+                   temp_root: Optional[Path] = None) -> Path:
+    """Return a private verified copy, downloading atomically if needed.
 
-    A cached file is re-verified on every use (as the PowerShell Sentry
-    script does). A download lands in a unique partial file, is verified
-    there, and only then published over the cache path with os.replace,
-    so a concurrent or interrupted download never leaves a truncated
-    file at the cache path.
+    The cache directory is owner-only; on POSIX its parents (from
+    temp_root down) must be ours and not symlinks. A cached file is
+    re-verified on every use (as the PowerShell Sentry script does).
+    The returned path is a private copy made in the same single pass
+    that hashes the verified source handle, so consumers never reopen
+    the cache file after verification; the caller deletes the copy.
+    A download lands in a unique partial file, is verified there, and
+    only then published over the cache path with os.replace.
     """
     fetcher = _default_fetcher if fetcher is None else fetcher
     expected = expected_hex.lower()
-    if cache_path.is_file():
-        if file_digest(cache_path, algorithm) == expected:
-            return cache_path
-        raise AndroidError(
-            "%s: cached file %s does not match the pinned %s; delete it "
-            "and retry" % (label, cache_path, algorithm.upper()))
+    cache_path = Path(cache_path)
+    temp_root = Path(temp_root) if temp_root is not None \
+        else cache_path.parent
+    _assert_safe_cache_parents(cache_path, temp_root)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    partial = cache_path.with_name(
-        "%s.part-%s" % (cache_path.name, secrets.token_hex(8)))
+    _make_owner_only(cache_path.parent)
+    private = Path(temp_root) / ("vlacky-verified-" + secrets.token_hex(16))
+    digest = hashlib.new(algorithm)
+    partial: Optional[Path] = None
+
+    def copy_verified(source: Path) -> None:
+        with open(source, "rb") as handle, \
+                open(private, "xb") as out:
+            if os.name == "posix":
+                try:
+                    os.fchmod(out.fileno(), 0o600)
+                except OSError:
+                    pass
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+                out.write(chunk)
+
     try:
-        fetcher(url, partial)
-        actual = file_digest(partial, algorithm)
+        if cache_path.is_file():
+            copy_verified(cache_path)
+            if digest.hexdigest() != expected:
+                raise AndroidError(
+                    "%s: cached file %s does not match the pinned %s; "
+                    "delete it and retry"
+                    % (label, cache_path, algorithm.upper()))
+            return private
+        partial = cache_path.with_name(
+            "%s.part-%s" % (cache_path.name, secrets.token_hex(8)))
+        try:
+            fetcher(url, partial)
+        except AndroidError:
+            raise
+        except Exception as exc:
+            raise AndroidError("%s: download failed: %s" % (label, exc))
+        copy_verified(partial)
+        actual = digest.hexdigest()
         if actual != expected:
             raise AndroidError(
                 "%s: %s mismatch (expected %s, got %s); refusing the "
                 "download" % (label, algorithm.upper(), expected, actual))
         os.replace(partial, cache_path)
-    except AndroidError:
-        raise
-    except Exception as exc:
-        raise AndroidError("%s: download failed: %s" % (label, exc))
-    finally:
+        partial = None
+        return private
+    except BaseException:
         try:
-            if partial.exists():
-                partial.unlink()
+            private.unlink()
         except OSError:
             pass
-    return cache_path
+        raise
+    finally:
+        if partial is not None:
+            try:
+                partial.unlink()
+            except OSError:
+                pass
 
 
 def _safe_member_target(dest_root: Path, name: str) -> Path:
@@ -1485,7 +1596,7 @@ def build_android_plugin(tools: AndroidTools, destination: Path, *,
         "https://github.com/godotengine/godot-builds/releases/download/"
         "%s-stable/%s" % (tools.version, aar_name),
         cache / aar_name, "sha256", pin, fetcher=fetcher,
-        label="godot-lib AAR")
+        label="godot-lib AAR", temp_root=temp)
     work = temp / ("vlacky-plugin-" + secrets.token_hex(16))
     try:
         (work / "classes").mkdir(parents=True)
@@ -1539,6 +1650,10 @@ def build_android_plugin(tools: AndroidTools, destination: Path, *,
                 pass
     finally:
         shutil.rmtree(work, ignore_errors=True)
+        try:
+            aar.unlink()
+        except OSError:
+            pass
 
 
 def prepare_sentry_sdk(destination: Path, *, dsn: str, temp: Path,
@@ -1548,7 +1663,7 @@ def prepare_sentry_sdk(destination: Path, *, dsn: str, temp: Path,
     cache = temp / "vlacky-sentry-sdk" / SENTRY_SDK_VERSION
     archive = fetch_verified(SENTRY_SDK_URL, cache / "sdk.zip", "sha256",
                              SENTRY_SDK_SHA256, fetcher=fetcher,
-                             label="Sentry SDK")
+                             label="Sentry SDK", temp_root=temp)
     unpacked = temp / ("vlacky-sentry-" + secrets.token_hex(16))
     try:
         safe_extract_zip(archive, unpacked)
@@ -1571,6 +1686,10 @@ def prepare_sentry_sdk(destination: Path, *, dsn: str, temp: Path,
                         license_dir / "Sentry-LICENSE.txt")
     finally:
         shutil.rmtree(unpacked, ignore_errors=True)
+        try:
+            archive.unlink()
+        except (OSError, UnboundLocalError):
+            pass
     if dsn:
         if not re.fullmatch(
                 r"https://[A-Za-z0-9]+@[A-Za-z0-9.-]+(?::[0-9]+)?/[0-9]+",
@@ -1627,21 +1746,12 @@ def install_templates_from_archive(archive: Path, destination: Path) -> Path:
             raise AndroidError(
                 "extracted templates in %s are incomplete; refusing to "
                 "publish them" % staging)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if destination.exists():
-            # Incomplete installation: move it aside, publish, then drop
-            # the old copy. On failure the old copy is restored.
-            aside = destination.with_name(
-                destination.name + ".old-" + secrets.token_hex(8))
-            os.replace(destination, aside)
-            try:
-                os.replace(staging, destination)
-            except OSError:
-                os.replace(aside, destination)
-                raise
-            shutil.rmtree(aside, ignore_errors=True)
-        else:
-            os.replace(staging, destination)
+        # Publish per file: the version directory also holds other
+        # platforms' templates (e.g. the desktop ones), which must
+        # survive an Android templates install untouched.
+        destination.mkdir(parents=True, exist_ok=True)
+        for name in ANDROID_TEMPLATE_FILES:
+            os.replace(staging / name, destination / name)
     finally:
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
@@ -1721,9 +1831,18 @@ def run_templates(*, archive: Optional[str] = None,
                 "https://github.com/godotengine/godot-builds/releases/"
                 "download/%s-stable/%s" % (version, name),
                 temp / "vlacky-android-setup" / name, "sha512", pin,
-                fetcher=fetcher, label="export templates")
+                fetcher=fetcher, label="export templates", temp_root=temp)
         destination = templates_dir(environ, platform_name, version)
-        install_templates_from_archive(archive_path, destination)
+        try:
+            install_templates_from_archive(archive_path, destination)
+        finally:
+            # Downloaded archives are private verified copies; a
+            # caller-supplied --archive stays the caller's file.
+            if not archive:
+                try:
+                    archive_path.unlink()
+                except OSError:
+                    pass
         print("Android export templates (%s): %s" % (version, destination))
         return EXIT_PASS
     except _Interrupted:  # pragma: no cover - no child runs here
@@ -2185,10 +2304,8 @@ def run_android_build(
                 "export did not create the APK %s; engine log: %s"
                 % (out_path, engine_log))
         if signing != "unsigned":
-            apksigner = _join_exe(tools.build_tools, "apksigner",
-                                  platform_name)
-            _checked(backend, [str(apksigner), "verify", "--verbose",
-                               str(out_path)],
+            _checked(backend, apksigner_argv(tools, platform_name)
+                     + ["verify", "--verbose", str(out_path)],
                      stage, child_env, log_dir, "apksigner verify",
                      "apksigner", 0, None, platform_name)
         size_mb = out_path.stat().st_size / (1024 * 1024)

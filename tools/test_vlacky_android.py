@@ -92,7 +92,11 @@ if "keytool" in exe:
     with open(target, "wb") as fh:
         fh.write(b"keystore-bytes")
     raise SystemExit(int(behavior.get("keytool_exit", 0)))
-if "apksigner" in exe:
+joined = " ".join(argv)
+is_apksigner = exe.startswith("apksigner") or "apksigner.jar" in joined
+if "apksigner" in joined and not is_apksigner:
+    raise SystemExit(99)
+if is_apksigner:
     raise SystemExit(int(behavior.get("apksigner_exit", 0)))
 # Godot calls.
 is_import = "--import" in argv
@@ -280,7 +284,7 @@ def _source_zip_bytes():
 def make_jdk(directory: Path, platform: str, version_line='JAVA_VERSION="17.0.9"'):
     (directory / "bin").mkdir(parents=True, exist_ok=True)
     suffix = ".exe" if platform == "win32" else ""
-    for tool in ("javac", "jar", "keytool"):
+    for tool in ("javac", "jar", "keytool", "java"):
         (directory / "bin" / (tool + suffix)).write_bytes(b"fake")
     (directory / "release").write_text(version_line + "\n", encoding="utf-8")
     return directory
@@ -288,7 +292,7 @@ def make_jdk(directory: Path, platform: str, version_line='JAVA_VERSION="17.0.9"
 
 def make_sdk(directory: Path, platform: str, *, platforms=(34, 35),
              build_tools=(("34.0.0", True), ("35.0.0", True),
-                          ("36.0.0", False))):
+                          ("36.0.0", False)), apksigner_jar=False):
     suffix = ".exe" if platform == "win32" else ""
     adb = directory / "platform-tools" / ("adb" + suffix)
     adb.parent.mkdir(parents=True, exist_ok=True)
@@ -305,6 +309,10 @@ def make_sdk(directory: Path, platform: str, *, platforms=(34, 35),
         (tools_dir / signer).write_bytes(b"signer")
         if complete:
             (tools_dir / aapt).write_bytes(b"aapt")
+            if apksigner_jar:
+                lib = tools_dir / "lib"
+                lib.mkdir(parents=True, exist_ok=True)
+                (lib / "apksigner.jar").write_bytes(b"jar")
     return directory
 
 
@@ -883,6 +891,17 @@ class BuildIntegrationTests(FixtureTestCase):
         self.assertEqual(kinds, ["javac", "jar", "keytool", "import",
                                  "export", "apksigner"])
         self.assertNotIn("adb", out + err)
+
+    def test_apksigner_prefers_java_jar_when_present(self):
+        sdk_jar = make_sdk(self.base / "sdk-jar", "win32", apksigner_jar=True)
+        env = self.env(ANDROID_HOME=str(sdk_jar))
+        code, _out, err, backend = self.fx.run_build(environ=env)
+        self.assertEqual(code, 0, err)
+        signer = [l for l in backend.launches
+                  if "apksigner.jar" in " ".join(l["argv"])]
+        self.assertEqual(len(signer), 1)
+        self.assertTrue(signer[0]["argv"][0].endswith("java.exe"))
+        self.assertIn("-jar", signer[0]["argv"])
 
     def test_debug_keystore_created_only_when_missing(self):
         keystore = android.debug_keystore_path(self.env(), "win32")
@@ -1468,6 +1487,47 @@ class SecretsTests(FixtureTestCase):
                 temp=self.fx.tmp, fetcher=self.fx.fetcher)
 
 
+class DownloadHardeningTests(FixtureTestCase):
+    def test_symlinked_cache_parent_refused(self):
+        if os.name != "posix":
+            self.skipTest("symlink refusal is POSIX-enforced")
+        real = self.base / "real-cache"
+        real.mkdir()
+        link = self.base / "link-cache"
+        link.symlink_to(real, target_is_directory=True)
+        called = []
+
+        def fetcher(url, dest):
+            called.append(url)
+            Path(dest).write_bytes(b"x")
+
+        with self.assertRaises(android.AndroidError) as caught:
+            android.fetch_verified(
+                "https://example.invalid/x", link / "f.bin", "sha256",
+                "0" * 64, fetcher=fetcher, temp_root=self.fx.tmp)
+        self.assertIn("symlinked", str(caught.exception))
+        self.assertEqual(called, [])
+
+    @unittest.skipUnless(os.name == "posix", "owner-only modes are POSIX")
+    def test_cache_dir_owner_only_and_private_copy(self):
+        cache = self.fx.tmp / "vlacky-android-setup" / "f.bin"
+        data = b"payload"
+        private = android.fetch_verified(
+            "https://example.invalid/x", cache, "sha256",
+            hashlib.sha256(data).hexdigest(),
+            fetcher=lambda url, dest: Path(dest).write_bytes(data),
+            temp_root=self.fx.tmp)
+        try:
+            self.assertEqual(private.read_bytes(), data)
+            self.assertNotEqual(private, cache)
+            mode = stat.S_IMODE(os.stat(cache.parent).st_mode)
+            self.assertEqual(mode, 0o700)
+            pmode = stat.S_IMODE(os.stat(private).st_mode)
+            self.assertEqual(pmode, 0o600)
+        finally:
+            private.unlink()
+
+
 class TemplatesTests(FixtureTestCase):
     def run_templates(self, **kwargs):
         kwargs.setdefault("environ", self.fx.environ())
@@ -1538,6 +1598,16 @@ class TemplatesTests(FixtureTestCase):
                                              version_override="4.7.2")
         self.assertEqual(code, 0, err)
         self.assertEqual(marker.read_bytes(), b"SENTINEL")
+
+    def test_install_keeps_other_platform_files(self):
+        dest = android.templates_dir(self.fx.environ(), "win32", "4.7.2")
+        (dest / "windows_debug_x86_64.exe").write_bytes(b"DESKTOP")
+        (dest / "android_debug.apk").unlink()
+        code, _out, err = self.run_templates(version_override="4.7.2")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(
+            (dest / "windows_debug_x86_64.exe").read_bytes(), b"DESKTOP")
+        self.assertTrue((dest / "android_debug.apk").is_file())
 
     def test_partial_installation_replaced_wholly(self):
         dest = android.templates_dir(self.fx.environ(), "win32", "4.7.2")

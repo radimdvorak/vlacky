@@ -887,6 +887,14 @@ def apksigner_path(build_tools: Path, platform_name: str) -> Path:
                                  platform_name)
 
 
+def _apksigner_argv(tools: android_mod.AndroidTools,
+                    platform_name: str) -> List[str]:
+    try:
+        return android_mod.apksigner_argv(tools, platform_name)
+    except android_mod.AndroidError:
+        return [str(apksigner_path(tools.build_tools, platform_name))]
+
+
 _BADGING_RE = re.compile(
     r"(?m)^package: name='([^']+)' versionCode='([^']*)' versionName='([^']*)'")
 
@@ -917,9 +925,8 @@ def apksigner_cert_digests(apk: Path, tools: android_mod.AndroidTools,
                            ) -> Optional[List[str]]:
     """SHA-256 certificate digests of an APK, or None when unverifiable."""
     runner_fn = tool_runner or default_tool_runner
-    code, lines = runner_fn([str(apksigner_path(tools.build_tools,
-                                                platform_name)),
-                             "verify", "--print-certs", str(apk)])
+    code, lines = runner_fn(_apksigner_argv(tools, platform_name)
+                            + ["verify", "--print-certs", str(apk)])
     if code != 0:
         return None
     digests = re.findall(r"certificate SHA-256 digest:\s*([0-9a-fA-F]{64})",
