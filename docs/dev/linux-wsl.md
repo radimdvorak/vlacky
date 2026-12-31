@@ -371,6 +371,25 @@ usage error (bad flags, the check-manifest single-suite file rule),
   lines; the check-manifest environment contract
   (`VLACKY_CHECK_MANIFEST` single-suite file rule and the
   `VLACKY_CHECK_*` variables passed to suites).
+
+**Timeout scale (slow CPUs).** Every Python command that runs Godot
+or other tools on this CPU accepts `--timeout-scale N` and honors
+the `VLACKY_TIMEOUT_SCALE` environment variable (the option wins; a
+finite number from 1 to 10, default 1; an invalid value from either
+source is a usage error, exit 2, never silently ignored). The scale
+multiplies the default per-suite limits (with `--timeout-seconds 0`),
+the import limit, the default limits of `simulate-building`,
+`simulate-play`, `performance-probe` and `capture`, the Android
+build's per-Godot-call guard and its short signer-tool timeout, and
+the doctor `--version` probe timeouts. An explicit
+`--timeout-seconds` always stays absolute. Not scaled: limits
+measured on a phone (`benchmark`), lock ages and waits, process-tree
+grace periods and cleanup windows, performance thresholds inside
+suites, and network download timeouts. With scale 1 the behavior and
+messages are unchanged; `results.json` records `TimeoutScale`. The
+PowerShell runner (`tests/run.ps1`) has no scale and is unchanged.
+This is what makes a slower rented VPS usable for development; see
+[linux-server.md](linux-server.md).
 - **Save protection and isolation.** Suites run with persistence off,
   as under `tests/run.ps1`; the runner additionally snapshots the real
   and development `user://world.json` before/after and marks
@@ -914,6 +933,17 @@ runs, without serials and paths:
 ```bash
 python3 tools/test_vlacky_device.py
 ```
+
+## Linux server (VPS)
+
+A rented Ubuntu 24.04 x86_64 server can run the same Python tools
+headlessly (agents through Relay), with the timeout scale above
+making the slower core usable. `tools/server-setup.sh` prepares
+such a machine in separate, lockout-safe steps (`system`, `tools`,
+`lock-ssh`, `check`); the full order, the manual Relay/agent and
+`gh` steps, what must never be on the server, and how to measure
+whether the machine is fast enough are in
+[linux-server.md](linux-server.md).
 
 ## Troubleshooting
 

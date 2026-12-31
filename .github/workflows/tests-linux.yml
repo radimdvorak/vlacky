@@ -190,3 +190,79 @@ jobs:
       - name: Testy Stage D2 (device)
         if: ${{ !cancelled() }}
         run: python3 tools/test_vlacky_device.py
+      # Offline argument/refusal tests of the VPS setup script: dry-run
+      # output and lock-ssh refusals with a stubbed `tailscale` in PATH.
+      # No network, no root writes, no services are touched.
+      - name: Testy server-setup skriptu
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          fail=0
+          expect_ok() {
+            local desc="$1"; shift
+            if "$@" >"$RUNNER_TEMP/out.txt" 2>&1; then
+              echo "ok: $desc"
+            else
+              echo "FAIL (expected exit 0): $desc"; cat "$RUNNER_TEMP/out.txt"; fail=1
+            fi
+          }
+          expect_fail() {
+            local desc="$1" needle="$2"; shift 2
+            if "$@" >"$RUNNER_TEMP/out.txt" 2>&1; then
+              echo "FAIL (expected refusal): $desc"; cat "$RUNNER_TEMP/out.txt"; fail=1
+            elif grep -q -- "$needle" "$RUNNER_TEMP/out.txt"; then
+              echo "ok: $desc"
+            else
+              echo "FAIL (missing '$needle'): $desc"; cat "$RUNNER_TEMP/out.txt"; fail=1
+            fi
+          }
+          bash -n tools/server-setup.sh
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck tools/server-setup.sh || fail=1
+          else
+            echo "shellcheck není k dispozici; přeskočeno"
+          fi
+          expect_ok "--help" bash tools/server-setup.sh --help
+          expect_fail "no subcommand" "Usage" bash tools/server-setup.sh
+          expect_fail "unknown subcommand" "unknown subcommand" bash tools/server-setup.sh bogus
+          expect_ok "system --dry-run" bash tools/server-setup.sh system --dry-run
+          grep -q "apt-get install" "$RUNNER_TEMP/out.txt" \
+            && echo "ok: system --dry-run prints actions" \
+            || { echo "FAIL: dry-run output"; fail=1; }
+          expect_fail "bad --swap-gb" "invalid --swap-gb" \
+            bash tools/server-setup.sh system --dry-run --swap-gb bogus
+          expect_fail "bad --timeout-scale" "invalid --timeout-scale" \
+            bash tools/server-setup.sh tools --dry-run --timeout-scale 0
+          expect_fail "--android without licences" "accept-android-licenses" \
+            bash tools/server-setup.sh tools --android
+          expect_ok "tools --dry-run" bash tools/server-setup.sh tools --dry-run
+          stub_dir="$RUNNER_TEMP/stubs"
+          mkdir -p "$stub_dir" "$HOME/.ssh"
+          printf '#!/bin/sh\nexit 0\n' > "$stub_dir/tailscale"
+          chmod +x "$stub_dir/tailscale"
+          if [ ! -s "$HOME/.ssh/authorized_keys" ]; then
+            printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 stub@example\n' \
+              > "$HOME/.ssh/authorized_keys"
+          fi
+          me="$(whoami)"
+          export PATH="$stub_dir:$PATH"
+          expect_fail "lock-ssh without SSH over Tailscale" \
+            "does not provably arrive over Tailscale" \
+            env -u SSH_CONNECTION bash tools/server-setup.sh lock-ssh --user "$me"
+          expect_fail "lock-ssh from a public address" \
+            "does not provably arrive over Tailscale" \
+            env SSH_CONNECTION="203.0.113.9 51000 10.0.0.1 22" \
+              bash tools/server-setup.sh lock-ssh --user "$me"
+          expect_fail "lock-ssh user without a key" "has no SSH key" \
+            env SSH_CONNECTION="100.64.1.2 51000 100.64.1.1 22" \
+              bash tools/server-setup.sh lock-ssh --dry-run --user nobody
+          expect_ok "lock-ssh dry-run over Tailscale" \
+            env SSH_CONNECTION="100.64.1.2 51000 100.64.1.1 22" \
+              bash tools/server-setup.sh lock-ssh --dry-run --user "$me"
+          grep -q "tailscale0" "$RUNNER_TEMP/out.txt" \
+            && echo "ok: lock-ssh dry-run prints firewall actions" \
+            || { echo "FAIL: lock-ssh dry-run output"; fail=1; }
+          expect_fail "check reports missing required parts" "FAIL" \
+            bash tools/server-setup.sh check --user "$me"
+          exit "$fail"

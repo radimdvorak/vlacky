@@ -1,0 +1,333 @@
+# Linux server (VPS) development
+
+How to prepare a rented Ubuntu 24.04 x86_64 server (for example a
+small VPS with a handful of vCPUs, about 12 GB RAM and a 100 GB disk)
+so Vlacky development can run there headlessly through Relay, while
+the developer PC stays the place for looking at the game and for
+anything attached to a tablet. The setup script is
+`tools/server-setup.sh` in this repository; this document is the
+order of steps around it and the rules that go with it. The general
+Linux/WSL setup (Godot, doctor, test runners) is in
+[linux-wsl.md](linux-wsl.md).
+
+Why bother: one server core is much slower than a developer PC core
+(measured here at roughly 3–4× slower for the Godot test suites), so
+wall-clock limits that are generous on the PC would fail on the
+server although nothing is broken. The Python tools therefore accept
+a timeout scale — `VLACKY_TIMEOUT_SCALE` or `--timeout-scale N`
+(a finite number from 1 to 10, the option wins) — which multiplies
+the *default* per-suite limits, the import limit, the default limits
+of the simulation/probe/capture commands and the Android build guard
+(the Godot export, hence Gradle). An explicit `--timeout-seconds`
+stays absolute. Limits measured on a phone, lock ages, grace periods
+and performance thresholds are never scaled. See
+[linux-wsl.md](linux-wsl.md#stage-b-shared-python-test-runner-implemented-opt-in)
+for the details. On the server the scale is set once in the
+environment file (default 4) so agents inherit it.
+
+## Safety shape
+
+- One unprivileged user (default `vlacky`), key-only SSH, no password
+  login, no passwordless sudo, no sudo membership at all. Day-to-day
+  work needs no root: packages are installed by `system`, everything
+  else lives in the user's home directory.
+- `lock-ssh` is a separate, deliberately late step. It refuses to run
+  unless Tailscale is up, this very SSH session arrives over a
+  Tailscale address (100.64.0.0/10 or fd7a:115c:a1e0::/48), and the
+  user has an SSH key. It then disables password and root login
+  through `/etc/ssh/sshd_config.d/00-vlacky-lockdown.conf` (validated
+  with `sshd -t`, rolled back on failure) and enables `ufw` with
+  incoming allowed on `tailscale0` only, IPv4 and IPv6. Ubuntu 24.04
+  ssh is socket-activated; the script reloads `ssh.service` instead
+  of restarting a daemon of its own.
+- Undoing `lock-ssh` never needs the network: use the provider's
+  rescue console (a root shell on the server console), remove the
+  drop-in, `ufw disable`, reload ssh. The script prints these exact
+  steps, and they are repeated below. Keep the rescue console path
+  tested *before* you need it.
+- Nothing secret belongs on the server (see the list below). The
+  server builds debug/unsigned APKs only; releases stay in GitHub
+  Actions (below).
+- `--dry-run` prints what `system`, `tools` and `lock-ssh` would do
+  and changes nothing. `--test-skip-effects` exists for throwaway
+  test machines whose network namespace or kernel is shared (for
+  example a WSL distro): it skips swap activation, the Tailscale
+  install/service, firewall changes and the sshd reload, and says so
+  out loud. Never use it on the real server.
+
+## Order of steps
+
+### 1. Provider side (your PC's browser)
+
+- Create the server (Ubuntu 24.04 x86_64) and make sure you can log
+  in as root with an SSH key; keep that first session open until the
+  new user is proven (step 6).
+- If the provider allows it, note where its firewall panel and its
+  rescue console are; you may close the public SSH port there after
+  `lock-ssh` as defence in depth. The in-server `ufw` rules are the
+  primary control.
+
+### 2. Minimal bootstrap as root (SSH from your PC)
+
+The script itself comes from a clone — never pipe a remote script
+into a shell for our own tools:
+
+```bash
+apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+git clone https://github.com/radimdvorak/vlacky.git ~/git/vlacky
+cd ~/git/vlacky
+```
+
+Your public key must already be in `/root/.ssh/authorized_keys` (or
+in the invoking sudo user's `~/.ssh/authorized_keys`); `system`
+copies it to the new user. Private keys never go on the server.
+
+### 3. `system` (root)
+
+```bash
+bash tools/server-setup.sh system --user vlacky
+```
+
+This installs the packages the tools need (`git`, `python3`, `jq`,
+`xvfb`/`xauth`, Mesa GL, `gh`, headless OpenJDK 17, `openssh-server`,
+`ufw`, `unattended-upgrades`), creates the unprivileged `vlacky`
+user with a locked password and `/bin/bash`, copies the SSH key,
+creates a swap file (`--swap-gb`, default 4; skipped when swap
+already exists), enables unattended security upgrades, enables
+lingering for the user (so the systemd user service — and with it
+Relay — runs from boot), and installs Tailscale from its official
+signed apt repository. It does **not** run `tailscale up`; connecting
+the machine to your tailnet is interactive and yours:
+
+```bash
+tailscale up        # follow the printed sign-in link as you
+```
+
+Unattended upgrades cover security patches only; ordinary package
+upgrades remain a manual, deliberate step.
+
+### 4. Prove the new login over Tailscale (second terminal)
+
+Before anything locks down, prove the path you will depend on:
+
+```bash
+ssh vlacky@<server-tailscale-ip>     # key login, no password prompt
+```
+
+Keep the original root session open as a fallback throughout.
+
+### 5. `tools` (as the vlacky user, no root)
+
+Log in as `vlacky` (over Tailscale is fine) and run:
+
+```bash
+cd ~/git/vlacky
+bash tools/server-setup.sh tools --android --accept-android-licenses
+```
+
+Without `--android` the step installs Node.js, Godot, templates,
+the clone and the environment files only. With it, Google's SDK
+licences are accepted for this user and `platform-tools`,
+`platforms;android-36`, `build-tools;36.1.0` and `ndk;29.0.14206865`
+are installed with the pinned command-line tools. Pins: Node and the
+command-line tools are verified by SHA-256 against
+nodejs.org/dl.google.com downloads, Godot and the export templates
+by the SHA-512 pins shared with `.github/workflows/build.yml`.
+
+This also writes the environment (`GODOT_CONSOLE`, `ANDROID_HOME`,
+`JAVA_HOME`, `VLACKY_TIMEOUT_SCALE` — `--timeout-scale`, default 4)
+in three places that between them cover every way a process can
+start: `~/.config/vlacky/env.sh`, sourced from `~/.profile` (login
+shells), `~/.config/environment.d/90-vlacky.conf` (read by the
+systemd *user manager* at startup, so services it starts inherit
+the values) and, immediately, `systemctl --user set-environment`
+into the running user manager. The last two points matter: agents
+are started by the Relay systemd user service, not by a login shell,
+so a value that only existed in `.bashrc` would never reach them.
+Verify the service path with a probe unit:
+
+```bash
+systemd-run --user --collect --wait --pipe --unit=vlacky-env-probe /usr/bin/env \
+    | grep -E 'GODOT_CONSOLE|VLACKY_TIMEOUT_SCALE'
+```
+
+Every line must print. (A login-shell check is not a substitute.)
+
+### 6. Relay and agent CLIs (manual, need you)
+
+These need your accounts, so they are documented manual steps, never
+scripted here. Relay's documented install command is:
+
+```bash
+curl -fsSL https://relaycode.io/install.sh | sh
+```
+
+It needs Node 22+ (installed above), git and Tailscale, and installs
+a systemd user service — the service is why the environment.d file
+in step 5 matters. Then sign in as instructed. For the agent CLIs,
+follow each provider's official Linux install and sign-in flow
+(Claude Code, Codex; Muse if it offers a Linux x86_64 build) and
+complete the sign-in interactively. Credentials land in the user's
+profile on the server — they are the credentials to protect by
+keeping this server locked down, and they must never be copied into
+the repository or a clone.
+
+### 7. GitHub access from the server (`gh`)
+
+Agents on the server need to push branches and open pull requests.
+Use a fine-grained personal access token scoped to **this
+repository only**, with the least permissions that work — typically
+Contents (read/write, for branches), Pull requests (read/write) and
+Actions (read; write only if agents must dispatch workflows), plus
+Workflows only if they must edit workflow files through a pull
+request. Then, as `vlacky`:
+
+```bash
+gh auth login        # choose the token option; paste the token
+gh auth status       # must show this repository's account
+```
+
+The token stays in `~/.config/gh` on the server. If the server is
+ever decommissioned or compromised, revoke it (step: removal,
+below). Never give the server your everyday broad token.
+
+### 8. Verify as `vlacky`
+
+```bash
+bash tools/server-setup.sh check
+python3 ~/git/vlacky/tools/vlacky.py doctor --android
+python3 ~/git/vlacky/tools/vlacky.py test --profile Quick
+python3 ~/git/vlacky/tools/vlacky.py build --platform android   # debug APK
+```
+
+`check` is read-only and exits non-zero when a required part is
+missing (doctor failure, no Node 22+, no Godot, no clone, no JDK).
+On a slow core, `Quick` is the smoke test; `Full` is the first-month
+measurement below, not a per-change gate.
+
+### 9. `lock-ssh` (root, over Tailscale)
+
+Open an SSH session **as root over the Tailscale address** (root key
+login still works at this point):
+
+```bash
+ssh root@<server-tailscale-ip>
+cd ~/git/vlacky
+bash tools/server-setup.sh lock-ssh --user vlacky
+```
+
+The script proves Tailscale is up, that this session's client
+address is a Tailscale address, and that `vlacky` has a key; then it
+writes the sshd drop-in, validates it with `sshd -t`, reloads ssh
+(socket-activated on Ubuntu 24.04) and enables `ufw` default-deny
+incoming with `tailscale0` allowed. It prints the undo steps (also
+below). Afterwards, in a new terminal:
+
+```bash
+ssh vlacky@<server-tailscale-ip>     # must still work, key only
+ssh root@<server-tailscale-ip>       # must now be refused
+```
+
+Undo from the provider's rescue console (root shell, no SSH): remove
+`/etc/ssh/sshd_config.d/00-vlacky-lockdown.conf`, `ufw disable`,
+then `systemctl reload ssh` (or `restart ssh`). Test key login
+before closing the console.
+
+## What must never be on the server
+
+- The production APK signing keystore and its passwords
+  (`VLACKY_ANDROID_KEYSTORE_*` stay on your PC). The server may hold
+  its own *debug* keystore, which the Android build creates per
+  user; it signs nothing installable as an update of a release build.
+- `feed.private.pem` and the whole Windows signing directory
+  (`%LOCALAPPDATA%\Vlacky\signing` on the PC).
+- Players' worlds: no `user://world.json` copies, no saved games from
+  real devices. Tests run with persistence off in isolated temp
+  directories; keep it that way.
+- Your everyday GitHub token, cloud credentials, or any private key
+  other than the agent CLIs' own sign-in material in the user
+  profile (step 6).
+
+If any of these is ever found on the server, treat the server as
+compromised: remove it, rotate the credential, review `gh` and
+Tailscale access.
+
+## What stays on your PC
+
+- Judging the 3D look and smoothness (renders and the tablet are the
+  oracle; a slow headless VPS says nothing about frame feel).
+- Tablet work over USB and every device measurement/benchmark — the
+  server has no device attached, and device-side limits are exactly
+  the ones the timeout scale does not touch.
+- The local release fallback (`tools/release.ps1` is Windows-only).
+  Releases go through GitHub Actions `release.yml` with your
+explicit approval (see [AGENTS.md](../../AGENTS.md)); the server
+  never signs or publishes a release, it can only rehearse builds.
+- The production signing material listed above.
+
+## First month: measuring whether the VPS is enough
+
+Do not guess from one run; server CPUs are shared and vary by time
+of day. Once a week (and once at a quiet and once at a busy hour in
+the first week), as `vlacky`, record in a table kept outside the
+repository (for example `work/` notes on your PC):
+
+| date/time | command | duration | result | note |
+|---|---|---|---|---|
+| … | `test --profile Full` | … | … | load average during the run |
+
+Commands (from `~/git/vlacky`, environment already loaded):
+
+```bash
+python3 tools/vlacky.py doctor --android
+time python3 tools/vlacky.py test --profile Full --jobs 3
+time python3 tools/vlacky.py build --platform android
+uptime        # load average: is the host core shared right now?
+```
+
+Compare per-suite times in `results.json` against their *default*
+limits (the run directory is printed at the end): a suite that only
+passes because of the scale is expected on this hardware — what
+matters is total duration, variance between runs, and whether the
+APK build finishes comfortably inside its guard. After a few
+measurements, fix the defaults deliberately: the scale in the env
+file (`tools --timeout-scale`, then re-apply) and the `--jobs` value
+agents should use. If `Full` regularly takes so long that it stops
+being a usable gate, or the APK build approaches its limit even at
+scale 10 for its default, the machine is too slow for that job —
+move that job back to the PC/CI and keep the server for editing and
+`Quick` checks. Numbers, not estimates, decide.
+
+## Backup and removal
+
+What is server state worth backing up? The clone is replaceable from
+GitHub (commit and push your work; the server is never the only copy
+of a branch). Everything else is reinstallable by re-running
+`system` + `tools`: packages, Node/Godot/templates, the Android SDK
+(the largest download — a provider snapshot of the disk is cheaper
+than re-downloading it), the env files and the SSH key. Agent
+sign-ins and the `gh` token are recreated, not backed up. If you
+snapshot the disk at the provider, treat the snapshot like the
+server itself: it contains the same credentials.
+
+To remove the server entirely:
+
+1. In Tailscale's admin console, delete the server node.
+2. Revoke the fine-grained GitHub token and remove the server's SSH
+   key from your PC's `authorized_keys` if you added one there.
+3. Cancel/snapshot-delete at the provider; confirm no automatic
+   renewal remains.
+4. On your PC, nothing to clean up: no signing material ever lived
+   on the server, so no rotation is needed beyond the token above
+   (rotate it anyway if the server was ever exposed).
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| `lock-ssh` refuses: not over Tailscale | you ran it from the provider-IP root session, or from a console | `ssh root@<tailscale-ip>` first (step 9) |
+| `lock-ssh` refuses: no key | step 4 key login never set up, or wrong `--user` | copy the key with the `system` step's mechanism; prove step 4 |
+| Agents start but `GODOT_CONSOLE` is empty | they were started by the user service before `tools` ran, or `environment.d` was not picked up | re-run `tools` (it applies `set-environment`), restart the user manager session (re-login over Tailscale), redo the probe in step 5 |
+| Suites time out although the scale is set | the agent environment lacks `VLACKY_TIMEOUT_SCALE` (see above), or the suite needs more than the scale allows | probe the service env; pass `--timeout-scale` explicitly for that run and record it in the measuring table |
+| `doctor --android` fails `android-jdk` | JDK 17 headless missing or `JAVA_HOME` points elsewhere | re-run `system` (installs `openjdk-17-jdk-headless`), check the env file |
+| Everything is slow only at some hours | shared host CPU | the measuring table; move gates, not numbers |
