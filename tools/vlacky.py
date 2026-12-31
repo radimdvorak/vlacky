@@ -1257,9 +1257,10 @@ def build_parser() -> argparse.ArgumentParser:
                            metavar="MS",
                            help="hitch_gameplay: hitch threshold in ms")
     benchmark.add_argument("--hitch-views",
-                           choices=("near", "cab", "both", "map"),
+                           choices=("near", "cab", "both", "map", "overview"),
                            default="both",
-                           help="hitch_gameplay: views to record")
+                           help="hitch_gameplay: views to record "
+                                "(overview: finished worlds only)")
     benchmark.add_argument("--hitch-no-probes", action="store_true",
                            help="hitch_gameplay: probe-free recorder")
     benchmark.add_argument("--hitch-walk-limit",

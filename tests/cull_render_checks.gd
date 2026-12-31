@@ -14,10 +14,13 @@ const BoatArt := preload("res://scripts/boat_art.gd")
 const RailFeature := preload("res://scripts/rail_feature.gd")
 const RailCrossingsScript := preload("res://scripts/rail_crossings.gd")
 const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
+const RoadKind := preload("res://scripts/road_kind.gd")
 const TrainScript := preload("res://scripts/train.gd")
 const TrainArt := preload("res://scripts/train_art.gd")
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
 const TrafficLightArt := preload("res://scripts/traffic_light_art.gd")
+const RoadCar := preload("res://scripts/road_car.gd")
+const RoadCarArt := preload("res://scripts/road_car_art.gd")
 const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
 const Action := Main.Toolbar.Action
 
@@ -74,6 +77,7 @@ static func run(t, output := "") -> void:
 	await _crossing(t)
 	await _wait_indicator(t)
 	await _vehicle_sheet(t)
+	await _road_cars(t)
 	await _traffic_lights(t)
 	await _deterministic_replay(t)
 	await cleanup(t)
@@ -90,10 +94,10 @@ static func cleanup(t) -> void:
 
 ## Manual render check (`--cull-only --cull-renders=<dir>`): the map after a 3D
 ## round trip must render exactly like the same paused state that never switched.
-## Four live fixtures: playground, closed crossing with lit lights, sailing boat
-## and a waiting train with its countdown bubble.
+## Five live fixtures: playground, closed crossing with lit lights, sailing boat,
+## a waiting train with its countdown bubble and standing road vehicles.
 static func _render_compare(t, output: String) -> void:
-	for scene in ["playground", "crossing", "boat", "waiting_train"]:
+	for scene in ["playground", "crossing", "boat", "waiting_train", "road_cars"]:
 		await _render_scene(t, output, scene)
 
 
@@ -182,6 +186,13 @@ static func _render_scene(t, output: String, scene: String) -> void:
 			train._wait_indicator.queue_redraw()
 			focus = train.cars[0].global_position + Vector2(0, -40)
 			zoom = 1.5
+		"road_cars":
+			for car in _road_vehicles(world):
+				car.mud = 0.6
+				car.stopped = true
+				car.refresh_visual()
+			focus = Vector2(640, 360)
+			zoom = 1.8
 	world._select_tool(Action.HAND)
 	world._helpers.set_process(false)
 	world._walks.set_process(false)
@@ -196,6 +207,10 @@ static func _render_scene(t, output: String, scene: String) -> void:
 	var before: Image = t.root.get_texture().get_image()
 	before.save_png(output.path_join("cull-2d-%s-before.png" % scene))
 	await t._enter_prepared_3d(t._world._toolbar)
+	if scene == "road_cars":
+		# A redraw asked in 3D drops the vehicle's 2D picture until the map returns.
+		for car in world._cars: car.queue_redraw()
+		for i in 2: await t.process_frame
 	await t._leave_to_map(t._world._toolbar)
 	world.simulation_paused = true
 	for i in 6: await t.process_frame
@@ -680,6 +695,99 @@ static func _vehicle_sheet(t) -> void:
 		and slots.keys().all(func(key): return atlas._slots[key] == slots[key]),
 		"The new picture is used after it was drawn and the earlier ones keep their places")
 	canvas.queue_free()
+
+
+## A car, a bus and a truck standing on one straight road, moved only by the test.
+static func _road_vehicles(world) -> Array:
+	world._roads.replace([PackedVector2Array([Vector2(300, 360), Vector2(1000, 360)])])
+	world._traffic.set_process(false)
+	var cars: Array = []
+	for entry in [["car", 120.0], ["bus", 260.0], [RoadKind.TRUCK, 420.0]]:
+		var car := RoadCar.new()
+		car.kind = entry[0]
+		car.world = world
+		car.road = 0
+		car.offset = entry[1]
+		car.direction = 1
+		car.color = Color("2e86ab")
+		world.add_child(car)
+		world._cars.append(car)
+		cars.append(car)
+	world._traffic.adopt_network()
+	for car in cars:
+		car.set_process(false)
+		car.pose()
+	return cars
+
+
+## Road vehicles keep driving in 3D without drawing their 2D picture, so the shared
+## vehicle sheet is not redrawn off screen; the map draws their live state on return.
+static func _road_cars(t) -> void:
+	t._world = await Support.fresh_world(t, t._world)
+	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
+	var world = t._world
+	world._set_season("summer")
+	world._set_evening(false)
+	var cars := _road_vehicles(world)
+	var atlas: Node = world.get_meta("vehicle_atlas")
+	RoadCarArt.skipped_draws = 0
+	var drawn_before: int = RoadCarArt.drawn
+	for car in cars: car.queue_redraw()
+	for i in 2: await t.process_frame
+	t._check(RoadCarArt.skipped_draws == 0 and RoadCarArt.drawn >= drawn_before + cars.size(), "Road vehicles draw in the 2D map")
+
+	await t._enter_prepared_3d(world._toolbar)
+	for i in 2: await t.process_frame
+	RoadCarArt.skipped_draws = 0
+	drawn_before = RoadCarArt.drawn
+	var pictures: int = atlas._slots.size()
+	# A changed look (brake lights, a new picture on the sheet) asks for no redraw...
+	for car in cars:
+		car.stopped = true
+		car.refresh_visual()
+	for i in 2: await t.process_frame
+	t._check(cars.all(func(car): return car.is_in_group(RoadCar.CULLED_DRAWS)) and RoadCarArt.skipped_draws == 0
+		and RoadCarArt.drawn == drawn_before and atlas._slots.size() == pictures, "A changed vehicle is only queued for the return while culled")
+	# ...and a redraw asked past `refresh_visual` (season, evening) draws nothing either.
+	world._set_evening(true)
+	for i in 2: await t.process_frame
+	t._check(RoadCarArt.skipped_draws >= cars.size() and RoadCarArt.drawn == drawn_before and atlas._slots.size() == pictures,
+		"Vehicles skip their 2D drawing and leave the vehicle sheet alone in 3D")
+
+	await t._leave_to_map(world._toolbar)
+	for i in 3: await t.process_frame
+	t._check(cars.all(func(car): return not car.is_in_group(RoadCar.CULLED_DRAWS)) and RoadCarArt.drawn >= drawn_before + cars.size()
+		and atlas._slots.size() > pictures, "Returning to the map draws every vehicle in its current state")
+
+	# A vehicle that did not change keeps being drawn after the round trip; force a redraw
+	# while culled so it enters the cull group, then verify return restores it.
+	await t._enter_prepared_3d(world._toolbar)
+	RoadCarArt.skipped_draws = 0
+	drawn_before = RoadCarArt.drawn
+	for car in cars: car.queue_redraw()
+	for i in 2: await t.process_frame
+	t._check(cars.all(func(car): return car.is_in_group(RoadCar.CULLED_DRAWS)) and RoadCarArt.skipped_draws >= cars.size(),
+		"Unchanged vehicles queue for return when redrawn while culled")
+	await t._leave_to_map(world._toolbar)
+	for i in 3: await t.process_frame
+	t._check(cars.all(func(car): return not car.is_in_group(RoadCar.CULLED_DRAWS)) and RoadCarArt.drawn >= drawn_before + cars.size(),
+		"Returning to the map restores unchanged vehicles redrawn while culled")
+	drawn_before = RoadCarArt.drawn
+	cars[0].stopped = false
+	cars[0].refresh_visual()
+	for i in 2: await t.process_frame
+	t._check(RoadCarArt.drawn > drawn_before and not cars[0].is_in_group(RoadCar.CULLED_DRAWS), "A vehicle changed on the map draws at once")
+	world._set_evening(false)
+
+	# Enter 3D and queue a vehicle into the cull group before replacing the world.
+	await t._enter_prepared_3d(world._toolbar)
+	cars[0].queue_redraw()
+	for i in 2: await t.process_frame
+	t._check(cars[0].is_in_group(RoadCar.CULLED_DRAWS), "A vehicle is in the cull group before replacing the world")
+	var tree = world.get_tree()
+	t._world = await Support.fresh_world(t, world)
+	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
+	t._check(tree.get_nodes_in_group(RoadCar.CULLED_DRAWS).is_empty(), "Replacing the world leaves no stale vehicle in the cull group")
 
 
 ## Signals keep cycling in 3D without painting their 2D overlay; every return to

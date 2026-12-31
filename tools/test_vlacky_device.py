@@ -2122,6 +2122,17 @@ class View3dOptionTests(unittest.TestCase):
         device_mod.validate_view3d(
             profiles=("gameplay",), fixture="regular", hitch=plain,
             reuse_installed=False, apk_provided=False, timeout_seconds=None)
+        overview = device_mod.HitchOptions(hitch_views="overview")
+        for fixture in ("village", "town", "waterside"):
+            device_mod.validate_view3d(
+                profiles=("hitch_gameplay",), fixture=fixture,
+                hitch=overview, reuse_installed=False, apk_provided=False,
+                timeout_seconds=None)
+        self.assertEqual(device_mod.build_benchmark_request(
+            fixture="village", action="hitch_gameplay", request_id="ID",
+            hitch=overview)["hitch_views"], ["overview"])
+        self.assertEqual(device_mod.expected_view3d_modes(
+            "hitch_gameplay", "village", "overview"), ["overview"])
         bad = [
             dict(profiles=("tablet",), fixture="regular", hitch=plain),
             dict(profiles=("gameplay",), fixture="demo", hitch=plain),
@@ -2147,6 +2158,9 @@ class View3dOptionTests(unittest.TestCase):
                  hitch=device_mod.HitchOptions(hitch_viewport_scale=0.1)),
             dict(profiles=("hitch_gameplay",), fixture="stress",
                  hitch=device_mod.HitchOptions(hitch_views="bogus")),
+            # Only the finished worlds have an overview case.
+            dict(profiles=("hitch_gameplay",), fixture="stress",
+                 hitch=device_mod.HitchOptions(hitch_views="overview")),
         ]
         for kwargs in bad:
             with self.assertRaises(device_mod.DeviceUsageError,

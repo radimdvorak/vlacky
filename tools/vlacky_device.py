@@ -2572,6 +2572,10 @@ def validate_view3d(*, profiles: Sequence[str], fixture: str,
             "--hitch-threshold applies only to hitch_gameplay")
     if hitch.hitch_views != "both" and "hitch_gameplay" not in normalized:
         raise DeviceUsageError("--hitch-views applies only to hitch_gameplay")
+    if hitch.hitch_views == "overview" and fixture not in PRESET_FIXTURES:
+        raise DeviceUsageError(
+            "--hitch-views overview requires a preset fixture "
+            "(village, town or waterside)")
     if hitch.hitch_no_probes and "hitch_gameplay" not in normalized:
         raise DeviceUsageError(
             "--hitch-no-probes applies only to hitch_gameplay")
@@ -2622,9 +2626,9 @@ def validate_view3d(*, profiles: Sequence[str], fixture: str,
     if not 0.25 <= hitch.hitch_viewport_scale <= 1.0:
         raise DeviceUsageError(
             "--hitch-viewport-scale must be between 0.25 and 1.0")
-    if hitch.hitch_views not in ("near", "cab", "both", "map"):
+    if hitch.hitch_views not in ("near", "cab", "both", "map", "overview"):
         raise DeviceUsageError(
-            "--hitch-views must be one of near, cab, both, map")
+            "--hitch-views must be one of near, cab, both, map, overview")
     if hitch.hitch_shadows not in ("", "on", "off"):
         raise DeviceUsageError("--hitch-shadows must be on or off")
     if hitch.hitch_shadows == "on" and \

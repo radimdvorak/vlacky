@@ -2,6 +2,10 @@ extends RefCounted
 const RoadKind := preload("res://scripts/road_kind.gd")
 ## Elevated top view, shared by the toy and its menu miniature; front is +X.
 const BODY_BOUNDS := Rect2(-16, -9, 32, 19)
+## Test counters of the map's vehicle drawings; static state lives here, not on the
+## Node script (see PlaygroundArt).
+static var skipped_draws := 0
+static var drawn := 0
 
 
 static func box(canvas, rect: Rect2, color: Color, radius: int) -> void:

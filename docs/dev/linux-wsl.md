@@ -830,7 +830,8 @@ python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
   `drive_preset`, `preset_build`, `train_signals`, `drive_lift`,
   `drive_wash`, `hitch_gameplay` (all fixtures; per-profile timeouts
   300/600/840 s as in PowerShell, `--timeout-seconds` overrides), with
-  `--measure-seconds`, `--hitch-threshold`, `--hitch-views`,
+  `--measure-seconds`, `--hitch-threshold`, `--hitch-views` (its
+  `overview` only for the finished worlds),
   `--hitch-no-probes`, `--hitch-walk-limit`, `--hitch-shadows`,
   `--hitch-traffic-off` and `--hitch-viewport-scale`. The request JSON,
   launch/confirm protocol, log polling, failure diagnostics, pulled

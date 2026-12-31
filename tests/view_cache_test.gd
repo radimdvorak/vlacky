@@ -51,6 +51,15 @@ func _run() -> void:
 	var view: ViewMode = _world.view_mode
 	var toolbar = _world._toolbar
 	_check(_world.in_3d() and view.view.geometry_builds > 0 and view.viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "Landscape builds and renders the 3D view")
+	var prev_cull: bool = view.view.closed_primitive_culling
+	view.view.closed_primitive_culling = true
+	var winter_culled: StandardMaterial3D = view.view.model_lod._hlod_material(true)
+	view.view.closed_primitive_culling = false
+	var winter_open: StandardMaterial3D = view.view.model_lod._hlod_material(true)
+	view.view.closed_primitive_culling = true
+	var winter_culled_again: StandardMaterial3D = view.view.model_lod._hlod_material(true)
+	view.view.closed_primitive_culling = prev_cull
+	_check(winter_culled.cull_mode == BaseMaterial3D.CULL_BACK and winter_open.cull_mode == BaseMaterial3D.CULL_DISABLED and winter_culled_again == winter_culled and winter_culled != winter_open and winter_culled.albedo_color.is_equal_approx(Color(1.15, 1.15, 1.15)), "Winter HLOD material follows closed_primitive_culling toggles and caches per source material")
 	var bed := _ballast_bed(view.view)
 	_check(bed != null, "The 3D view draws the ballast bed as its own gravel mesh")
 	if bed != null:

@@ -7,13 +7,14 @@ const CLEARING := 550.0
 
 ## The finished settlements (world_presets) reuse this country: `options.side` puts the lakes on one side (-1 up,
 ## 1 down), `options.water` ({"lakes", "stream"}) replaces the water and `options.forest` is the noise level where a
-## forest begins (higher = smaller forests). Without options the result stays the same for a seed.
+## forest begins (higher = smaller forests; default 0.08). `options.forest_frequency` is the grain of the forest noise
+## (lower = fewer, larger coherent woods; default 0.002). Without options the result stays the same for a seed.
 static func generate(seed_value: int, options := {}) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var noise := FastNoiseLite.new()
 	noise.seed = rng.randi_range(0, 2147483646)
-	noise.frequency = 0.002
+	noise.frequency = options.get("forest_frequency", 0.002)
 	noise.fractal_octaves = 2
 	var forest_from: float = options.get("forest", 0.08)
 	var cells: Dictionary = {}

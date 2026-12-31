@@ -143,6 +143,7 @@ func _map(view, name: String, center: Vector2) -> void:
 	view._controls.hide()
 	root.canvas_cull_mask = 0xffffffff
 	get_nodes_in_group(Cargo.CULLED_FIGURES).map(func(item): item.redraw_after_cull())
+	get_nodes_in_group("road_car_culled_draws").map(func(item): item.redraw_after_cull())
 	var camera: Camera2D = _world._camera
 	camera.zoom = Vector2.ONE * 2.0
 	camera.position = center - Vector2(root.size) * 0.5 / camera.zoom
