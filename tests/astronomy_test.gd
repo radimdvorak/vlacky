@@ -1033,7 +1033,15 @@ func _real_now_checks() -> void:
 	await process_frame
 	_check(view._env_now_button != null and view._env_now_button.visible, "3D Environment popover carries the Teď button")
 	_tap(view._env_now_button.get_global_rect().get_center())
-	await process_frame
+	# Activation itself is synchronous once the tap reaches the button
+	# (the toolbar check above needs no frame at all), but the pushed
+	# press/release plus the popover container layout can take more
+	# than the single resumed frame on a slow core. Wait for the
+	# condition under a bounded deadline; a tap that never activates
+	# still fails the check below.
+	var now_deadline := Time.get_ticks_msec() + 5000
+	while not _world.is_real_now_active() and Time.get_ticks_msec() < now_deadline:
+		await process_frame
 	_check(_world.is_real_now_active(), "3D popover Teď tap activates real-now")
 	_tap(view._env_button.get_global_rect().get_center())
 	await process_frame
