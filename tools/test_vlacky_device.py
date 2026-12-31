@@ -538,7 +538,8 @@ class DeviceFixture:
             which=self.which, user_reader=lambda: "",
             version_runner=self.version_runner, adb_override=str(self.adb),
             lock_temp_root=self.locktemp, retry_delay=0.0,
-            tool_runner=self.tool_runner)
+            tool_runner=self.tool_runner,
+            server_checker=lambda adb, server, environ: None)
         kwargs.update(extra)
         return kwargs
 
@@ -799,6 +800,18 @@ class AdbClientTests(FixtureTestCase):
             with self.assertRaises(device_mod.DeviceUsageError, msg=bad):
                 device_mod.parse_adb_server(bad)
 
+    def test_retry_reprobes_server_before_reconnect(self):
+        # Fix D2-7: the endpoint is re-probed before each reconnect.
+        self.fx.write_scenario({"logcat_fail_first": 1})
+        probes = []
+        client = device_mod.AdbClient(
+            str(self.fx.adb), "192.168.1.50:5555",
+            environ=self.fx.environ(), retry_delay=0.0,
+            server_probe=lambda: probes.append(1))
+        result = client.retry(["logcat", "-d"])
+        self.assertEqual(result.code, 0)
+        self.assertEqual(len(probes), 1)
+
     def test_retry_reconnects_wireless_by_address(self):
         self.fx.write_scenario({"logcat_fail_first": 1})
         client = self.client(device="192.168.1.50:5555",
@@ -811,8 +824,12 @@ class AdbClientTests(FixtureTestCase):
 
 
 class _FakeSmartServer:
-    def __init__(self, version):
-        self.version = version
+    """Real adb smart-socket wire format: raw OKAY status, then a
+    4-hex length frame whose payload is the version as hex
+    (``0029`` = 41)."""
+
+    def __init__(self, version_int):
+        self.version = version_int
         self.requests = []
         self._sock = socket.socket()
         self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -848,22 +865,22 @@ class _FakeSmartServer:
                         payload += conn.recv(length - len(payload))
                     self.requests.append(payload)
                     if payload == b"host:version":
-                        body = self.version.encode("utf-8")
-                        conn.sendall(self._frame(b"OKAY") + self._frame(body))
+                        body = ("%04x" % self.version).encode("ascii")
+                        conn.sendall(b"OKAY" + self._frame(body))
                     else:
-                        conn.sendall(self._frame(b"FAIL"))
+                        conn.sendall(b"FAIL" + self._frame(b"unknown"))
         except (OSError, ValueError):
             pass
 
 
 class ServerVersionTests(FixtureTestCase):
     def test_mismatch_refuses_and_sends_only_host_version(self):
-        with _FakeSmartServer("9.9.9") as server:
+        with _FakeSmartServer(9) as server:
             with self.assertRaises(device_mod.DeviceError) as caught:
                 device_mod.check_adb_server(
                     str(self.fx.adb), "127.0.0.1:%d" % server.port,
                     self.fx.environ())
-            self.assertIn("version 9.9.9", str(caught.exception))
+            self.assertIn("version 1.0.9", str(caught.exception))
             self.assertIn("client is 1.0.41", str(caught.exception))
             self.assertEqual(server.requests, [b"host:version"])
         commands = [a for a in self.fx.adb_argv()
@@ -871,7 +888,7 @@ class ServerVersionTests(FixtureTestCase):
         self.assertEqual(commands, [])
 
     def test_matching_server_accepted(self):
-        with _FakeSmartServer("1.0.41") as server:
+        with _FakeSmartServer(41) as server:
             version = device_mod.check_adb_server(
                 str(self.fx.adb), "127.0.0.1:%d" % server.port,
                 self.fx.environ())
@@ -884,7 +901,67 @@ class ServerVersionTests(FixtureTestCase):
 
         self.assertIsNone(device_mod.check_adb_server(
             str(self.fx.adb), "127.0.0.1:5037", self.fx.environ(),
-            connector=refused))
+            connector=refused, platform_name="linux"))
+
+    def test_windows_default_endpoint_requires_our_adb_executable(self):
+        # Fix D2-7: on Windows the default local endpoint's listening
+        # process must be exactly our SDK adb; anything else (or an
+        # unattributable listener) refuses before any client call.
+        class FakeConn:
+            def __init__(self):
+                self.buf = b"OKAY" + b"0004" + b"0029"
+                self.sent = []
+
+            def sendall(self, data):
+                self.sent.append(data)
+
+            def recv(self, n):
+                chunk, self.buf = self.buf[:n], self.buf[n:]
+                return chunk
+
+            def close(self):
+                pass
+
+        def check(resolver):
+            conn = FakeConn()
+            return device_mod.check_adb_server(
+                str(self.fx.adb), "127.0.0.1:5037", self.fx.environ(),
+                connector=lambda address, timeout=None: conn,
+                platform_name="win32", process_resolver=resolver)
+
+        with self.assertRaises(device_mod.DeviceError) as caught:
+            check(lambda port: r"C:\other\adb.exe")
+        self.assertIn("different adb executable", str(caught.exception))
+        with self.assertRaises(device_mod.DeviceError) as caught:
+            check(lambda port: None)
+        self.assertIn("cannot identify", str(caught.exception))
+        self.assertEqual(check(lambda port: str(self.fx.adb)), "1.0.41")
+
+    def test_session_probes_before_first_client_call(self):
+        calls = []
+
+        def checker(adb, server, environ):
+            calls.append((adb, server))
+
+        kwargs = self.fx.run_kwargs(server_checker=checker)
+        kwargs.pop("tool_runner", None)
+        session = device_mod.open_device_session(
+            device="FAKE-001", **kwargs)
+        try:
+            self.assertEqual(len(calls), 1)
+            self.assertIsNone(calls[0][1])  # default endpoint probed
+        finally:
+            session.close()
+
+    def test_session_refuses_on_probe_mismatch_before_devices(self):
+        def checker(adb, server, environ):
+            raise device_mod.DeviceError("version mismatch (test)")
+
+        kwargs = self.fx.run_kwargs(server_checker=checker)
+        kwargs.pop("tool_runner", None)
+        with self.assertRaises(device_mod.DeviceError):
+            device_mod.open_device_session(device="FAKE-001", **kwargs)
+        self.assertEqual(self.fx.adb_argv(), [])
 
 
 class EvidenceAndReuseTests(FixtureTestCase):

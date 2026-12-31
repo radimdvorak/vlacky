@@ -667,7 +667,8 @@ class AdbClient:
                  environ: Optional[Mapping[str, str]] = None,
                  retry_delay: float = 0.7,
                  sleep: Callable[[float], None] = time.sleep,
-                 lock: Optional[DeviceLock] = None) -> None:
+                 lock: Optional[DeviceLock] = None,
+                 server_probe=None) -> None:
         self.adb_path = str(adb_path)
         self.device = device
         self.server = parse_adb_server(server) if server else None
@@ -676,6 +677,9 @@ class AdbClient:
         self.retry_delay = retry_delay
         self.sleep = sleep
         self.lock = lock
+        # Re-probed before every reconnect retry (fix D2-7); raises
+        # DeviceError on mismatch/unreadable, aborting the retry.
+        self.server_probe = server_probe
 
     def _check_lock(self) -> None:
         if self.lock is not None:
@@ -724,6 +728,8 @@ class AdbClient:
                     not _RETRYABLE_RE.search(joined):
                 break
             self.sleep(self.retry_delay)
+            if self.server_probe is not None:
+                self.server_probe()
             if _WIRELESS_RE.search(self.device):
                 reconnect_args = ["connect", self.device]
                 answer = self.run_raw(reconnect_args, with_device=False,
@@ -795,17 +801,117 @@ def adb_client_version(adb_path: str,
     return match.group(1) if match else None
 
 
+def _parse_server_version(payload: bytes) -> Optional[int]:
+    """Server version integer from a host:version payload.
+
+    Real adb servers reply with the protocol version as hex
+    (``0029`` = 41); some builds print ``1.0.41`` text. Anything
+    else is unparseable (None -> refuse).
+    """
+    text = payload.decode("utf-8", errors="replace").strip()
+    match = re.search(r"1\.0\.(\d+)", text)
+    if match:
+        return int(match.group(1))
+    if re.fullmatch(r"[0-9a-fA-F]+", text or ""):
+        return int(text, 16)
+    return None
+
+
+def _client_version_int(client_version: Optional[str]) -> Optional[int]:
+    if not client_version:
+        return None
+    match = re.search(r"1\.0\.(\d+)", client_version)
+    if match:
+        return int(match.group(1))
+    match = re.search(r"(\d+)\s*$", client_version.strip())
+    return int(match.group(1)) if match else None
+
+
+def _windows_listening_exe(port: int, environ: Mapping[str, str],
+                           which=None) -> Optional[str]:
+    """Executable of the process listening on TCP ``port`` (Windows).
+
+    netstat for the PID, then PowerShell Get-Process for the path.
+    Returns None when either lookup fails (caller refuses).
+    """
+    env = stripped_adb_env(environ)
+    try:
+        proc = subprocess.run(["netstat", "-ano", "-p", "TCP"],
+                              stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=15, env=env)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    pid = None
+    needle = ":%d " % port
+    for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
+        if needle in line and "LISTENING" in line:
+            parts = line.split()
+            if parts:
+                try:
+                    pid = int(parts[-1])
+                except ValueError:
+                    pid = None
+    if not pid:
+        return None
+    powershell = (which("powershell") or which("pwsh")) if which else None
+    if not powershell:
+        return None
+    try:
+        proc = subprocess.run(
+            [powershell, "-NoProfile", "-NonInteractive", "-Command",
+             "(Get-Process -Id %d -ErrorAction Stop).Path" % pid],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15,
+            env=env)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    path = proc.stdout.decode("utf-8", errors="replace").strip()
+    return path or None
+
+
 def check_adb_server(adb_path: str, server: str,
                      environ: Mapping[str, str],
-                     connector=socket.create_connection) -> Optional[str]:
+                     connector=socket.create_connection,
+                     platform_name: Optional[str] = None,
+                     process_resolver=None,
+                     which=None) -> Optional[str]:
     """Compare a running server's version with the client, side-effect free.
 
-    Speaks only the ``host:version`` smart-socket request. Returns the
-    server version, or None when no server is listening (the client may
-    then start its own). Raises DeviceError on mismatch or when the
-    comparison cannot be made.
+    Speaks only the ``host:version`` smart-socket request: the
+    reply is a raw ``OKAY`` status, then a 4-hex length frame whose
+    payload is the version (hex, e.g. ``0029`` = 41). Returns the
+    server version (``1.0.N``), or None when no server is listening
+    (the client may then start its own). Raises DeviceError on
+    mismatch or when the comparison cannot be made.
+
+    On Windows, for the default local endpoint, the listening
+    process must additionally be exactly our SDK adb executable:
+    two different adb builds on one PC kill each other's servers.
     """
+    platform_name = sys.platform if platform_name is None else platform_name
     host, port = parse_adb_server(server)
+    is_default_local = port == 5037 and host.lower() in (
+        "127.0.0.1", "localhost", "::1")
+    if platform_name == "win32" and is_default_local:
+        resolver = process_resolver or (
+            lambda p: _windows_listening_exe(p, environ, which))
+        expected = str(Path(adb_path).resolve())
+        actual = resolver(port)
+        if actual:
+            actual_resolved = str(Path(actual).resolve())
+            if actual_resolved.lower() != expected.lower():
+                raise DeviceError(
+                    "the adb server on the default local endpoint "
+                    "(%s) belongs to a different adb executable (%s "
+                    "!= %s); refusing: a mismatched client kills the "
+                    "server and drops other people's wireless "
+                    "connections" % (server, actual_resolved, expected))
+        else:
+            # No process identified as listening: only acceptable
+            # when nothing is listening at all (probed below). If
+            # something answers, the version check decides - but a
+            # listening socket we cannot attribute stays refused
+            # when the probe below connects successfully.
+            pass
     try:
         conn = connector((host, port), timeout=2)
     except ConnectionRefusedError:
@@ -814,16 +920,32 @@ def check_adb_server(adb_path: str, server: str,
         raise DeviceError(
             "cannot verify the adb server at %s:%d (%s); refusing to use "
             "it unverified" % (host, port, exc.strerror or exc))
+    if platform_name == "win32" and is_default_local:
+        resolver = process_resolver or (
+            lambda p: _windows_listening_exe(p, environ, which))
+        if not resolver(port):
+            try:
+                conn.close()
+            except Exception:
+                pass
+            raise DeviceError(
+                "cannot identify the process listening on the default "
+                "adb endpoint (%s); refusing to use it unverified"
+                % server)
     try:
         request = b"host:version"
         conn.sendall(("%04x" % len(request)).encode("ascii") + request)
-        status = _read_frame(conn)
+        status = b""
+        while len(status) < 4:
+            chunk = conn.recv(4 - len(status))
+            if not chunk:
+                raise DeviceError("adb server closed the connection early")
+            status += chunk
         if status != b"OKAY":
             raise DeviceError(
                 "adb server at %s:%d refused the host:version request; "
                 "refusing to use it unverified" % (host, port))
-        server_version = _read_frame(conn).decode(
-            "utf-8", errors="replace").strip()
+        payload = _read_frame(conn)
     except DeviceError:
         raise
     except (OSError, ValueError) as exc:
@@ -835,19 +957,35 @@ def check_adb_server(adb_path: str, server: str,
             conn.close()
         except Exception:
             pass
+    server_int = _parse_server_version(payload)
+    if server_int is None:
+        raise DeviceError(
+            "adb server at %s:%d returned an unparseable version "
+            "payload (%r); refusing to use it unverified"
+            % (host, port, payload[:40]))
     client_version = adb_client_version(adb_path, environ)
-    if not client_version:
+    client_int = _client_version_int(client_version)
+    if client_int is None:
         raise DeviceError(
             "cannot determine the SDK adb client version; refusing the "
             "server at %s:%d unverified" % (host, port))
-    if client_version != server_version:
+    if client_int != server_int:
         raise DeviceError(
-            "adb server at %s:%d is version %s but the SDK client is %s; "
-            "refusing: a mismatched client kills the server and drops "
-            "other people's wireless connections. Point --adb-server at "
-            "a matching server or use the default local server."
-            % (host, port, server_version, client_version))
-    return server_version
+            "adb server at %s:%d is version 1.0.%d but the SDK client "
+            "is 1.0.%d; refusing: a mismatched client kills the server "
+            "and drops other people's wireless connections. Point "
+            "--adb-server at a matching server or use the default "
+            "local server."
+            % (host, port, server_int, client_int))
+    return "1.0.%d" % server_int
+
+
+def probe_adb_server(adb_path: str, server: Optional[str],
+                     environ: Mapping[str, str], **kwargs) -> Optional[str]:
+    """Probe the effective endpoint (explicit server or the default
+    local 127.0.0.1:5037) before the first client call (fix D2-7)."""
+    return check_adb_server(adb_path, server or "127.0.0.1:5037",
+                            environ, **kwargs)
 
 
 # --- Local tools (aapt / apksigner) -----------------------------------------
@@ -1522,10 +1660,15 @@ def open_device_session(*, device: str, server: Optional[str] = None,
         version_runner=version_runner, adb_override=adb_override)
     if server:
         parse_adb_server(server)  # validate before anything else
-        checker = server_checker or check_adb_server
-        checker(str(tools.adb), server, environ)
-    client = AdbClient(str(tools.adb), device, server=server,
-                       environ=environ, retry_delay=retry_delay, sleep=sleep)
+    # Fix D2-7: probe the effective endpoint (explicit or default
+    # local) before the first adb client call, and re-probe before
+    # every reconnect retry.
+    checker = server_checker or probe_adb_server
+    checker(str(tools.adb), server, environ)
+    client = AdbClient(
+        str(tools.adb), device, server=server,
+        environ=environ, retry_delay=retry_delay, sleep=sleep,
+        server_probe=(lambda: checker(str(tools.adb), server, environ)))
     devices = client.run_raw(["devices"], with_device=False, timeout=30)
     if devices.code != 0:
         raise DeviceError(
@@ -1701,7 +1844,7 @@ def run_device(*, device: str, server: Optional[str] = None,
                user_reader=None, version_runner=None, adb_override=None,
                lock_backend: str = "auto",
                lock_temp_root: Optional[Path] = None,
-               retry_delay: float = 0.7) -> int:
+               retry_delay: float = 0.7, server_checker=None) -> int:
     """`device --device ID`: read-only identity + installed evidence."""
     environ = os.environ if environ is None else environ
     environ = runner.scrubbed_environ(environ)  # one scrubbed env (D1-3)
@@ -1716,6 +1859,7 @@ def run_device(*, device: str, server: Optional[str] = None,
                 user_reader=user_reader, version_runner=version_runner,
                 adb_override=adb_override, retry_delay=retry_delay,
                 lock_backend=lock_backend, lock_temp_root=lock_temp_root,
+                server_checker=server_checker,
                 ) as session:
             params = get_device_parameters(session.client)
             evidence = get_installed_evidence(
@@ -1747,7 +1891,8 @@ def run_install(*, device: str, apk: str, server: Optional[str] = None,
                 lock_backend: str = "auto",
                 lock_temp_root: Optional[Path] = None,
                 retry_delay: float = 0.7,
-                tool_runner: Optional[ToolRunner] = None) -> int:
+                tool_runner: Optional[ToolRunner] = None,
+                server_checker=None) -> int:
     """`install --device ID --apk APK`: benchmark package only."""
     environ = os.environ if environ is None else environ
     environ = runner.scrubbed_environ(environ)  # one scrubbed env (D1-3)
@@ -1771,6 +1916,7 @@ def run_install(*, device: str, apk: str, server: Optional[str] = None,
                 user_reader=user_reader, version_runner=version_runner,
                 adb_override=adb_override, retry_delay=retry_delay,
                 lock_backend=lock_backend, lock_temp_root=lock_temp_root,
+                server_checker=server_checker,
                 ) as session:
             temp_root = android_mod.temp_root(environ)
             check_certificate_compatible(session.client, apk_path,
@@ -2678,7 +2824,8 @@ def run_benchmark(*, root, kind: str, device: str,
                   sleep: Callable[[float], None] = time.sleep,
                   monotonic: Callable[[], float] = time.monotonic,
                   backend=None, git_runner=None, fetcher=None,
-                  tool_runner: Optional[ToolRunner] = None) -> int:
+                  tool_runner: Optional[ToolRunner] = None,
+                  server_checker=None) -> int:
     """`benchmark --device ID --kind performance|view3d` (lock held inside)."""
     environ = os.environ if environ is None else environ
     # One scrubbed environment for every device-side child (fix
@@ -2812,7 +2959,7 @@ def run_benchmark(*, root, kind: str, device: str,
             user_reader=user_reader, version_runner=version_runner,
             adb_override=adb_override, retry_delay=retry_delay, sleep=sleep,
             monotonic=monotonic, lock_backend=lock_backend,
-            lock_temp_root=lock_temp_root)
+            lock_temp_root=lock_temp_root, server_checker=server_checker)
         try:
             if kind == "performance":
                 return _run_performance_probe(
