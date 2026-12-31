@@ -1637,6 +1637,7 @@ class DeviceSession:
         # Set just before the step that makes it necessary.
         self.app_started = False
         self.request_path = ""
+        self._finished: Optional[bool] = None
 
     def open(self) -> None:
         """Only ``adb devices -l`` and, for a wireless address, one
@@ -1683,11 +1684,14 @@ class DeviceSession:
         the caller afterwards.
         """
         with runner._deferred_interruptions():
+            if self._finished is not None:
+                return self._finished
             ok = self._stop_app() if self.app_started else True
             if self.lock is not None and not self.lock.release():
                 print("Error: the device lock was lost or its release could "
                       "not be confirmed", file=sys.stderr)
                 ok = False
+            self._finished = ok
         return ok
 
     def _stop_app(self) -> bool:
@@ -1754,7 +1758,11 @@ def _run_locked(session: DeviceSession,
         session.open()
         code = body(session)
     finally:
-        clean = session.finish()
+        try:
+            clean = session.finish()
+        except (KeyboardInterrupt, runner._Interrupted):
+            session.finish()  # it came just before the cleanup deferred it
+            raise
     runner._raise_if_interrupt_pending()
     return code if clean else (code or EXIT_FAIL)
 

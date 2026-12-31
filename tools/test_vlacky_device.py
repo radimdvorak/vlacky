@@ -1618,6 +1618,24 @@ class CleanupTests(BenchmarkTestCase):
         self.assertEqual(self.device.s["running"], [])
         self.assertEqual(self.lock_files(), [])
 
+    def test_interrupt_just_before_the_cleanup(self):
+        original = device_mod.DeviceSession.finish
+        calls = []
+
+        def finish(session):
+            calls.append(1)
+            if len(calls) == 1:
+                self.interrupt()
+            return original(session)
+
+        with unittest.mock.patch.object(device_mod.DeviceSession, "finish",
+                                        finish):
+            result = self.performance()
+        self.assertEqual(result[0], 130)
+        self.assertIn(self.STOPPED, result[1])
+        self.assertEqual(self.device.s["running"], [])
+        self.assertEqual(self.lock_files(), [])
+
     def test_interrupt_with_failed_force_stop(self):
         def fail():
             self.device.s["force_stop_exit"] = 1

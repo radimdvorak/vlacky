@@ -692,8 +692,10 @@ python3 tools/test_vlacky_android.py
 `python3 tools/vlacky.py` adds three device commands
 (`tools/vlacky_device.py`). The PowerShell scripts stay the default
 and are untouched, except for the one new helper
-`tools/adb-lock-holder.ps1`. No real device was used to verify any of
-this (offline fakes only); the lead runs the device runs.
+`tools/adb-lock-holder.ps1`. Parsers and result checks were verified
+against logs and results of real tablet runs of the PowerShell scripts,
+the lock with real processes on Windows and from WSL2. The commands
+themselves have not run on a real device yet; the lead does that.
 
 ```bash
 python3 tools/vlacky.py device --device SERIAL
@@ -716,27 +718,36 @@ python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
   the lock(s), prints one JSON line, and holds until its stdin closes;
   the holder process is the recorded owner, so if Python dies the pipe
   closes and the lock is released, and if the holder dies mid-run the
-  run fails instead of continuing unlocked. From WSL2 the holder is
-  reached through `powershell.exe` interop with the script path
-  converted by `wslpath -w`; without working interop, device commands
-  refuse with a clear message. Native Linux uses a local lock with the
-  same record semantics (`fcntl` guard, PID + `/proc` start time).
+  run fails instead of continuing unlocked. The holder does not receive
+  the console's Ctrl+C, so the app can still be stopped under the lock.
+  From WSL2 the holder is reached through `powershell.exe` interop with
+  the script path converted by `wslpath -w`; without working interop,
+  device commands refuse with a clear message. Native Linux uses a
+  local lock with a record of the same keys (`fcntl` guard, PID +
+  `/proc` start time in clock ticks).
   One physical device can appear as a USB serial and as `ip:port`:
-  Python locks **both** the adb address and, when different, the
-  hardware serial from `ro.serialno`, in sorted order, all-or-nothing.
-  `adb devices -l` alias transports with the same
-  product+model+device are also checked: when the other name is
-  locked by a live holder/records owner, Python refuses; for a
-  wireless address whose `ro.serialno` cannot be read, Python
-  refuses too. The PowerShell scripts lock only the address and do
-  none of these alias checks — that PowerShell-side gap remains (a
-  PowerShell run could still be disturbed by a second tool using
-  the other name; Python runs are protected on both names). The lock
-  is acquired before any other device command; only `adb devices -l`
-  and the single `getprop ro.serialno` read for an `ip:port` address
-  may precede full ownership. Lock ownership is re-verified after
-  every adb command and immediately before results are published,
-  and an unconfirmed release makes the command exit non-zero.
+  for a wireless device Python locks **both** the adb address and the
+  hardware serial from `ro.serialno`, all-or-nothing, and refuses when
+  the serial cannot be read. Other addresses of the same device
+  (`adb devices -l` with the same product+model+device, or with no
+  description) are passed to the holder, which refuses when any of them
+  has a live lock, before acquiring and once more right after. The check
+  is in the holder because only Windows can judge the PIDs of Windows
+  locks. Two devices of the same model look like one here: a measurement
+  on one then refuses a Python run on the other.
+  Only `adb devices -l` and the `getprop ro.serialno` of a wireless
+  device run before the lock is held. The lock is checked before and
+  after every adb command and before results are written.
+- **Same device after a reconnect.** After every wireless reconnect, and
+  before results are written or the app is stopped, `ro.serialno` is read
+  again. Another serial ends the run and nothing more is sent to that
+  device; an unreadable serial means the command is not repeated.
+- **Cleanup tells the truth.** The app is stopped at the end, also after
+  a failure or Ctrl+C (exit 130; a second Ctrl+C waits for the cleanup),
+  but never after a lost lock. "The benchmark app is stopped." is printed
+  only after `pidof` confirmed it. A failed or unconfirmed stop, a lost
+  lock or an unconfirmed release always gives a non-zero exit, even when
+  the measurement itself succeeded.
 - **ADB rules.** Only the SDK `adb` from D1 resolution is used (never a
   PATH adb, never `kill-server`/`start-server`, never `uninstall`,
   never `pm clear`; the tools refuse those commands outright). The
@@ -759,18 +770,22 @@ python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
   port) and the installed benchmark evidence as JSON, under the lock.
 - **`install`** installs only the benchmark package
   (`cz.vlacky.hra.benchmark`, verified from the APK badging) with
-  `install --no-incremental -r`. Before installing, the signing
-  certificate of the supplied APK (`apksigner verify --print-certs`)
-  is compared with the installed one (pulled `base.apk`, as
-  `Get-InstalledApkEvidence` does); on a mismatch or an unverifiable
-  certificate it refuses **before** installing and explains that
-  nothing is uninstalled (the tools never uninstall to work around a
-  signature mismatch — see the Family Link note in
+  `install --no-incremental -r`. `install` and `benchmark` share one
+  path: the supplied APK is copied once into a private directory, and
+  its hash, badging, certificate, the install and the SHA-256 of the
+  installed APK all use that copy. The signing certificate
+  (`apksigner verify --print-certs`) is compared with the installed one
+  (pulled `base.apk`); on a mismatch or an unverifiable certificate it
+  refuses **before** installing and nothing is uninstalled (see the
+  Family Link note in
   [android-perf.md](android-perf.md#family-link-and-the-package)).
+  A package that is not installed needs no comparison, but its absence
+  must be confirmed: `pm path` exits 1 without a message both for a
+  missing package and for some failures, so the complete
+  `pm list packages` has to be readable and must not contain it.
   Installing the real game stays in `install-android.ps1`.
 - **`benchmark`** ports `performance_android.ps1`
-  (`--kind performance`, default timeout 180 s, `--expected-cases`
-  default 15) and the supported part of `experiment-3d-android.ps1`
+  (`--kind performance`, default timeout 180 s) and the supported part of `experiment-3d-android.ps1`
   (`--kind view3d`). `--keep-installed` is a required explicit flag
   (the benchmark stays installed; there is no uninstall path).
   `--apk` supplies the benchmark APK (badging + identity checked);
@@ -790,24 +805,40 @@ python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
   hitch files, distance/liveness checks and result validation are
   ported. `results.json` carries the `vlacky-benchmark-provenance/1`
   object, schema-compatible with `Read-StoredProvenance` and
-  `tools/preserve-measurement.ps1`. The app is force-stopped at the
-  end — also on failure and interruption (exit 130) — only while the
-  lock is held (never after a lost lock); a failed run never exits 0.
-  Deviation: the Python certificate guard runs before the benchmark
-  install (PowerShell installs directly and lets adb fail), and device
-  parameters are read after locking, not before. Log evidence is
-  bounded per run: performance polling starts at a device-side
-  `logcat -T` epoch taken just before launch (errors are checked
-  before completion is accepted), view3d considers only lines from
-  its own `VIEW3D_REQUEST` confirm onward. Performance results must
-  match the exact case set derived from
-  `tools/performance_scene.gd` (no duplicates, finite metrics).
-  Known limit: the performance scene's `BENCH` payloads carry no
-  distance field, so no distance/stationarity evidence exists for
-  that kind (the scene is unchanged); view3d drive profiles keep
-  their distance/liveness checks. Pulled hitch files must parse as
-  JSON and belong to the run's cases, and deleting old hitch files
-  before a run is verified.
+  `tools/preserve-measurement.ps1`.
+  Deviations: the certificate guard runs before the benchmark install
+  (PowerShell installs directly and lets adb fail), and device
+  parameters are read after locking, not before.
+- **Log boundary.** Android reuses PIDs, so lines of our PID may be older
+  than our launch. The device time with a fraction (`date +%s.%N`) is
+  taken just before the launch; `logcat -T` gets it, and every line is
+  read with its epoch time and dropped when older, because `-T` itself
+  returns one older line. (`-T` with digits only would mean a number of
+  lines.) Without such a time, or when logcat prints another format, the
+  run refuses. Lines are collected across polls, so a long run survives
+  the ring buffer. Errors are checked before completion. Android cuts a
+  line at about 1 KB; cut result JSON is an error.
+- **Complete results.** The expected cases of every profile are listed in
+  `tools/vlacky_device.py`, not taken from the count the app reports; the
+  tests compare the lists with the GDScript sources. For
+  `--kind performance` the default is exactly the cases and metrics of
+  `tools/performance_scene.gd`; `--expected-cases N` is for an APK with
+  another probe scene and checks only the count, unique names and finite
+  numbers. After a change of a scene's cases, update the list too.
+- **Hitch files** (`hitch_gameplay`, `drive_lift`, `drive_wash`). Before
+  the run, old `hitch-*.json` files are deleted by exact name and the
+  deletion is verified (a pattern would be quoted for the device shell
+  and delete nothing). The pulled files must belong to the cases of the
+  results by the producer's own fields: `scenario` for `hitch_gameplay`,
+  `case`, `order` and `mode` for the drive profiles. Files that cannot be
+  deleted after the pull give a warning; the next run then refuses.
+- **Accepted residual risks** (documented, not solved): another program
+  may replace the adb server between our check and the next client call;
+  an adb command already running when the holder dies is not stopped; the
+  PowerShell scripts lock only the address they were given, so they can
+  start on a device that Python holds under another name; the live cases
+  of the performance scene report no driven distance, so standing
+  vehicles are not noticed there.
 - **Stays in PowerShell.** Everything else in
   `experiment-3d-android.ps1` (world files, sky options, people
   variants/reference/crowd, play mode, scenarios such as telephoto,
@@ -819,8 +850,10 @@ python3 tools/vlacky.py benchmark --device SERIAL --kind view3d \
   and installing the real game. Unsupported profile names are rejected
   with a usage error naming this list.
 
-Unit tests (offline; fake adb/tools/smart-socket server, temp lock
-directories; the PowerShell cross-checks run on Windows only):
+Unit tests (offline; a fake device modelled on the Android sources, temp
+lock directories; the PowerShell cross-checks run on Windows only).
+`tools/testdata/vlacky_device_view3d.json` is reduced from real tablet
+runs, without serials and paths:
 
 ```bash
 python3 tools/test_vlacky_device.py
