@@ -111,6 +111,7 @@ if is_export:
     if capture and stage:
         info = {}
         for rel in ("export_presets.cfg", "project.godot",
+                    "performance_scene.gd",
                     "android/.build_version",
                     "android/build/gradle.properties",
                     "android/build/gradle/wrapper/gradle-wrapper.properties",
@@ -317,6 +318,17 @@ class AndroidFixture:
         self.root.mkdir(parents=True, exist_ok=True)
         for rel in ("project.godot", "export_presets.cfg",
                     "updates/release.json"):
+            source = REPO_ROOT / rel
+            target = self.root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+        # Tool sources must come from the given root (fix round item 9).
+        for rel in ("tools/performance_scene.gd",
+                    "tools/simulation_fixture.gd",
+                    "tools/gradle-verification-metadata.xml",
+                    "tools/android-plugin/AndroidManifest.xml",
+                    "tools/android-plugin/InstallReceiver.java",
+                    "tools/android-plugin/UpdatePlugin.java"):
             source = REPO_ROOT / rel
             target = self.root / rel
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -939,6 +951,61 @@ class BuildIntegrationTests(FixtureTestCase):
                              or "--export-release" in l["argv"]
                              for l in backend.launches))
 
+    def test_probe_sources_taken_from_root(self):
+        sentinel = self.fx.root / "tools" / "performance_scene.gd"
+        sentinel.write_text("ROOT-SENTINEL\n", encoding="utf-8")
+        code, _out, err, _b = self.fx.run_build(
+            environ=self.env(), variant="performance-probe")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(
+            self.fx.captured_text("performance_scene.gd"),
+            "ROOT-SENTINEL\n")
+
+    def test_provenance_snapshot_before_version_probe(self):
+        events = []
+
+        def version_runner(godot):
+            events.append("version")
+            return 0, GODOT_VERSION_LINE + "\n", ""
+
+        class RecordingGit(FakeGit):
+            def __call__(self, args):
+                events.append("git")
+                return super().__call__(args)
+
+        apk = self.base / "out" / "vlacky.apk"
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout), \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = android.run_android_build(
+                self.fx.root, output=str(apk), environ=self.env(),
+                platform_name="win32", which=lambda cmd: None,
+                user_reader=lambda: "", version_runner=version_runner,
+                backend=FakeBackend({"capture": str(self.fx.capture)}),
+                git_runner=RecordingGit(
+                    ["project.godot", "export_presets.cfg",
+                     "updates/release.json", "main.tscn"]),
+                fetcher=self.fx.fetcher, announce=False)
+        self.assertEqual(code, 0)
+        self.assertLess(events.index("git"), events.index("version"))
+
+    def test_signing_input_inside_root_refused_before_staging(self):
+        keystore = self.fx.root / "release.keystore"
+        keystore.write_bytes(b"secret")
+        env = self.env(
+            **{android.KEYSTORE_PATH_ENV: str(keystore),
+               android.KEYSTORE_ALIAS_ENV: SECRET_ALIAS,
+               android.KEYSTORE_PASSWORD_ENV: SECRET_PASSWORD})
+        code, _out, err, backend = self.fx.run_build(
+            environ=env, signing="keystore")
+        self.assertEqual(code, 1)
+        self.assertIn("lies inside the checkout", err)
+        self.assertNotIn(str(keystore), err)
+        self.assertEqual(backend.launches, [])
+        stages = [p for p in self.fx.tmp.iterdir()
+                  if p.name.startswith("vlacky-export-")]
+        self.assertEqual(stages, [])
+
     def test_cleanup_failure_after_verified_apk_is_warning(self):
         with mock.patch.object(android, "remove_export_stage",
                                side_effect=OSError("locked by gradle")):
@@ -990,6 +1057,12 @@ class StageSelectionTests(unittest.TestCase):
 
 
 class CleanupGuardTests(FixtureTestCase):
+    @unittest.skipUnless(os.name == "posix", "owner-only modes are POSIX")
+    def test_stage_is_owner_only(self):
+        stage = android.make_export_stage(self.fx.tmp)
+        mode = stat.S_IMODE(os.stat(stage).st_mode)
+        self.assertEqual(mode, 0o700)
+
     def test_valid_stage_removed(self):
         stage = android.make_export_stage(self.fx.tmp)
         self.assertRegex(stage.name, r"^vlacky-export-[a-f0-9]{32}$")

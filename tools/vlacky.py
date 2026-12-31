@@ -142,12 +142,17 @@ def _decode(data: bytes) -> str:
 
 
 def default_run_command(argv: Sequence[str], timeout: float) -> RunResult:
+    # Doctor probes (git/godot --version) never need signing secrets.
+    env = {name: value for name, value in os.environ.items()
+           if not name.startswith("VLACKY_ANDROID_KEYSTORE_")
+           and not name.startswith("GODOT_ANDROID_KEYSTORE_RELEASE_")}
     try:
         proc = subprocess.run(
             list(argv),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=timeout,
+            env=env,
         )
     except subprocess.TimeoutExpired:
         return None, "", "timed out after %gs" % timeout

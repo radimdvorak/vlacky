@@ -166,7 +166,9 @@ class GitResult:
 GitRunner = Callable[[Sequence[str]], GitResult]
 
 
-def make_default_git_runner(root: Path, which: vlacky.WhichCommand) -> GitRunner:
+def make_default_git_runner(root: Path, which: vlacky.WhichCommand,
+                            env: Optional[Mapping[str, str]] = None
+                            ) -> GitRunner:
     git_path = which("git")
 
     def run(args: Sequence[str]) -> GitResult:
@@ -177,7 +179,7 @@ def make_default_git_runner(root: Path, which: vlacky.WhichCommand) -> GitRunner
             proc = subprocess.run(
                 [git_path, "-C", str(root)] + list(args),
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                timeout=GIT_TIMEOUT_SECONDS,
+                timeout=GIT_TIMEOUT_SECONDS, env=env,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return GitResult(False, b"", str(exc), None, "git-failed")

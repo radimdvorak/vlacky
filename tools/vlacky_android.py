@@ -497,10 +497,22 @@ class AndroidTools:
 VersionRunner = Callable[[str], Tuple[Optional[int], str, str]]
 
 
+def sanitized_environ(environ: Mapping[str, str]) -> dict:
+    """Environment without signing secrets, for every subprocess that
+    does not explicitly need them (git, --version probes, Godot, tools).
+    Only the apksigner signing step receives a password, in its own
+    child environment."""
+    env = dict(environ)
+    for name in SIGNING_ENV_VARS:
+        env.pop(name, None)
+    return env
+
+
 def default_version_runner(godot: str) -> Tuple[Optional[int], str, str]:
     try:
         proc = subprocess.run([godot, "--version"], stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, timeout=15)
+                              stderr=subprocess.PIPE, timeout=15,
+                              env=sanitized_environ(os.environ))
     except (OSError, subprocess.TimeoutExpired) as exc:
         return None, "", str(exc)
     return (proc.returncode,
@@ -819,12 +831,21 @@ def _write_text(path: Path, text: str) -> None:
 # --- Guarded stage cleanup and the APK build sidecar -----------------------
 
 
+def _make_owner_only(directory: Path) -> None:
+    if os.name == "posix":
+        try:
+            os.chmod(directory, 0o700)
+        except OSError:
+            pass
+
+
 def make_export_stage(temp: Path) -> Path:
     """Create vlacky-export-<32 hex> under temp (the PS stage shape)."""
     for _ in range(100):
         candidate = temp / ("vlacky-export-" + secrets.token_hex(16))
         try:
             candidate.mkdir(parents=True)
+            _make_owner_only(candidate)
             return candidate
         except FileExistsError:
             continue
@@ -1414,6 +1435,8 @@ def prepare_portable_editor(tools: AndroidTools, temp: Path) -> Tuple[Path, Path
     """
     portable = temp / ("vlacky-godot-%s-%s"
                        % (tools.version, secrets.token_hex(16)))
+    portable.mkdir(parents=True)
+    _make_owner_only(portable)
     editor_data = portable / "editor_data"
     templates = editor_data / "export_templates" / ("%s.stable" % tools.version)
     templates.mkdir(parents=True)
@@ -1827,6 +1850,49 @@ def _signing_env(environ: Mapping[str, str], platform_name: str) -> dict:
     }
 
 
+def _validate_signing_inputs(root: Path, environ: Mapping[str, str],
+                             signing: str, platform_name: str
+                             ) -> Optional[dict]:
+    """Resolve + validate keystore inputs before any staging happens.
+
+    A keystore or password file inside the checkout would be copied
+    into the export stage by the normal file selection, so it is
+    refused up front (the error names the variable, never the path).
+    Returns the validated signing values for later steps, or None.
+    """
+    if signing != "keystore":
+        return None
+    values = _signing_env(environ, platform_name)
+    root_resolved = Path(root).resolve()
+    candidates = [
+        (KEYSTORE_PATH_ENV,
+         values["GODOT_ANDROID_KEYSTORE_RELEASE_PATH"]),
+        (KEYSTORE_PASSWORD_FILE_ENV,
+         environ.get(KEYSTORE_PASSWORD_FILE_ENV) or ""),
+    ]
+    for env_name, raw in candidates:
+        if not raw:
+            continue
+        try:
+            resolved = Path(raw).expanduser().resolve()
+        except (OSError, RuntimeError) as exc:
+            raise AndroidError(
+                "cannot resolve the file named by %s: %s" % (env_name, exc))
+        if resolved == root_resolved or \
+                root_resolved in resolved.parents:
+            raise AndroidError(
+                "the file named by %s lies inside the checkout (%s); the "
+                "stage file selection would copy it into the export. "
+                "Move the signing file outside the project and point "
+                "%s at the new location." % (env_name, root_resolved,
+                                             env_name))
+    return {
+        "path": values["GODOT_ANDROID_KEYSTORE_RELEASE_PATH"],
+        "alias": values["GODOT_ANDROID_KEYSTORE_RELEASE_USER"],
+        "password": values["GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD"],
+    }
+
+
 def _ensure_debug_keystore(tools: AndroidTools, *, backend,
                            env: Mapping[str, str], log_dir: Path,
                            temp: Path, environ: Mapping[str, str],
@@ -1918,7 +1984,16 @@ def run_android_build(
                 "tools/win32-test-supervisor.ps1 are required for the "
                 "Win32 process-tree supervisor.")
         if git_runner is None:
-            git_runner = runner.make_default_git_runner(root, which)
+            git_runner = runner.make_default_git_runner(
+                root, which, env=sanitized_environ(environ))
+        # Provenance snapshot before the first input is read (the stage
+        # is then a copy of exactly this source state).
+        provenance_start = runner.get_source_provenance(root, git_runner)
+        # Signing inputs are resolved and validated before any staging:
+        # a keystore or password file inside the checkout would be
+        # copied into the export stage by the file selection.
+        signing_values = _validate_signing_inputs(root, environ, signing,
+                                                  platform_name)
         tools = resolve_android_tools(
             godot_override, jdk_override, sdk_override, environ=environ,
             platform_name=platform_name, which=which,
@@ -1948,7 +2023,6 @@ def run_android_build(
 
         temp = temp_root(environ)
         temp.mkdir(parents=True, exist_ok=True)
-        provenance_start = runner.get_source_provenance(root, git_runner)
         portable, portable_godot = prepare_portable_editor(tools, temp)
         log_dir = Path(tempfile.mkdtemp(
             prefix="vlacky-android-build-", dir=str(temp))).resolve()
@@ -1985,7 +2059,7 @@ def run_android_build(
                 encoding="utf-8", errors="replace")
                 + "\ndistributionSha256Sum=%s\n" % distribution_sha)
         if signing == "unsigned":
-            verification_source = (Path(__file__).resolve().parent
+            verification_source = (root / "tools"
                                    / "gradle-verification-metadata.xml")
             if not verification_source.is_file():
                 raise AndroidError(
@@ -1998,7 +2072,8 @@ def run_android_build(
         build_android_plugin(
             tools, stage / "addons" / "android_updates" / "bin" / "updates.aar",
             backend=backend, env=child_env, log_dir=log_dir, temp=temp,
-            platform_name=platform_name, fetcher=fetcher)
+            platform_name=platform_name, fetcher=fetcher,
+            tools_dir=root / "tools")
         prepare_sentry_sdk(stage, dsn=environ.get("SENTRY_DSN") or "",
                            temp=temp, fetcher=fetcher)
 
@@ -2014,7 +2089,7 @@ def run_android_build(
             debug_keystore=debug_keystore)
         _write_text(preset_path, preset_text)
 
-        tools_dir = Path(__file__).resolve().parent
+        tools_dir = root / "tools"
         if variant in ("performance-probe", "view3d-probe", "walk-probe"):
             shutil.copyfile(tools_dir / "performance_scene.gd",
                             stage / "performance_scene.gd")
@@ -2086,6 +2161,8 @@ def run_android_build(
 
         export_env = child_env
         if signing == "keystore":
+            # Replaced by the separate signer step below (item 1 of the
+            # fix round): Godot/Gradle never see signing credentials.
             export_env = _child_env(environ, tools,
                                     extra_signing=_signing_env(
                                         environ, platform_name))

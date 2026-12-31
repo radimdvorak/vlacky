@@ -499,7 +499,8 @@ def _launch_holder(serials, *, temp_root, platform_name, environ, which,
     try:
         proc = popen_factory(argv, stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, env=dict(environ))
+                             stderr=subprocess.PIPE,
+                             env=android_mod.sanitized_environ(environ))
     except OSError as exc:
         raise DeviceLockError(
             "cannot start the ADB lock holder (%s)" % exc)
@@ -868,7 +869,8 @@ ToolRunner = Callable[[Sequence[str]], Tuple[Optional[int], List[str]]]
 def default_tool_runner(argv: Sequence[str]) -> Tuple[Optional[int], List[str]]:
     try:
         proc = subprocess.run(list(argv), stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, timeout=120)
+                              stderr=subprocess.STDOUT, timeout=120,
+                              env=android_mod.sanitized_environ(os.environ))
     except (OSError, subprocess.TimeoutExpired) as exc:
         return None, [str(exc)]
     text = proc.stdout.decode("utf-8", errors="replace") if proc.stdout \
