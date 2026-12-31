@@ -26,7 +26,7 @@ The rules below name the Windows commands. On Linux (WSL, server) use these inst
 |---|---|
 | `tests/run.ps1 -Profile X` / `-Suite a,b` | `python3 tools/vlacky.py test --profile X` / `--suite a,b` |
 | `tools/simulate_building.ps1`, `simulate_play.ps1`, `performance_probe.ps1` | `python3 tools/vlacky.py simulate-building`, `simulate-play`, `performance-probe` |
-| `tools/android.ps1` | `python3 tools/vlacky.py build` |
+| `tools/android.ps1` | `python3 tools/vlacky.py build --platform android` |
 | `tools/performance_android.ps1`, `experiment-3d-android.ps1` with `-KeepInstalled` | `python3 tools/vlacky.py benchmark --kind performance\|view3d --keep-installed --device <id>` |
 | `%TEMP%\vlacky-*` | `${TMPDIR:-/tmp}/vlacky-*` |
 
