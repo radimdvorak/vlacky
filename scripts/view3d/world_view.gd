@@ -5016,14 +5016,18 @@ func _refresh_walk_slots(dt: float) -> void:
 			break
 		_wc_win[far_i] = 0
 		winner_count -= 1
-	# Fill free seats with the nearest challengers (linear scans).
+	# Fill free seats with the nearest walking challengers (linear scans).
 	while winner_count < cap:
 		var near_i := -1
 		var near_d := INF
 		for i in count:
-			if _wc_win[i] == 0 and _wc_dist[i] < near_d:
-				near_d = _wc_dist[i]
-				near_i = i
+			if _wc_win[i] != 0 or _wc_dist[i] >= near_d:
+				continue
+			var fpose: State.PayloadPose = _live_payload_poses.get(_wc_id[i])
+			if fpose == null or not fpose.walking:
+				continue
+			near_d = _wc_dist[i]
+			near_i = i
 		if near_i < 0:
 			break
 		_wc_win[near_i] = 1
