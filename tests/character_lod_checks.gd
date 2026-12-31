@@ -5845,9 +5845,10 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	ev_challenger.look = 5
 	world._cargo_layer.add_child(ev_challenger)
 	world._cargo.append(ev_challenger)
-	var chat: Vector2 = person.position + Vector2(0, 40)
+	var chat: Vector2 = person.position + Vector2(-40, 40)
+	var chat_end: Vector2 = person.position + Vector2(40, 40)
 	ev_challenger.place(world._cargo_layer, chat, false)
-	ev_challenger.walk_to(person.position, chat.distance_to(person.position) / 70.0)
+	ev_challenger.walk_to(chat_end, chat.distance_to(chat_end) / 70.0)
 	for i in 3:
 		await tree.process_frame
 		view.sync()
@@ -5860,18 +5861,20 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	var ev_blocked: bool = helper.slot_count() == PersonWalk.MAX_ANIMATED_LIMIT \
 		and _count_walk_materials(view, ev_extras) == PersonWalk.MAX_ANIMATED_LIMIT \
 		and ch_part != null and ch_part.material_override == view.vertex_material()
-	# Age the holders past the minimum hold (real sync time). The
-	# challenger keeps relaunching its short walk toward the camera
-	# anchor so it stays the nearest walker instead of drifting east
-	# with the crowd over the seconds the aging takes.
-	deadline = Time.get_ticks_msec() + 5000
+	# Age the holders past the minimum hold (real sync time). Relaunch the
+	# challenger before sync whenever its leg finishes so it is always
+	# walking near the camera anchor instead of drifting east or letting a
+	# 33rd walker take a freed seat. `walk_dt` is clamped to 0.1 s per sync,
+	# so reaching MIN_HOLD_SECONDS needs at least 10 syncs; keep a generous
+	# wall-clock bound for slow frames under parallel CPU load.
+	deadline = Time.get_ticks_msec() + 15000
 	var aged := false
 	while Time.get_ticks_msec() < deadline and not aged:
 		await tree.process_frame
-		view.sync()
 		if not ev_challenger.is_walking_route():
 			ev_challenger.place(world._cargo_layer, chat, false)
-			ev_challenger.walk_to(person.position, chat.distance_to(person.position) / 70.0)
+			ev_challenger.walk_to(chat_end, chat.distance_to(chat_end) / 70.0)
+		view.sync()
 		var holders_now := 0
 		var all_aged := true
 		for extra2 in ev_extras:
@@ -5890,6 +5893,9 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 			if d5 > ev_victim_d:
 				ev_victim_d = d5
 				ev_victim = extra2
+	if not ev_challenger.is_walking_route():
+		ev_challenger.place(world._cargo_layer, chat, false)
+		ev_challenger.walk_to(chat_end, chat.distance_to(chat_end) / 70.0)
 	view.sync()
 	var ev_victim_part: MeshInstance3D = _payload_part(view, ev_victim.get_instance_id()) if ev_victim != null else null
 	var ch_part2: MeshInstance3D = _payload_part(view, ev_challenger.get_instance_id())
@@ -5897,14 +5903,35 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 		and helper.slot_count() == PersonWalk.MAX_ANIMATED_LIMIT \
 		and ev_victim_part != null and ev_victim_part.material_override == view.person_walk_material() \
 		and ch_part2 != null and ch_part2.material_override == view.vertex_material()
+	var ev_max_decaying := 0
+	var ev_cascade := false
+	var ev_spare_stole := false
+	for extra2 in ev_extras:
+		var eid0: int = extra2.get_instance_id()
+		if helper.is_decaying(eid0):
+			ev_max_decaying += 1
+			if extra2 != ev_victim:
+				ev_cascade = true
+	if helper.is_holder(ev_extras[32].get_instance_id()):
+		ev_spare_stole = true
 	var ev_released := false
-	deadline = Time.get_ticks_msec() + 4000
+	deadline = Time.get_ticks_msec() + 10000
 	while Time.get_ticks_msec() < deadline:
 		await tree.process_frame
-		view.sync()
 		if not ev_challenger.is_walking_route():
 			ev_challenger.place(world._cargo_layer, chat, false)
-			ev_challenger.walk_to(person.position, chat.distance_to(person.position) / 70.0)
+			ev_challenger.walk_to(chat_end, chat.distance_to(chat_end) / 70.0)
+		view.sync()
+		var dec_now := 0
+		for extra2 in ev_extras:
+			var eid1: int = extra2.get_instance_id()
+			if helper.is_decaying(eid1):
+				dec_now += 1
+				if extra2 != ev_victim:
+					ev_cascade = true
+		ev_max_decaying = maxi(ev_max_decaying, dec_now)
+		if helper.is_holder(ev_extras[32].get_instance_id()):
+			ev_spare_stole = true
 		if helper.slot_count() > PersonWalk.MAX_ANIMATED_LIMIT:
 			break
 		var ch_now: MeshInstance3D = _payload_part(view, ev_challenger.get_instance_id())
@@ -5912,16 +5939,267 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 			ev_released = true
 			break
 	var ev_victim_after: MeshInstance3D = _payload_part(view, ev_victim.get_instance_id()) if ev_victim != null else null
-	check.call(ev_blocked and aged and ev_started and ev_released \
-		and helper.slot_count() == PersonWalk.MAX_ANIMATED_LIMIT \
-		and ev_victim_after != null and ev_victim_after.material_override == view.vertex_material(),
-		"A fresh challenger cannot evict young holders; the aged farthest holder decays first and only then hands over its slot")
+	var ev_slots_final: int = helper.slot_count()
+	var ev_victim_plain_after: bool = ev_victim_after != null and ev_victim_after.material_override == view.vertex_material()
+	var ev_ok: bool = ev_blocked and aged and ev_started and ev_released \
+		and ev_slots_final == PersonWalk.MAX_ANIMATED_LIMIT and ev_victim_plain_after
+	var ev_label := "A fresh challenger cannot evict young holders; the aged farthest holder decays first and only then hands over its slot"
+	if not ev_ok:
+		ev_label += " (blocked=%s, aged=%s, started=%s, released=%s, slots=%d, victim_plain=%s)" % [
+			ev_blocked, aged, ev_started, ev_released, ev_slots_final, ev_victim_plain_after
+		]
+	check.call(ev_ok, ev_label)
+	var ev_single_ok: bool = not ev_cascade and ev_max_decaying == 1 and not ev_spare_stole
+	var ev_single_label := "A single closer challenger evicts at most one aged holder without cascading during decay"
+	if not ev_single_ok:
+		ev_single_label += " (cascade=%s, max_decaying=%d, spare_stole=%s)" % [
+			ev_cascade, ev_max_decaying, ev_spare_stole
+		]
+	check.call(ev_single_ok, ev_single_label)
 	for extra2 in ev_extras:
 		world._cargo.erase(extra2)
 		extra2.queue_free()
 	ev_extras.clear()
 	world._cargo.erase(ev_challenger)
 	ev_challenger.queue_free()
+	for i in 4:
+		await tree.process_frame
+		view.sync()
+	# Standing non-holder with lingering state must neither trigger an
+	# eviction nor steal the pending mark reserved for a walking challenger.
+	var lg_extras: Array = []
+	for i in 33:
+		var lgx := Main.Cargo.new()
+		lgx.character_kind = "person"
+		lgx.person_color = shirt_color(i + 4)
+		lgx.look = i % 18
+		world._cargo_layer.add_child(lgx)
+		world._cargo.append(lgx)
+		var lgat: Vector2 = person.position + Vector2(20 + i * 3, 0)
+		lgx.place(world._cargo_layer, lgat, false)
+		lgx.walk_to(lgat + Vector2(500, 0), 500.0 / 70.0)
+		lg_extras.append(lgx)
+	for i in 4:
+		await tree.process_frame
+		view.sync()
+	view.model_lod.update(720.0, true)
+	view.sync()
+	var lg_linger := Main.Cargo.new()
+	lg_linger.character_kind = "person"
+	lg_linger.person_color = shirt_color(1)
+	lg_linger.look = 4
+	world._cargo_layer.add_child(lg_linger)
+	world._cargo.append(lg_linger)
+	var lg_linger_at: Vector2 = person.position + Vector2(-20, 50)
+	var lg_linger_end: Vector2 = person.position + Vector2(20, 50)
+	lg_linger.place(world._cargo_layer, lg_linger_at, false)
+	lg_linger.walk_to(lg_linger_end, lg_linger_at.distance_to(lg_linger_end) / 70.0)
+	var lg_challenger := Main.Cargo.new()
+	lg_challenger.character_kind = "person"
+	lg_challenger.person_color = shirt_color(2)
+	lg_challenger.look = 5
+	world._cargo_layer.add_child(lg_challenger)
+	world._cargo.append(lg_challenger)
+	lg_challenger.place(world._cargo_layer, chat, false)
+	for i in 3:
+		await tree.process_frame
+		view.sync()
+	view.model_lod.update(720.0, true)
+	view.sync()
+	deadline = Time.get_ticks_msec() + 15000
+	var lg_aged := false
+	while Time.get_ticks_msec() < deadline and not lg_aged:
+		await tree.process_frame
+		if not lg_linger.is_walking_route():
+			lg_linger.place(world._cargo_layer, lg_linger_at, false)
+			lg_linger.walk_to(lg_linger_end, lg_linger_at.distance_to(lg_linger_end) / 70.0)
+		view.sync()
+		var lg_holders_now := 0
+		var lg_all_aged := true
+		for extra2 in lg_extras:
+			if helper.is_holder(extra2.get_instance_id()):
+				lg_holders_now += 1
+				if helper.hold_time_of(extra2.get_instance_id()) < PersonWalk.MIN_HOLD_SECONDS:
+					lg_all_aged = false
+		lg_aged = lg_all_aged and lg_holders_now == PersonWalk.MAX_ANIMATED_LIMIT
+	var lg_victim: Main.Cargo = null
+	var lg_victim_d := -1.0
+	for extra2 in lg_extras:
+		var lnode: Node3D = view.payloads.get(extra2.get_instance_id())
+		if lnode != null and helper.is_holder(extra2.get_instance_id()):
+			var ld := lnode.global_position.distance_squared_to(view.camera.global_position)
+			if ld > lg_victim_d:
+				lg_victim_d = ld
+				lg_victim = extra2
+	# Stop the closer non-holder while its tracked strength is still > 0.
+	lg_linger.place(world._cargo_layer, lg_linger_at, false)
+	view.sync()
+	var lg_linger_id: int = lg_linger.get_instance_id()
+	var lg_victim_id: int = lg_victim.get_instance_id() if lg_victim != null else 0
+	var lg_linger_armed: bool = helper.has_state(lg_linger_id) and not helper.is_holder(lg_linger_id) \
+		and helper.strength_of(lg_linger_id) > 0.0 and not lg_linger.is_walking_route()
+	var lg_no_standing_evict: bool = lg_victim != null and not helper.is_decaying(lg_victim_id)
+	# Now start the farther walking challenger: the closer standing
+	# non-holder must not steal the pending mark during decay.
+	lg_challenger.walk_to(chat_end, chat.distance_to(chat_end) / 70.0)
+	view.sync()
+	var lg_started: bool = lg_victim != null and helper.is_decaying(lg_victim_id)
+	var lg_saw_linger_during_decay: bool = helper.has_state(lg_linger_id)
+	var lg_cascade := false
+	var lg_max_decaying := 1 if lg_started else 0
+	deadline = Time.get_ticks_msec() + 10000
+	while Time.get_ticks_msec() < deadline and lg_victim != null and helper.is_decaying(lg_victim_id):
+		await tree.process_frame
+		if not lg_challenger.is_walking_route():
+			lg_challenger.place(world._cargo_layer, chat, false)
+			lg_challenger.walk_to(chat_end, chat.distance_to(chat_end) / 70.0)
+		view.sync()
+		if helper.has_state(lg_linger_id) and helper.is_decaying(lg_victim_id):
+			lg_saw_linger_during_decay = true
+		var lg_dec_now := 0
+		for extra2 in lg_extras:
+			var leid: int = extra2.get_instance_id()
+			if helper.is_decaying(leid):
+				lg_dec_now += 1
+				if extra2 != lg_victim:
+					lg_cascade = true
+		lg_max_decaying = maxi(lg_max_decaying, lg_dec_now)
+	var lg_ok: bool = lg_aged and lg_linger_armed and lg_no_standing_evict \
+		and lg_started and lg_saw_linger_during_decay and not lg_cascade and lg_max_decaying == 1
+	var lg_label := "A closer standing non-holder with lingering state cannot trigger eviction or steal the pending mark"
+	if not lg_ok:
+		lg_label += " (aged=%s, armed=%s, no_standing_evict=%s, started=%s, saw_linger=%s, cascade=%s, max_decaying=%d)" % [
+			lg_aged, lg_linger_armed, lg_no_standing_evict, lg_started, lg_saw_linger_during_decay, lg_cascade, lg_max_decaying
+		]
+	check.call(lg_ok, lg_label)
+	for extra2 in lg_extras:
+		world._cargo.erase(extra2)
+		extra2.queue_free()
+	lg_extras.clear()
+	world._cargo.erase(lg_linger)
+	lg_linger.queue_free()
+	world._cargo.erase(lg_challenger)
+	lg_challenger.queue_free()
+	for i in 4:
+		await tree.process_frame
+		view.sync()
+	# Fill-loop regression: a closer figure that stops shortly before the
+	# decaying victim releases its seat still has lingering state on the
+	# release frame; the freed seat must go to the walking challenger, not
+	# the standing figure, with no second eviction.
+	var fl_extras: Array = []
+	for i in 33:
+		var flx := Main.Cargo.new()
+		flx.character_kind = "person"
+		flx.person_color = shirt_color(i + 4)
+		flx.look = i % 18
+		world._cargo_layer.add_child(flx)
+		world._cargo.append(flx)
+		var flat: Vector2 = person.position + Vector2(20 + i * 3, 0)
+		flx.place(world._cargo_layer, flat, false)
+		flx.walk_to(flat + Vector2(500, 0), 500.0 / 70.0)
+		fl_extras.append(flx)
+	for i in 4:
+		await tree.process_frame
+		view.sync()
+	view.model_lod.update(720.0, true)
+	view.sync()
+	var fl_linger := Main.Cargo.new()
+	fl_linger.character_kind = "person"
+	fl_linger.person_color = shirt_color(1)
+	fl_linger.look = 4
+	world._cargo_layer.add_child(fl_linger)
+	world._cargo.append(fl_linger)
+	fl_linger.place(world._cargo_layer, lg_linger_at, false)
+	var fl_challenger := Main.Cargo.new()
+	fl_challenger.character_kind = "person"
+	fl_challenger.person_color = shirt_color(2)
+	fl_challenger.look = 5
+	world._cargo_layer.add_child(fl_challenger)
+	world._cargo.append(fl_challenger)
+	fl_challenger.place(world._cargo_layer, chat, false)
+	for i in 3:
+		await tree.process_frame
+		view.sync()
+	view.model_lod.update(720.0, true)
+	view.sync()
+	deadline = Time.get_ticks_msec() + 15000
+	var fl_aged := false
+	while Time.get_ticks_msec() < deadline and not fl_aged:
+		await tree.process_frame
+		view.sync()
+		var fl_holders_now := 0
+		var fl_all_aged := true
+		for extra2 in fl_extras:
+			if helper.is_holder(extra2.get_instance_id()):
+				fl_holders_now += 1
+				if helper.hold_time_of(extra2.get_instance_id()) < PersonWalk.MIN_HOLD_SECONDS:
+					fl_all_aged = false
+		fl_aged = fl_all_aged and fl_holders_now == PersonWalk.MAX_ANIMATED_LIMIT
+	var fl_victim: Main.Cargo = null
+	var fl_victim_d := -1.0
+	for extra2 in fl_extras:
+		var fnode: Node3D = view.payloads.get(extra2.get_instance_id())
+		if fnode != null and helper.is_holder(extra2.get_instance_id()):
+			var fd := fnode.global_position.distance_squared_to(view.camera.global_position)
+			if fd > fl_victim_d:
+				fl_victim_d = fd
+				fl_victim = extra2
+	var fl_victim_id: int = fl_victim.get_instance_id() if fl_victim != null else 0
+	var fl_linger_id: int = fl_linger.get_instance_id()
+	var fl_challenger_id: int = fl_challenger.get_instance_id()
+	# Let the closer figure start walking alone so it triggers the single
+	# eviction, then stop it halfway through the victim's decay and start
+	# the farther walking challenger on the same frame.
+	fl_linger.walk_to(lg_linger_end, lg_linger_at.distance_to(lg_linger_end) / 70.0)
+	view.sync()
+	var fl_started: bool = fl_victim != null and helper.is_decaying(fl_victim_id)
+	var fl_swapped := false
+	var fl_linger_still_on_release := false
+	var fl_cascade := false
+	var fl_max_decaying := 1 if fl_started else 0
+	deadline = Time.get_ticks_msec() + 10000
+	while Time.get_ticks_msec() < deadline and fl_victim != null and helper.is_decaying(fl_victim_id):
+		await tree.process_frame
+		if not fl_swapped and helper.strength_of(fl_linger_id) > helper.strength_of(fl_victim_id) + 0.1:
+			fl_linger.place(world._cargo_layer, lg_linger_at, false)
+			fl_challenger.walk_to(chat_end, chat.distance_to(chat_end) / 70.0)
+			fl_swapped = true
+		elif not fl_swapped and not fl_linger.is_walking_route():
+			fl_linger.place(world._cargo_layer, lg_linger_at, false)
+			fl_linger.walk_to(lg_linger_end, lg_linger_at.distance_to(lg_linger_end) / 70.0)
+		elif fl_swapped and not fl_challenger.is_walking_route():
+			fl_challenger.place(world._cargo_layer, chat, false)
+			fl_challenger.walk_to(chat_end, chat.distance_to(chat_end) / 70.0)
+		view.sync()
+		if not helper.is_decaying(fl_victim_id):
+			fl_linger_still_on_release = helper.has_state(fl_linger_id) and not fl_linger.is_walking_route()
+		var fl_dec_now := 0
+		for extra2 in fl_extras:
+			var feid: int = extra2.get_instance_id()
+			if helper.is_decaying(feid):
+				fl_dec_now += 1
+				if extra2 != fl_victim:
+					fl_cascade = true
+		fl_max_decaying = maxi(fl_max_decaying, fl_dec_now)
+	var fl_ch_won: bool = helper.is_holder(fl_challenger_id) and not helper.is_holder(fl_linger_id)
+	var fl_slots: int = helper.slot_count()
+	var fl_ok: bool = fl_aged and fl_started and fl_swapped and fl_linger_still_on_release \
+		and fl_ch_won and not fl_cascade and fl_max_decaying == 1 and fl_slots == PersonWalk.MAX_ANIMATED_LIMIT
+	var fl_label := "On release a closer standing figure with lingering state does not take the freed seat from the walking challenger"
+	if not fl_ok:
+		fl_label += " (aged=%s, started=%s, swapped=%s, linger_on_release=%s, ch_won=%s, cascade=%s, max_decaying=%d, slots=%d)" % [
+			fl_aged, fl_started, fl_swapped, fl_linger_still_on_release, fl_ch_won, fl_cascade, fl_max_decaying, fl_slots
+		]
+	check.call(fl_ok, fl_label)
+	for extra2 in fl_extras:
+		world._cargo.erase(extra2)
+		extra2.queue_free()
+	fl_extras.clear()
+	world._cargo.erase(fl_linger)
+	fl_linger.queue_free()
+	world._cargo.erase(fl_challenger)
+	fl_challenger.queue_free()
 	for i in 4:
 		await tree.process_frame
 		view.sync()
