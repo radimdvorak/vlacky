@@ -32,7 +32,9 @@ ADB rules: only the SDK adb (never one from PATH), never ``kill-server``,
 package ``cz.vlacky.hra``. An ``--adb-server HOST:PORT`` is passed with
 ``-H/-P``, never inherited from the environment, and its version is
 compared before use, because a mismatched client kills the server and
-drops other people's wireless connections. After a wireless reconnect the
+drops other people's wireless connections. ``--adb-server windows``
+relays to the server on Windows from WSL without a network port
+(``tools/adb-bridge.ps1``). After a wireless reconnect the
 hardware serial is read again; another device ends the run.
 
 Exit codes: 0 = success, 1 = failure, 2 = usage error, 130 = interrupted.
@@ -43,6 +45,7 @@ Accepted residual risks are listed in ``docs/dev/linux-wsl.md``.
 """
 from __future__ import annotations
 
+import errno
 import json
 import math
 import os
@@ -80,6 +83,8 @@ REQUEST_PATH = REMOTE_FILES + "/vlacky-benchmark-request.json"
 # stripped from every child environment, the holder included, so there is
 # no lock inherited from a parent process.
 HOLDER_SCRIPT_NAME = "adb-lock-holder.ps1"
+BRIDGE_SCRIPT_NAME = "adb-bridge.ps1"
+WINDOWS_SERVER = "windows"  # value of --adb-server
 
 _SERIAL_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 _DAEMON_LINE_RE = re.compile(
@@ -230,7 +235,7 @@ class DeviceLock:
 
     @staticmethod
     def _is_ours(record: LockRecord) -> bool:
-        current = _read_lock_record(_local_lock_path(record.path))
+        current = _read_lock_record(record.path)
         return current is not None and current["token"] == record.token
 
     def _acquire(self) -> None:
@@ -356,25 +361,64 @@ class NativeDeviceLock(DeviceLock):
 
 # PowerShell holder lock (Windows Python and WSL Python).
 
-def _local_lock_path(path) -> Path:
-    """The holder reports Windows paths; WSL sees C:\\ under /mnt/c."""
-    match = re.match(r"^([A-Za-z]):[\\/]+(.*)$", str(path)) \
-        if os.name == "posix" else None
-    if match:
-        return Path("/mnt/%s/%s" % (match.group(1).lower(),
-                                    match.group(2).replace("\\", "/")))
-    return Path(path)
+def _wslpath(direction: str, path: str, which, environ) -> str:
+    """``wslpath -w`` or ``-u``: the mount point of drives is configurable."""
+    wslpath = which("wslpath")
+    if not wslpath:
+        raise DeviceLockError("WSL interop unavailable: wslpath not found")
+    try:
+        proc = subprocess.run([wslpath, direction, path],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              timeout=15, env=environ)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise DeviceLockError(
+            "WSL interop unavailable: wslpath failed (%s)" % exc)
+    converted = proc.stdout.decode("utf-8", errors="replace").strip()
+    if proc.returncode != 0 or not converted:
+        raise DeviceLockError(
+            "WSL interop unavailable: wslpath %s failed" % direction)
+    return converted
+
+
+def _powershell_script_argv(name: str, *, environ, platform_name,
+                            which) -> List[str]:
+    """A PowerShell script next to this file, on Windows or through WSL."""
+    script = str(SCRIPTS_DIR / name)
+    if platform_name == "win32":
+        exe = which("powershell") or which("pwsh")
+        if not exe:
+            raise DeviceLockError(
+                "PowerShell not found: the device commands need "
+                "powershell.exe (or pwsh) for tools/%s" % name)
+    else:
+        exe = which("powershell.exe") or which("pwsh.exe")
+        if not exe:
+            raise DeviceLockError(
+                "WSL interop unavailable: powershell.exe not found; "
+                "refusing device commands")
+        script = _wslpath("-w", script, which, environ)
+    return [exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+            "Bypass", "-File", script]
+
+
+def _detached() -> dict:
+    """Popen options against Ctrl+C, which reaches every process of the
+    console: the app must still be stopped through this child."""
+    return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} \
+        if os.name == "nt" else {"start_new_session": True}
 
 
 class HolderDeviceLock(DeviceLock):
     def __init__(self, serials, aliases, argv_factory, environ,
                  popen_factory=subprocess.Popen,
-                 startup_timeout: float = 30.0):
+                 startup_timeout: float = 30.0,
+                 local_path: Callable[[str], str] = str):
         super().__init__(serials, aliases)
         self._argv_factory = argv_factory
         self._environ = environ
         self._popen_factory = popen_factory
         self._startup_timeout = startup_timeout
+        self._local_path = local_path  # of the Windows paths it reports
         self._proc = None
         self._stderr_tail: List[str] = []
 
@@ -382,15 +426,12 @@ class HolderDeviceLock(DeviceLock):
         argv = self._argv_factory() + ["-Serial", ",".join(self.serials)]
         if self.aliases:
             argv += ["-AliasSerial", ",".join(self.aliases)]
-        # Ctrl+C reaches every process of the console. The holder must
-        # outlive it, or the app could not be stopped under the lock.
-        detach = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} \
-            if os.name == "nt" else {"start_new_session": True}
         with runner._deferred_interruptions():
             try:
                 self._proc = self._popen_factory(
                     argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE, env=self._environ, **detach)
+                    stderr=subprocess.PIPE, env=self._environ,
+                    **_detached())
             except OSError as exc:
                 raise DeviceLockError(
                     "cannot start the ADB lock holder (%s)" % exc)
@@ -439,7 +480,8 @@ class HolderDeviceLock(DeviceLock):
                 raise self._error("ADB lock holder refused the lock: %s"
                                   % payload.get("error"))
             records = [LockRecord(
-                serial=entry["serial"], path=Path(entry["path"]),
+                serial=entry["serial"],
+                path=Path(self._local_path(entry["path"])),
                 pid=int(entry["pid"]), start_time=entry["start_time"],
                 token=entry["token"], reclaimed=entry.get("reclaimed"))
                 for entry in payload["locks"]]
@@ -500,39 +542,6 @@ def is_wsl(environ: Mapping[str, str], platform_name: str) -> bool:
         return False
 
 
-def _holder_argv(*, environ, platform_name, which, temp_root) -> List[str]:
-    script = str(SCRIPTS_DIR / HOLDER_SCRIPT_NAME)
-    if platform_name == "win32":
-        exe = which("powershell") or which("pwsh")
-        if not exe:
-            raise DeviceLockError(
-                "PowerShell not found: the device commands need "
-                "powershell.exe (or pwsh) for tools/adb-lock-holder.ps1")
-    else:
-        exe = which("powershell.exe") or which("pwsh.exe")
-        wslpath = which("wslpath")
-        if not exe or not wslpath:
-            raise DeviceLockError(
-                "WSL interop unavailable: powershell.exe or wslpath not "
-                "found; refusing device commands")
-        try:
-            proc = subprocess.run([wslpath, "-w", script],
-                                  stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, timeout=15,
-                                  env=environ)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise DeviceLockError(
-                "WSL interop unavailable: wslpath failed (%s)" % exc)
-        script = proc.stdout.decode("utf-8", errors="replace").strip()
-        if proc.returncode != 0 or not script:
-            raise DeviceLockError("WSL interop unavailable: wslpath -w failed")
-    argv = [exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-            "Bypass", "-File", script]
-    # A Windows path; without it the holder uses the Windows temp
-    # directory, where the PowerShell benchmarks keep their locks.
-    return argv + (["-TempRoot", str(temp_root)] if temp_root else [])
-
-
 def create_device_lock(serials: Sequence[str], aliases: Sequence[str] = (), *,
                        environ: Mapping[str, str], platform_name: str,
                        which: vlacky.WhichCommand,
@@ -546,10 +555,15 @@ def create_device_lock(serials: Sequence[str], aliases: Sequence[str] = (), *,
     if backend == "holder" or (backend == "auto" and (
             platform_name == "win32" or is_wsl(environ, platform_name))):
         env = runner.scrubbed_environ(environ)
+        # A Windows path; without it the holder uses the Windows temp
+        # directory, where the PowerShell benchmarks keep their locks.
+        root = ["-TempRoot", str(temp_root)] if temp_root else []
         return HolderDeviceLock(
-            serials, aliases, lambda: _holder_argv(
-                environ=env, platform_name=platform_name, which=which,
-                temp_root=temp_root), env)
+            serials, aliases, lambda: _powershell_script_argv(
+                HOLDER_SCRIPT_NAME, environ=env, platform_name=platform_name,
+                which=which) + root, env,
+            local_path=str if platform_name == "win32" else
+            lambda path: _wslpath("-u", path, which, env))
     if not platform_name.startswith("linux"):
         raise DeviceLockError(
             "device lock is supported on Windows, WSL2 and Linux only "
@@ -571,12 +585,24 @@ def parse_adb_server(value: str) -> Tuple[str, int]:
     match = _SERVER_RE.match(value or "")
     if not match:
         raise DeviceUsageError(
-            "invalid --adb-server %r (expected HOST:PORT)" % (value,))
+            "invalid --adb-server %r (expected HOST:PORT, or windows in WSL)"
+            % (value,))
     port = int(match.group(2))
     if not 1 <= port <= 65535:
         raise DeviceUsageError(
             "invalid --adb-server port %d (expected 1-65535)" % port)
     return match.group(1), port
+
+
+def check_server_option(server: Optional[str], environ: Mapping[str, str],
+                        platform_name: str) -> None:
+    if server == WINDOWS_SERVER:
+        if not is_wsl(environ, platform_name):
+            raise DeviceUsageError(
+                "--adb-server windows is only for WSL; elsewhere the local "
+                "adb server is used without this option")
+    elif server:
+        parse_adb_server(server)
 
 
 @dataclass
@@ -868,7 +894,7 @@ def check_adb_server(adb_path: str, server: str,
                      connector=socket.create_connection,
                      platform_name: Optional[str] = None,
                      process_resolver=None,
-                     which=None) -> Optional[str]:
+                     which=None, timeout: float = 2) -> Optional[str]:
     """Compare a running server's version with the client, side-effect free.
 
     Speaks only the ``host:version`` smart-socket request: the
@@ -883,12 +909,16 @@ def check_adb_server(adb_path: str, server: str,
     two different adb builds on one PC kill each other's servers.
     """
     platform_name = sys.platform if platform_name is None else platform_name
-    host, port = parse_adb_server(server)
+    host, port = ("::1", 5037) if server == "[::1]:5037" \
+        else parse_adb_server(server)
     try:
-        conn = connector((host, port), timeout=2)
+        conn = connector((host, port), timeout=timeout)
     except ConnectionRefusedError:
         return None
     except OSError as exc:
+        if host == "::1" and exc.errno in (errno.EADDRNOTAVAIL,
+                                           errno.EAFNOSUPPORT):
+            return None  # this system has no IPv6 loopback
         raise DeviceError(
             "cannot verify the adb server at %s:%d (%s); refusing to use "
             "it unverified" % (host, port, exc.strerror or exc))
@@ -960,10 +990,126 @@ def check_adb_server(adb_path: str, server: str,
 
 def probe_adb_server(adb_path: str, server: Optional[str],
                      environ: Mapping[str, str], **kwargs) -> Optional[str]:
-    """Probe the effective endpoint (explicit server or the default
-    local 127.0.0.1:5037) before the first client call."""
-    return check_adb_server(adb_path, server or "127.0.0.1:5037",
-                            environ, **kwargs)
+    """Probe the effective endpoint before the first client call. Without
+    ``--adb-server`` the client tries 127.0.0.1 and on POSIX then ::1."""
+    if server:
+        return check_adb_server(adb_path, server, environ, **kwargs)
+    found = check_adb_server(adb_path, "127.0.0.1:5037", environ, **kwargs)
+    if (kwargs.get("platform_name") or sys.platform) != "win32":
+        found = check_adb_server(adb_path, "[::1]:5037", environ,
+                                 **kwargs) or found
+    return found
+
+
+# --- The Windows adb server from WSL ----------------------------------------
+
+class WindowsAdbBridge:
+    """``--adb-server windows``: a listener on 127.0.0.1 inside WSL whose
+    every connection is relayed by tools/adb-bridge.ps1 on Windows.
+
+    The adb client gets ``-H 127.0.0.1``. It starts its own server only for
+    "localhost" (AOSP socket_spec.cpp), so it never does that here.
+    """
+
+    def __init__(self, argv: Sequence[str],
+                 environ: Mapping[str, str]) -> None:
+        self._argv = list(argv)
+        self._environ = environ
+        self._lock = threading.Lock()
+        self._helpers: set = set()
+        self._closed = False
+        self.last_error = ""
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.address = "127.0.0.1:%d" % self._listener.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                connection, _peer = self._listener.accept()
+            except OSError:
+                return  # closed
+            threading.Thread(target=self._serve, args=(connection,),
+                             daemon=True).start()
+
+    def _serve(self, connection: socket.socket) -> None:
+        with connection:
+            with self._lock:
+                if self._closed:
+                    return
+                try:
+                    helper = subprocess.Popen(
+                        self._argv, stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        env=self._environ, bufsize=0, **_detached())
+                except OSError as exc:
+                    self.last_error = str(exc)
+                    return
+                self._helpers.add(helper)
+            up = threading.Thread(target=self._send, args=(
+                connection, helper), daemon=True)
+            up.start()
+            try:
+                while True:
+                    data = helper.stdout.read(65536)
+                    if not data:
+                        break
+                    connection.sendall(data)
+                error = helper.stderr.read().decode("utf-8", "replace")
+                if error.strip():
+                    self.last_error = error.strip()
+            except (OSError, ValueError):
+                pass  # the client is gone or the bridge is closing
+            finally:
+                try:
+                    connection.shutdown(socket.SHUT_RDWR)  # ends _send
+                except OSError:
+                    pass
+                up.join()
+                self._end(helper)
+
+    @staticmethod
+    def _send(connection: socket.socket, helper) -> None:
+        try:
+            while True:
+                data = connection.recv(65536)
+                if not data:
+                    break
+                view = memoryview(data)
+                while view:
+                    view = view[helper.stdin.write(view):]
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                helper.stdin.close()  # half-close: the answer may follow
+            except OSError:
+                pass
+
+    def _end(self, helper) -> None:
+        try:
+            helper.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            helper.kill()
+            helper.wait()
+        helper.stdout.close()
+        helper.stderr.close()
+        with self._lock:
+            self._helpers.discard(helper)
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            helpers = list(self._helpers)
+        try:
+            self._listener.shutdown(socket.SHUT_RDWR)  # wakes accept()
+        except OSError:
+            pass
+        self._listener.close()
+        for helper in helpers:
+            helper.kill()
+        for helper in helpers:
+            helper.wait()
 
 
 # --- Local tools (aapt / apksigner) -----------------------------------------
@@ -1622,6 +1768,7 @@ class DeviceSession:
         self.tools = tools
         self.environ = environ
         self.platform_name = platform_name
+        self._which = which
         self.sleep = sleep
         self.monotonic = monotonic
         self.temp_root = android_mod.temp_root(environ)
@@ -1629,19 +1776,47 @@ class DeviceSession:
         self._lock_options = dict(
             environ=environ, platform_name=platform_name, which=which,
             temp_root=lock_temp_root, backend=lock_backend)
-        checker = server_checker or probe_adb_server
-        self._probe = lambda: checker(str(tools.adb), server, environ)
+        self._server = server
+        self._checker = server_checker or probe_adb_server
+        self.bridge: Optional[WindowsAdbBridge] = None
+        check_server_option(server, environ, platform_name)
         self.client = AdbClient(
-            str(tools.adb), device, server=server, environ=environ,
-            retry_delay=retry_delay, sleep=sleep, server_probe=self._probe)
+            str(tools.adb), device,
+            server=None if server == WINDOWS_SERVER else server,
+            environ=environ, retry_delay=retry_delay, sleep=sleep,
+            server_probe=self._probe)
         # Set just before the step that makes it necessary.
         self.app_started = False
         self.request_path = ""
         self._finished: Optional[bool] = None
 
+    def _probe(self) -> None:
+        if self.bridge is None:
+            self._checker(str(self.tools.adb), self._server, self.environ)
+            return
+        try:
+            # Every connection starts a PowerShell on Windows.
+            self._checker(str(self.tools.adb), self.bridge.address,
+                          self.environ, timeout=30)
+        except DeviceError as exc:
+            raise DeviceError("%s%s" % (
+                exc, "; Windows side: " + self.bridge.last_error
+                if self.bridge.last_error else ""))
+
+    def _open_bridge(self) -> None:
+        argv = _powershell_script_argv(
+            BRIDGE_SCRIPT_NAME, environ=self.environ,
+            platform_name=self.platform_name, which=self._which)
+        with runner._deferred_interruptions():
+            self.bridge = WindowsAdbBridge(argv, self.environ)
+        runner._raise_if_interrupt_pending()
+        self.client.server = parse_adb_server(self.bridge.address)
+
     def open(self) -> None:
         """Only ``adb devices -l`` and, for a wireless address, one
         ``getprop ro.serialno`` precede the lock."""
+        if self._server == WINDOWS_SERVER:
+            self._open_bridge()
         self._probe()
         devices = self.client.run_raw(["devices", "-l"], with_device=False,
                                       timeout=30)
@@ -1691,6 +1866,8 @@ class DeviceSession:
                 print("Error: the device lock was lost or its release could "
                       "not be confirmed", file=sys.stderr)
                 ok = False
+            if self.bridge is not None:
+                self.bridge.close()
             self._finished = ok
         return ok
 
@@ -2053,6 +2230,7 @@ class AppLog:
         self._path = path
         self._known: set = set()
         self.lines: List[str] = []
+        self._first = 0  # of the lines that count as results
         answer = self._client.shell("date", "+%s.%N")
         if len(answer) != 1 or not _EPOCH_RE.match(answer[0].strip()):
             raise DeviceError(
@@ -2085,13 +2263,21 @@ class AppLog:
         if errors:
             raise DeviceError("the app reported an error: %s (log %s)"
                               % (errors[0].strip(), self._path))
-        return self.lines
+        return self.lines[self._first:]
+
+    def start_at_request(self, request_id: str) -> bool:
+        """Once the app confirms our request, nothing before counts."""
+        for index, line in enumerate(self.lines):
+            if "VIEW3D_REQUEST {" in line and '"%s"' % request_id in line:
+                self._first = index
+                return True
+        return False
 
     def payloads(self, marker: str) -> List[dict]:
         """The JSON objects printed after ``marker``. Android cuts a line
         at about 1 KB; a cut result is an error, never silently less."""
         found = []
-        for line in self.lines:
+        for line in self.lines[self._first:]:
             _, separator, text = line.partition(marker + " {")
             if not separator:
                 continue
@@ -2459,8 +2645,7 @@ def _start_view3d(session: DeviceSession, log: AppLog,
             if failed:
                 raise DeviceError("the benchmark rejected the request: %s"
                                   % failed[0].strip())
-            if any(confirm.get("id") == request_id
-                   for confirm in log.payloads("VIEW3D_REQUEST")):
+            if log.start_at_request(request_id):
                 return pids[0]
             if menu_since is None and any("VIEW3D_READY {" in l
                                           for l in lines):
@@ -2864,6 +3049,7 @@ def run_benchmark(*, root, kind: str, device: str,
                 "--keep-installed is required (Family Link policy): the "
                 "benchmark package stays installed and is never "
                 "uninstalled by this command")
+        check_server_option(server, scrubbed, platform_name)
         if kind not in ("performance", "view3d"):
             raise DeviceUsageError(
                 "unknown --kind %r (known: performance, view3d)" % (kind,))

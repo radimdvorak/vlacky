@@ -63,7 +63,7 @@ PowerShell-only.
 Stage D2 adds the shared Python device tooling (implementation in
 tools/vlacky_device.py; the PowerShell scripts stay the default):
 
-    python tools/vlacky.py device --device ID [--adb-server HOST:PORT]
+    python tools/vlacky.py device --device ID [--adb-server HOST:PORT|windows]
     python tools/vlacky.py install --device ID --apk APK [...]
     python tools/vlacky.py benchmark --device ID --kind performance|view3d
         --keep-installed [...]
@@ -1168,9 +1168,10 @@ def build_parser() -> argparse.ArgumentParser:
     device_parser.add_argument("--device", required=True,
                                help="adb serial or ip:port (always required)")
     device_parser.add_argument("--adb-server", default=None,
-                               metavar="HOST:PORT",
+                               metavar="HOST:PORT|windows",
                                help="remote adb server, passed explicitly "
-                               "with -H/-P (version-checked before use)")
+                               "with -H/-P (version-checked before use); "
+                               "windows: from WSL, the one on Windows")
     device_parser.add_argument("--godot", default=None,
                                help="Godot executable path for tool resolution")
     device_parser.add_argument("--jdk", default=None,
@@ -1188,9 +1189,11 @@ def build_parser() -> argparse.ArgumentParser:
                          help="adb serial or ip:port (always required)")
     install.add_argument("--apk", required=True,
                          help="benchmark APK (package cz.vlacky.hra.benchmark)")
-    install.add_argument("--adb-server", default=None, metavar="HOST:PORT",
+    install.add_argument("--adb-server", default=None,
+                         metavar="HOST:PORT|windows",
                          help="remote adb server, passed explicitly with "
-                         "-H/-P (version-checked before use)")
+                         "-H/-P (version-checked before use); "
+                         "windows: from WSL, the one on Windows")
     install.add_argument("--godot", default=None,
                          help="Godot executable path for tool resolution")
     install.add_argument("--jdk", default=None,
@@ -1270,9 +1273,11 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark.add_argument("--hitch-viewport-scale", type=float, default=1.0,
                            metavar="F",
                            help="hitch_gameplay: viewport scale below 1")
-    benchmark.add_argument("--adb-server", default=None, metavar="HOST:PORT",
+    benchmark.add_argument("--adb-server", default=None,
+                           metavar="HOST:PORT|windows",
                            help="remote adb server, passed explicitly with "
-                           "-H/-P (version-checked before use)")
+                           "-H/-P (version-checked before use); "
+                           "windows: from WSL, the one on Windows")
     benchmark.add_argument("--root", default=None,
                            help="project root (default: repository with tools/)")
     benchmark.add_argument("--godot", default=None,

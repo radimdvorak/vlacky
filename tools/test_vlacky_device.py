@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import unittest.mock
 import zipfile
@@ -875,6 +876,125 @@ class FakeSmartServer:
                     connection.sendall(b"OKAY0004%04x" % self.version)
         except (OSError, ValueError):
             pass
+
+
+def in_wsl():
+    return device_mod.is_wsl(os.environ, sys.platform) and \
+        shutil.which("powershell.exe") is not None
+
+
+@unittest.skipUnless(WINDOWS or in_wsl(), "needs PowerShell on Windows")
+class BridgeTests(FixtureTestCase):
+    """adb-bridge.ps1 for real, against a fake server on a random port."""
+
+    # Echoes what it got, but only after the client ended its direction.
+    SERVER = r"""
+$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+$listener.Start()
+[Console]::Out.WriteLine($listener.LocalEndpoint.Port)
+[Console]::Out.WriteLine((Get-Process -Id $PID).Path)
+while ($true) {
+    $client = $listener.AcceptTcpClient()
+    $stream = $client.GetStream()
+    $memory = [IO.MemoryStream]::new()
+    try {
+        $stream.CopyTo($memory, 1048576)
+        $memory.Position = 0
+        $memory.CopyTo($stream, 1048576)
+    } catch { }
+    $client.Close()
+}
+"""
+
+    def argv(self, name):
+        return device_mod._powershell_script_argv(
+            name, environ=os.environ, platform_name=self.platform,
+            which=shutil.which)
+
+    def setUp(self):
+        super().setUp()
+        (self.base / "server.ps1").write_text(self.SERVER, encoding="utf-8")
+        with unittest.mock.patch.object(device_mod, "SCRIPTS_DIR",
+                                        self.base):
+            argv = self.argv("server.ps1")
+        server = subprocess.Popen(argv, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE)
+        self.addCleanup(server.stdout.close)
+        self.addCleanup(server.wait)
+        self.addCleanup(server.kill)
+        self.port = int(server.stdout.readline())
+        self.executable = server.stdout.readline().decode().strip()
+
+    def bridge(self, executable=None, port=None):
+        bridge = device_mod.WindowsAdbBridge(
+            self.argv(device_mod.BRIDGE_SCRIPT_NAME) + [
+                "-TestPort", str(port or self.port), "-TestExecutable",
+                executable or self.executable], os.environ)
+        self.addCleanup(bridge.close)
+        return bridge
+
+    def echo(self, bridge, data):
+        host, port = bridge.address.split(":")
+        with socket.create_connection((host, int(port)), 60) as connection:
+            def send():
+                connection.sendall(data)
+                connection.shutdown(socket.SHUT_WR)
+
+            sender = threading.Thread(target=send)
+            sender.start()
+            answer = bytearray()
+            while True:
+                chunk = connection.recv(1 << 20)
+                if not chunk:
+                    break
+                answer += chunk
+            sender.join()
+        return bytes(answer)
+
+    def test_bytes_survive_both_directions_and_half_close(self):
+        bridge = self.bridge()
+        # Every byte value, line ends and ^Z in all pairs, then random.
+        every = bytes(b for a in range(256) for c in range(256)
+                      for b in (a, c))
+        for data in (b"\x00", b"\r\n\x1a", every, os.urandom(8 << 20)):
+            self.assertTrue(self.echo(bridge, data) == data, len(data))
+        self.assertEqual(bridge.last_error, "")
+
+    def test_only_the_sdk_adb_is_accepted(self):
+        bridge = self.bridge(executable=r"C:\sdk\platform-tools\adb.exe")
+        with self.assertRaises(ConnectionError):
+            if self.echo(bridge, b"host:version") == b"":
+                raise ConnectionError("closed without an answer")
+        self.assertIn("is not the Windows SDK adb", bridge.last_error)
+
+    def test_no_server_is_not_started(self):
+        with socket.socket() as unused:
+            unused.bind(("127.0.0.1", 0))
+            bridge = self.bridge(port=unused.getsockname()[1])
+            try:
+                self.assertEqual(self.echo(bridge, b"x"), b"")
+            except ConnectionError:
+                pass
+        self.assertIn("no adb server runs on Windows", bridge.last_error)
+
+    def test_close_ends_open_connections_and_helpers(self):
+        bridge = self.bridge()
+        host, port = bridge.address.split(":")
+        with socket.create_connection((host, int(port)), 60) as connection:
+            connection.sendall(b"never finished")
+            for _attempt in range(100):
+                if bridge._helpers:
+                    break
+                time.sleep(0.05)
+            helper, = bridge._helpers
+            bridge.close()
+            self.assertIsNotNone(helper.poll())
+            try:
+                self.assertEqual(connection.recv(1), b"")
+            except ConnectionError:
+                pass
+        with self.assertRaises(OSError):
+            socket.create_connection((host, int(port)), 2).close()
 
 
 class ServerTests(FixtureTestCase):
