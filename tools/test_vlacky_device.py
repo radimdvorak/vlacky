@@ -1898,6 +1898,53 @@ class PerformanceTests(BenchmarkTestCase):
         self.assertEqual(self.device.s["installed"].encode("latin-1"),
                          release_apk(b"built"))
 
+    def test_timeout_scale_reaches_only_the_internal_build(self):
+        calls = []
+
+        def build(_root, **kwargs):
+            calls.append(kwargs)
+            Path(kwargs["output"]).write_bytes(release_apk(b"built"))
+            android_mod.write_apk_build_record(
+                Path(kwargs["output"]), runner.Provenance(
+                    commit=HEAD_SHA, dirty=False, status="verified"),
+                GODOT_VERSION_LINE)
+            return 0
+
+        with unittest.mock.patch.object(android_mod, "run_android_build",
+                                        build):
+            code, _out, err = self.performance(
+                apk=None, signing="unsigned", timeout_scale=3.0,
+                timeout_seconds=45)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(calls[0]["timeout_scale"], 3.0)
+        # The phone-side limit is the explicit one, unchanged.
+        record = self.results()[0]
+        self.assertEqual(
+            record["provenance"]["Configuration"]["TimeoutSeconds"], 45)
+
+    def test_resolve_tools_passes_timeout_scale(self):
+        seen = {}
+
+        def fake_resolve(*args, **kwargs):
+            seen.update(kwargs)
+            return object()
+
+        with unittest.mock.patch.object(android_mod, "resolve_android_tools",
+                                        fake_resolve):
+            device_mod._resolve_tools_for_device(
+                godot_override=None, jdk_override=None, sdk_override=None,
+                environ=self.environ(), platform_name=self.platform,
+                which=lambda cmd: None, user_reader=lambda: "",
+                version_runner=None, adb_override=None, timeout_scale=3.0)
+        self.assertEqual(seen.get("timeout_scale"), 3.0)
+
+    def test_invalid_timeout_scale_env_is_usage_error(self):
+        self.assert_failed(
+            self.performance(
+                environ=self.environ(VLACKY_TIMEOUT_SCALE="bogus")),
+            "invalid VLACKY_TIMEOUT_SCALE", code=2)
+        self.assertEqual(self.device.s["calls"], [])
+
     def test_refusals_before_any_adb(self):
         busy = FakeScanBackend([runner.Conflict(
             pid=777, name="Godot.exe", command_line="x")])

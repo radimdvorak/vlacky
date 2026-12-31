@@ -1007,6 +1007,85 @@ class WindowsSpecTests(StageCFixture):
         backend.close_files(handle)
 
 
+class TimeoutScaleTests(StageCFixture):
+    def test_building_default_scaled_by_env(self):
+        backend = FakeBackend({"summary": "building", "checks": 2,
+                               "failures": 0})
+        code, out, _err, result, _log = self.run_building(
+            backend, seeds=(42,), steps=12,
+            environ=self.environ_win(VLACKY_TIMEOUT_SCALE="2"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(backend.command_launches[0]["timeout"], 240)
+        self.assertEqual(result["params"]["timeout_scale"], 2.0)
+
+    def test_play_explicit_timeout_stays_absolute(self):
+        backend = FakeBackend({"summary": "play", "checks": 5,
+                               "failures": 0})
+        code, out, _err, _result, _log = self.run_play(
+            backend, timeout_seconds=9,
+            environ=self.environ_win(VLACKY_TIMEOUT_SCALE="4"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(backend.command_launches[0]["timeout"], 9)
+
+    def test_probe_kwarg_scale_wins_over_env(self):
+        backend = FakeBackend({"probe_done": True})
+        code, out, _err, _result, _log = self.run_probe(
+            backend, timeout_scale=3.0,
+            environ=self.environ_win(VLACKY_TIMEOUT_SCALE="2"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(backend.command_launches[0]["timeout"], 540)
+
+    def test_capture_default_scaled_by_env(self):
+        backend = FakeBackend({"stdout_lines": [
+            'village 1: 12 ms, variant 0, failed [], discarded []'
+            ', refused []']})
+        code, out, _err, _result, _log = self.run_capture(
+            backend, kinds=("village",), seeds=(1,), shots=("map", "over"),
+            environ=self.environ_win(VLACKY_TIMEOUT_SCALE="2"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(backend.command_launches[0]["timeout"], 600)
+
+    def test_invalid_scale_env_is_usage_error(self):
+        backend = FakeBackend({"summary": "building"})
+        code, _out, err, _result, _log = self.run_building(
+            backend, environ=self.environ_win(VLACKY_TIMEOUT_SCALE="bogus"))
+        self.assertEqual(code, 2)
+        self.assertIn("invalid VLACKY_TIMEOUT_SCALE", err)
+        self.assertEqual(backend.command_launches, [])
+
+    def test_stage_c_default_version_probe_scales(self):
+        import subprocess as _sp
+        timeouts = []
+
+        def fake_run(argv, **kwargs):
+            timeouts.append(kwargs.get("timeout"))
+            return _sp.CompletedProcess(
+                argv, 0, stdout=b"4.7.2.stable.official.test\n",
+                stderr=b"")
+
+        backend = FakeBackend({"summary": "building", "checks": 2,
+                               "failures": 0})
+        with unittest.mock.patch.object(runner.subprocess, "run", fake_run):
+            code, out, _err, _result, _log = self.run_quiet(
+                lambda **kw: runner.run_simulate_building(self.root, **kw),
+                seeds=(42,), steps=12, timeout_scale=4.0,
+                environ=self.environ_win(), platform_name="win32",
+                which=self.which, user_reader=lambda: "",
+                backend=backend, git_runner=FakeGitRunner(),
+                conflict_scanner=(
+                    lambda root, pid: runner.ConflictScan(True, "", [])),
+                godot_version_func=None,
+                log_dir_parent=self.logs_parent)
+        self.assertEqual(code, 0, out)
+        self.assertIn(60, timeouts)
+
+    def test_stage_c_timeout_helper(self):
+        self.assertEqual(runner._stage_c_timeout(None, 120, 2.0), 240)
+        self.assertEqual(runner._stage_c_timeout(9, 120, 2.0), 9)
+        with self.assertRaises(runner.RunnerError):
+            runner._stage_c_timeout(0, 120, 1.0)
+
+
 class CliTests(StageCFixture):
     def test_help_exits_zero(self):
         for command in ("simulate-building", "simulate-play",

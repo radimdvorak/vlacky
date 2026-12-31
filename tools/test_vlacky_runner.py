@@ -373,6 +373,50 @@ class ParityTests(unittest.TestCase):
         self.assertEqual(runner.get_suite_timeout("zoom", False, 7), 7)
         self.assertEqual(runner.get_suite_timeout("zoom", False, 0), 30)
 
+    def test_get_suite_timeout_scaled(self):
+        self.assertEqual(runner.get_suite_timeout("zoom", False, 0, 2.0), 60)
+        self.assertEqual(
+            runner.get_suite_timeout("advanced_play", False, 0, 2.5), 375)
+        self.assertEqual(
+            runner.get_suite_timeout("advanced_play", True, 0, 2.0), 60)
+        self.assertEqual(runner.get_suite_timeout("view_cache", False, 0, 4), 360)
+        # An explicit override stays absolute at any scale.
+        self.assertEqual(runner.get_suite_timeout("zoom", False, 7, 4.0), 7)
+        # Scale 1 is exactly the PowerShell table.
+        for name in runner.KNOWN_SUITES:
+            self.assertEqual(
+                runner.get_suite_timeout(name, False, 0, 1.0),
+                runner.SUITE_TIMEOUTS.get(name, runner.DEFAULT_SUITE_TIMEOUT))
+
+    def test_get_suite_timeout_rejects_bad_scale(self):
+        for scale in (0.5, 0, 10.5, float("nan"), float("inf"), "bogus", True):
+            with self.subTest(scale=scale):
+                with self.assertRaises(ValueError):
+                    runner.get_suite_timeout("zoom", False, 0, scale)
+
+    def test_default_godot_version_timeout_param(self):
+        seen = {}
+
+        def fake_run(argv, **kwargs):
+            seen["timeout"] = kwargs.get("timeout")
+            return subprocess.CompletedProcess(
+                argv, 0, stdout=b"4.7.2.stable.official.test\n",
+                stderr=b"")
+
+        with mock.patch.object(runner.subprocess, "run", fake_run):
+            self.assertEqual(
+                runner.default_godot_version("godot", timeout=60),
+                "4.7.2.stable.official.test")
+        self.assertEqual(seen["timeout"], 60)
+        with mock.patch.object(runner.subprocess, "run", fake_run):
+            runner.default_godot_version("godot")
+        self.assertEqual(seen["timeout"], 15)
+
+    def test_scaled_import_timeout(self):
+        self.assertEqual(runner.scaled_import_timeout(1.0), 90)
+        self.assertEqual(runner.scaled_import_timeout(4.0), 360)
+        self.assertEqual(runner.scaled_import_timeout(2.5), 225)
+
     def test_profile_list_format(self):
         text = runner.format_profile_list()
         self.assertIn("Quick: world_store, advanced_play, continuous_erasing, "
@@ -1079,6 +1123,95 @@ class RunnerIntegrationTests(RunnerFixture):
             profiles = json.loads(env["VLACKY_CHECK_PROFILES"])
             self.assertEqual(profiles["Quick"], runner.PROFILES["Quick"])
 
+    def test_timeout_scale_env_scales_defaults_and_is_recorded(self):
+        code, out, _err, backend, report = self.run_runner(
+            suites=("zoom", "view_cache"),
+            environ=self.environ(VLACKY_TIMEOUT_SCALE="2"))
+        self.assertEqual(code, 0, out)
+        timeouts = {item["name"]: item["timeout"]
+                    for item in backend.launches}
+        self.assertEqual(timeouts, {"zoom": 60, "view_cache": 180})
+        self.assertEqual(report["TimeoutScale"], 2.0)
+        recorded = {entry["Name"]: entry["Timeout"]
+                    for entry in report["Suites"]}
+        self.assertEqual(recorded, {"zoom": 60, "view_cache": 180})
+
+    def test_explicit_timeout_seconds_stays_absolute_under_scale(self):
+        code, out, _err, backend, report = self.run_runner(
+            suites=("zoom",), timeout_seconds=7,
+            environ=self.environ(VLACKY_TIMEOUT_SCALE="4"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(backend.launches[0]["timeout"], 7)
+        self.assertEqual(report["TimeoutScale"], 4.0)
+
+    def test_invalid_timeout_scale_env_is_usage_error(self):
+        for value in ("bogus", "0", "0.5", "11", "nan", "inf", ""):
+            with self.subTest(value=value):
+                code, _out, err, backend, report = self.run_runner(
+                    suites=("zoom",),
+                    environ=self.environ(VLACKY_TIMEOUT_SCALE=value))
+                self.assertEqual(code, 2)
+                self.assertIn("invalid VLACKY_TIMEOUT_SCALE", err)
+                self.assertEqual(backend.launches, [])
+                self.assertIsNone(report)
+
+    def test_timeout_scale_kwarg_wins_over_env(self):
+        backend = FakeBackend()
+        code, out, _err, backend, report = self.run_runner(
+            backend=backend, suites=("zoom",),
+            environ=self.environ(VLACKY_TIMEOUT_SCALE="bogus"))
+        self.assertEqual(code, 2)
+        # Direct kwarg: run_runner has no scale knob, so go through
+        # run_tests itself with the same fixture wiring.
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        backend2 = FakeBackend()
+        with contextlib.redirect_stdout(out_buf), \
+                contextlib.redirect_stderr(err_buf):
+            code = runner.run_tests(
+                self.root, suites=["zoom"], jobs=1,
+                timeout_scale=3.0,
+                environ=self.environ(VLACKY_TIMEOUT_SCALE="bogus"),
+                platform_name="win32",
+                which=lambda cmd: "git" if cmd == "git" else None,
+                user_reader=lambda: "", backend=backend2,
+                git_runner=FakeGitRunner(),
+                conflict_scanner=lambda root, pid: runner.ConflictScan(
+                    True, "", []),
+                godot_version_func=lambda godot: "4.7.2.stable.official.test",
+                log_dir_parent=self.logs_parent)
+        self.assertEqual(code, 0, out_buf.getvalue() + err_buf.getvalue())
+        self.assertEqual(backend2.launches[0]["timeout"], 90)
+
+    def test_default_version_probe_timeout_scales_with_env(self):
+        timeouts = []
+
+        def fake_run(argv, **kwargs):
+            timeouts.append(kwargs.get("timeout"))
+            return subprocess.CompletedProcess(
+                argv, 0, stdout=b"4.7.2.stable.official.test\n",
+                stderr=b"")
+
+        backend = FakeBackend()
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with mock.patch.object(runner.subprocess, "run", fake_run):
+            with contextlib.redirect_stdout(out_buf), \
+                    contextlib.redirect_stderr(err_buf):
+                code = runner.run_tests(
+                    self.root, suites=["zoom"], jobs=1,
+                    environ=self.environ(VLACKY_TIMEOUT_SCALE="4"),
+                    platform_name="win32",
+                    which=lambda cmd: "git" if cmd == "git" else None,
+                    user_reader=lambda: "", backend=backend,
+                    git_runner=FakeGitRunner(),
+                    conflict_scanner=lambda root, pid: runner.ConflictScan(
+                        True, "", []),
+                    godot_version_func=None,
+                    log_dir_parent=self.logs_parent)
+        self.assertEqual(code, 0, out_buf.getvalue() + err_buf.getvalue())
+        self.assertEqual(timeouts, [60])
+
     def test_quick_profile_runs_advanced_play_as_smoke(self):
         code, out, _err, backend, report = self.run_runner(
             suites=None, profile="Quick", jobs=3)
@@ -1377,6 +1510,29 @@ class RunnerImportTests(RunnerFixture):
         self.assertEqual(len(backend.launches), 1)
         self.assertIn("running --import once", out)
 
+    def test_timeout_scale_env_scales_import_limit(self):
+        dest = self.break_cache()
+
+        def recreate(root):
+            dest.write_bytes(b"cache")
+
+        class RecordingBackend(FakeBackend):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.import_timeouts = []
+
+            def launch_import(self, godot, root, log_dir, env, timeout):
+                self.import_timeouts.append(timeout)
+                return super().launch_import(godot, root, log_dir, env,
+                                             timeout)
+
+        backend = RecordingBackend(import_hook=recreate)
+        code, out, _err, backend, _report = self.run_runner(
+            backend=backend,
+            environ=self.environ(VLACKY_TIMEOUT_SCALE="3"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(backend.import_timeouts, [270])
+
     def test_import_errors_reject_before_suites(self):
         self.break_cache()
         backend = FakeBackend(import_behavior={
@@ -1485,15 +1641,15 @@ class RunnerImportTests(RunnerFixture):
 
 
 class CliTests(RunnerFixture):
-    def invoke(self, argv):
+    def invoke(self, argv, environ=None, backend=None):
         out = io.StringIO()
         err = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = vlacky.main(
-                argv, environ=self.environ(), platform_name="win32",
+                argv, environ=environ or self.environ(), platform_name="win32",
                 which=lambda cmd: "git" if cmd == "git" else None,
                 user_reader=lambda: "",
-                runner_backend=FakeBackend(),
+                runner_backend=backend or FakeBackend(),
                 runner_git_runner=FakeGitRunner(),
                 runner_conflict_scanner=(
                     lambda root, pid: runner.ConflictScan(True, "", [])),
@@ -1512,6 +1668,46 @@ class CliTests(RunnerFixture):
              "--jobs", "2"])
         self.assertEqual(code, 0, out)
         self.assertIn("Running 2 suites (selected, 2 workers)", out)
+
+    def test_timeout_scale_option_wins_over_env(self):
+        backend = FakeBackend()
+        code, out = self.invoke(
+            ["test", "--root", str(self.root), "--suite", "zoom",
+             "--timeout-scale", "4"],
+            environ=self.environ(VLACKY_TIMEOUT_SCALE="2"), backend=backend)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(backend.launches[0]["timeout"], 120)
+
+    def test_timeout_scale_option_wins_over_invalid_env(self):
+        backend = FakeBackend()
+        code, out = self.invoke(
+            ["test", "--root", str(self.root), "--suite", "zoom",
+             "--timeout-scale", "2"],
+            environ=self.environ(VLACKY_TIMEOUT_SCALE="bogus"),
+            backend=backend)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(backend.launches[0]["timeout"], 60)
+
+    def test_invalid_timeout_scale_env_exits_2(self):
+        for argv in (["test", "--suite", "zoom"], ["test", "--list"]):
+            with self.subTest(argv=argv):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as caught:
+                        vlacky.main(
+                            argv,
+                            environ=self.environ(VLACKY_TIMEOUT_SCALE="11"))
+                self.assertEqual(caught.exception.code, 2)
+
+    def test_invalid_timeout_scale_option_exits_2(self):
+        for value in ("0", "0.9", "11", "abc", "nan", "inf", ""):
+            with self.subTest(value=value):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as caught:
+                        vlacky.main(
+                            ["test", "--suite", "zoom",
+                             "--timeout-scale", value],
+                            environ=self.environ())
+                self.assertEqual(caught.exception.code, 2)
 
     def test_usage_errors_exit_2(self):
         for argv in (["test", "--suite", "bogus"],

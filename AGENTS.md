@@ -12,10 +12,27 @@ Before the given action, you must read the topic guide:
 |---|---|
 | Leading a task, delegation, first change to code | [work/ai-workflow.md](work/ai-workflow.md) |
 | Subsystems, new building, vehicle or saved field | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Work on Linux, WSL or a server | [docs/dev/linux-wsl.md](docs/dev/linux-wsl.md) |
 | Tests, `TestSupport`, simulations | [docs/dev/testing.md](docs/dev/testing.md) |
 | Measuring on tablet or phone (Family Link, Tailscale) | [docs/dev/android-perf.md](docs/dev/android-perf.md) |
 | New visual object, `CHANGELOG.md`, release, cleanup | [docs/dev/release-and-hygiene.md](docs/dev/release-and-hygiene.md) |
 | Older studies and benchmarks | [work/INDEX.md](work/INDEX.md) |
+
+## Operating system
+
+The rules below name the Windows commands. On Linux (WSL, server) use these instead; never look for a way to run the `.ps1` scripts there:
+
+| Windows | Linux |
+|---|---|
+| `tests/run.ps1 -Profile X` / `-Suite a,b` | `python3 tools/vlacky.py test --profile X` / `--suite a,b` |
+| `tools/simulate_building.ps1`, `simulate_play.ps1`, `performance_probe.ps1` | `python3 tools/vlacky.py simulate-building`, `simulate-play`, `performance-probe` |
+| `tools/android.ps1` | `python3 tools/vlacky.py build --platform android` |
+| `tools/performance_android.ps1`, `experiment-3d-android.ps1` with `-KeepInstalled` | `python3 tools/vlacky.py benchmark --kind performance\|view3d --keep-installed --device <id>` |
+| `%TEMP%\vlacky-*` | `${TMPDIR:-/tmp}/vlacky-*` |
+
+- First run `python3 tools/vlacky.py doctor`. Setup and the full command list: [docs/dev/linux-wsl.md](docs/dev/linux-wsl.md).
+- A Linux machine without a GPU does not decide 3D looks or smoothness: record the check as unverified and leave it for the user's PC, tablet or phone.
+- Signing keys, the local `tools/release.ps1` and players' worlds stay on the user's PC; releases from Linux go only through GitHub Actions.
 
 ## Game direction
 

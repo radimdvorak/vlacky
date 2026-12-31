@@ -78,6 +78,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import platform
 import re
@@ -97,6 +98,78 @@ EXPECTED_GODOT_VERSION: Tuple[int, int, int] = (4, 7, 2)
 EXPECTED_GODOT_VERSION_STR = "4.7.2"
 MIN_PYTHON: Tuple[int, int] = (3, 9)
 COMMAND_TIMEOUT_SECONDS = 15
+
+# Wall-clock limits for work done on this CPU (test suites, the import,
+# simulations, the Android build's Godot/Gradle calls) are multiplied by
+# a timeout scale so the same tools stay usable on a much slower CPU
+# (for example a rented VPS core). The scale comes from --timeout-scale
+# when given, else the VLACKY_TIMEOUT_SCALE environment variable, else
+# 1. An explicit --timeout-seconds always stays absolute, and limits
+# that measure a phone, lock ages, grace periods or performance
+# thresholds are never scaled.
+TIMEOUT_SCALE_ENV = "VLACKY_TIMEOUT_SCALE"
+TIMEOUT_SCALE_MIN = 1.0
+TIMEOUT_SCALE_MAX = 10.0
+TIMEOUT_SCALE_DEFAULT = 1.0
+
+
+def parse_timeout_scale(value, source: str = TIMEOUT_SCALE_ENV) -> float:
+    """Validate one timeout-scale value; raise ValueError when invalid.
+
+    Accepts a finite number between 1 and 10 (strings are stripped
+    first). Anything else -- empty, non-numeric, NaN, infinity, out of
+    range, a bool -- is invalid and must surface as a usage error,
+    never be silently ignored.
+    """
+    if isinstance(value, bool):
+        raise ValueError(
+            "invalid %s %r: must be a finite number between 1 and 10"
+            % (source, value))
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            raise ValueError(
+                "invalid %s %r: must be a finite number between 1 and 10"
+                % (source, value))
+        try:
+            parsed = float(text)
+        except ValueError:
+            raise ValueError(
+                "invalid %s %r: must be a finite number between 1 and 10"
+                % (source, value))
+    elif isinstance(value, (int, float)):
+        parsed = float(value)
+    else:
+        raise ValueError(
+            "invalid %s %r: must be a finite number between 1 and 10"
+            % (source, value))
+    if not math.isfinite(parsed) \
+            or not TIMEOUT_SCALE_MIN <= parsed <= TIMEOUT_SCALE_MAX:
+        raise ValueError(
+            "invalid %s %r: must be a finite number between 1 and 10"
+            % (source, value))
+    return parsed
+
+
+def resolve_timeout_scale(cli_value=None,
+                          environ: Optional[Mapping[str, str]] = None) -> float:
+    """Effective timeout scale: the CLI option wins over the environment.
+
+    When a CLI value is present the environment variable is not read
+    at all. An invalid value from either source raises ValueError.
+    """
+    if cli_value is not None:
+        return parse_timeout_scale(cli_value, "--timeout-scale")
+    env = os.environ if environ is None else environ
+    raw = env.get(TIMEOUT_SCALE_ENV)
+    if raw is None:
+        return TIMEOUT_SCALE_DEFAULT
+    return parse_timeout_scale(raw)
+
+
+def scaled_timeout_seconds(base_seconds: int, scale: float) -> int:
+    """``base_seconds`` multiplied by a validated scale (1 keeps base)."""
+    return int(round(base_seconds * scale))
 
 STATUS_PASS = "PASS"
 STATUS_WARN = "WARN"
@@ -339,7 +412,8 @@ def _python_check(version_info: Sequence[int]) -> Check:
 
 
 def _git_checks(
-    root: Path, which: WhichCommand, run_cmd: RunCommand
+    root: Path, which: WhichCommand, run_cmd: RunCommand,
+    timeout_seconds: float = COMMAND_TIMEOUT_SECONDS
 ) -> Tuple[List[Check], bool]:
     """Git binary, repository and worktree checks. Returns (checks, repo_ok)."""
     git_path = which("git")
@@ -352,7 +426,7 @@ def _git_checks(
                 "and re-run doctor",
             )
         ], False
-    code, out, err = run_cmd([git_path, "--version"], COMMAND_TIMEOUT_SECONDS)
+    code, out, err = run_cmd([git_path, "--version"], timeout_seconds)
     if code != 0:
         detail = _first_line(err) or ("exit %s" % code)
         return [
@@ -362,7 +436,7 @@ def _git_checks(
 
     code, out, err = run_cmd(
         [git_path, "-C", str(root), "rev-parse", "--show-toplevel"],
-        COMMAND_TIMEOUT_SECONDS,
+        timeout_seconds,
     )
     if code != 0:
         detail = _first_line(err) or ("exit %s" % code)
@@ -377,7 +451,7 @@ def _git_checks(
         return checks, False
     toplevel = _first_line(out) or str(root)
     code, out, err = run_cmd(
-        [git_path, "-C", str(root), "rev-parse", "HEAD"], COMMAND_TIMEOUT_SECONDS
+        [git_path, "-C", str(root), "rev-parse", "HEAD"], timeout_seconds
     )
     head = _first_line(out)
     if code != 0 or not re.fullmatch(r"[0-9a-fA-F]{40}", head):
@@ -397,7 +471,7 @@ def _git_checks(
 
     code, out, err = run_cmd(
         [git_path, "--no-optional-locks", "-C", str(root), "status", "--porcelain"],
-        COMMAND_TIMEOUT_SECONDS,
+        timeout_seconds,
     )
     if code != 0:
         detail = _first_line(err) or ("exit %s" % code)
@@ -466,8 +540,9 @@ def _project_check(root: Path) -> Check:
     )
 
 
-def _godot_version_check(godot_path: str, run_cmd: RunCommand) -> Check:
-    code, out, err = run_cmd([godot_path, "--version"], COMMAND_TIMEOUT_SECONDS)
+def _godot_version_check(godot_path: str, run_cmd: RunCommand,
+                         timeout_seconds: float = COMMAND_TIMEOUT_SECONDS) -> Check:
+    code, out, err = run_cmd([godot_path, "--version"], timeout_seconds)
     text = out if _first_line(out) else err
     version, raw_line = _parse_godot_version(text)
     if code != 0:
@@ -620,9 +695,17 @@ def run_doctor(
     android: bool = False,
     jdk_override: Optional[str] = None,
     sdk_override: Optional[str] = None,
+    timeout_scale: Optional[float] = None,
 ) -> DoctorResult:
-    """Collect all doctor checks without mutating the machine or checkout."""
+    """Collect all doctor checks without mutating the machine or checkout.
+
+    ``timeout_scale`` (else VLACKY_TIMEOUT_SCALE, else 1) multiplies
+    only the per-command timeouts of the git/Godot --version probes;
+    an invalid scale raises ValueError.
+    """
     environ = os.environ if environ is None else environ
+    scale = resolve_timeout_scale(timeout_scale, environ)
+    command_timeout = scaled_timeout_seconds(COMMAND_TIMEOUT_SECONDS, scale)
     platform_name = sys.platform if platform_name is None else platform_name
     which = make_which(environ) if which is None else which
     run_cmd = default_run_command if run_cmd is None else run_cmd
@@ -639,7 +722,7 @@ def run_doctor(
         godot_source=None,
     )
     result.checks.append(_python_check(version_info))
-    git_checks, _repo_ok = _git_checks(root, which, run_cmd)
+    git_checks, _repo_ok = _git_checks(root, which, run_cmd, command_timeout)
     result.checks.extend(git_checks)
     result.checks.append(_project_check(root))
 
@@ -683,7 +766,8 @@ def run_doctor(
             godot_check = _godot_native_check(godot_path, source, platform_name)
             result.checks.append(godot_check)
             if godot_check.status != STATUS_FAIL:
-                result.checks.append(_godot_version_check(godot_path, run_cmd))
+                result.checks.append(
+                    _godot_version_check(godot_path, run_cmd, command_timeout))
 
     result.checks.append(_display_check(environ, platform_name))
     if platform_name.startswith("linux"):
@@ -780,6 +864,13 @@ def _suite_list_type(value: str) -> List[str]:
                 "unknown suite %r (known: %s)"
                 % (name, ", ".join(vlacky_runner.KNOWN_SUITES)))
     return names
+
+
+def _timeout_scale_type(value: str) -> float:
+    try:
+        return parse_timeout_scale(value, "--timeout-scale")
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc))
 
 
 def _timeout_seconds_type(value: str) -> int:
@@ -906,6 +997,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="Android SDK root for --android (wins over "
         "ANDROID_HOME/ANDROID_SDK_ROOT/discovery)",
     )
+
+    def add_timeout_scale(job_parser) -> None:
+        job_parser.add_argument(
+            "--timeout-scale", type=_timeout_scale_type, default=None,
+            metavar="N",
+            help="multiply the default wall-clock limits for work on "
+            "this CPU (per-suite/import limits, simulation/probe/"
+            "capture defaults, the Android build guard) by N, a finite "
+            "number from 1 to 10; wins over the VLACKY_TIMEOUT_SCALE "
+            "environment variable (default: env value, else 1). An "
+            "explicit --timeout-seconds stays absolute; phone-side "
+            "device/benchmark limits are not scaled")
+
+    add_timeout_scale(doctor)
     import vlacky_android
     import vlacky_runner
 
@@ -957,6 +1062,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="print profiles and their suites, then exit",
     )
+    add_timeout_scale(test)
 
     def add_common(job_parser, xvfb_relevant: bool = True) -> None:
         job_parser.add_argument(
@@ -998,7 +1104,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="virtual display for --render on Linux without a display")
     building.add_argument(
         "--timeout-seconds", type=_ranged_int_type("timeout", 1, 1800),
-        default=120, metavar="S", help="wall-clock limit (default: 120)")
+        default=None, metavar="S",
+        help="wall-clock limit (default: 120, scaled unless given)")
+    add_timeout_scale(building)
 
     play = subparsers.add_parser(
         "simulate-play",
@@ -1036,7 +1144,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="virtual display for --windowed on Linux without a display")
     play.add_argument(
         "--timeout-seconds", type=_ranged_int_type("timeout", 1, 1800),
-        default=180, metavar="S", help="wall-clock limit (default: 180)")
+        default=None, metavar="S",
+        help="wall-clock limit (default: 180, scaled unless given)")
+    add_timeout_scale(play)
 
     probe = subparsers.add_parser(
         "performance-probe",
@@ -1055,7 +1165,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="run headless (diagnostic only; timings are not frame times)")
     probe.add_argument(
         "--timeout-seconds", type=_ranged_int_type("timeout", 1, 1800),
-        default=180, metavar="S", help="wall-clock limit (default: 180)")
+        default=None, metavar="S",
+        help="wall-clock limit (default: 180, scaled unless given)")
+    add_timeout_scale(probe)
 
     capture = subparsers.add_parser(
         "capture",
@@ -1091,7 +1203,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="let every world live this many game-time seconds first")
     capture.add_argument(
         "--timeout-seconds", type=_ranged_int_type("timeout", 1, 1800),
-        default=300, metavar="S", help="wall-clock limit (default: 300)")
+        default=None, metavar="S",
+        help="wall-clock limit (default: 300, scaled unless given)")
+    add_timeout_scale(capture)
 
     build = subparsers.add_parser(
         "build",
@@ -1140,10 +1254,12 @@ def build_parser() -> argparse.ArgumentParser:
                        help="APK output path (default: a fresh temp path)")
     build.add_argument("--timeout-seconds",
                        type=_ranged_int_type("timeout", 1, 86400),
-                       default=vlacky_android.DEFAULT_GODOT_TIMEOUT_SECONDS,
+                       default=None,
                        metavar="S",
                        help="per-Godot-call guard in seconds "
-                       "(default: 1200, the PowerShell 20-minute guard)")
+                       "(default: 1200, the PowerShell 20-minute guard, "
+                       "scaled unless given)")
+    add_timeout_scale(build)
 
     templates = subparsers.add_parser(
         "templates",
@@ -1158,6 +1274,7 @@ def build_parser() -> argparse.ArgumentParser:
     templates.add_argument("--godot", default=None,
                            help="Godot executable used only to resolve the "
                            "templates version (default: GODOT_CONSOLE/PATH)")
+    add_timeout_scale(templates)
 
     import vlacky_device
 
@@ -1222,7 +1339,9 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark.add_argument("--timeout-seconds", type=int, default=None,
                            metavar="S",
                            help="performance: 30-300 (default 180); "
-                           "view3d: 30-900 (default per profile)")
+                           "view3d: 30-900 (default per profile); "
+                           "measured on the phone, never scaled")
+    add_timeout_scale(benchmark)
     benchmark.add_argument("--expected-cases",
                            type=_ranged_int_type("expected cases", 1, 100),
                            default=None, metavar="N",
@@ -1317,6 +1436,17 @@ def main(
 ) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
+
+    def resolved_scale() -> float:
+        # CLI option wins over VLACKY_TIMEOUT_SCALE; an invalid value
+        # from either source is a usage error (exit 2), never ignored.
+        try:
+            return resolve_timeout_scale(
+                getattr(args, "timeout_scale", None),
+                os.environ if environ is None else environ)
+        except ValueError as exc:
+            parser.error(str(exc))
+            raise AssertionError("unreachable")  # parser.error exits
     if getattr(args, "root", None):
         root = Path(args.root).expanduser().resolve()
     else:
@@ -1324,6 +1454,7 @@ def main(
     if args.command == "test":
         import vlacky_runner
 
+        scale = resolved_scale()
         if args.list:
             sys.stdout.write(vlacky_runner.format_profile_list())
             return 0
@@ -1336,6 +1467,7 @@ def main(
             suites=suites,
             jobs=args.jobs,
             timeout_seconds=args.timeout_seconds,
+            timeout_scale=scale,
             godot_override=args.godot,
             environ=environ,
             platform_name=platform_name,
@@ -1356,7 +1488,8 @@ def main(
             user_reader=user_reader, backend=runner_backend,
             git_runner=runner_git_runner,
             conflict_scanner=runner_conflict_scanner,
-            godot_version_func=runner_godot_version_func)
+            godot_version_func=runner_godot_version_func,
+            timeout_scale=resolved_scale())
         if args.command == "simulate-building":
             return vlacky_runner.run_simulate_building(
                 root, seeds=args.seeds, steps=args.steps,
@@ -1394,7 +1527,8 @@ def main(
             walk_limit=args.walk_limit, version=args.version,
             output=args.output, godot_override=args.godot,
             jdk_override=args.jdk, sdk_override=args.sdk,
-            timeout_seconds=args.timeout_seconds, environ=environ,
+            timeout_seconds=args.timeout_seconds,
+            timeout_scale=resolved_scale(), environ=environ,
             platform_name=platform_name, which=which,
             user_reader=user_reader, version_runner=android_version_runner,
             backend=android_backend, git_runner=android_git_runner,
@@ -1404,6 +1538,7 @@ def main(
 
         return vlacky_android.run_templates(
             archive=args.archive, godot_override=args.godot,
+            timeout_scale=resolved_scale(),
             environ=environ, platform_name=platform_name, which=which,
             user_reader=user_reader, version_runner=android_version_runner,
             fetcher=android_fetcher)
@@ -1442,6 +1577,7 @@ def main(
             root=root, kind=args.kind, keep_installed=args.keep_installed,
             apk=args.apk, reuse_installed=args.reuse_installed,
             timeout_seconds=args.timeout_seconds,
+            timeout_scale=resolved_scale(),
             expected_cases=args.expected_cases, signing=args.signing,
             rendering_method=args.rendering_method,
             picture_factor=args.picture_factor,
@@ -1466,6 +1602,7 @@ def main(
         android=args.android,
         jdk_override=args.jdk,
         sdk_override=args.sdk,
+        timeout_scale=resolved_scale(),
     )
     if args.json:
         sys.stdout.write(format_json(result, strict=args.strict))

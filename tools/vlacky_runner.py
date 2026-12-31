@@ -136,11 +136,30 @@ class _Interrupted(Exception):
     pass
 
 
-def get_suite_timeout(name: str, smoke: bool, override: int = 0) -> int:
+def _resolve_timeout_scale(scale, environ: Mapping[str, str]) -> float:
+    """Validated timeout scale for this run (CLI wins over env, else 1)."""
+    try:
+        return vlacky.resolve_timeout_scale(scale, environ)
+    except ValueError as exc:
+        raise RunnerError(str(exc), exit_code=EXIT_USAGE)
+
+
+def scaled_import_timeout(scale: float) -> int:
+    """The --import limit multiplied by the timeout scale."""
+    return vlacky.scaled_timeout_seconds(IMPORT_TIMEOUT_SECONDS, scale)
+
+
+def get_suite_timeout(name: str, smoke: bool, override: int = 0,
+                      scale: float = 1.0) -> int:
+    """Per-suite limit: an explicit override stays absolute; otherwise
+    the table default (kept in sync with tests/run.ps1) is multiplied
+    by the timeout scale."""
     if override > 0:
         return override
     key = "%s:smoke" % name if smoke else name
-    return SUITE_TIMEOUTS.get(key, DEFAULT_SUITE_TIMEOUT)
+    base = SUITE_TIMEOUTS.get(key, DEFAULT_SUITE_TIMEOUT)
+    return vlacky.scaled_timeout_seconds(
+        base, vlacky.parse_timeout_scale(scale, "--timeout-scale"))
 
 
 def format_profile_list() -> str:
@@ -1939,10 +1958,10 @@ def resolve_runner_godot(override: Optional[str], environ: Mapping[str, str],
     return str(resolved)
 
 
-def default_godot_version(godot: str) -> Optional[str]:
+def default_godot_version(godot: str, timeout: float = 15) -> Optional[str]:
     try:
         proc = subprocess.run([godot, "--version"], stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, timeout=15)
+                              stderr=subprocess.PIPE, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
         return None
     for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
@@ -2257,7 +2276,8 @@ def _isolated_base_env(environ: Mapping[str, str], platform_name: str,
 
 def run_tests(root: Path, *, profile: str = "Quick",
               suites: Optional[Sequence[str]] = None, jobs: int = 3,
-              timeout_seconds: int = 0, godot_override: Optional[str] = None,
+              timeout_seconds: int = 0, timeout_scale=None,
+              godot_override: Optional[str] = None,
               environ: Optional[Mapping[str, str]] = None,
               platform_name: Optional[str] = None,
               which: Optional[vlacky.WhichCommand] = None,
@@ -2277,7 +2297,8 @@ def run_tests(root: Path, *, profile: str = "Quick",
     try:
         return _run_tests_inner(
             root, profile=profile, suites=suites, jobs=jobs,
-            timeout_seconds=timeout_seconds, godot_override=godot_override,
+            timeout_seconds=timeout_seconds, timeout_scale=timeout_scale,
+            godot_override=godot_override,
             environ=environ_map, platform_name=platform, which=which_cmd,
             user_reader=user_reader, backend=backend, git_runner=git_runner,
             conflict_scanner=conflict_scanner,
@@ -2299,7 +2320,7 @@ def run_tests(root: Path, *, profile: str = "Quick",
 
 def _run_tests_inner(root: Path, *, profile: str,
                      suites: Optional[Sequence[str]], jobs: int,
-                     timeout_seconds: int, godot_override: Optional[str],
+                     timeout_seconds: int, timeout_scale, godot_override: Optional[str],
                      environ: Mapping[str, str], platform_name: str,
                      which: vlacky.WhichCommand,
                      user_reader: Callable[[], str], backend,
@@ -2307,6 +2328,8 @@ def _run_tests_inner(root: Path, *, profile: str,
                      conflict_scanner, godot_version_func,
                      log_dir_parent: Optional[Path]) -> int:
     root = Path(root)
+    scale = _resolve_timeout_scale(timeout_scale, environ)
+    import_timeout = scaled_import_timeout(scale)
     if backend is None:
         backend = make_default_backend(platform_name, which)
     if isinstance(backend, WindowsBackend) and not backend.available:
@@ -2370,10 +2393,10 @@ def _run_tests_inner(root: Path, *, profile: str,
         status_before = git_status_entry_paths(git_runner)
         import_result = run_import(backend, godot, root, log_dir,
                                    scan.import_files, base_env,
-                                   IMPORT_TIMEOUT_SECONDS)
+                                   import_timeout)
         if not import_result.accepted:
             print_import_rejection(import_result, log_dir,
-                                   IMPORT_TIMEOUT_SECONDS)
+                                   import_timeout)
             # The engine ran: a save change must not hide behind the
             # rejection (the PowerShell flow skips this comparison).
             print_changed_world_guards(check_world_guards(
@@ -2384,7 +2407,7 @@ def _run_tests_inner(root: Path, *, profile: str,
             print("Godot --import completed the cache but did not exit "
                   "within %d seconds; its own process tree was stopped "
                   "and the completed import was accepted."
-                  % IMPORT_TIMEOUT_SECONDS)
+                  % import_timeout)
         status_after = git_status_entry_paths(git_runner)
         if status_before is not None and status_after is not None:
             new_metadata = sorted(
@@ -2420,7 +2443,13 @@ def _run_tests_inner(root: Path, *, profile: str,
         selected = list(PROFILES[profile])
         profile_label = profile
 
-    version_func = godot_version_func or default_godot_version
+    if godot_version_func is not None:
+        version_func = godot_version_func
+    else:
+        _probe_timeout = vlacky.scaled_timeout_seconds(
+            15, scale)
+        version_func = lambda path: default_godot_version(  # noqa: E731
+            path, timeout=_probe_timeout)
     try:
         godot_version = version_func(godot)
     except Exception:
@@ -2460,7 +2489,8 @@ def _run_tests_inner(root: Path, *, profile: str,
     return _run_suite_loop(
         root=root, godot=godot, backend=backend, git_runner=git_runner,
         log_dir=log_dir, selected=selected, profile_label=profile_label,
-        jobs=jobs, timeout_seconds=timeout_seconds, child_env=child_env,
+        jobs=jobs, timeout_seconds=timeout_seconds, timeout_scale=scale,
+        child_env=child_env,
         provenance_start=provenance_start,
         provenance_status=provenance_status,
         provenance_reason=provenance_reason, started_at=started_at,
@@ -2472,7 +2502,7 @@ def _run_tests_inner(root: Path, *, profile: str,
 
 def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
                     log_dir: Path, selected: List[str], profile_label: str,
-                    jobs: int, timeout_seconds: int,
+                    jobs: int, timeout_seconds: int, timeout_scale: float,
                     child_env: Mapping[str, str],
                     provenance_start: Provenance, provenance_status: str,
                     provenance_reason: Optional[str], started_at: str,
@@ -2494,7 +2524,8 @@ def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
             while pending and len(running) < jobs:
                 name = pending.popleft()
                 smoke = (profile_label == "Quick" and name == "advanced_play")
-                timeout = get_suite_timeout(name, smoke, timeout_seconds)
+                timeout = get_suite_timeout(name, smoke, timeout_seconds,
+                                            timeout_scale)
                 env = dict(child_env)
                 env["VLACKY_CHECK_SUITE"] = name
                 env["VLACKY_CHECK_MODE"] = "smoke" if smoke else "full"
@@ -2710,6 +2741,7 @@ def _run_suite_loop(*, root: Path, godot: str, backend, git_runner: GitRunner,
         "StartedAt": started_at,
         "GodotVersion": godot_version,
         "TimeoutSeconds": timeout_seconds,
+        "TimeoutScale": timeout_scale,
         "Suites": results,
     }
     report_path = log_dir / "results.json"
@@ -2770,6 +2802,14 @@ DEFAULT_BUILDING_SEEDS: Tuple[int, ...] = (731, 2026, 42)
 DEFAULT_PLAY_SEEDS: Tuple[int, ...] = (101, 2026, 731)
 DEFAULT_CAPTURE_SEEDS: Tuple[int, ...] = (1,)
 DEFAULT_CAPTURE_SHOTS: Tuple[str, ...] = ("map", "over")
+
+# Default wall-clock limits of the Stage C jobs. An explicit
+# --timeout-seconds stays absolute; without one the default is
+# multiplied by the timeout scale.
+DEFAULT_BUILDING_TIMEOUT_SECONDS = 120
+DEFAULT_PLAY_TIMEOUT_SECONDS = 180
+DEFAULT_PROBE_TIMEOUT_SECONDS = 180
+DEFAULT_CAPTURE_TIMEOUT_SECONDS = 300
 
 _BASELINE_REF_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*\Z")
 _TAG_RE = re.compile(r"[A-Za-z0-9._-]+\Z")
@@ -2954,6 +2994,7 @@ class _StageCContext:
     conflict_scan_verified: bool = True
     conflict_scan_reason: str = ""
     import_gate_reason: str = ""
+    timeout_scale: float = 1.0
 
 
 def _prepare_stage_c_run(
@@ -2964,7 +3005,8 @@ def _prepare_stage_c_run(
         git_runner: Optional[GitRunner],
         conflict_scanner: Optional[Callable[[Path, int], ConflictScan]],
         godot_version_func: Optional[Callable[[str], Optional[str]]],
-        log_dir_parent: Optional[Path]
+        log_dir_parent: Optional[Path],
+        timeout_scale: float = 1.0
 ) -> Tuple[Optional[_StageCContext], Optional[int]]:
     """Stage B preflight for one Stage C job (see _run_tests_inner).
 
@@ -2974,6 +3016,7 @@ def _prepare_stage_c_run(
     directory, isolated child env, one-shot import gate.
     """
     root = Path(root)
+    import_timeout = scaled_import_timeout(timeout_scale)
     if backend is None:
         backend = make_default_backend(platform_name, which)
     if isinstance(backend, WindowsBackend) and not backend.available:
@@ -3031,10 +3074,10 @@ def _prepare_stage_c_run(
         status_before = git_status_entry_paths(git_runner)
         import_result = run_import(backend, godot, root, log_dir,
                                    scan.import_files, base_env,
-                                   IMPORT_TIMEOUT_SECONDS)
+                                   import_timeout)
         if not import_result.accepted:
             print_import_rejection(import_result, log_dir,
-                                   IMPORT_TIMEOUT_SECONDS)
+                                   import_timeout)
             print_changed_world_guards(check_world_guards(
                 real_world, real_world_start, dev_world, dev_world_start,
                 platform_name))
@@ -3043,7 +3086,7 @@ def _prepare_stage_c_run(
             print("Godot --import completed the cache but did not exit "
                   "within %d seconds; its own process tree was stopped "
                   "and the completed import was accepted."
-                  % IMPORT_TIMEOUT_SECONDS)
+                  % import_timeout)
         status_after = git_status_entry_paths(git_runner)
         if status_before is not None and status_after is not None:
             new_metadata = sorted(
@@ -3067,7 +3110,13 @@ def _prepare_stage_c_run(
                 "(git status failed)")
             print("Warning: " + import_gate_reason + "; the import "
                   "metadata gate is unverified.")
-    version_func = godot_version_func or default_godot_version
+    if godot_version_func is not None:
+        version_func = godot_version_func
+    else:
+        _probe_timeout = vlacky.scaled_timeout_seconds(
+            15, vlacky.parse_timeout_scale(timeout_scale, "--timeout-scale"))
+        version_func = lambda path: default_godot_version(  # noqa: E731
+            path, timeout=_probe_timeout)
     try:
         godot_version = version_func(godot)
     except Exception:
@@ -3081,7 +3130,8 @@ def _prepare_stage_c_run(
         dev_world_start=dev_world_start, godot_version=godot_version,
         conflict_scan_verified=scan_result.verified,
         conflict_scan_reason=scan_result.reason,
-        import_gate_reason=import_gate_reason)
+        import_gate_reason=import_gate_reason,
+        timeout_scale=timeout_scale)
     return context, None
 
 
@@ -3293,6 +3343,14 @@ def _validate_range(name: str, value: int, low: int, high: int) -> int:
     return int(value)
 
 
+def _stage_c_timeout(timeout_seconds, default_base: int, scale: float) -> int:
+    """Effective Stage C job limit: an explicit value stays absolute;
+    without one the job default is multiplied by the timeout scale."""
+    if timeout_seconds is None:
+        return vlacky.scaled_timeout_seconds(default_base, scale)
+    return _validate_range("timeout-seconds", timeout_seconds, 1, 1800)
+
+
 def _validate_subset(name: str, values: Sequence[str],
                      allowed: Tuple[str, ...]) -> Tuple[str, ...]:
     result: List[str] = []
@@ -3328,7 +3386,7 @@ def run_simulate_building(
         root: Path, *, seeds: Optional[Sequence[int]] = None, steps: int = 60,
         replay: Optional[str] = None, render: bool = False,
         self_test: bool = False, profile_roads: bool = False,
-        timeout_seconds: int = 120, xvfb: str = "auto",
+        timeout_seconds=None, timeout_scale=None, xvfb: str = "auto",
         godot_override: Optional[str] = None, environ=None,
         platform_name: Optional[str] = None, which=None, user_reader=None,
         backend=None, git_runner=None, conflict_scanner=None,
@@ -3345,7 +3403,9 @@ def run_simulate_building(
             environ, platform_name, which, user_reader)
         seed_values = _validate_seeds(seeds, DEFAULT_BUILDING_SEEDS)
         _validate_range("steps", steps, 2, 1000)
-        _validate_range("timeout-seconds", timeout_seconds, 1, 1800)
+        scale = _resolve_timeout_scale(timeout_scale, environ_map)
+        effective_timeout = _stage_c_timeout(
+            timeout_seconds, DEFAULT_BUILDING_TIMEOUT_SECONDS, scale)
         replay_path = _resolve_replay_path(replay)
         ctx, failure = _prepare_stage_c_run(
             root, log_prefix="vlacky-building-",
@@ -3354,7 +3414,7 @@ def run_simulate_building(
             backend=backend, git_runner=git_runner,
             conflict_scanner=conflict_scanner,
             godot_version_func=godot_version_func,
-            log_dir_parent=log_dir_parent)
+            log_dir_parent=log_dir_parent, timeout_scale=scale)
         if failure is not None:
             return failure
         assert ctx is not None
@@ -3372,8 +3432,8 @@ def run_simulate_building(
                                  user_args=user_args, windowed=render,
                                  xvfb=xvfb)
         outcome = _run_godot_job(ctx.backend, argv, ctx.root, ctx.base_env,
-                                 ctx.log_dir, timeout_seconds)
-        reasons = _job_failure_reasons(outcome, timeout_seconds)
+                                 ctx.log_dir, effective_timeout)
+        reasons = _job_failure_reasons(outcome, effective_timeout)
         summary_match = _BUILDING_SUMMARY_RE.search(
             outcome.out_text + "\n" + outcome.err_text)
         summary = None
@@ -3401,7 +3461,8 @@ def run_simulate_building(
             params={"seeds": list(seed_values), "steps": steps,
                     "replay": str(replay_path) if replay_path else None,
                     "render": bool(render), "self_test": bool(self_test),
-                    "profile_roads": bool(profile_roads), "script": script},
+                    "profile_roads": bool(profile_roads), "script": script,
+                    "timeout_scale": scale},
             outcome=outcome, passed=not reasons, reasons=reasons,
             outputs=outputs, summary=summary)
 
@@ -3413,7 +3474,8 @@ def run_simulate_play(
         profile: Optional[str] = None, watch_seconds: int = 0,
         preset_kinds: Sequence[str] = (), replay: Optional[str] = None,
         self_test: bool = False, windowed: bool = False, xvfb: str = "auto",
-        timeout_seconds: int = 180, godot_override: Optional[str] = None,
+        timeout_seconds=None, timeout_scale=None,
+        godot_override: Optional[str] = None,
         environ=None, platform_name: Optional[str] = None, which=None,
         user_reader=None, backend=None, git_runner=None,
         conflict_scanner=None, godot_version_func=None,
@@ -3431,7 +3493,9 @@ def run_simulate_play(
         seed_values = _validate_seeds(seeds, DEFAULT_PLAY_SEEDS)
         _validate_range("steps", steps, 2, 500)
         _validate_range("watch-seconds", watch_seconds, 0, 3600)
-        _validate_range("timeout-seconds", timeout_seconds, 1, 1800)
+        scale = _resolve_timeout_scale(timeout_scale, environ_map)
+        effective_timeout = _stage_c_timeout(
+            timeout_seconds, DEFAULT_PLAY_TIMEOUT_SECONDS, scale)
         kinds = _validate_subset("preset kind", tuple(preset_kinds),
                                  PRESET_KINDS)
         replay_path = _resolve_replay_path(replay)
@@ -3475,7 +3539,7 @@ def run_simulate_play(
             backend=backend, git_runner=git_runner,
             conflict_scanner=conflict_scanner,
             godot_version_func=godot_version_func,
-            log_dir_parent=log_dir_parent)
+            log_dir_parent=log_dir_parent, timeout_scale=scale)
         if failure is not None:
             return failure
         assert ctx is not None
@@ -3496,8 +3560,8 @@ def run_simulate_play(
                                  user_args=user_args, windowed=windowed,
                                  xvfb=xvfb)
         outcome = _run_godot_job(ctx.backend, argv, ctx.root, ctx.base_env,
-                                 ctx.log_dir, timeout_seconds)
-        reasons = _job_failure_reasons(outcome, timeout_seconds)
+                                 ctx.log_dir, effective_timeout)
+        reasons = _job_failure_reasons(outcome, effective_timeout)
         summary_match = _PLAY_SUMMARY_RE.search(
             outcome.out_text + "\n" + outcome.err_text)
         summary = None
@@ -3526,7 +3590,8 @@ def run_simulate_play(
                     "preset_kinds": list(kinds),
                     "replay": str(replay_path) if replay_path else None,
                     "self_test": bool(self_test),
-                    "windowed": bool(windowed), "script": PLAY_SCRIPT},
+                    "windowed": bool(windowed), "script": PLAY_SCRIPT,
+                    "timeout_scale": scale},
             outcome=outcome, passed=not reasons, reasons=reasons,
             outputs=outputs, summary=summary)
 
@@ -3536,7 +3601,7 @@ def run_simulate_play(
 def run_performance_probe(
         root: Path, *, baseline_ref: Optional[str] = None,
         extended: bool = False, headless: bool = False,
-        timeout_seconds: int = 180, xvfb: str = "auto",
+        timeout_seconds=None, timeout_scale=None, xvfb: str = "auto",
         godot_override: Optional[str] = None, environ=None,
         platform_name: Optional[str] = None, which=None, user_reader=None,
         backend=None, git_runner=None, conflict_scanner=None,
@@ -3553,12 +3618,14 @@ def run_performance_probe(
     def inner() -> int:
         environ_map, platform, which_cmd, reader = _stage_c_common(
             environ, platform_name, which, user_reader)
-        _validate_range("timeout-seconds", timeout_seconds, 1, 1800)
+        scale = _resolve_timeout_scale(timeout_scale, environ_map)
+        effective_timeout = _stage_c_timeout(
+            timeout_seconds, DEFAULT_PROBE_TIMEOUT_SECONDS, scale)
         if baseline_ref is not None \
                 and not _BASELINE_REF_RE.match(baseline_ref):
             raise _usage_error("invalid baseline ref %r" % baseline_ref)
         ctx, failure = _prepare_stage_c_run(
-            root, log_prefix="vlacky-probe-",
+            root, log_prefix="vlacky-probe-", timeout_scale=scale,
             godot_override=godot_override, environ=environ_map,
             platform_name=platform, which=which_cmd, user_reader=reader,
             backend=backend, git_runner=git_runner,
@@ -3596,8 +3663,8 @@ def run_performance_probe(
                                  headless=headless, user_args=user_args,
                                  windowed=not headless, xvfb=xvfb)
         outcome = _run_godot_job(ctx.backend, argv, ctx.root, ctx.base_env,
-                                 ctx.log_dir, timeout_seconds)
-        reasons = _job_failure_reasons(outcome, timeout_seconds)
+                                 ctx.log_dir, effective_timeout)
+        reasons = _job_failure_reasons(outcome, effective_timeout)
         if "PROBE_DONE" not in (outcome.out_text + "\n"
                                 + outcome.err_text):
             reasons.append("missing PROBE_DONE marker in probe output")
@@ -3613,7 +3680,8 @@ def run_performance_probe(
             params={"baseline_ref": baseline_ref,
                     "extended": bool(extended),
                     "headless": bool(headless),
-                    "script": PERFORMANCE_PROBE_SCRIPT},
+                    "script": PERFORMANCE_PROBE_SCRIPT,
+                    "timeout_scale": scale},
             outcome=outcome, passed=not reasons, reasons=reasons,
             outputs=outputs)
 
@@ -3679,7 +3747,7 @@ def run_capture(
         seeds: Optional[Sequence[int]] = None,
         shots: Optional[Sequence[str]] = None, season: str = "",
         phase: str = "", tag: str = "", live: float = 0.0,
-        timeout_seconds: int = 300, xvfb: str = "auto",
+        timeout_seconds=None, timeout_scale=None, xvfb: str = "auto",
         godot_override: Optional[str] = None, environ=None,
         platform_name: Optional[str] = None, which=None, user_reader=None,
         backend=None, git_runner=None, conflict_scanner=None,
@@ -3728,9 +3796,11 @@ def run_capture(
             raise _usage_error(
                 "live seconds " + repr(float(live)) + " is below one "
                 "simulation tick (1/30 s); use 0 or at least 0.034")
-        _validate_range("timeout-seconds", timeout_seconds, 1, 1800)
+        scale = _resolve_timeout_scale(timeout_scale, environ_map)
+        effective_timeout = _stage_c_timeout(
+            timeout_seconds, DEFAULT_CAPTURE_TIMEOUT_SECONDS, scale)
         ctx, failure = _prepare_stage_c_run(
-            root, log_prefix="vlacky-capture-",
+            root, log_prefix="vlacky-capture-", timeout_scale=scale,
             godot_override=godot_override, environ=environ_map,
             platform_name=platform, which=which_cmd, user_reader=reader,
             backend=backend, git_runner=git_runner,
@@ -3761,8 +3831,8 @@ def run_capture(
                                  headless=False, user_args=user_args,
                                  windowed=True, xvfb=xvfb)
         outcome = _run_godot_job(ctx.backend, argv, ctx.root, ctx.base_env,
-                                 ctx.log_dir, timeout_seconds)
-        reasons = _job_failure_reasons(outcome, timeout_seconds)
+                                 ctx.log_dir, effective_timeout)
+        reasons = _job_failure_reasons(outcome, effective_timeout)
         expected = _expected_capture_names(kind_values, seed_values,
                                            shot_values, tag)
         present = [name for name in expected
@@ -3886,7 +3956,8 @@ def run_capture(
                     "seeds": list(seed_values),
                     "shots": list(shot_values), "season": season,
                     "phase": phase, "tag": tag, "live": float(live),
-                    "script": WORLD_PRESETS_CAPTURE_SCRIPT},
+                    "script": WORLD_PRESETS_CAPTURE_SCRIPT,
+                    "timeout_scale": scale},
             outcome=outcome, passed=not reasons, reasons=reasons,
             outputs=outputs)
 

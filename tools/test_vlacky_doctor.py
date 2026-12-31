@@ -45,10 +45,12 @@ class FakeRunner:
         self.status = status
         self.godot_version = godot_version
         self.calls = []
+        self.timeouts = []
 
     def __call__(self, argv, timeout):
         argv = list(argv)
         self.calls.append(argv)
+        self.timeouts.append(timeout)
         args = argv[1:]
         if Path(argv[0]).name.startswith("git"):
             if args == ["--version"]:
@@ -458,6 +460,65 @@ class ProjectTests(DoctorFixture):
         check = by_name(result, "export")
         self.assertEqual(check.status, "WARN")
         self.assertIn("export_presets.cfg is missing", check.detail)
+
+
+class TimeoutScaleTests(DoctorFixture):
+    def test_parse_timeout_scale_valid(self):
+        for value, expected in (("1", 1.0), ("2.5", 2.5), (" 4 ", 4.0),
+                                ("10", 10.0), (3, 3.0), (1.5, 1.5)):
+            with self.subTest(value=value):
+                self.assertEqual(vlacky.parse_timeout_scale(value), expected)
+
+    def test_parse_timeout_scale_invalid(self):
+        for value in ("", " ", "abc", "0", "0.9", "10.5", "-2", "nan",
+                      "inf", "-inf", "1e3", None, True, False, float("nan")):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    vlacky.parse_timeout_scale(value)
+
+    def test_resolve_timeout_scale_precedence(self):
+        env = {"VLACKY_TIMEOUT_SCALE": "2"}
+        self.assertEqual(vlacky.resolve_timeout_scale(None, {}), 1.0)
+        self.assertEqual(vlacky.resolve_timeout_scale(None, env), 2.0)
+        self.assertEqual(vlacky.resolve_timeout_scale(4.0, env), 4.0)
+        # The option wins: an invalid env value is not even read.
+        bad = {"VLACKY_TIMEOUT_SCALE": "bogus"}
+        self.assertEqual(vlacky.resolve_timeout_scale(2.0, bad), 2.0)
+        with self.assertRaises(ValueError):
+            vlacky.resolve_timeout_scale(None, bad)
+        with self.assertRaises(ValueError):
+            vlacky.resolve_timeout_scale("bogus", env)
+
+    def test_doctor_command_timeouts_scale_with_env(self):
+        _result, runner = self.doctor(
+            environ_extra={"VLACKY_TIMEOUT_SCALE": "4"})
+        self.assertTrue(runner.timeouts)
+        self.assertEqual(set(runner.timeouts), {60})
+
+    def test_doctor_command_timeouts_default_unchanged(self):
+        _result, runner = self.doctor()
+        self.assertEqual(set(runner.timeouts), {15})
+
+    def test_doctor_invalid_scale_env_raises(self):
+        with self.assertRaises(ValueError):
+            self.doctor(environ_extra={"VLACKY_TIMEOUT_SCALE": "bogus"})
+
+    def test_cli_invalid_scale_env_exits_2(self):
+        environ = {"PATH": "", "APPDATA": str(self.appdata),
+                   "GODOT_CONSOLE": str(self.godot),
+                   "VLACKY_TIMEOUT_SCALE": "bogus"}
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as caught:
+                self.main_doctor(environ=environ)
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_cli_scale_option_wins_over_invalid_env(self):
+        environ = {"PATH": "", "APPDATA": str(self.appdata),
+                   "GODOT_CONSOLE": str(self.godot),
+                   "VLACKY_TIMEOUT_SCALE": "bogus"}
+        code, _out = self.main_doctor("--timeout-scale", "2",
+                                      environ=environ)
+        self.assertEqual(code, 0)
 
 
 class SafetyTests(DoctorFixture):

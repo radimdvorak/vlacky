@@ -571,10 +571,11 @@ def sanitized_environ(environ: Mapping[str, str]) -> dict:
     return runner.scrubbed_environ(environ)
 
 
-def default_version_runner(godot: str) -> Tuple[Optional[int], str, str]:
+def default_version_runner(godot: str,
+                           timeout: float = 15) -> Tuple[Optional[int], str, str]:
     try:
         proc = subprocess.run([godot, "--version"], stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, timeout=15,
+                              stderr=subprocess.PIPE, timeout=timeout,
                               env=sanitized_environ(os.environ))
     except (OSError, subprocess.TimeoutExpired) as exc:
         return None, "", str(exc)
@@ -618,16 +619,24 @@ def resolve_android_tools(
         platform_name: Optional[str] = None,
         which: Optional[vlacky.WhichCommand] = None,
         user_reader: Optional[Callable[[], str]] = None,
-        version_runner: Optional[VersionRunner] = None) -> AndroidTools:
-    """Port of Resolve-AndroidTools; raises AndroidError on any gap."""
+        version_runner: Optional[VersionRunner] = None,
+        timeout_scale: float = 1.0) -> AndroidTools:
+    """Port of Resolve-AndroidTools; raises AndroidError on any gap.
+
+    ``timeout_scale`` multiplies only the default Godot --version
+    probe timeout (an injected version_runner keeps its own).
+    """
     environ = os.environ if environ is None else environ
     platform_name = sys.platform if platform_name is None else platform_name
     which = vlacky.make_which(environ) if which is None else which
     if user_reader is None:
         user_reader = (vlacky._registry_user_godot_console
                        if platform_name == "win32" else (lambda: ""))
-    version_runner = (default_version_runner if version_runner is None
-                      else version_runner)
+    if version_runner is None:
+        probe_timeout = vlacky.scaled_timeout_seconds(
+            15, vlacky.parse_timeout_scale(timeout_scale, "--timeout-scale"))
+        version_runner = lambda godot_path: default_version_runner(
+            godot_path, timeout=probe_timeout)  # noqa: E731
     machine = _read_machine_config(environ, platform_name)
 
     godot = ""
@@ -1991,9 +2000,11 @@ def _run_direct(argv, cwd, env, log_dir: Path, base_name: str, step: str,
 
 
 def _signer_checked(backend, direct: bool, argv, cwd, env, log_dir: Path,
-                    step: str, base_name: str, platform_name: str) -> int:
+                    step: str, base_name: str, platform_name: str,
+                    timeout: float = 300) -> int:
     if direct:
-        return _run_direct(argv, cwd, env, log_dir, base_name, step)
+        return _run_direct(argv, cwd, env, log_dir, base_name, step,
+                           timeout=timeout)
     _checked(backend, argv, cwd, env, log_dir, step, base_name, 0, None,
              platform_name)
     return 0
@@ -2003,7 +2014,7 @@ def _zipalign_and_sign(unsigned_apk: Path, attempt_dir: Path, *,
                        tools: AndroidTools, platform_name: str,
                        signing_values: dict, backend, env: Mapping[str, str],
                        log_dir: Path, stage: Path,
-                       direct: bool = False) -> Path:
+                       direct: bool = False, tool_timeout: float = 300) -> Path:
     """Align + sign the unsigned export in its own step (item 1).
 
     The keystore password exists only in the signer/keytool child
@@ -2015,11 +2026,12 @@ def _zipalign_and_sign(unsigned_apk: Path, attempt_dir: Path, *,
     _signer_checked(backend, direct,
              [str(zipalign), "-f", "-p", "4",
               str(unsigned_apk), str(aligned)],
-             stage, env, log_dir, "zipalign", "zipalign", platform_name)
+             stage, env, log_dir, "zipalign", "zipalign", platform_name,
+             timeout=tool_timeout)
     _signer_checked(backend, direct,
              [str(zipalign), "-c", "-p", "4", str(aligned)],
              stage, env, log_dir, "zipalign verify", "zipalign-verify",
-             platform_name)
+             platform_name, timeout=tool_timeout)
     signer_env = dict(env)
     signer_env["VLACKY_SIGNER_KS_PASS"] = signing_values["password"]
     signer_env["VLACKY_SIGNER_KEY_PASS"] = signing_values["password"]
@@ -2032,7 +2044,7 @@ def _zipalign_and_sign(unsigned_apk: Path, attempt_dir: Path, *,
                  "--key-pass", "env:VLACKY_SIGNER_KEY_PASS",
                  "--out", str(signed), str(aligned)],
              stage, signer_env, log_dir, "apksigner sign",
-             "apksigner-sign", platform_name)
+             "apksigner-sign", platform_name, timeout=tool_timeout)
     cert_file = attempt_dir / "signer-cert.der"
     keytool = _join_exe(Path(tools.jdk) / "bin", "keytool", platform_name)
     _signer_checked(backend, direct,
@@ -2043,7 +2055,7 @@ def _zipalign_and_sign(unsigned_apk: Path, attempt_dir: Path, *,
               "-storepass:env", "VLACKY_SIGNER_KS_PASS",
               "-file", str(cert_file)],
              stage, signer_env, log_dir, "keytool exportcert",
-             "keytool-cert", platform_name)
+             "keytool-cert", platform_name, timeout=tool_timeout)
     if not cert_file.is_file() or cert_file.stat().st_size == 0:
         raise AndroidError(
             "keytool did not export the signing certificate; refusing "
@@ -2053,7 +2065,7 @@ def _zipalign_and_sign(unsigned_apk: Path, attempt_dir: Path, *,
              apksigner_argv(tools, platform_name)
              + ["verify", "--print-certs", str(signed)],
              stage, env, log_dir, "apksigner verify certs",
-             "apksigner-certs", platform_name)
+             "apksigner-certs", platform_name, timeout=tool_timeout)
     certs_log = log_dir / "apksigner-certs.out"
     text, ok = runner.read_log_text_strict(certs_log, attempts=5,
                                            delay=0.02)
@@ -2076,7 +2088,8 @@ def _validate_attempt_apk(apk: Path, *, expected_package: str,
                           architecture: str, signing: str,
                           tools: AndroidTools, platform_name: str,
                           backend, env: Mapping[str, str], log_dir: Path,
-                          stage: Path, direct: bool = False) -> None:
+                          stage: Path, direct: bool = False,
+                          tool_timeout: float = 300) -> None:
     """Package, version, ABI and signing checks on the attempt file."""
     aapt = _tool_in_build_tools(tools, "aapt", platform_name)
     _checked(backend, [str(aapt), "dump", "badging", str(apk)],
@@ -2116,7 +2129,8 @@ def _validate_attempt_apk(apk: Path, *, expected_package: str,
                 apksigner_argv(tools, platform_name)
                 + ["verify", str(apk)],
                 stage, env, log_dir, "apksigner-unsigned",
-                "apksigner unsigned check", allow_nonzero=True)
+                "apksigner unsigned check", timeout=tool_timeout,
+                allow_nonzero=True)
         else:
             outcome = _run_backend_step(
                 backend, apksigner_argv(tools, platform_name)
@@ -2132,7 +2146,7 @@ def _validate_attempt_apk(apk: Path, *, expected_package: str,
         _signer_checked(backend, direct, apksigner_argv(tools, platform_name)
                  + ["verify", "--verbose", str(apk)],
                  stage, env, log_dir, "apksigner verify", "apksigner",
-                 platform_name)
+                 platform_name, timeout=tool_timeout)
     # keystore: certificate already verified in _zipalign_and_sign.
 
 
@@ -2387,6 +2401,7 @@ def install_templates_from_archive(archive: Path, destination: Path) -> Path:
 
 def run_templates(*, archive: Optional[str] = None,
                   godot_override: Optional[str] = None,
+                  timeout_scale=None,
                   version_override: Optional[str] = None,
                   environ: Optional[Mapping[str, str]] = None,
                   platform_name: Optional[str] = None,
@@ -2394,16 +2409,27 @@ def run_templates(*, archive: Optional[str] = None,
                   user_reader: Optional[Callable[[], str]] = None,
                   version_runner: Optional[VersionRunner] = None,
                   fetcher: Optional[Fetcher] = None) -> int:
-    """`templates --platform android`: pinned archive, atomic install."""
+    """`templates --platform android`: pinned archive, atomic install.
+
+    ``timeout_scale`` (else VLACKY_TIMEOUT_SCALE, else 1) multiplies
+    only the default Godot --version probe timeout; the download
+    itself is a network wait and is not scaled.
+    """
     environ = os.environ if environ is None else environ
     platform_name = sys.platform if platform_name is None else platform_name
+    try:
+        scale = vlacky.resolve_timeout_scale(timeout_scale, environ)
+    except ValueError as exc:
+        raise AndroidUsageError(str(exc))
     environ = runner.scrubbed_environ(environ)  # one scrubbed env (D1-3)
     which = vlacky.make_which(environ) if which is None else which
     if user_reader is None:
         user_reader = (vlacky._registry_user_godot_console
                        if platform_name == "win32" else (lambda: ""))
-    version_runner = (default_version_runner if version_runner is None
-                      else version_runner)
+    if version_runner is None:
+        probe_timeout = vlacky.scaled_timeout_seconds(15, scale)
+        version_runner = lambda godot_path: default_version_runner(
+            godot_path, timeout=probe_timeout)  # noqa: E731
     try:
         if version_override:
             version = version_override
@@ -2739,7 +2765,8 @@ def run_android_build(
         godot_override: Optional[str] = None,
         jdk_override: Optional[str] = None,
         sdk_override: Optional[str] = None,
-        timeout_seconds: int = DEFAULT_GODOT_TIMEOUT_SECONDS,
+        timeout_seconds=None,
+        timeout_scale=None,
         environ: Optional[Mapping[str, str]] = None,
         platform_name: Optional[str] = None,
         which: Optional[vlacky.WhichCommand] = None,
@@ -2773,8 +2800,21 @@ def run_android_build(
             rendering_method=rendering_method,
             picture_factor=picture_factor, walk_mode=walk_mode,
             walk_limit=walk_limit)
-        if timeout_seconds <= 0:
+        # Timeout scale (CLI wins over VLACKY_TIMEOUT_SCALE, else 1):
+        # without an explicit --timeout-seconds the per-Godot-call
+        # guard (the Godot export, hence Gradle) and the short direct
+        # signer-tool timeout scale with it; an explicit value stays
+        # absolute. Network fetches and lock waits are not scaled.
+        try:
+            scale = vlacky.resolve_timeout_scale(timeout_scale, environ)
+        except ValueError as exc:
+            raise AndroidUsageError(str(exc))
+        if timeout_seconds is None:
+            timeout_seconds = vlacky.scaled_timeout_seconds(
+                DEFAULT_GODOT_TIMEOUT_SECONDS, scale)
+        elif timeout_seconds <= 0:
             raise AndroidUsageError("timeout-seconds must be positive")
+        signer_timeout = vlacky.scaled_timeout_seconds(300, scale)
         # One scrubbed environment for every child (fix D1-3), created
         # once here. Signing inputs are extracted from the raw
         # environment first (validation only, no subprocess), then
@@ -2807,7 +2847,8 @@ def run_android_build(
         tools = resolve_android_tools(
             godot_override, jdk_override, sdk_override, environ=environ,
             platform_name=platform_name, which=which,
-            user_reader=user_reader, version_runner=version_runner)
+            user_reader=user_reader, version_runner=version_runner,
+            timeout_scale=scale)
         if announce:
             print("Godot %s.stable, JDK 17, SDK %s"
                   % (tools.version, tools.sdk))
@@ -3025,14 +3066,14 @@ def run_android_build(
                     platform_name=platform_name,
                     signing_values=values, backend=backend,
                     env=child_env, log_dir=log_dir, stage=stage,
-                    direct=signer_direct)
+                    direct=signer_direct, tool_timeout=signer_timeout)
             _validate_attempt_apk(
                 candidate, expected_package=_expected_package(variant),
                 version=version, version_code=version_code,
                 architecture=architecture, signing=signing, tools=tools,
                 platform_name=platform_name, backend=backend,
                 env=child_env, log_dir=log_dir, stage=stage,
-                direct=signer_direct)
+                direct=signer_direct, tool_timeout=signer_timeout)
             break
         if candidate is None:
             raise AndroidError("export produced no validated APK")
