@@ -1709,7 +1709,8 @@ def _surviving_gradle_pids(stage: Path, platform_name: str, backend
 
 
 def _kill_pids(pids: Sequence[int], platform_name: str) -> None:
-    if platform_name == "win32":
+    # Mechanism follows the host OS (tests simulate platform_name).
+    if os.name == "nt":
         for pid in pids:
             try:
                 subprocess.run(["taskkill", "/PID", str(pid), "/F"],

@@ -2227,11 +2227,14 @@ class RealSignerToolsTests(unittest.TestCase):
                  str(aligned)])
             run([str(zipalign), "-c", "-p", "4", str(aligned)])
             signed = base / "signed.apk"
+            # The synthetic manifest is not binary XML, so apksigner
+            # needs the min-sdk override (real Godot APKs carry a
+            # binary manifest and need nothing).
             run([str(java), "-jar", str(jar), "sign", "--ks",
                  str(keystore), "--ks-key-alias", "testkey",
                  "--ks-pass", "env:VLACKY_TEST_KS_PASS", "--key-pass",
-                 "env:VLACKY_TEST_KS_PASS", "--out", str(signed),
-                 str(aligned)])
+                 "env:VLACKY_TEST_KS_PASS", "--min-sdk-version", "24",
+                 "--out", str(signed), str(aligned)])
             cert_file = base / "cert.der"
             run([str(keytool), "-exportcert", "-keystore", str(keystore),
                  "-alias", "testkey", "-storepass:env",
