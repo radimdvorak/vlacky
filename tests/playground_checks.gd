@@ -246,6 +246,22 @@ static func run(t) -> void:
 	t._check(carousel.carousel_angle > turned and carousel.carousel_speed < 1.6, "The carousel turns and slows down")
 	for i in 60: carousel.step(0.1)
 	t._check(is_zero_approx(carousel.carousel_speed) and carousel.carousel_angle > turned, "The carousel comes to a slow stop")
+	# Undo and redo restore the carousel angle and speed captured in the history snapshot, even
+	# after the carousel has turned on from there (the play simulation's geometry comparison no
+	# longer sees either, so this is the check that keeps them honest).
+	carousel.carousel_angle = 1.25
+	carousel.carousel_speed = 0.9
+	t._tap_world(hub)
+	t._check(is_equal_approx(carousel.carousel_speed, 1.6), "A tap on the turning carousel sets the tap speed")
+	carousel.step(0.5)
+	t._check(not is_equal_approx(carousel.carousel_angle, 1.25), "The tapped carousel turns on from the tap")
+	world._undo_last_track()
+	Support.settle_animations(t)
+	t._check(is_equal_approx(carousel.carousel_angle, 1.25) and is_equal_approx(carousel.carousel_speed, 0.9), "Undo restores the carousel angle and speed from before the tap")
+	world._redo_last_action()
+	Support.settle_animations(t)
+	t._check(is_equal_approx(carousel.carousel_angle, 1.25) and is_equal_approx(carousel.carousel_speed, 1.6), "Redo restores the carousel angle and speed from the tap")
+	carousel.step(0.5)
 	# A drag turns it by hand.
 	var grabbed: float = carousel.carousel_angle
 	t._mouse(true, t._screen(hub))

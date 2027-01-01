@@ -9,12 +9,17 @@ const TOOLS := {"rail": Main.Toolbar.Action.TRACK, "road": Main.Toolbar.Action.R
 ## Placements that drop one object; their entrance footpath counts as created by the placement.
 const PLACEMENT_TOOLS := ["cottage", "townhouse", "farm", "garden", "playground"]
 const ENTRANCE_TOOLS := ["cottage", "townhouse", "farm", "garden", "playground", "hand"]
+## Harness behaviour format of a replay, as in the live-play simulation: 1 is the original
+## behaviour, 2 adds the modelled return after a focus-lost cancel (focus-in plus a resume tap,
+## see `_gesture`). New recordings carry the current format.
+const REPLAY_FORMAT := 2
 var _world
 var _seeds: Array = [731, 2026, 42]
 var _steps := 24
 var _total_steps := 0
 var _output := ""
 var _replay: Dictionary = {}
+var _format := REPLAY_FORMAT
 var _self_test := false
 var _checks := 0
 var _failures := 0
@@ -42,11 +47,13 @@ func _run() -> void:
 		elif arg.begins_with("--output="): _output = arg.trim_prefix("--output=")
 		elif arg.begins_with("--replay="):
 			var parsed = JSON.parse_string(FileAccess.get_file_as_string(arg.trim_prefix("--replay=")))
-			if not parsed is Dictionary or parsed.get("schema") != 1 or not parsed.get("steps") is Array:
+			var replay_format: int = _replay_format(parsed)
+			if replay_format < 1:
 				push_error("Invalid construction replay")
 				quit(2)
 				return
 			_replay = parsed
+			_format = replay_format
 		elif arg == "--self-test": _self_test = true
 		elif arg.begins_with("--revision="): _report["source_revision"] = arg.trim_prefix("--revision=")
 		elif arg == "--dirty": _report["source_dirty"] = true
@@ -72,7 +79,7 @@ func _run() -> void:
 			_seen.clear()
 			_last_depth = -1
 			_last_category = ""
-			_trace = {"schema": 1, "seed": _seed, "steps": [], "viewport": [1280, 720]}
+			_trace = {"schema": 1, "format": _format, "seed": _seed, "steps": [], "viewport": [1280, 720]}
 			var generator := Actions.new(_seed)
 			# Replays without `initial_aids` predate the aid states: they start from the game defaults and touch nothing.
 			var initial: Dictionary = {}
@@ -259,11 +266,18 @@ func _check_preview(op: Dictionary, snap: Dictionary, before: Dictionary, added:
 		var new_features: Array = _world._features.filter(func(feature): return not before.features.has(feature))
 		_checks += 1
 		_report.preview_checks.checks += 1
-		var matches: bool = new_features.is_empty()
-		if snap.feature_valid: matches = new_features.size() == 1 and new_features[0].position.distance_to(snap.feature_position) < 0.5
-		if not matches:
+		var detail := ""
+		if snap.feature_valid:
+			if new_features.size() != 1:
+				detail = "Placement preview was valid but %d objects were added" % new_features.size()
+			else:
+				var dist: float = new_features[0].position.distance_to(snap.feature_position)
+				if not (dist < 0.5): detail = "Placement preview at %s but the object was placed at %s (%.1f px away)" % [snap.feature_position, new_features[0].position, dist]
+		elif not new_features.is_empty():
+			detail = "Placement preview was refused but %d objects were added" % new_features.size()
+		if not detail.is_empty():
 			_report.preview_checks.failures += 1
-			issues.append({"code": "preview_commit", "detail": "Placement preview was %s but %d objects were added" % ["valid" if snap.feature_valid else "refused", new_features.size()]})
+			issues.append({"code": "preview_commit", "detail": detail})
 	elif tool == "hand" and snap.original != null and is_instance_valid(snap.original):
 		var original = snap.original
 		_checks += 1
@@ -480,6 +494,36 @@ func _gesture(op: Dictionary) -> Dictionary:
 		_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	if release_at.is_finite(): _pointer_screen(release_at, false, touch)
 	else: _pointer(points[-1], false, touch)
+	if op.cancel == "focus" and not _legacy():
+		# Format 2 models the player returning to the app; format 1 recordings replay the original
+		# behaviour above (the focus-out and the release only). First prove the cancellation left
+		# no gesture or pending state behind, so the return cannot hide a survivor: after the
+		# focus-out reset and the release above, no pointer may be active, held or resuming.
+		var leftovers: Dictionary = _world.input_state_snapshot()
+		_gesture_expect(leftovers.active_index == -1 and leftovers.touches.is_empty() and leftovers.resume_pointers.is_empty(), "focus_cancel_leftovers", "the focus-lost cancel left input state behind: %s" % [leftovers])
+		_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+		if _world.simulation_paused:
+			# The returning player's first tap lands on the map: the pause-resume path in Main
+			# swallows it and unpauses, so it must resume the game and apply no map action.
+			# Without this modelling the next operation's first tap is eaten the same way and
+			# its aid or tool selection silently does nothing (aid_unreachable/aid_state after
+			# every focus cancel). On Windows the focus-out does not pause, so no resume tap is
+			# sent there.
+			var before_resume: Dictionary = _state().stable
+			_pointer_screen(Vector2(640, 360), true, touch)
+			_pointer_screen(Vector2(640, 360), false, touch)
+			Support.settle_animations(self)
+			await process_frame
+			_gesture_expect(not _world.simulation_paused, "focus_resume_failed", "the tap after returning to the app did not resume the game")
+			_gesture_expect(_same(_state().stable, before_resume), "focus_resume_acted", "the resume tap changed the constructed world")
+			# And the next tap is a real tap again: a press begins an interaction. The probe is
+			# cancelled before its release, so it builds nothing itself.
+			_pointer_screen(Vector2(640, 360), true, touch)
+			_gesture_expect(_world.input_state_snapshot().active_index != -1, "focus_next_tap_ignored", "the tap after the resume tap began no interaction")
+			_world._cancel_interaction()
+			_pointer_screen(Vector2(640, 360), false, touch)
+			Support.settle_animations(self)
+			await process_frame
 	return snap
 
 
@@ -584,6 +628,21 @@ func _discard(world) -> void:
 	await process_frame
 
 
+## A format 1 recording replays with the original harness behaviour; format 2 is the current one.
+func _legacy() -> bool:
+	return _format < 2
+
+
+## The behaviour format of a parsed replay, or -1 for a file that is not a construction replay or
+## names a format this harness does not know. JSON reads numbers as floats.
+static func _replay_format(parsed) -> int:
+	if not parsed is Dictionary or parsed.get("schema") != 1 or not parsed.get("steps") is Array: return -1
+	var value = parsed.get("format", 1)
+	if not (value is int or value is float) or float(value) != floorf(float(value)): return -1
+	var format := int(value)
+	return format if format >= 1 and format <= REPLAY_FORMAT else -1
+
+
 func _finding(issue: Dictionary, before: Dictionary, after: Dictionary) -> void:
 	if _seen.has(issue.code): return
 	_seen[issue.code] = true
@@ -619,6 +678,15 @@ func _expect(ok: bool, detail: String) -> void:
 	if not ok:
 		_failures += 1
 		print("SELF-TEST FAILED: ", detail)
+
+
+## An assertion inside a gesture (the focus-lost return), counted like every other check and
+## reported as a finding with a code, not as a self-test failure.
+func _gesture_expect(ok: bool, code: String, detail: String) -> void:
+	_checks += 1
+	if not ok:
+		_failures += 1
+		print("FINDING ", JSON.stringify({"code": code, "detail": detail}))
 
 
 func _has_code(issues: Array, code: String) -> bool:
@@ -660,6 +728,7 @@ func _verify_harness() -> void:
 	_checks += 1
 	if not Audit.inspect(_world, true).is_empty(): _failures += 1
 	await _verify_aids()
+	await _verify_replay_formats()
 	await _verify_walkway_audit()
 
 
@@ -683,6 +752,57 @@ func _verify_aids() -> void:
 	await _set_aids({"grid": 0, "magnet": 1, "sidewalk": 0}, false, changes)
 	_expect(_current_aids() == {"grid": 0, "magnet": 1, "sidewalk": 0}, "the magnet tap switches only the magnet")
 	await _set_aids({"grid": 0, "magnet": 0, "sidewalk": 0}, false, changes)
+
+
+## Replay formats: the parsing rules, and the behaviour of both formats on a focus-lost cancel.
+## Format 2 (the recording default) models the player's return and resumes; format 1 keeps the
+## original behaviour, where the focus-out pauses (except on Windows) and nothing resumes it.
+func _verify_replay_formats() -> void:
+	_expect(_replay_format(JSON.parse_string('{"schema": 1, "steps": []}')) == 1, "A building replay without a format reads as format 1")
+	_expect(_replay_format(JSON.parse_string('{"schema": 1, "format": 1, "steps": []}')) == 1, "A format 1 building replay reads as format 1")
+	_expect(_replay_format(JSON.parse_string('{"schema": 1, "format": 2, "steps": []}')) == 2, "A format 2 building replay reads as format 2")
+	var refused: Array = ['{"schema": 1, "format": 3, "steps": []}', '{"schema": 1, "format": 1.5, "steps": []}', '{"schema": 1, "format": "2", "steps": []}', '{"schema": 2, "steps": []}', '{"schema": 1}']
+	_expect(refused.all(func(text): return _replay_format(JSON.parse_string(text)) == -1), "Unknown building replay formats and schemas are refused")
+	# Format 2's return, driven by hand here (the `_gesture` path asserts the same inside every
+	# focus-cancelled operation of a run): press a cottage placement, lose focus, and check the
+	# cleanup at once — before any frame or tween could tidy a survivor up — then the release,
+	# the return, and two complete taps on the same spot: the first resumes and applies
+	# nothing, the second places the cottage exactly once. (Where the focus-out does not pause
+	# — Windows — the first tap already applies, exactly once.)
+	var op := {"points": [[950, 450]], "tool": "cottage", "input": "mouse", "zoom": 1.0, "cancel": "focus"}
+	await Support.select_tool(self, _world, Main.Toolbar.Action.COTTAGE)
+	_frame(op)
+	_pointer(Vector2(950, 450), true, false)
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	var leftovers: Dictionary = _world.input_state_snapshot()
+	_expect(leftovers.active_index == -1 and leftovers.touches.is_empty() and leftovers.resume_pointers.is_empty(), "format 2: the focus-lost cancel leaves no pointer behind, checked before any frame")
+	_pointer(Vector2(950, 450), false, false)
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	var paused_on_return: bool = _world.simulation_paused
+	var cottages_before: int = _world._features.filter(func(f): return f.kind == "cottage").size()
+	var history_before: int = _world._history.size()
+	_pointer(Vector2(950, 450), true, false)
+	_pointer(Vector2(950, 450), false, false)
+	Support.settle_animations(self)
+	await process_frame
+	if paused_on_return:
+		_expect(not _world.simulation_paused, "format 2: the first tap after the return resumes the game")
+		_expect(_world._features.filter(func(f): return f.kind == "cottage").size() == cottages_before and _world._history.size() == history_before, "format 2: the resume tap applies no map action")
+		_pointer(Vector2(950, 450), true, false)
+		_pointer(Vector2(950, 450), false, false)
+		Support.settle_animations(self)
+		await process_frame
+		_expect(_world._features.filter(func(f): return f.kind == "cottage").size() == cottages_before + 1 and _world._history.size() == history_before + 1, "format 2: the next tap applies its map action exactly once")
+	else:
+		_expect(_world._features.filter(func(f): return f.kind == "cottage").size() == cottages_before + 1 and _world._history.size() == history_before + 1, "format 2: without a pause the tap after the return applies exactly once")
+	_format = 1
+	await Support.select_tool(self, _world, Main.Toolbar.Action.COTTAGE)
+	_frame(op)
+	await _gesture(op)
+	_expect(_world.simulation_paused == (OS.get_name() != "Windows"), "format 1: a focus-lost cancel is not followed by a return, as recorded")
+	_format = REPLAY_FORMAT
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	if _world.simulation_paused: _world.set_simulation_paused(false)
 
 
 ## One real footpath, then copies of it corrupted in place: the audit must name each fault.
