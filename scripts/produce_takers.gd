@@ -80,7 +80,7 @@ func _send_taker(crate) -> bool:
 	return true
 
 
-## At the crate: it is taken (hidden, so Zpět can bring it back) and the figure answers.
+## At the crate: it is taken (hidden, not freed: Zpět of an earlier action can bring it back) and the figure answers.
 func _take(figure, crate) -> void:
 	_busy_figures.erase(figure)
 	if not is_instance_valid(figure) or not is_instance_valid(crate): return
@@ -89,11 +89,8 @@ func _take(figure, crate) -> void:
 	# leave the crate and do not touch the history of that action; the figure
 	# tries again later.
 	if _busy() or _driving(): return
-	# Taking the crate is a change of the world, so that Zpět brings it back.
-	world._action_before = world._capture_history_state() if world.record_object_history else {}
 	world._cargo.erase(crate)
 	crate.hide()
 	figure.react()
 	figure.hop()
-	world._commit_object_action()
-	world._action_before = {}
+	world.commit_automatic_change()

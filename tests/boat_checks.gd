@@ -1649,7 +1649,7 @@ static func _pier_figure_move(t) -> void:
 	t._check(world.play_spots(person).filter(func(entry): return entry.slot == "pier_entry").is_empty(), "A single pier offers no ring")
 	world._undo_last_track()
 	var depth: int = world._history.size()
-	t._check(world.request_figure_move(person.get_instance_id(), west.get_instance_id(), "pier_entry"), "The 3D ring sends the figure onto the planks")
+	t._check(world.request_figure_move(person.get_instance_id(), west.get_instance_id(), "pier_entry", true), "The 3D ring sends the figure onto the planks")
 	t._check(person.get_parent() == west and not person.arrived and person.trip_to == east, "The figure stands on the planks and asks for the other pier")
 	t._check(world._history.size() == depth + 1, "The 3D move to the pier is one undo step")
 	Support.settle_animations(t)

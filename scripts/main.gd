@@ -7249,6 +7249,16 @@ func _commit_object_action(obstacle_edit := ObstacleEdit.NONE) -> void:
 			_push_history({"kind": "state", "before": _action_before, "after": after, "obstacle_edit": obstacle_edit, "toggle_switch": toggle_switch})
 
 
+## A change the world made by itself (a figure arrived, somebody took a crate). It is
+## saved and shown, but it is no step of Zpět, keeps Znovu, leaves an unfinished action
+## of the child alone and does not end Free Drive. Undo of an earlier action restores
+## its whole snapshot, so figures and crates stay consistent without a step of their own.
+func commit_automatic_change() -> void:
+	if not is_free_drive_active(): world_state.notify_edited()
+	_refresh_wishes()
+	_request_save()
+
+
 func _update_history_buttons() -> void:
 	world_state.notify_edited()
 	_toolbar.set_can_undo(not _history.is_empty())
@@ -9414,7 +9424,7 @@ func request_figure_move(figure_id: int, feature_id: int, slot: String, by_child
 			if not sailing_piers().has(park): return false
 			var waiting: Vector2 = park.free_waiting_spot(item)
 			if waiting == Vector2.INF: return false
-			_action_before = _capture_history_state() if record_object_history else {}
+			if by_child: _action_before = _capture_history_state() if record_object_history else {}
 			item.arrived = false
 			item.trip_to = null
 			item.journey_wish = ""
@@ -9422,33 +9432,31 @@ func request_figure_move(figure_id: int, feature_id: int, slot: String, by_child
 			item.place(park, park.to_local(waiting), true)
 			item.hop(by_child)
 			_clack.play()
-			_commit_object_action()
-			_action_before = {}
+			_finish_figure_move(by_child)
 			return true
-		# A figure arriving by itself does not take the wheel from the child: like the
-		# platform helpers it then leaves no undo step, which would end Free Drive.
-		var driving := not by_child and is_free_drive_active()
-		_action_before = _capture_history_state() if record_object_history and not driving else {}
+		if slot == "door" and park.resident() != null: return false
+		if slot != "door" and not spot.free: continue
+		if by_child: _action_before = _capture_history_state() if record_object_history else {}
 		if slot == "door":
 			# A free house: the figure walks in through the door and stays inside.
-			if park.resident() != null:
-				_action_before = {}
-				return false
 			item.journey_wish = ""
 			park.enter(item, by_child)
 		else:
-			if not spot.free: continue
 			item.journey_wish = ""
 			park.attach(item, slot)
 		item.hop(by_child)
 		_clack.play()
-		if driving:
-			_refresh_wishes()
-			_request_save()
-		else: _commit_object_action()
-		_action_before = {}
+		_finish_figure_move(by_child)
 		return true
 	return false
+
+
+func _finish_figure_move(by_child: bool) -> void:
+	if not by_child:
+		commit_automatic_change()
+		return
+	_commit_object_action()
+	_action_before = {}
 
 
 func _push_swing(park: Node2D) -> bool:
