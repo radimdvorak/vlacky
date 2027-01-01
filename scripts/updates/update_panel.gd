@@ -22,6 +22,9 @@ func _ready() -> void:
 	_root = Control.new()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Out-of-scope panel (localization step 2; also the crash-report
+	# panel's surface): native texts stay Czech in English mode.
+	_root.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	add_child(_root)
 	var shade := ColorRect.new()
 	shade.color = Color(0.05, 0.1, 0.1, 0.4)

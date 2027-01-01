@@ -79,6 +79,17 @@ static func select_tool(tree: SceneTree, world, action: int, touch := false) -> 
 	if group != -1 and not world._toolbar.group_menu_open(group):
 		tap_button(tree, world, group, touch)
 		await tree.process_frame
+	if group == world.Toolbar.Action.WORLD and world._toolbar.group_menu_open(group):
+		# On short windows the lower sections sit below the fold; scroll
+		# like a finger would so the tap lands on the visible button.
+		var panel: PanelContainer = world._toolbar._group_panels[group]
+		var target: Button = world._toolbar._buttons[action]
+		for attempt in 3:
+			if panel.get_global_rect().encloses(target.get_global_rect()): break
+			var delta := target.get_global_rect().get_center().y - panel.get_global_rect().get_center().y
+			if absf(delta) < 1.0: break
+			world._toolbar.scroll_menu_by(delta)
+			await tree.process_frame
 	tap_button(tree, world, action, touch)
 	if world.Toolbar.group_keys().has(action):
 		await tree.process_frame

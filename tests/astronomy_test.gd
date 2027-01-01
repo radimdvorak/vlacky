@@ -889,7 +889,9 @@ func _sky_date_bar_checks() -> void:
 	var persist_dir := OS.get_cache_dir().path_join("vlacky-skydate-persist-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(persist_dir)
 	var persist_path := persist_dir.path_join("graphics.cfg")
+	var language_before := _world.language_settings_path
 	_world.graphics_settings_path = persist_path
+	_world.language_settings_path = persist_dir.path_join("language.cfg")
 	state.time_mode = "game"
 	state.date_offset_days = 0
 	_world._sky_pref_source_key = _world._sky_preference_source_key()
@@ -931,6 +933,7 @@ func _sky_date_bar_checks() -> void:
 	_world._set_day_phase("night")
 	_world.persistence_enabled = false
 	_world.graphics_settings_path = "user://graphics.cfg"
+	_world.language_settings_path = language_before
 	DirAccess.remove_absolute(persist_path)
 	DirAccess.remove_absolute(persist_dir)
 	# Restore the incoming world exactly.
@@ -1083,7 +1086,9 @@ func _real_now_checks() -> void:
 	var undo_dir := OS.get_cache_dir().path_join("vlacky-realnow-undo-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(undo_dir)
 	var undo_path := undo_dir.path_join("graphics.cfg")
+	var language_before_undo := _world.language_settings_path
 	_world.graphics_settings_path = undo_path
+	_world.language_settings_path = undo_dir.path_join("language.cfg")
 	_world.persistence_enabled = true
 	_world.record_object_history = true
 	state.time_mode = "game"
@@ -1258,6 +1263,7 @@ func _real_now_checks() -> void:
 	_world.record_object_history = history_before
 	_world.persistence_enabled = false
 	_world.graphics_settings_path = "user://graphics.cfg"
+	_world.language_settings_path = language_before_undo
 	DirAccess.remove_absolute(undo_path)
 	DirAccess.remove_absolute(undo_dir)
 	# Fresh installs: empty temp dir starts in Teď; a saved "game"
@@ -1270,6 +1276,7 @@ func _real_now_checks() -> void:
 	fresh_world.save_path = fresh_dir.path_join("world.json")
 	fresh_world.graphics_settings_path = fresh_dir.path_join("graphics.cfg")
 	fresh_world.audio_settings_path = fresh_dir.path_join("audio.cfg")
+	fresh_world.language_settings_path = fresh_dir.path_join("language.cfg")
 	fresh_world.android_import_source = ""
 	fresh_world.record_object_history = false
 	fresh_world.uploader_enabled = false
@@ -1291,6 +1298,7 @@ func _real_now_checks() -> void:
 	relaunch_world.save_path = fresh_dir.path_join("world.json")
 	relaunch_world.graphics_settings_path = fresh_dir.path_join("graphics.cfg")
 	relaunch_world.audio_settings_path = fresh_dir.path_join("audio.cfg")
+	relaunch_world.language_settings_path = fresh_dir.path_join("language.cfg")
 	relaunch_world.android_import_source = ""
 	relaunch_world.record_object_history = false
 	relaunch_world.uploader_enabled = false
@@ -1315,6 +1323,7 @@ func _real_now_checks() -> void:
 	crash_world.save_path = fresh_dir.path_join("world.json")
 	crash_world.graphics_settings_path = fresh_dir.path_join("graphics.cfg")
 	crash_world.audio_settings_path = fresh_dir.path_join("audio.cfg")
+	crash_world.language_settings_path = fresh_dir.path_join("language.cfg")
 	crash_world.android_import_source = ""
 	crash_world.record_object_history = false
 	crash_world.uploader_enabled = false
@@ -1339,6 +1348,7 @@ func _real_now_checks() -> void:
 	cli_world.save_path = cli_dir.path_join("world.json")
 	cli_world.graphics_settings_path = cli_dir.path_join("graphics.cfg")
 	cli_world.audio_settings_path = cli_dir.path_join("audio.cfg")
+	cli_world.language_settings_path = cli_dir.path_join("language.cfg")
 	cli_world.android_import_source = ""
 	cli_world.record_object_history = false
 	cli_world.uploader_enabled = false
@@ -1370,6 +1380,7 @@ func _real_now_checks() -> void:
 	upgrade_world.save_path = upgrade_dir.path_join("world.json")
 	upgrade_world.graphics_settings_path = upgrade_dir.path_join("graphics.cfg")
 	upgrade_world.audio_settings_path = upgrade_dir.path_join("audio.cfg")
+	upgrade_world.language_settings_path = upgrade_dir.path_join("language.cfg")
 	upgrade_world.android_import_source = ""
 	upgrade_world.record_object_history = false
 	upgrade_world._fresh_real_now_opt_in = true
@@ -1400,6 +1411,7 @@ func _real_now_checks() -> void:
 	backup_world.save_path = backup_dir.path_join("world.json")
 	backup_world.graphics_settings_path = backup_dir.path_join("graphics.cfg")
 	backup_world.audio_settings_path = backup_dir.path_join("audio.cfg")
+	backup_world.language_settings_path = backup_dir.path_join("language.cfg")
 	backup_world.android_import_source = ""
 	backup_world.record_object_history = false
 	backup_world.uploader_enabled = false
@@ -1430,6 +1442,7 @@ func _real_now_checks() -> void:
 	kept_world.save_path = saved_dir.path_join("world.json")
 	kept_world.graphics_settings_path = saved_dir.path_join("graphics.cfg")
 	kept_world.audio_settings_path = saved_dir.path_join("audio.cfg")
+	kept_world.language_settings_path = saved_dir.path_join("language.cfg")
 	kept_world.android_import_source = ""
 	kept_world.record_object_history = false
 	kept_world.uploader_enabled = false

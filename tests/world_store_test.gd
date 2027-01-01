@@ -2743,6 +2743,7 @@ func _fresh_world(path: String, fast_autosave := true, audio := "", import_sourc
 	# Music, sound and graphics/aid settings live beside the test world, never in the real user:// folder.
 	_world.audio_settings_path = audio if not audio.is_empty() else path.get_base_dir().path_join("audio.cfg")
 	_world.graphics_settings_path = graphics if not graphics.is_empty() else path.get_base_dir().path_join("graphics.cfg")
+	_world.language_settings_path = path.get_base_dir().path_join("language.cfg")
 	# An Android import is started by the real persistence path; tests point it at a world file instead of the adb folder.
 	_world.android_import_source = import_source
 	_world.record_object_history = false

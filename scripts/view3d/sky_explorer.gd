@@ -185,6 +185,8 @@ func _init(owner_vm: Node) -> void:
 ## layer; all interaction is routed manually in ViewMode._input.
 func build(parent: Node) -> void:
 	_overlay = Control.new()
+	# Out-of-scope HUD (localization step 2): stays Czech in English mode.
+	_overlay.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay.draw.connect(_paint)

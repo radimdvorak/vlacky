@@ -18,7 +18,7 @@ Přejezd,Přejezd,Crossing
 Tunel,Tunel,Tunnel
 Most,Most,Bridge
 Králík,Králík,Rabbit
-Sněhošlápek,Sněhošlápek,Snowman
+Sněhošlápek,Sněhošlápek,Walking snowman
 Večer,Večer,Evening
 Noc,Noc,Night
 Obloha,Obloha,Sky
@@ -27,7 +27,7 @@ Auto,Auto,Auto
 Car,Auto,Car
 Prázdná louka,Prázdná louka,Empty meadow
 Nový svět,Nový svět,New world
-Náhodná krajina,Náhodná krajina,Random landscape
+Náhodná krajina,Náhodná krajina,Random world
 Vesnička,Vesnička,Village
 Městečko,Městečko,Town
 U vody,U vody,Waterside
@@ -35,7 +35,7 @@ Aktualizace,Aktualizace,Updates
 Zvuk,Zvuk,Sound
 Šetřit baterii,Šetřit baterii,Save battery
 Hlášení chyb,Hlášení chyb,Error reports
-Posílání,Posílání,Sending
+Posílání,Posílání,World sharing
 3D stíny,3D stíny,3D shadows
 Skály,Skály,Rocks
 Točna,Točna,Bus loop
@@ -61,7 +61,7 @@ Srnka,Srnka,Deer
 Les,Les,Forest
 Pole,Pole,Field
 Louka,Louka,Meadow
-Prostředí,Prostředí,Environment
+Prostředí,Prostředí,Weather
 Jaro,Jaro,Spring
 Léto,Léto,Summer
 Podzim,Podzim,Autumn
@@ -94,7 +94,7 @@ Vypnout,Vypnout,Turn off
 Ruka,Ruka,Hand
 Kino,Kino,Cinema
 Pauza,Pauza,Pause
-Spustit,Spustit,Play
+Spustit,Spustit,Resume
 Autobus,Autobus,Bus
 Náklaďák,Náklaďák,Truck
 Sucho,Sucho,Dry
@@ -109,8 +109,8 @@ Vánoce,Vánoce,Christmas
 3D stíny: ne,3D stíny: ne,3D shadows: off
 FPS: ano,FPS: ano,FPS: on
 FPS: ne,FPS: ne,FPS: off
-Posílání: ano,Posílání: ano,Sending: on
-Posílání: ne,Posílání: ne,Sending: off
+Posílání: ano,Posílání: ano,World sharing: on
+Posílání: ne,Posílání: ne,World sharing: off
 Vzhled ovládání,Vzhled ovládání,Appearance
 Vzhled a výkon,Vzhled a výkon,Look and performance
 Pro rodiče,Pro rodiče,For parents
@@ -133,9 +133,9 @@ Posílat dokončené světy,Posílat dokončené světy,Send finished worlds
 Mřížka,Mřížka,Grid
 Mřížka (90°),Mřížka (90°),Grid (90°)
 Mřížka (45°),Mřížka (45°),Grid (45°)
-Roční období,Roční období,Seasons
+Roční období,Roční období,Season
 Počasí,Počasí,Weather
-Světlo ve scéně,Světlo ve scéně,Light in the scene
+Světlo ve scéně,Světlo ve scéně,Time of day
 Začít nový svět?,Začít nový svět?,Start a new world?
 "Koleje, vlaky a náklad zmizí.","Koleje, vlaky a náklad zmizí.","Tracks, trains and cargo will disappear."
 Tlačítko Zpět je může vrátit.,Tlačítko Zpět je může vrátit.,Undo can bring them back.
@@ -149,4 +149,6 @@ Tlačítko Zpět ho může vrátit.,Tlačítko Zpět ho může vrátit.,Undo can
 Stavím nový svět…,Stavím nový svět…,Building a new world…
 Pro rodiče: podrž tlačítko déle.,Pro rodiče: podrž tlačítko déle.,Hold the button a little longer.
 Jazyk se nepodařilo uložit; platí jen do zavření hry.,Jazyk se nepodařilo uložit; platí jen do zavření hry.,Language could not be saved; it applies only until the game is closed.
-Zastávka,Zastávka,Stop
+Rail stop,Zastávka,Rail stop
+Bus stop,Zastávka,Bus stop
+Sidewalk,Chodník,Sidewalk

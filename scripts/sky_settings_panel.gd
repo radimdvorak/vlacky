@@ -49,6 +49,9 @@ func _ready() -> void:
 	_surface = Control.new()
 	_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Out-of-scope panel (localization step 2): native texts stay Czech
+	# in English mode; children inherit this boundary.
+	_surface.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	add_child(_surface)
 	_surface.draw.connect(_paint)
 	get_viewport().size_changed.connect(_relayout)

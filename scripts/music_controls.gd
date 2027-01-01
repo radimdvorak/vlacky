@@ -19,6 +19,8 @@ var _hover_timer := Timer.new()
 
 
 func _ready() -> void:
+	# Out-of-scope panel (localization step 2): stays Czech in English mode.
+	auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	z_index = 2
 	_hide_timer.one_shot = true

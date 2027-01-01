@@ -106,15 +106,19 @@ const GROUP_ROWS := {
 const GROUP_ICONS := {Action.RAIL_TOOLS: Action.TRAIN, Action.ROADS: Action.ROAD, Action.SIGNS: Action.SIGNS, Action.WATER: Action.BOAT, Action.WALKWAYS: Action.WALKWAY, Action.PASSENGERS: Action.PERSON, Action.PLACES: Action.COTTAGE, Action.LANDSCAPE: Action.FOREST}
 ## The hamburger menu in labelled rows: building a world, how it looks, the parent's things.
 const WORLD_SECTIONS := [
+	# Language first with a fixed bilingual caption (never translated):
+	# a parent who cannot read the current language must find the switch
+	# at the top. The neighbours here (new world) are not hold-gated.
+	["Jazyk / Language", [Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN]],
 	["Nový svět", [Action.RESET, Action.GENERATE, Action.VILLAGE, Action.TOWN, Action.WATERSIDE]],
 	["Vzhled ovládání", [Action.AUTO_APPEARANCE, Action.LIGHT_APPEARANCE, Action.DARK_APPEARANCE]],
 	["Vzhled a výkon", [Action.SHADOWS_3D, Action.BATTERY, Action.PERFORMANCE_INFO]],
 	# II-F: Obloha sits in the parents' row (it wraps 3+2 like the row did
 	# at four buttons), so the menu keeps its exact height in 2D and 3D.
-	["Pro rodiče", [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS, Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN]],
+	["Pro rodiče", [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS]],
 ]
 ## Held for a moment (an adult's gesture) before they react.
-const PARENT_ACTIONS := [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action.UPLOAD, Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN]
+const PARENT_ACTIONS := [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action.UPLOAD]
 const HAND_MENU_ACTIONS := {Action.CINEMA: "cinema"}
 ## Quick buttons in the top row: the 2D map and the last used 3D view.
 const VIEW_QUICK := [Action.VIEW_MAP, Action.VIEW_3D]
@@ -135,8 +139,7 @@ const ICON_ACTIONS := {
  Action.ENVIRONMENT: Icons.SUN, Action.SUMMER: Icons.SUN, Action.DAY: Icons.SUN, Action.LIGHT_APPEARANCE: Icons.SUN, Action.SEASON_AUTO: Icons.SEASON_AUTO,
  Action.EVENING: Icons.ENVIRONMENT, Action.NIGHT: Icons.MOON, Action.SKY_MODE: Icons.STAR, Action.SKY_SETTINGS: Icons.STAR, Action.DARK_APPEARANCE: Icons.MOON, Action.AUTO_APPEARANCE: Icons.AUTO,
 	Action.BOAT: Icons.BOAT,
-	Action.PIER: Icons.PIER,
-	Action.LANG_AUTO: Icons.AUTO, Action.LANG_CS: Icons.MENU, Action.LANG_EN: Icons.MENU
+	Action.PIER: Icons.PIER
 }
 var _evening := false
 var _day_phase := "day"
@@ -267,6 +270,10 @@ func _ready() -> void:
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Every toolbar text goes through tr() by hand; native auto-translation
+	# stays off under this root (notices from Main remain Czech until
+	# step 2 translates their sources panel by panel).
+	root.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	add_child(root)
 	_panel = PanelContainer.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -942,7 +949,7 @@ func _build_world_panel(root: Control) -> PanelContainer:
 	for i in WORLD_SECTIONS.size():
 		var section: Array = WORLD_SECTIONS[i]
 		var caption := Label.new()
-		caption.text = tr(section[0])
+		caption.text = _section_caption_text(section[0])
 		_world_captions.append(caption)
 		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		caption.add_theme_color_override("font_color", Color("7f9276"))
@@ -1470,6 +1477,12 @@ func set_language_choice(choice: String) -> void:
 	set_tool(_tool)
 
 
+## Section captions: the language section keeps its fixed bilingual
+## caption in both languages; the rest go through the catalog.
+func _section_caption_text(section_title: String) -> String:
+	return section_title if section_title == "Jazyk / Language" else tr(section_title)
+
+
 func _refresh_version_label() -> void:
 	if _version_label == null: return
 	var version := str(ProjectSettings.get_setting("application/config/version", "")).strip_edges()
@@ -1508,7 +1521,7 @@ func _refresh_tooltips() -> void:
 ## tool, open menus and the world untouched (only layout is re-fitted).
 func refresh_texts() -> void:
 	for i in _world_captions.size():
-		_world_captions[i].text = tr(WORLD_SECTIONS[i][0])
+		_world_captions[i].text = _section_caption_text(WORLD_SECTIONS[i][0])
 	_refresh_version_label()
 	for i in _environment_labels.size():
 		_environment_labels[i].text = tr(_environment_label_keys[i])
@@ -1813,6 +1826,9 @@ class ToolButton extends Button:
 		if action == Action.LANG_CS: return "Čeština"
 		if action == Action.LANG_EN: return "English"
 		if action == Action.CAR: return tr("Car")
+		if action == Action.SIDEWALK_AID: return tr("Sidewalk")
+		if action == Action.SMALL_STATION: return tr("Rail stop")
+		if action == Action.BUS_STOP: return tr("Bus stop")
 		if action == Action.SHADOWS_3D: return tr("3D stíny: ano" if selected else "3D stíny: ne")
 		if action == Action.PERFORMANCE_INFO: return tr("FPS: ano" if selected else "FPS: ne")
 		if action == Action.UPLOAD: return tr("Posílání: ano" if selected else "Posílání: ne")
@@ -2018,6 +2034,17 @@ class ToolButton extends Button:
 						draw_circle(Vector2(bar_x, center.y + 16.0 - bar_height), 3.5, ink)
 				Action.CHRISTMAS:
 					ChristmasArt.draw_button_icon(self, center, selected, dark)
+				Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN:
+					# Globe in the menu prototype's style (stroke circle,
+					# meridian ellipse and equator line in the ink colour).
+					var globe_r := 20.0
+					draw_arc(center, globe_r, 0.0, TAU, 36, ink, 2.2, true)
+					var meridian := PackedVector2Array()
+					for i in 25:
+						var ang := TAU * float(i) / 24.0
+						meridian.append(center + Vector2(cos(ang) * globe_r * 0.4, sin(ang) * globe_r))
+					draw_polyline(meridian, ink, 2.0, true)
+					draw_line(center + Vector2(-globe_r, 0), center + Vector2(globe_r, 0), ink, 2.0, true)
 				Action.ROCKS:
 					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.48)
 					RockArt.draw_stones(self, RockArt.stones(0), false)

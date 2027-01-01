@@ -1023,6 +1023,7 @@ func _sky_panel_checks() -> void:
 	_control_tap(Action.WORLD, true)
 	await process_frame
 	_check(toolbar.group_menu_open(Action.WORLD) and toolbar._buttons[Action.SKY_SETTINGS].is_visible_in_tree(), "Game menu offers the Obloha settings")
+	await _reveal_world_button(Action.SKY_SETTINGS)
 	_control_tap(Action.SKY_SETTINGS, true)
 	await process_frame
 	_check(panel.opened and not toolbar.picker_open(), "Obloha button opens the advanced sky panel")
@@ -1114,8 +1115,10 @@ func _sky_panel_checks() -> void:
 	DirAccess.make_dir_recursive_absolute(directory)
 	var path := directory.path_join("graphics.cfg")
 	var old_path := _world.graphics_settings_path
+	var old_language_path := _world.language_settings_path
 	var old_save := _world.save_path
 	_world.graphics_settings_path = path
+	_world.language_settings_path = directory.path_join("language.cfg")
 	_world.save_path = directory.path_join("world.json")
 	_world.persistence_enabled = true
 	state.milky_way_enabled = false
@@ -1127,6 +1130,7 @@ func _sky_panel_checks() -> void:
 	panel.press("planets")
 	_world.persistence_enabled = false
 	_world.graphics_settings_path = old_path
+	_world.language_settings_path = old_language_path
 	_world.save_path = old_save
 	var stored := Main.GraphicsSettings.load_sky(path)
 	_check(stored.get("style_preset") == "vivid" and is_equal_approx(float(stored.get("latitude_deg", 0.0)), -35.0), "Panel preferences persist to a temp GraphicsSettings file")
@@ -2071,6 +2075,7 @@ func _world_upload() -> void:
 	_world.parent_gate_msec = 1500
 	_control_tap(Action.WORLD, true)
 	await process_frame
+	await _reveal_world_button(Action.UPLOAD)
 	_control_tap(Action.UPLOAD, true)
 	_check(requested[0] == 0, "A quick tap on a parent button does not act")
 	_world.parent_gate_msec = 0
