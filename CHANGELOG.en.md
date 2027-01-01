@@ -6,6 +6,10 @@ An overview of changes by released version for Android, Windows and Linux. New i
 
 ## [Unreleased]
 
+## [0.59.0] – 2027-01-01
+
+The whole game can now be played in English, the main menu is clearer and the Back button never ends the game by accident.
+
 - A clearer main menu: a new world has its own button just left of ☰ (a landscape with a house and a green plus) and opens only the five world pictures; Empty meadow has a picture of a meadow instead of arrows. The ☰ menu keeps Appearance (control look), Language and Look and performance; for grown-ups there is a wide row with a padlock, and a short tap on it opens a page with Sound, Updates, Error reports, World sharing and Sky (Sky now needs a longer press too). A new world still asks for confirmation and can be undone.
 - The whole game can be played in English: in the ☰ menu, in the Jazyk / Language section, choose Auto (by device, globe), Čeština with the Czech flag or English with the British flag. Menus, in-play notices, 3D controls, the sky and the grown-up panels switch at once, with no restart, and the choice is remembered on the device. Spoken names in the sky are Czech only for now and stay silent in English.
 - The Back button on a tablet and the Escape key make at most one step per press: they close an open window or menu, then Cinema, the Planetarium or driving yourself. From 3D, Back then goes to the map and on the map it does nothing, so it never ends the game by accident; you leave with the Home button or gesture, and the game saves as you do. Back does not cancel an update download. A button held down while Escape is pressed will not act when released.
