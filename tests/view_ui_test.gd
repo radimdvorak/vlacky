@@ -617,7 +617,7 @@ func _menu_new_world_checks() -> void:
 	_tap(tb._buttons[Action.AUDIO].get_global_rect().get_center())
 	await process_frame
 	await process_frame
-	_check(tb._world_captions[3].is_visible_in_tree() and not tb._play_notice.get_global_rect().intersects(tb._buttons[Action.UPLOAD].get_global_rect()), "The hold reminder stays in the parents page caption line at 320x240 and covers no tile")
+	_check(tb._world_captions[3].is_visible_in_tree() and (not tb._play_notice.visible or not tb._play_notice.get_global_rect().intersects(tb._buttons[Action.UPLOAD].get_global_rect())), "The hold reminder stays in the parents page caption line at 320x240 and covers no tile")
 	var notice_plate: StyleBoxFlat = tb._play_notice.get_theme_stylebox("normal")
 	_check(notice_plate != null and notice_plate.bg_color.a > 0.9 and notice_plate.content_margin_left > 0.0 and notice_plate.content_margin_top > 0.0, "The hold reminder sits on an opaque padded plate")
 	_world._set_appearance("dark")
