@@ -1,12 +1,17 @@
 # Novinky
 
-Přehled změn podle vydaných verzí pro Android a Windows. Nové položky přibývají do části **Nevydáno**; při vydání se přesunou pod číslo verze. První odstavec verze je krátké shrnutí, které hra ukáže v nabídce aktualizace (nejvýše 140 znaků). Celá část verze tvoří poznámky vydání na GitHubu a smí mít nejvýše 2000 znaků.
+Přehled změn podle vydaných verzí pro Android, Windows a Linux. Nové položky přibývají do části **Nevydáno**; při vydání se přesunou pod číslo verze. První odstavec verze je krátké shrnutí, které hra ukáže v nabídce aktualizace (nejvýše 140 znaků). Celá část verze tvoří poznámky vydání na GitHubu a smí mít nejvýše 2000 znaků.
 
 ## [Nevydáno]
 
+## [0.58.3] – 2027-01-01
+
+Větší lesy v hotových světech, klidnější chůze postaviček ve 3D a první experimentální balíček pro Linux.
+
 - Hotové světy Vesnička, Městečko a U vody mají o něco větší a souvislejší lesy.
+- Když je ve 3D hodně chodících postaviček najednou, jejich chůze se už zbytečně nepřepíná mezi podrobnou a jednoduchou.
 - Přibyl experimentální balíček pro Linux x86_64 ke stažení na GitHubu; rozbalíš ho, spustíš `./Vlacky.sh` a aktualizuješ ručně.
-- Dospělý může i v Linuxu zapnout hlášení chyb (ve výchozím stavu je vypnuté). V Linuxu se hlášení zapne jen při spuštění přes `./Vlacky.sh`, který zahodí ostatní proměnné shellu; přímé spuštění `./Vlacky.x86_64` hlášení nezapne. Podrobnosti jsou v zásadách ochrany soukromí.
+- Dospělý může i v Linuxu zapnout hlášení chyb (ve výchozím stavu je vypnuté). Funguje jen při spuštění přes `./Vlacky.sh`, který hře nepředá ostatní proměnné shellu. Podrobnosti jsou v zásadách ochrany soukromí.
 
 ## [0.58.2] – 2026-12-30
 
