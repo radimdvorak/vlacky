@@ -6,6 +6,10 @@ Přehled změn podle vydaných verzí pro Android, Windows a Linux. Nové polož
 
 ## [Nevydáno]
 
+## [0.59.0] – 2027-01-01
+
+Celá hra nově umí i anglicky, hlavní nabídka je přehlednější a tlačítko Zpět už hru nikdy omylem neukončí.
+
 - Přehlednější hlavní nabídka: nový svět má vlastní tlačítko hned vlevo od ☰ (krajina s domkem a zeleným plusem) a otevírá jen pět obrázků světů, Prázdná louka má místo šipek obrázek louky. V nabídce ☰ zůstala nastavení – vzhled ovládání, jazyk a vzhled a výkon; pro dospělé je tam široký řádek se zámkem, který krátkým ťuknutím otevře stránku Zvuk, Aktualizace, Hlášení chyb, Posílání a Obloha (i Obloha se teď drží déle). Nový svět se dál potvrzuje a jde vrátit.
 - Celá hra umí anglicky: v nabídce ☰ v sekci Jazyk / Language zvolíš Auto (podle zařízení, zeměkoule), Čeština s českou vlajkou nebo English s britskou vlajkou. Nabídky, hlášky při hraní, ovládání ve 3D, obloha i panely pro dospělé se přepnou hned, bez restartu, a volba se pamatuje na zařízení. Namluvená jména na obloze jsou zatím jen česky a v angličtině mlčí.
 - Tlačítko Zpět na tabletu a klávesa Escape dělají na jedno stisknutí nejvýš jeden krok: zavřou otevřené okno nebo nabídku, pak kino, planetárium nebo řízení. Z 3D pak Zpět vede na mapu a na mapě už nic nedělá, takže hru nikdy omylem neukončí; odejdeš z ní tlačítkem nebo gestem Domů a hra se při tom uloží. Stahování aktualizace Zpět nezruší. Tlačítko podržené při stisku Escape se po puštění neprovede.
