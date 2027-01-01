@@ -343,10 +343,11 @@ function Invoke-ReleaseVerification {
     $changelogEnText = Read-ProjectFile 'CHANGELOG.en.md' $candidateCommit
     # Only a published release whose source commit has no CHANGELOG.en.md may lack the English notes.
     $legacyNotes = [bool]$AllowPublished -and -not $isDraft -and $null -eq $changelogEnText -and -not $hasNotesEn
+    $hasWindows = @($actualAssets | Where-Object { $_ -like '*-windows-x64.msi' -or $_ -like '*-windows-x64.zip' }).Count -gt 0
     if ($null -eq $changelogText) {
         $script:VerifyChecks['release-notes'] = New-ReleaseVerifyCheck 'release-notes' 'UNVERIFIED' "CHANGELOG.md not readable at source commit '$candidateCommit' (git show; no working-copy fallback)"
     } else {
-        $notesResult = Test-ReleaseVerifyNotes -Changelog $changelogText -ChangelogEn $changelogEnText -Version $Version -Body $bodyText -LatestNotes $latestNotes -LatestNotesEn $latestNotesEn -Legacy:$legacyNotes -HasLinuxTar (Test-ReleaseVerifyLinuxTarPresent $latestObj)
+        $notesResult = Test-ReleaseVerifyNotes -Changelog $changelogText -ChangelogEn $changelogEnText -Version $Version -Body $bodyText -LatestNotes $latestNotes -LatestNotesEn $latestNotesEn -Legacy:$legacyNotes -HasWindows $hasWindows -HasLinuxTar (Test-ReleaseVerifyLinuxTarPresent $latestObj)
         $script:VerifyChecks['release-notes'] = $notesResult.Check
     }
     if (-not $downloadOk) {

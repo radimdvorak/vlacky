@@ -40,8 +40,8 @@ function New-BodyFixture([string]$Czech = $notesFixture, [string]$English = $not
     if ($Linux) { $czechLines += $linuxSentence; $englishLines += $linuxSentenceEn }
     return $Czech + $czechLines + "`n`n## English`n`n" + $English + $englishLines + "`n`nSource commit: $Sha"
 }
-function Test-NotesFixture([string]$Body, [string]$Changelog = $changelogFixture, [string]$ChangelogEn = $changelogEnFixture, [string]$LatestNotes = '', [string]$LatestNotesEn = '', [bool]$HasLinuxTar = $false, [switch]$Legacy) {
-    return Test-ReleaseVerifyNotes -Changelog $Changelog -ChangelogEn $ChangelogEn -Version $version -Body $Body -LatestNotes $LatestNotes -LatestNotesEn $LatestNotesEn -HasLinuxTar $HasLinuxTar -Legacy:$Legacy
+function Test-NotesFixture([string]$Body, [string]$Changelog = $changelogFixture, [string]$ChangelogEn = $changelogEnFixture, [string]$LatestNotes = '', [string]$LatestNotesEn = '', [bool]$HasLinuxTar = $false, [bool]$HasWindows = $true, [switch]$Legacy) {
+    return Test-ReleaseVerifyNotes -Changelog $Changelog -ChangelogEn $ChangelogEn -Version $version -Body $Body -LatestNotes $LatestNotes -LatestNotesEn $LatestNotesEn -HasLinuxTar $HasLinuxTar -HasWindows $HasWindows -Legacy:$Legacy
 }
 $bodyFixture = New-BodyFixture
 $notesResult = Test-NotesFixture $bodyFixture -LatestNotes $notesFixture -LatestNotesEn $notesEnFixture
@@ -51,8 +51,8 @@ Assert-VerifyTool ($r.Check.Status -eq 'PASS') ('Body with the Linux download se
 $r = Test-NotesFixture ($bodyFixture -replace "`n", "`r`n")
 Assert-VerifyTool ($r.Check.Status -eq 'PASS') 'CRLF line ends returned by GitHub must pass.'
 $androidBody = $bodyFixture.Replace(' Windows x64: spusťte instalátor MSI; ZIP slouží jako přenosná varianta.', '').Replace(' Windows x64: run the MSI installer; the ZIP is a portable version.', '')
-$r = Test-NotesFixture $androidBody
-Assert-VerifyTool ($r.Check.Status -eq 'PASS') ('Android-only download lines in both languages must pass: ' + $r.Check.Detail)
+$r = Test-NotesFixture $androidBody -HasWindows $false
+Assert-VerifyTool ($r.Check.Status -eq 'PASS') ('Android-only download lines must pass without Windows files: ' + $r.Check.Detail)
 $longSummary = ('x' * 141) + "`n`n- item"
 $longSection = 'y' * 2001
 foreach ($case in @(
@@ -70,7 +70,9 @@ foreach ($case in @(
     @{ Body = (New-BodyFixture -English 'Other notes'); Match = '^English part of the release body notes differ from CHANGELOG\.en\.md'; Why = 'English body notes differing from CHANGELOG.en.md' },
     @{ Body = (New-BodyFixture -English $notesFixture); Match = '^English part of the release body notes differ'; Why = 'Czech notes in the English part' },
     @{ Body = $bodyFixture.Replace($downloadsEn, ''); Match = '^English part of the release body lacks the expected download footer'; Why = 'Missing English download lines' },
-    @{ Body = $bodyFixture.Replace(' Windows x64: run the MSI installer; the ZIP is a portable version.', ''); Match = '^Czech and English download lines'; Why = 'Download lines for different files' },
+    @{ Body = $bodyFixture.Replace(' Windows x64: run the MSI installer; the ZIP is a portable version.', ''); Match = '^English part of the release body lacks the Windows download sentence'; Why = 'An English Android-only line next to Windows files' },
+    @{ Body = $androidBody; Match = '^release body lacks the Windows.*English part of the release body lacks the Windows'; Why = 'Android-only lines of a set with MSI and ZIP' },
+    @{ Body = $bodyFixture; Windows = $false; Match = '^release body has the Windows.*English part of the release body has the Windows'; Why = 'Windows lines without Windows files' },
     @{ Body = ($notesFixture + $downloads + "`n`nSource commit: $commit"); Match = "^release body lacks the '## English' part"; Why = 'A new release without the English part' },
     @{ Body = $bodyFixture; ChangelogEn = ''; Match = '^CHANGELOG\.en\.md unavailable'; Why = 'A new release without CHANGELOG.en.md' },
     @{ Body = $bodyFixture; ChangelogEn = "## [$version] - 2026-12-16`n`n## [0.9.0]`n`nOlder.`n"; Match = '^CHANGELOG\.en\.md has no non-empty section'; Why = 'An empty English section' },
@@ -79,6 +81,7 @@ foreach ($case in @(
     $arguments = @{ Body = $case.Body }
     foreach ($name in @('Changelog', 'ChangelogEn', 'LatestNotes', 'LatestNotesEn')) { if ($case.ContainsKey($name)) { $arguments[$name] = $case[$name] } }
     if ($case.ContainsKey('Linux')) { $arguments['HasLinuxTar'] = $true }
+    if ($case.ContainsKey('Windows')) { $arguments['HasWindows'] = $case.Windows }
     $r = Test-NotesFixture @arguments
     Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match $case.Match) "$($case.Why) must fail with its reason (got: $($r.Check.Detail))"
 }
@@ -89,6 +92,8 @@ $r = Test-NotesFixture $oldBody -ChangelogEn '' -LatestNotes $notesFixture -Lega
 Assert-VerifyTool ($r.Check.Status -eq 'PASS' -and $r.Check.Detail -match 'Czech only') ('An old seven-file release must still verify: ' + $r.Check.Detail)
 $r = Test-NotesFixture $oldBodyLinux -ChangelogEn '' -LatestNotes $notesFixture -HasLinuxTar $true -Legacy
 Assert-VerifyTool ($r.Check.Status -eq 'PASS') ('An old eight-file release must still verify: ' + $r.Check.Detail)
+$r = Test-NotesFixture ($oldBody.Replace(' Windows x64: spusťte instalátor MSI; ZIP slouží jako přenosná varianta.', '')) -ChangelogEn '' -Legacy
+Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'lacks the Windows') 'An old release with Windows files must have the Windows sentence.'
 $r = Test-NotesFixture $bodyFixture -ChangelogEn '' -Legacy
 Assert-VerifyTool ($r.Check.Status -eq 'FAIL') 'An English part without CHANGELOG.en.md in an old release must fail.'
 $r = Test-NotesFixture ($oldBody.Replace('Novinka jedna', 'Jiná novinka')) -ChangelogEn '' -Legacy
@@ -183,6 +188,17 @@ foreach ($case in @(@{ Value = 'Other.'; Match = 'notes_en differ' }, @{ Value =
     $feedEnObj.notes_en = $case.Value
     $r = Test-ReleaseVerifyLatestManifest -LatestJsonText ($feedEnObj | ConvertTo-Json -Depth 6) -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -NotesEn $notesEnFixture -FileInfo $manifestFiles7
     Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match $case.Match) "Wrong notes_en '$($case.Value)' in the manifest must fail."
+}
+# A one-element array must not be unwrapped to its text; the game would not accept it.
+foreach ($name in @('notes', 'notes_en')) {
+    $feedEnObj = (New-ManifestFixture $false | ConvertFrom-Json)
+    $feedEnObj.$name = @($(if ($name -eq 'notes') { $notesFixture } else { $notesEnFixture }))
+    $feedArrayText = ConvertTo-Json -InputObject $feedEnObj -Depth 6
+    Assert-VerifyTool ($feedArrayText -match "`"$name`":\s*\[") 'The fixture must hold a JSON array.'
+    foreach ($english in @($notesEnFixture, '')) {
+        $r = Test-ReleaseVerifyLatestManifest -LatestJsonText $feedArrayText -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -NotesEn $english -FileInfo $manifestFiles7
+        Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match "(^|; )$name is missing or not a string") "An array in $name must fail (got: $($r.Detail))."
+    }
 }
 $feedEnObj = (New-ManifestFixture $false | ConvertFrom-Json)
 $feedEnObj.PSObject.Properties.Remove('notes_en')
@@ -653,6 +669,11 @@ try {
     $global:fakeVerifyGh.Releases[0].body = New-BodyFixture -Linux
     $result = Invoke-VerifyFixture
     Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'release-notes') -match 'FAIL.*no linux_tar') 'A seven-file draft with the Linux sentence must fail.'
+    # Android-only download lines although the draft has the MSI and ZIP.
+    $global:fakeVerifyGh = New-FixtureState
+    $global:fakeVerifyGh.Releases[0].body = $global:fakeVerifyGh.Releases[0].body.Replace(' Windows x64: spusťte instalátor MSI; ZIP slouží jako přenosná varianta.', '').Replace(' Windows x64: run the MSI installer; the ZIP is a portable version.', '')
+    $result = Invoke-VerifyFixture
+    Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'release-notes') -match 'FAIL.*lacks the Windows download sentence.*English part.*lacks the Windows download sentence') 'A seven-file draft with Android-only download lines must fail.'
     # Wrong name/version
     $global:fakeVerifyGh = New-FixtureState
     $global:fakeVerifyGh.Releases[0].name = 'Vláčky 1.2.4'

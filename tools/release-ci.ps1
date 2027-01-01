@@ -108,9 +108,9 @@ function Assert-SignedReleaseSet([string]$Directory) {
         Write-ReleaseChecksums $expected $artifacts
         if ([IO.File]::ReadAllText($expected) -cne [IO.File]::ReadAllText($checksums)) { throw 'SHA256SUMS.txt neodpovídá souborům vydání.' }
     } finally { if (Test-Path -LiteralPath $expected) { Remove-Item -LiteralPath $expected } }
-    $notesEn = if ($feed.PSObject.Properties['notes_en']) { $feed.notes_en } else { $null }
-    if ($notesEn -isnot [string] -or -not $notesEn.Trim()) { throw 'Podepsaný manifest nemá anglické poznámky (notes_en); sestavte vydání znovu s CHANGELOG.en.md.' }
-    return @{ Files = $artifacts + $checksums; Notes = $feed.notes; NotesEn = $notesEn; Commit = $commit }
+    Assert-FeedNotes $feed 'notes' 'české'
+    Assert-FeedNotes $feed 'notes_en' 'anglické'
+    return @{ Files = $artifacts + $checksums; Notes = $feed.notes; NotesEn = $feed.notes_en; Commit = $commit }
 }
 
 function Assert-WriteToken {
@@ -134,8 +134,10 @@ if ($Step -eq 'PublishDraft') {
     $work = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-draft-' + [guid]::NewGuid().ToString('N'))
     Invoke-Checked 'gh' @('release','download',"v$Version",'--repo',$repository,'--dir',$work) -Step 'Download draft'
     $set = Assert-SignedReleaseSet $work
+    $body = Get-ReleaseBody $set.Notes $set.NotesEn $set.Commit -WithLinux
+    Assert-DraftBody $draft $body
     # Checked again just before publishing: nothing may have changed while downloading.
-    Publish-VerifiedRelease $repository $Version $set.Files -Identity (Get-DraftIdentity $draft)
+    Publish-VerifiedRelease $repository $Version $set.Files $body -Identity (Get-DraftIdentity $draft)
     Write-Summary "Vláčky ${Version}: draft ověřen a zveřejněn (commit $($set.Commit))"
     return
 }
