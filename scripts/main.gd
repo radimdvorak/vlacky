@@ -263,7 +263,7 @@ var _lakes_before: Array = []
 var _pools_before: Array = []
 var _generate_pending := false
 var _preset_pending := ""
-## What the last Android Back does; tests substitute it. Empty means SceneTree.quit().
+## Ends the program once `_close_and_save` has saved; tests substitute it. Empty means SceneTree.quit().
 var quit_game: Callable
 ## SceneTree.quit_on_go_back from before this world, given back when it leaves.
 var _tree_quit_on_go_back := true
@@ -1179,11 +1179,15 @@ func _exit_tree() -> void:
 	_retire_day_prefetch()
 
 
+## The one way out of the game, for the window's close button and the last
+## Android Back alike. Waits for a running autosave and writes the newest state
+## before quitting; a later PAUSED notification only writes the same state again.
 func _close_and_save() -> void:
 	_cancel_interaction()
 	_save_world()
 	_flush_audio()
-	get_tree().quit()
+	if quit_game.is_valid(): quit_game.call()
+	else: get_tree().quit()
 
 
 func set_simulation_paused(value: bool) -> void:
@@ -7851,13 +7855,11 @@ func _notification(what: int) -> void:
 
 
 ## One Android Back request: exactly one step, or the end of the game when
-## there is nothing left to step out of. Like the engine's own exit it does
-## not save here; going to the background does (see `_notification`).
+## there is nothing left to step out of. The end saves like closing the window:
+## the system need not report the background before it tears the game down.
 func _go_back() -> void:
 	_cancel_held_press()
-	if _back_step(): return
-	if quit_game.is_valid(): quit_game.call()
-	else: get_tree().quit()
+	if not _back_step(): _close_and_save()
 
 
 ## The one order shared by Android Back and Escape: modal panel, new-world
