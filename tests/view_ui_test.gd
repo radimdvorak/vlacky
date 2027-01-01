@@ -1209,13 +1209,19 @@ func _part_c_source_keys() -> Array:
 			# Only the literals inside the call itself count (state
 			# ids compared on the same line must not), and an
 			# id-shaped word is a state value, never a button key.
+			# The updater calls through _panel_status (its offer
+			# flag wrapper); the panel itself is called directly.
 			var call_at := line.find("show_status_key(")
+			var helper_at := line.find("_panel_status(")
+			if helper_at >= 0 and (call_at < 0 or helper_at < call_at):
+				call_at = helper_at
 			if call_at >= 0:
+				var paren_at := line.find("(", call_at)
 				var depth := 0
 				var in_string := false
 				var escaped := false
 				var span_end := line.length()
-				for i in range(call_at + 15, line.length()):
+				for i in range(paren_at, line.length()):
 					var ch := line[i]
 					if in_string:
 						if escaped: escaped = false
