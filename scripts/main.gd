@@ -2064,7 +2064,7 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 		if _toolbar.action_at(screen_pos) == action and screen_pos.distance_to(_press_origin) <= TAP_SLOP:
 			_clear_press()
 			if action in Toolbar.PARENT_ACTIONS and Time.get_ticks_msec() - _ui_press_msec < parent_gate_msec:
-				_toolbar.show_play_notice("Pro rodiče: podrž tlačítko déle.")
+				_toolbar.show_play_notice(tr("Pro rodiče: podrž tlačítko déle."))
 				return
 			_toolbar.activate(action)
 			return
@@ -6368,6 +6368,10 @@ func _set_language(choice: String, save: bool) -> void:
 	if save and persistence_enabled:
 		if LanguageSettings.save_choice(language_settings_path, _language_choice) != OK:
 			push_warning("Language preference could not be saved: %s" % language_settings_path)
+			# Tell the parent here, not only in the log: the choice they
+			# just made holds only until the game is closed.
+			if is_instance_valid(_toolbar):
+				_toolbar.show_play_notice(tr("Jazyk se nepodařilo uložit; platí jen do zavření hry."))
 	if is_instance_valid(_toolbar):
 		_toolbar.set_language_choice(_language_choice)
 		_toolbar.refresh_texts()
@@ -6375,13 +6379,14 @@ func _set_language(choice: String, save: bool) -> void:
 
 ## Project translations auto-load in the game, but not in headless
 ## `--script` test runs (verified on Godot 4.7.2); registering what is
-## missing makes tr() behave the same everywhere. A missing locale
-## entry falls back to Czech via the project fallback locale.
+## missing makes tr() behave the same everywhere. Idempotent by the
+## bundled resource itself (has_translation), not by locale lookup.
+## A missing locale entry falls back to Czech via the project fallback.
 func _register_ui_translations() -> void:
 	for locale in ["cs", "en"]:
-		if TranslationServer.get_translation_object(locale) != null: continue
 		var resource: Resource = load("res://translations/ui.%s.translation" % locale)
-		if resource is Translation: TranslationServer.add_translation(resource)
+		if resource is Translation and not TranslationServer.has_translation(resource):
+			TranslationServer.add_translation(resource)
 
 
 func _open_audio_settings() -> void:

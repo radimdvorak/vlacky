@@ -40,9 +40,9 @@ static func has_choice(path: String) -> bool:
 
 static func save_choice(path: String, choice: String) -> Error:
 	var config := ConfigFile.new()
-	var load_error := config.load(path)
-	# A file that exists but cannot be parsed keeps its content; only a missing file starts empty.
-	if load_error != OK and load_error != ERR_FILE_NOT_FOUND: return load_error
+	# A missing or malformed file starts empty: an explicit choice must
+	# always be saveable (the atomic write below then replaces the file).
+	if config.load(path) != OK: config = ConfigFile.new()
 	config.set_value(SECTION, KEY, sanitize_choice(choice))
 	return _save_config(path, config)
 

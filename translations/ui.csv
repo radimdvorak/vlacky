@@ -61,7 +61,7 @@ Srnka,Srnka,Deer
 Les,Les,Forest
 Pole,Pole,Field
 Louka,Louka,Meadow
-Prostředí,Prostředí,Outside
+Prostředí,Prostředí,Environment
 Jaro,Jaro,Spring
 Léto,Léto,Summer
 Podzim,Podzim,Autumn
@@ -75,7 +75,6 @@ Tmavý,Tmavý,Dark
 Chalupa,Chalupa,Cottage
 Dům,Dům,House
 Statek,Statek,Farm
-Zastávka,Zastávka,Stop
 Železnice,Železnice,Railway
 Voda,Voda,Water
 Místa,Místa,Places
@@ -148,3 +147,6 @@ Postavit nový svět u vody?,Postavit nový svět u vody?,Build a new world by t
 Současný svět nahradí nový.,Současný svět nahradí nový.,The current world will be replaced.
 Tlačítko Zpět ho může vrátit.,Tlačítko Zpět ho může vrátit.,Undo can bring it back.
 Stavím nový svět…,Stavím nový svět…,Building a new world…
+Pro rodiče: podrž tlačítko déle.,Pro rodiče: podrž tlačítko déle.,Hold the button a little longer.
+Jazyk se nepodařilo uložit; platí jen do zavření hry.,Jazyk se nepodařilo uložit; platí jen do zavření hry.,Language could not be saved; it applies only until the game is closed.
+Zastávka,Zastávka,Stop
