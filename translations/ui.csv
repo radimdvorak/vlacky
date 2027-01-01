@@ -395,3 +395,152 @@ Září (krátce),zář,Sep
 Říjen (krátce),říj,Oct
 Listopad (krátce),lis,Nov
 Prosinec (krátce),pro,Dec
+Zapnuto,Zapnuto,On
+Vypnuto,Vypnuto,Off
+Hlasitost hudby,Hlasitost hudby,Music volume
+Herní zvuky,Herní zvuky,Game sounds
+Zvuky jízdy,Zvuky jízdy,Driving sounds
+Zvuky okolí,Zvuky okolí,Ambient sounds
+Seznam skladeb,Seznam skladeb,Track list
+Hudba a licence,Hudba a licence,Music and licences
+"Původní skladby hry (8): projekt Vláčky, licence MIT z repozitáře.","Původní skladby hry (8): projekt Vláčky, licence MIT z repozitáře.","The game's original tracks (8): the Vláčky project, MIT licence from the repository."
+Autor: %s · licence %s,Autor: %s · licence %s,Author: %s · licence %s
+Licence: %s,Licence: %s,Licence: %s
+Zdroj: %s,Zdroj: %s,Source: %s
+Upraveno: převod do Ogg Vorbis a sjednocená hlasitost.,Upraveno: převod do Ogg Vorbis a sjednocená hlasitost.,Edited: converted to Ogg Vorbis with uniform volume.
+CC0 1.0: dílo je volné a uvedení autora se nevyžaduje.,CC0 1.0: dílo je volné a uvedení autora se nevyžaduje.,CC0 1.0: the work is free to use and no credit is required.
+"CC BY 4.0: uveďte autora, název, odkaz na licenci a že dílo bylo upraveno.","CC BY 4.0: uveďte autora, název, odkaz na licenci a že dílo bylo upraveno.","CC BY 4.0: give the author, the title, a link to the licence and note that the work was edited."
+Další,Další,Next
+Ztišit,Ztišit,Mute
+Celoroční,Celoroční,All year
+Advent / Vánoce,Advent / Vánoce,Advent / Christmas
+Malá cesta,Malá cesta,Little Journey
+Slunečná odbočka,Slunečná odbočka,Sunny Branch
+Nástupištní valčík,Nástupištní valčík,Platform Waltz
+Výletní expres,Výletní expres,Picnic Express
+Večerní světla,Večerní světla,Evening Lights
+Sněhové zvonky,Sněhové zvonky,Snow Bells
+Jarní ráno,Jarní ráno,Spring Morning
+Zlaté listí,Zlaté listí,Golden Leaves
+První světlo,První světlo,First Light Particles
+Sněžná procházka,Sněžná procházka,Snow Theme (Through the Snow)
+Zimní zvonkohra,Zimní zvonkohra,Winter Chimes
+Citlivý klavír,Citlivý klavír,Emotional Piano
+Čas sněhu,Čas sněhu,It's Snowtime
+Rolničky (klidně),Rolničky (klidně),Jingle Bells (Calm)
+Veselé vánoční chvíle,Veselé vánoční chvíle,Cheerful Christmas Time
+Večerní harfa,Večerní harfa,Evening Fall (Harp)
+Tichá noc,Tichá noc,Silent Night
+Půlnoční koleda,Půlnoční koleda,It Came Upon a Midnight Clear
+Ó svatá noci,Ó svatá noci,Oh Holy Night
+Přejeme veselé Vánoce,Přejeme veselé Vánoce,We Wish You a Merry Christmas
+"Ó, vánoční stromečku","Ó, vánoční stromečku","Oh, Christmas Tree"
+Ozdobme síně,Ozdobme síně,Deck the Halls
+Třešňový květ,Třešňový květ,Cherry Blossom
+Ráno na louce,Ráno na louce,Morning
+Kapky na řece,Kapky na řece,Water Droplets on the River
+Pastýřská píseň,Pastýřská píseň,Ranz des Vaches
+Les a stromy,Les a stromy,The Forest and the Trees
+Někde svítí slunce,Někde svítí slunce,Somewhere Sunny
+Slunečnicové pole,Slunečnicové pole,Sunflower Field
+Modré nebe,Modré nebe,"Red Hair, Blue Sky"
+Den na pláži,Den na pláži,Beach Party
+Podzimní večer,Podzimní večer,Autumn Evening
+Pohádka u ohně,Pohádka u ohně,Midnight Tale
+Ve větru,Ve větru,Windswept
+Podzimní den,Podzimní den,Autumn Day
+Čistý vzduch,Čistý vzduch,Clear Air
+Lehká myšlenka,Lehká myšlenka,Light Thought
+Den na venkově,Den na venkově,Another Day in the Country Side
+Velká vesnice,Velká vesnice,The Grand Village
+Pro zahřátí,Pro zahřátí,Heartwarming
+Medvídkův valčík,Medvídkův valčík,Teddy Bear Waltz
+Aktualizace Vláčků,Aktualizace Vláčků,Vláčky update
+Stáhnout,Stáhnout,Download
+Později,Později,Later
+Instalovat,Instalovat,Install
+Zkusit znovu,Zkusit znovu,Try again
+Otevřít vydání,Otevřít vydání,Open release
+Vydání pro Android a Windows najdete na GitHub Releases.,Vydání pro Android a Windows najdete na GitHub Releases.,You can find the Android and Windows builds on GitHub Releases.
+Kontroluji novou verzi…,Kontroluji novou verzi…,Checking for a new version…
+Kontrola aktualizací se nezdařila. Hra může pokračovat bez připojení.,Kontrola aktualizací se nezdařila. Hra může pokračovat bez připojení.,The update check failed. The game can continue without a connection.
+Aktualizace zatím není dostupná. Zkuste to později.,Aktualizace zatím není dostupná. Zkuste to později.,The update is not available yet. Please try again later.
+Informace o aktualizaci se nepodařilo ověřit. Původní hra zůstává zachovaná.,Informace o aktualizaci se nepodařilo ověřit. Původní hra zůstává zachovaná.,The update information could not be verified. Your original game is kept.
+Máte aktuální verzi Vláčků (%s).,Máte aktuální verzi Vláčků (%s).,You have the latest version of Vláčky (%s).
+"Nová verze %s · %.1f MB
+%s","Nová verze %s · %.1f MB
+%s","New version %s · %.1f MB
+%s"
+Stahuji verzi %s… 0 %%,Stahuji verzi %s… 0 %%,Downloading version %s… 0%%
+Stahuji aktualizaci… %s %%,Stahuji aktualizaci… %s %%,Downloading update… %s%%
+"Kolejiště teď nejde uložit. Původní svět zůstává zachovaný, ale nové změny se neuloží.
+Instalovat aktualizaci přesto?","Kolejiště teď nejde uložit. Původní svět zůstává zachovaný, ale nové změny se neuloží.
+Instalovat aktualizaci přesto?","The layout cannot be saved right now. Your original world is kept, but new changes will not be saved.
+Install the update anyway?"
+Kolejiště se nepodařilo uložit. Instalace zatím nepokračuje.,Kolejiště se nepodařilo uložit. Instalace zatím nepokračuje.,The layout could not be saved. Installation is not continuing yet.
+Kolejiště se nepodařilo uložit. Před instalací zkuste uvolnit místo a uložení zopakovat.,Kolejiště se nepodařilo uložit. Před instalací zkuste uvolnit místo a uložení zopakovat.,The layout could not be saved. Please free up some space and try saving again before installing.
+Instalátor se nepodařilo spustit. Zkuste to znovu.,Instalátor se nepodařilo spustit. Zkuste to znovu.,The installer could not be started. Please try again.
+Povolte instalace pro Vláčky. Po návratu do hry klepněte na Instalovat.,Povolte instalace pro Vláčky. Po návratu do hry klepněte na Instalovat.,"Allow installs for Vláčky. When you return to the game, tap Install."
+Původní svět zůstává zachovaný. Dokončete instalaci v dialogu Androidu.,Původní svět zůstává zachovaný. Dokončete instalaci v dialogu Androidu.,Your original world is kept. Finish the installation in the Android dialog.
+Kolejiště je uložené. Dokončete instalaci v dialogu Androidu.,Kolejiště je uložené. Dokončete instalaci v dialogu Androidu.,The layout is saved. Finish the installation in the Android dialog.
+Vydání se nepodařilo otevřít v prohlížeči.,Vydání se nepodařilo otevřít v prohlížeči.,The release could not be opened in the browser.
+Aktualizace je připravena k instalaci. Kolejiště teď nejde uložit; původní svět zůstává zachovaný.,Aktualizace je připravena k instalaci. Kolejiště teď nejde uložit; původní svět zůstává zachovaný.,The update is ready to install. The layout cannot be saved right now; your original world is kept.
+Aktualizace je připravena k instalaci.,Aktualizace je připravena k instalaci.,The update is ready to install.
+"Svět ve hře je teď v popředí, takže teď není možné zahájit stahování.
+Po návratu do hry klepněte znovu na Později.","Svět ve hře je teď v popředí, takže teď není možné zahájit stahování.
+Po návratu do hry klepněte znovu na Později.","Your world is in front of the game right now, so the download cannot start yet.
+When you return to the game, tap Later again."
+Při tomto stažení nebude možné pozastavit hru a vrátit se později; původní svět zůstává zachovaný.,Při tomto stažení nebude možné pozastavit hru a vrátit se později; původní svět zůstává zachovaný.,This download cannot be paused and resumed later; your original world is kept.
+Pro aktualizaci se nepodařilo připravit místo na disku.,Pro aktualizaci se nepodařilo připravit místo na disku.,There was no room on disk for the update.
+Aktualizaci se nepodařilo stáhnout. Zkuste to znovu.,Aktualizaci se nepodařilo stáhnout. Zkuste to znovu.,The update could not be downloaded. Please try again.
+Stažený instalátor se nepodařilo ověřit. Zkuste stažení znovu.,Stažený instalátor se nepodařilo ověřit. Zkuste stažení znovu.,The downloaded installer could not be verified. Please download it again.
+Instalátor se nepodařilo uložit. Zkontrolujte volné místo.,Instalátor se nepodařilo uložit. Zkontrolujte volné místo.,The installer could not be saved. Please check the free space.
+Aktualizace je připravena. Instalace uloží kolejiště a zavře hru.,Aktualizace je připravena. Instalace uloží kolejiště a zavře hru.,The update is ready. Installation will save the layout and close the game.
+Připravený instalátor se změnil nebo chybí. Stáhněte aktualizaci znovu.,Připravený instalátor se změnil nebo chybí. Stáhněte aktualizaci znovu.,The prepared installer changed or is missing. Please download the update again.
+Stahování bylo zrušeno.,Stahování bylo zrušeno.,The download was cancelled.
+Aktualizaci se nepodařilo stáhnout nebo ověřit. Zkuste to později.,Aktualizaci se nepodařilo stáhnout nebo ověřit. Zkuste to později.,The update could not be downloaded or verified. Please try again later.
+Povolte instalace pro Vláčky a vraťte se do hry.,Povolte instalace pro Vláčky a vraťte se do hry.,Allow installs for Vláčky and return to the game.
+Aktualizaci nelze nainstalovat. Původní hra i kolejiště zůstávají zachované.,Aktualizaci nelze nainstalovat. Původní hra i kolejiště zůstávají zachované.,The update cannot be installed. Your original game and layout are kept.
+Aktualizaci nelze nainstalovat. Původní hra zůstává zachovaná.,Aktualizaci nelze nainstalovat. Původní hra zůstává zachovaná.,The update cannot be installed. Your original game is kept.
+Dobrovolná diagnostika pro dospělé. Technické údaje o chybách se odesílají službě Sentry. Bez obrázků a přiloženého uloženého kolejiště.,Dobrovolná diagnostika pro dospělé. Technické údaje o chybách se odesílají službě Sentry. Bez obrázků a přiloženého uloženého kolejiště.,Voluntary diagnostics for grown-ups. Technical error data is sent to Sentry. No screenshots and no saved layout attached.
+Odesílání v tomto sestavení není připravené.,Odesílání v tomto sestavení není připravené.,Sending is not set up in this build.
+"V Linuxu se hlášení chyb zapne jen při spuštění přes ./Vlacky.sh; přímé spuštění ./Vlacky.x86_64 hlášení nezapne, aby se neodeslalo celé prostředí vašeho shellu.","V Linuxu se hlášení chyb zapne jen při spuštění přes ./Vlacky.sh; přímé spuštění ./Vlacky.x86_64 hlášení nezapne, aby se neodeslalo celé prostředí vašeho shellu.","On Linux, crash reporting only turns on when you start the game through ./Vlacky.sh; starting ./Vlacky.x86_64 directly will not turn it on, so your whole shell environment is not sent."
+Odesílání je zapnuté.,Odesílání je zapnuté.,Sending is on.
+Odesílání je vypnuté.,Odesílání je vypnuté.,Sending is off.
+Nastavení se nepodařilo uložit. Zkuste to později.,Nastavení se nepodařilo uložit. Zkuste to později.,The setting could not be saved. Please try again later.
+Povolit,Povolit,Allow
+Pro Windows zatím není připravené instalační vydání. Podrobnosti najdete na GitHub Releases.,Pro Windows zatím není připravené instalační vydání. Podrobnosti najdete na GitHub Releases.,There is no installation build for Windows yet. Details are on GitHub Releases.
+"Svět ve hře je teď v popředí, takže teď není možné zahájit stahování.
+Po návratu do hry klepněte znovu na Později.
+
+Při tomto stažení nebude možné pozastavit hru a vrátit se později; původní svět zůstává zachovaný.","Svět ve hře je teď v popředí, takže teď není možné zahájit stahování.
+Po návratu do hry klepněte znovu na Později.
+
+Při tomto stažení nebude možné pozastavit hru a vrátit se později; původní svět zůstává zachovaný.","Your world is in front of the game right now, so the download cannot start yet.
+When you return to the game, tap Later again.
+
+This download cannot be paused and resumed later; your original world is kept."
+Instalátor zavře hru. Původní svět zůstává zachovaný.,Instalátor zavře hru. Původní svět zůstává zachovaný.,The installer will close the game. Your original world is kept.
+Instalátor uloží kolejiště a zavře hru.,Instalátor uloží kolejiště a zavře hru.,The installer will save the layout and close the game.
+"Nová verze %s · %.1f MB
+%s
+Instalátor zavře hru. Původní svět zůstává zachovaný.","Nová verze %s · %.1f MB
+%s
+Instalátor zavře hru. Původní svět zůstává zachovaný.","New version %s · %.1f MB
+%s
+The installer will close the game. Your original world is kept."
+"Nová verze %s · %.1f MB
+%s
+Instalátor uloží kolejiště a zavře hru.","Nová verze %s · %.1f MB
+%s
+Instalátor uloží kolejiště a zavře hru.","New version %s · %.1f MB
+%s
+The installer will save the layout and close the game."
+"Nová verze %s
+%s
+Instalátor MSI najdete ve vydání na GitHubu.","Nová verze %s
+%s
+Instalátor MSI najdete ve vydání na GitHubu.","New version %s
+%s
+You can find the MSI installer in the GitHub release."
+Back,Zpět,Back

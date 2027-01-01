@@ -19,7 +19,8 @@ var _hover_timer := Timer.new()
 
 
 func _ready() -> void:
-	# Out-of-scope panel (localization step 2): stays Czech in English mode.
+	# Every text goes through tr() by hand (step 2 part C); native
+	# auto-translation stays off so nothing translates twice.
 	auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	z_index = 2
@@ -125,6 +126,12 @@ func _slide(point: Vector2) -> void:
 	volume_requested.emit(clampf((point.x - global_position.x - rail.position.x) / rail.size.x, 0, 1))
 
 
+## Re-reads the popover texts in the current locale (the toolbar
+## calls this on a live language switch).
+func refresh_texts() -> void:
+	queue_redraw()
+
+
 func _draw() -> void:
 	if model == null: return
 	var ink := Color("dce5d2") if dark else Color("4d6343")
@@ -133,13 +140,13 @@ func _draw() -> void:
 	plate.set_corner_radius_all(roundi(16 * ui_scale))
 	draw_style_box(plate, Rect2(Vector2.ZERO, size))
 	# The name only: the shuffled list has no meaningful position to count.
-	var title: String = model.current_title() if not model.current_title().is_empty() else "Hudba"
+	var title: String = model.current_title() if not model.current_title().is_empty() else tr("Hudba")
 	if not opened:
 		_text(title, Rect2(Vector2(12, 0) * ui_scale, size - Vector2(24, 0) * ui_scale), ink, 16)
 		return
 	_text(title, Rect2(Vector2(16, 8) * ui_scale, Vector2(size.x - 32 * ui_scale, 36 * ui_scale)), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
-	_text("Hlasitost hudby", Rect2(Vector2(16, 44) * ui_scale, Vector2(180, 32) * ui_scale), ink, 16, HORIZONTAL_ALIGNMENT_LEFT)
-	_text("%d %%" % roundi(model.volume * 100), Rect2(Vector2(size.x - 80 * ui_scale, 44 * ui_scale), Vector2(64, 32) * ui_scale), ink, 16, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(tr("Hlasitost hudby"), Rect2(Vector2(16, 44) * ui_scale, Vector2(180, 32) * ui_scale), ink, 16, HORIZONTAL_ALIGNMENT_LEFT)
+	_text(tr("%d %%") % roundi(model.volume * 100), Rect2(Vector2(size.x - 80 * ui_scale, 44 * ui_scale), Vector2(64, 32) * ui_scale), ink, 16, HORIZONTAL_ALIGNMENT_RIGHT)
 	var rail := slider_rect()
 	var start := Vector2(rail.position.x, rail.get_center().y)
 	var end := Vector2(rail.end.x, start.y)
@@ -154,7 +161,7 @@ func _draw() -> void:
 		draw_style_box(button, rect)
 		var icon := Icons.PLAY if next else (Icons.MUSIC_OFF if model.enabled and model.volume > 0 else Icons.MUSIC)
 		Icons.draw_icon(self, icon, Rect2(rect.position + Vector2(8, 11) * ui_scale, Vector2.ONE * 22 * ui_scale), ink)
-		_text("Další" if next else ("Ztišit" if model.enabled and model.volume > 0 else "Zapnout"), Rect2(rect.position + Vector2(30, 0) * ui_scale, rect.size - Vector2(34, 0) * ui_scale), ink, 16)
+		_text(tr("Další") if next else (tr("Ztišit") if model.enabled and model.volume > 0 else tr("Zapnout")), Rect2(rect.position + Vector2(30, 0) * ui_scale, rect.size - Vector2(34, 0) * ui_scale), ink, 16)
 
 
 func _text(label: String, rect: Rect2, color: Color, pixels: int, alignment := HORIZONTAL_ALIGNMENT_CENTER) -> void:

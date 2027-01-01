@@ -6406,6 +6406,12 @@ func _set_language(choice: String, save: bool) -> void:
 		view_mode.refresh_texts()
 	if is_instance_valid(_sky_panel) and _sky_panel.has_method("refresh_texts"):
 		_sky_panel.call("refresh_texts")
+	if is_instance_valid(_audio_panel) and _audio_panel.has_method("refresh_texts"):
+		_audio_panel.call("refresh_texts")
+	if is_instance_valid(_updater) and _updater.has_method("refresh_texts"):
+		_updater.call("refresh_texts")
+	if is_instance_valid(_crash_reports) and _crash_reports.has_method("refresh_texts"):
+		_crash_reports.call("refresh_texts")
 
 
 ## Project translations auto-load in the game, but not in headless

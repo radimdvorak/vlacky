@@ -1897,6 +1897,8 @@ func refresh_texts() -> void:
 	if not _play_notice_key.is_empty() and _play_notice.visible: _play_notice.text = _play_notice_text()
 	if not _save_notice_key.is_empty() and _save_notice.visible: _save_notice.text = tr(_save_notice_key)
 	for button in _buttons.values(): button.queue_redraw()
+	if _music_controls != null and _music_controls.has_method("refresh_texts"):
+		_music_controls.call("refresh_texts")
 	_layout()
 
 

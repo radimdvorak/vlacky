@@ -161,8 +161,11 @@ static func path_of(id: String) -> String:
 	return DIRECTORY + id + ".ogg"
 
 
+## Track display title in the effective language (the Czech title is
+## the translation key; authors, licences and URLs are never
+## translated and stay in the entry data untouched).
 static func title_of(id: String) -> String:
-	return track(id).get("title", "")
+	return TranslationServer.translate(str(track(id).get("title", "")))
 
 
 static func playlist(id: String) -> Dictionary:
@@ -182,7 +185,7 @@ static func playlist_ids() -> Array:
 
 
 static func playlist_title(id: String) -> String:
-	return playlist(id).get("title", "")
+	return TranslationServer.translate(str(playlist(id).get("title", "")))
 
 
 ## Roční období se hraje svým seznamem; jiné hodnoty patří k celoročnímu seznamu.

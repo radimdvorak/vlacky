@@ -350,6 +350,10 @@ static func _touch_button(tree: SceneTree, button: Button) -> void:
 static func _blocked_world(tree: SceneTree, path: String):
 	tree.root.size = Vector2i(1280, 720)
 	var blocked = load("res://main.tscn").instantiate()
+	# Pin the Czech source language like fresh_world: the asserts
+	# below compare Czech panel texts, and "auto" would resolve to
+	# the CI machine's locale (and leak it into later checks).
+	blocked.language_choice = "cs"
 	blocked.save_path = path
 	blocked.audio_settings_path = path.get_base_dir().path_join("audio.cfg")
 	blocked.graphics_settings_path = path.get_base_dir().path_join("graphics.cfg")

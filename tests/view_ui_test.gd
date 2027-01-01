@@ -439,6 +439,12 @@ func _locale_checks() -> void:
 	for source in part_b_keys:
 		if en_translation.get_message(source).is_empty(): part_b_missing += 1
 	_check(part_b_missing == 0, "Every step-2 part B sky text has an English catalog entry (%d missing)" % part_b_missing)
+	var part_c_keys := _part_c_source_keys()
+	_check(part_c_keys.size() >= 110, "The derived part C source keys were actually read from the scripts (%d found)" % part_c_keys.size())
+	var part_c_missing := 0
+	for source in part_c_keys:
+		if en_translation.get_message(source).is_empty(): part_c_missing += 1
+	_check(part_c_missing == 0, "Every step-2 part C parents' text has an English catalog entry (%d missing)" % part_c_missing)
 	# A visible play notice follows a live switch (Czech key + format
 	# args), in both directions, and a cleared one stays cleared.
 	toolbar.show_play_notice_key("Na tomto jezeře už pluje jiná loďka.")
@@ -526,6 +532,65 @@ func _locale_checks() -> void:
 	_check(not _has_czech(cab_picker._title.text) and not _has_czech(cab_picker._selector.tooltip_text) and not _has_czech(cab_picker._close.tooltip_text), "No Czech text remains in the cab picker chrome in English")
 	cab_picker.queue_free()
 	await process_frame
+	_world.set_language("cs")
+	await process_frame
+	# Step 2 part C: the parents' panels. Music titles translate at
+	# display (authors, licences and URLs never do); the audio
+	# credits, the update panel and the crash consent panel follow a
+	# live switch while open. Together with the part A/B behavioral
+	# checks this is the overall scan for Czech left in English;
+	# the deliberate exceptions are author names, licence names and
+	# URLs, the project name Vláčky and the language names.
+	var music_catalog_c = preload("res://scripts/music_catalog.gd")
+	_check(music_catalog_c.title_of("little-journey") == "Malá cesta" and music_catalog_c.playlist_title("auto") == "Automaticky", "Music catalog titles read Czech")
+	_world.set_language("en")
+	await process_frame
+	_check(music_catalog_c.title_of("little-journey") == "Little Journey" and music_catalog_c.playlist_title("auto") == "Automatic" and music_catalog_c.playlist_title("winter") == "Winter" and music_catalog_c.playlist_title("advent") == "Advent / Christmas", "Music catalog titles read English (adapted tracks keep their known English titles)")
+	var titles_empty := 0
+	for entry in music_catalog_c.TRACKS:
+		if music_catalog_c.title_of(str(entry["id"])).is_empty(): titles_empty += 1
+	for entry in music_catalog_c.PLAYLISTS:
+		if music_catalog_c.playlist_title(str(entry["id"])).is_empty(): titles_empty += 1
+	_check(titles_empty == 0, "Every catalog track and playlist title reads in English (%d empty)" % titles_empty)
+	var audio_panel_c = _world._audio_panel
+	audio_panel_c._credit_width = -1.0
+	audio_panel_c._build_credits(400.0)
+	var author_exceptions := {}
+	for entry in music_catalog_c.TRACKS:
+		if entry.has("author"): author_exceptions[str(entry["author"])] = true
+	var credits_czech := 0
+	for line in audio_panel_c._credit_lines:
+		var stripped: String = line["text"]
+		for author in author_exceptions: stripped = stripped.replace(str(author), "")
+		stripped = stripped.replace("Vláčky", "")
+		if _has_czech(stripped): credits_czech += 1
+	_check(credits_czech == 0, "Audio credits hold no Czech in English beyond author names and the project name (%d lines)" % credits_czech)
+	audio_panel_c._credit_width = -1.0
+	audio_panel_c._relayout()
+	_world.set_language("cs")
+	await process_frame
+	audio_panel_c._credit_width = -1.0
+	audio_panel_c._build_credits(400.0)
+	_check(audio_panel_c._credit_lines.size() > 0 and _has_czech(str(audio_panel_c._credit_lines[0]["text"])), "Audio credits rebuild in Czech after switching back")
+	audio_panel_c._credit_width = -1.0
+	audio_panel_c._relayout()
+	if _world._updater != null:
+		var update_panel_c = _world._updater.panel
+		update_panel_c.show_status_key("Máte aktuální verzi Vláčků (%s).", ["0.58.3"])
+		_check(update_panel_c._message.text == "Máte aktuální verzi Vláčků (0.58.3)." and update_panel_c._title.text == "Aktualizace Vláčků", "Update panel shows the Czech source")
+		_world.set_language("en")
+		await process_frame
+		_check(update_panel_c._message.text == "You have the latest version of Vláčky (0.58.3)." and update_panel_c._title.text == "Vláčky update" and not _has_czech(update_panel_c._message.text.replace("Vláčky", "")), "The open update panel switches to English without reopening")
+		update_panel_c.hide_panel()
+		_world.set_language("cs")
+		await process_frame
+	var crash_c = _world._crash_reports
+	crash_c.show_settings()
+	_check(crash_c.panel._title.text == "Hlášení chyb" and crash_c.panel._message.text.contains("Sentry"), "Crash consent panel shows the Czech source")
+	_world.set_language("en")
+	await process_frame
+	_check(crash_c.panel._title.text == "Error reports" and crash_c.panel._message.text.contains("Sentry") and not _has_czech(crash_c.panel._message.text), "The open crash panel switches to English with the privacy meaning intact")
+	crash_c.panel.hide_panel()
 	_world.set_language("cs")
 	await process_frame
 	# On a short window the settings page scrolls; reopening resets it.
@@ -1116,6 +1181,66 @@ func _part_b_source_keys() -> Array:
 	for value in catalog_script.SHORT_MONTH_KEYS: keys[value] = true
 	var picker_script = preload("res://scripts/astronomy/sky_picker.gd")
 	for value in picker_script.NAMES.values(): keys[value] = true
+	return keys.keys()
+
+
+## Step-2 part C source keys, derived like A/B: the tr() spans in
+## the audio panel, music controls and crash panel; every literal
+## on a show_status_key( line in the updater and the update panel
+## (message templates and button keys); the sentence literals the
+## Windows installer emits; the sentence literals in the Android
+## plugin sources; and every catalog track and playlist title.
+## Native messages double as their own Czech keys, so the plugin
+## and installer sentences must all be catalog entries.
+func _part_c_source_keys() -> Array:
+	var keys := {}
+	for path in ["res://scripts/audio_settings_panel.gd", "res://scripts/music_controls.gd", "res://scripts/diagnostics/crash_reports.gd"]:
+		for line in FileAccess.get_file_as_string(path).split("\n"):
+			if line.strip_edges().begins_with("#"): continue
+			for value in _tr_span_literals(line):
+				keys[value] = true
+	for path in ["res://scripts/updates/updater.gd", "res://scripts/updates/update_panel.gd"]:
+		for line in FileAccess.get_file_as_string(path).split("\n"):
+			if line.strip_edges().begins_with("#"): continue
+			if line.contains("func show_status"):
+				for lit in _quoted_literals(line):
+					if not str(lit[0]).is_empty(): keys[lit[0]] = true
+			# Only the literals inside the call itself count (state
+			# ids compared on the same line must not), and an
+			# id-shaped word is a state value, never a button key.
+			var call_at := line.find("show_status_key(")
+			if call_at >= 0:
+				var depth := 0
+				var in_string := false
+				var escaped := false
+				var span_end := line.length()
+				for i in range(call_at + 15, line.length()):
+					var ch := line[i]
+					if in_string:
+						if escaped: escaped = false
+						elif ch == "\\": escaped = true
+						elif ch == "\"": in_string = false
+						continue
+					if ch == "\"": in_string = true
+					elif ch == "(":
+						depth += 1
+					elif ch == ")":
+						depth -= 1
+						if depth == 0:
+							span_end = i
+							break
+				for lit in _quoted_literals(line):
+					if int(lit[1]) > call_at and int(lit[2]) <= span_end and not str(lit[0]).is_empty() and not _is_id_word(str(lit[0])):
+						keys[lit[0]] = true
+	for path in ["res://scripts/updates/windows_installer.gd", "res://tools/android-plugin/UpdatePlugin.java"]:
+		for line in FileAccess.get_file_as_string(path).split("\n"):
+			if line.strip_edges().begins_with("//"): continue
+			for lit in _quoted_literals(line):
+				var value := str(lit[0])
+				if value.contains(" "): keys[value] = true
+	var catalog_script = preload("res://scripts/music_catalog.gd")
+	for entry in catalog_script.TRACKS: keys[str(entry["title"])] = true
+	for entry in catalog_script.PLAYLISTS: keys[str(entry["title"])] = true
 	return keys.keys()
 
 
