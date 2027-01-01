@@ -289,6 +289,13 @@ var _version_label: Label
 ## Current language choice (auto/cs/en) mirrored from Main; labels are
 ## re-read through tr() on refresh, so the choice itself is only state.
 var _language_choice := "auto"
+## Czech source keys of the notices currently on screen (the play notice
+## may carry format args); re-read through tr() on a language switch so
+## a visible notice changes language with everything else. The legacy
+## string setters clear them: a directly set text is never re-translated.
+var _play_notice_key := ""
+var _play_notice_args: Array = []
+var _save_notice_key := ""
 var _world_captions: Array[Label] = []
 var _environment_label_keys: Array[String] = []
 ## Czech source lines of the new-world confirmation currently shown.
@@ -310,9 +317,9 @@ func _ready() -> void:
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Every toolbar text goes through tr() by hand; native auto-translation
-	# stays off under this root (notices from Main remain Czech until
-	# step 2 translates their sources panel by panel).
+	# Every toolbar text goes through tr() by hand (Main's notices too,
+	# since step 2 part A); native auto-translation stays off under this
+	# root so formatted texts are never translated twice.
 	root.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	_ui_root = root
 	add_child(root)
@@ -1752,6 +1759,26 @@ func set_can_undo(value: bool) -> void:
 
 
 func show_play_notice(message: String) -> void:
+	_play_notice_key = ""
+	_play_notice_args = []
+	_apply_play_notice(message)
+
+
+## A notice by its Czech source key (Main's notices): translated at
+## display time, and re-read on a language switch while it is visible.
+func show_play_notice_key(key: String, args: Array = []) -> void:
+	_play_notice_key = key
+	_play_notice_args = args
+	_apply_play_notice(_play_notice_text())
+
+
+func _play_notice_text() -> String:
+	if _play_notice_key.is_empty(): return ""
+	var text := tr(_play_notice_key)
+	return text % _play_notice_args if not _play_notice_args.is_empty() else text
+
+
+func _apply_play_notice(message: String) -> void:
 	_play_notice.text = message
 	_play_notice.visible = not message.is_empty()
 	_play_notice_timer.stop()
@@ -1764,8 +1791,17 @@ func show_play_notice(message: String) -> void:
 
 
 func set_save_notice(message: String) -> void:
+	_save_notice_key = ""
 	_save_notice.text = message
 	_save_notice.visible = not message.is_empty()
+
+
+## The persistent save notice by its Czech source key (see
+## show_play_notice_key); "" clears it.
+func set_save_notice_key(key: String) -> void:
+	_save_notice_key = key
+	_save_notice.text = tr(key) if not key.is_empty() else ""
+	_save_notice.visible = not key.is_empty()
 
 
 func set_update_available(value: bool) -> void:
@@ -1844,6 +1880,8 @@ func refresh_texts() -> void:
 		_environment_labels[i].text = tr(_environment_label_keys[i])
 	_apply_reset_message()
 	_refresh_tooltips()
+	if not _play_notice_key.is_empty(): _apply_play_notice(_play_notice_text())
+	if not _save_notice_key.is_empty(): _save_notice.text = tr(_save_notice_key)
 	for button in _buttons.values(): button.queue_redraw()
 	_layout()
 

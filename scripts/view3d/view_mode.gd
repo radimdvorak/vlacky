@@ -101,7 +101,11 @@ var preparing := false
 var _pending_subject := 0
 var _pending := MAP
 var _notice: PanelContainer
+var _notice_label: Label
 var _notice_progress: ProgressBar
+## HUD toy buttons by their Czech tooltip source key, for the live
+## language refresh (their texts are set by hand through tr()).
+var _tip_keys: Dictionary = {}
 var _layer := CanvasLayer.new()
 var _windscreen := WashWindscreen.new()
 var _controls := CanvasLayer.new()
@@ -315,7 +319,8 @@ func _ready() -> void:
 	_controls.add_child(_way_arrows)
 	_look_reset = CabPicker.ToyButton.new()
 	_look_reset.icon_name = Icons.VIEW_FORWARD
-	_look_reset.tooltip_text = "Vrátit pohled dopředu"
+	_look_reset.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	_look_reset.tooltip_text = tr("Vrátit pohled dopředu")
 	_look_reset.focus_mode = Control.FOCUS_NONE
 	_look_reset.custom_minimum_size = Vector2(48, 48)
 	_look_reset.pressed.connect(reset_look)
@@ -351,6 +356,7 @@ func _ready() -> void:
 	_driving_hud.visible = false
 	_build_steering_popover()
 	_notice = PanelContainer.new()
+	_notice.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.13, 0.23, 0.21, 0.94)
 	style.set_corner_radius_all(18)
@@ -359,7 +365,8 @@ func _ready() -> void:
 	var notice_box := VBoxContainer.new()
 	notice_box.add_theme_constant_override("separation", 12)
 	var label := Label.new()
-	label.text = "Připravuji 3D krajinu…"
+	_notice_label = label
+	label.text = tr("Připravuji 3D krajinu…")
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.add_theme_font_size_override("font_size", 26)
 	label.add_theme_color_override("font_color", Color("eef2e6"))
@@ -855,9 +862,7 @@ func _refresh_cab_picker() -> void:
 	_faster_button.modulate.a = 0.45 if level == Train.SPEED_STEPS.size() - 1 else 1.0
 	# The button shows where it leads: the wheel from behind, the car from inside.
 	_chase_button.icon_name = Icons.VIEW_CAB if world.chase_camera else Icons.VIEW_CHASE
-	if _subject_is_boat(): _chase_button.tooltip_text = "Pohled z loďky" if world.chase_camera else "Pohled zpoza loďky"
-	elif _subject_is_figure(): _chase_button.tooltip_text = "Pohled postavičky" if world.chase_camera else "Pohled za postavičkou"
-	else: _chase_button.tooltip_text = "Pohled z kabiny" if world.chase_camera else "Pohled zpoza vozidla"
+	_sync_chase_tooltip()
 	_cab_picker.visible = active() and _cab_picker.has_choices() and not _explorer_on() and not _sky_date_bar_open()
 	_sync_drive_button()
 	if not _cab_picker.visible: _cab_picker.close()
@@ -916,10 +921,37 @@ func _toggle_cab_picker() -> void:
 	_cab_picker.open()
 
 
+## The chase button's tooltip follows the subject kind and where the
+## camera currently leads (see _refresh_cab_picker).
+func _sync_chase_tooltip() -> void:
+	if _subject_is_boat(): _chase_button.tooltip_text = tr("Pohled z loďky" if world.chase_camera else "Pohled zpoza loďky")
+	elif _subject_is_figure(): _chase_button.tooltip_text = tr("Pohled postavičky" if world.chase_camera else "Pohled za postavičkou")
+	else: _chase_button.tooltip_text = tr("Pohled z kabiny" if world.chase_camera else "Pohled zpoza vozidla")
+
+
+## Re-reads every HUD text owned here in the current locale (Main calls
+## this on a live language switch, open popovers included); the cab
+## picker refreshes its own. Nothing here touches the view or chairs.
+func refresh_texts() -> void:
+	if _look_reset != null: _look_reset.tooltip_text = tr("Vrátit pohled dopředu")
+	for button in _tip_keys: button.tooltip_text = tr(_tip_keys[button])
+	if _env_button != null: _env_button.tooltip_text = tr("Prostředí")
+	if _env_now_button != null: _env_now_button.tooltip_text = tr("Teď")
+	for label in _env_captions: label.text = tr(str(label.get_meta("caption_key")))
+	if _notice_label != null: _notice_label.text = tr("Připravuji 3D krajinu…")
+	if _steer_button != null: _steer_button.tooltip_text = tr("Režim řízení")
+	var tile_keys := {"wheel": "Volant", "arrows": "Šipky", "tilt": "Naklánění"}
+	for mode in _steer_buttons: _steer_buttons[mode].tooltip_text = tr(tile_keys[mode])
+	if _chase_button != null: _sync_chase_tooltip()
+	_cab_picker.refresh_texts()
+
+
 func _toy_button(icon: String, tip: String, action: Callable) -> Button:
 	var button := CabPicker.ToyButton.new()
 	button.icon_name = icon
-	button.tooltip_text = tip
+	button.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	button.tooltip_text = tr(tip)
+	_tip_keys[button] = tip
 	button.focus_mode = Control.FOCUS_NONE
 	button.custom_minimum_size = Vector2(48, 48)
 	button.pressed.connect(action)
@@ -940,7 +972,8 @@ func _toy_button(icon: String, tip: String, action: Callable) -> Button:
 func _build_env_panel() -> void:
 	_env_button = CabPicker.ToyButton.new()
 	_env_button.icon_name = Icons.ENVIRONMENT
-	_env_button.tooltip_text = "Prostředí"
+	_env_button.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	_env_button.tooltip_text = tr("Prostředí")
 	_env_button.focus_mode = Control.FOCUS_NONE
 	_env_button.custom_minimum_size = Vector2(52, 52)
 	_env_button.pressed.connect(_toggle_env_panel)
@@ -950,6 +983,7 @@ func _build_env_panel() -> void:
 	_env_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_env_button.hide()
 	_env_panel = PanelContainer.new()
+	_env_panel.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	_env_panel.mouse_force_pass_scroll_events = false
 	_env_plate = StyleBoxFlat.new()
 	_env_plate.set_corner_radius_all(14)
@@ -966,7 +1000,7 @@ func _build_env_panel() -> void:
 	_env_now_button.action = ToolbarScript.Action.ENVIRONMENT_NOW
 	_env_now_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_env_now_button.focus_mode = Control.FOCUS_NONE
-	_env_now_button.tooltip_text = "Teď"
+	_env_now_button.tooltip_text = tr("Teď")
 	_env_now_button.custom_minimum_size = Vector2(334, 52)
 	_env_now_button.set_process(false)
 	_env_now_button.pressed.connect(_env_now_pressed)
@@ -983,7 +1017,8 @@ func _build_env_panel() -> void:
 
 func _env_row(parent: Container, caption: String, actions: Array) -> Dictionary:
 	var label := Label.new()
-	label.text = caption
+	label.text = tr(caption)
+	label.set_meta("caption_key", caption)
 	label.add_theme_font_size_override("font_size", 14)
 	parent.add_child(label)
 	_env_captions.append(label)
@@ -1057,7 +1092,8 @@ func _close_env_panel() -> void:
 func _build_steering_popover() -> void:
 	_steer_button = CabPicker.ToyButton.new()
 	_steer_button.icon_name = Icons.STEERING_WHEEL
-	_steer_button.tooltip_text = "Režim řízení"
+	_steer_button.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	_steer_button.tooltip_text = tr("Režim řízení")
 	_steer_button.focus_mode = Control.FOCUS_NONE
 	_steer_button.custom_minimum_size = Vector2(52, 52)
 	_steer_button.pressed.connect(_toggle_steering_popover)
@@ -1067,6 +1103,7 @@ func _build_steering_popover() -> void:
 	_steer_button.hide()
 	_assist_button = _toy_button(Icons.DRIVE_ASSIST, "Asistent řízení", _toggle_assist)
 	_steer_panel = PanelContainer.new()
+	_steer_panel.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	_steer_panel.mouse_force_pass_scroll_events = false
 	_steer_plate = StyleBoxFlat.new()
 	_steer_plate.set_corner_radius_all(14)
@@ -1084,7 +1121,8 @@ func _build_steering_popover() -> void:
 	for mode in tiles:
 		var tile := CabPicker.ToyButton.new()
 		tile.icon_name = tiles[mode][0]
-		tile.tooltip_text = tiles[mode][1]
+		tile.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+		tile.tooltip_text = tr(tiles[mode][1])
 		tile.focus_mode = Control.FOCUS_NONE
 		tile.custom_minimum_size = Vector2(58, 58)
 		tile.mouse_filter = Control.MOUSE_FILTER_IGNORE

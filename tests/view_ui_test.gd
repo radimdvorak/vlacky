@@ -65,6 +65,7 @@ func _run() -> void:
 	_check(_world.view_mode != null and _world.view_mode.preparing and _world.view_mode._notice.visible and _world.view_mode._notice_progress.visible and not _world.in_3d(), "First 3D entry shows a preparation notice with a progress bar over the map")
 	await _settle()
 	_check(_world.view_mode.mode == ViewMode.LANDSCAPE and not _world.view_mode._notice.visible and _world.view_mode._notice_progress.value >= 0.99, "The first 3D entry fills the progress bar and opens the landscape once prepared")
+	await _locale_part_a_3d_checks()
 	_world.set_performance_info(true, false)
 	_world._refresh_performance_text()
 	var readout: String = toolbar._performance_label.text
@@ -417,6 +418,94 @@ func _locale_checks() -> void:
 	_check(toolbar._buttons[Action.LANG_CS].selected and not toolbar._buttons[Action.LANG_EN].selected, "The Czech choice shows selected after switching back")
 	_check(_world._tracks.size() == tracks_before and _world._trains.size() == trains_before and not _world._save_dirty, "The world is untouched by the language switches")
 	toolbar.close_menus()
+	await process_frame
+	# Step 2 part A: Main's notices, the cab picker and the 3D HUD texts.
+	# Every catalog entry keeps the same format placeholders in both
+	# languages (the template is translated, then formatted).
+	var placeholder_mismatch := 0
+	for key in cs_translation.get_message_list():
+		if _placeholders(cs_translation.get_message(key)) != _placeholders(en_translation.get_message(key)):
+			placeholder_mismatch += 1
+	_check(placeholder_mismatch == 0, "Every UI catalog entry keeps the same format placeholders in Czech and English (%d mismatched)" % placeholder_mismatch)
+	var part_a_missing := 0
+	for source in ["Uložené kolejiště se nepodařilo načíst.\nPůvodní svět zůstává zachovaný, nové změny se zatím neukládají.", "Import kolejiště se nezdařil.\nZáloha zůstává zachovaná; nový svět se zatím neukládá.", "Kolejiště se teď nepodařilo uložit.\nNové změny zatím nejsou uložené.",
+		"Na tomto jezeře už pluje jiná loďka.", "Pomocníčci pomáhají", "Pomocníčci odpočívají",
+		"Auto přenes zpátky na silnici.", "Silnice musí vést kolem tůňky.", "Silnici blokuje červeně označená překážka.",
+		"Silnice potřebuje širší oblouk nebo volné místo mimo stavby, tunely a souběžné koleje.", "Značku dej na křižovatku – ťukni na světlé kolečko.", "Na mostě tu pro značku není místo.",
+		"Semafor dej na tříramennou nebo čtyřramennou křižovatku.", "Na křižovatku s více než čtyřmi rameny semafor nepatří.", "Na mostě tu pro semafor není místo.",
+		"Silnice v této křižovatce jsou příliš blízko u sebe pro semafor.", "Na téhle křižovatce už semafor je.", "V krajině už je nejvyšší počet semaforů.",
+		"Návěstidlo dej těsně vedle koleje – na tu stranu, odkud vlak přijíždí.", "V krajině už je nejvyšší počet návěstidel.", "Návěstidlo nepatří těsně k výhybce.",
+		"V tunelu návěstidlo nepatří.", "Návěstidlo nepatří těsně k přejezdu.", "Návěstidlo nestojí na silnici.",
+		"Tady stojí stavba – návěstidlo patří vedle koleje.", "Návěstidlo nestojí ve vodě.", "Tady už návěstidlo je.",
+		"V krajině už je 32 aut.", "Auto polož na volný úsek silnice mimo křižovatku a přejezd.", "Pod mostem ani u lávky tůňka není.",
+		"Přejezd potřebuje místo za nájezdem na most.", "Pod nízkým mostem by se loďka nevešla. Počkej, až odpluje.", "Na tomto jezeře už jedna loďka pluje.",
+		"Tady už jiná loďka stojí.", "Loďka plave jen po vodě, dost daleko od břehu.", "Ve světě může být nejvýše %d tůněk.",
+		"Tůňku polož na potok.", "Tůňka potřebuje víc místa od konce potoka.", "Tůňka nepatří k rozvětvení ani k ústí do jezera.",
+		"Vedle je už jiná tůňka.", "Tůňku polož na potok, ne k jezeru.", "Tady je stavba; tůňka potřebuje volnou vodu.",
+		"Tůňku tady nejde položit.", "Loďku polož na jezírko, dost daleko od břehu.", "Na světě může být nejvýše %d loďek.",
+		"Přes plot zahrady nebo hřiště chodník nevede. Obejdi ho ke brance.", "Přes hluboké jezero chodník nevede. Přejdi po břehu nebo po molu.", "Chodníků je v krajině už dost.",
+		"Potok potřebuje volné místo mimo stanici, domek a tunel; případně je příliš dlouhý.", "Jezírko potřebuje volné místo mimo stavby a tunely.", "Zkus menší jezírko nebo uber trochu vody jinde.",
+		"Jezírko vznikne, až se břeh uzavře a uvnitř se objeví voda.", "Nakresli prstem břeh a vrať se k začátku.", "Voda by zvedla most moc blízko stanice, depa nebo přejezdu.",
+		"Stanice potřebuje rovnou kolej, ne nájezd na most.", "Depo potřebuje rovnou kolej, ne nájezd na most.", "Nastavení stínů se nepodařilo uložit. Zkuste to znovu.",
+		"Nastavení pomůcek se nepodařilo uložit. Zkuste to znovu.", "Posílání světů zatím není v této verzi hry nastavené.", "Posílání světů je zapnuté.",
+		"Posílání světů je vypnuté.", "Nový svět se nepovedlo postavit. Tvůj svět zůstal, jak byl.", "Koleje mohou silnici křížit, potřebují ale vlastní trasu.",
+		"Polož vláček na koleje.", "Ve světě může být nejvýše 5 vláčků.", "Na jednu kolej lze přidat nejvýše 3 vlaky.",
+		"Tady není místo pro celou soupravu.", "Velmi pomalu", "Velmi rychle",
+		"Velmi pomalu – nejpomaleji", "Velmi rychle – nejrychleji", "Jede sám",
+		"Čeká na ťuknutí", "Nakresli na mapě silnici a zkus to znovu.", "Návrat se nepovedl. Zkus to později nebo se vrať za volant.",
+		"Vrátit pohled dopředu", "Otočit vozidlo", "Pomaleji",
+		"Rychleji", "Volant – jezdit sám", "Ptačí pohled",
+		"Sledovat zblízka", "Připravuji 3D krajinu…", "Pohled z loďky",
+		"Pohled zpoza loďky", "Pohled postavičky", "Pohled za postavičkou",
+		"Pohled z kabiny", "Pohled zpoza vozidla", "Režim řízení",
+		"Asistent řízení", "Volant", "Šipky",
+		"Naklánění", "Postavička", "Lokomotiva",
+		"Plachetnice", "Vybrat, koho sledovat", "Zavřít výběr",
+		"Rozjet vybrané vozidlo", "Zastavit vybrané vozidlo"]:
+		if en_translation.get_message(source).is_empty(): part_a_missing += 1
+	_check(part_a_missing == 0, "Every step-2 part A notice and HUD text has an English catalog entry (%d missing)" % part_a_missing)
+	# A visible play notice follows a live switch (Czech key + format
+	# args), in both directions, and a cleared one stays cleared.
+	toolbar.show_play_notice_key("Na tomto jezeře už pluje jiná loďka.")
+	_check(toolbar._play_notice.visible and toolbar._play_notice.text == "Na tomto jezeře už pluje jiná loďka.", "A boat notice shows the Czech source in Czech")
+	_world.set_language("en")
+	await process_frame
+	_check(toolbar._play_notice.text == "Another boat is already sailing on this lake.", "The visible boat notice switches to English with the language")
+	toolbar.show_play_notice_key("Ve světě může být nejvýše %d tůněk.", [16])
+	_check(toolbar._play_notice.text == "There can be at most 16 ponds in this world.", "A formatted pond-limit notice translates its template, then formats")
+	_world.set_language("cs")
+	await process_frame
+	_check(toolbar._play_notice.text == "Ve světě může být nejvýše 16 tůněk.", "The formatted notice switches back to Czech with its number")
+	toolbar.show_play_notice_key("")
+	_world.set_language("en")
+	await process_frame
+	_check(not toolbar._play_notice.visible, "A cleared notice stays cleared across a language switch")
+	_world.set_language("cs")
+	await process_frame
+	# The persistent save notice follows a live switch too.
+	toolbar.set_save_notice_key("Kolejiště se teď nepodařilo uložit.\nNové změny zatím nejsou uložené.")
+	_world.set_language("en")
+	await process_frame
+	_check(toolbar._save_notice.visible and toolbar._save_notice.text == "The layout could not be saved just now.\nNew changes are not saved yet.", "The visible save notice switches to English with the language")
+	toolbar.set_save_notice_key("")
+	_world.set_language("cs")
+	await process_frame
+	# The cab picker re-reads its texts on a switch, open panel included:
+	# a standalone picker gets the same refresh_texts() ViewMode calls.
+	var cab_picker = preload("res://scripts/view3d/cab_picker.gd").new()
+	root.add_child(cab_picker)
+	await process_frame
+	cab_picker.sync([_fake_pose("car", 101), _fake_pose("cat", 102)], 101, false)
+	await process_frame
+	_check(cab_picker._title.text == "Vybrat, koho sledovat" and cab_picker._buttons[101].tooltip_text == "Auto" and cab_picker._buttons[102].tooltip_text == "Kočka", "Cab picker title and entry names read Czech")
+	_world.set_language("en")
+	await process_frame
+	cab_picker.refresh_texts()
+	_check(cab_picker._title.text == "Choose who to follow" and cab_picker._buttons[101].tooltip_text == "Car" and cab_picker._buttons[102].tooltip_text == "Cat", "Cab picker title and entry names switch to English (the car keeps its own word)")
+	_check(not _has_czech(cab_picker._title.text) and not _has_czech(cab_picker._selector.tooltip_text) and not _has_czech(cab_picker._close.tooltip_text), "No Czech text remains in the cab picker chrome in English")
+	cab_picker.queue_free()
+	await process_frame
+	_world.set_language("cs")
 	await process_frame
 	# On a short window the settings page scrolls; reopening resets it.
 	root.size = Vector2i(320, 300)
@@ -830,6 +919,29 @@ func toolbar_close_all(tb) -> void:
 
 ## Whether native auto-translation is off for this control: walk up to
 ## the nearest ancestor (or self) that pins a mode.
+## Format placeholders of a catalog text ("%s"/"%d", "%%" skipped), in
+## order, for the Czech/English parity check in _locale_checks.
+func _placeholders(text: String) -> Array:
+	var found: Array = []
+	var i := 0
+	while i < text.length():
+		if text[i] == "%" and i + 1 < text.length():
+			var next := text[i + 1]
+			if next in ["s", "d"]: found.append(next)
+			i += 2
+		else:
+			i += 1
+	return found
+
+
+## True when the text carries a Czech diacritic letter (the leftover
+## scan for English mode; deliberate exceptions stay out of scope).
+func _has_czech(text: String) -> bool:
+	for ch in "áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ":
+		if text.contains(ch): return true
+	return false
+
+
 func _translate_disabled_effective(node: Node) -> bool:
 	var cur: Node = node
 	while cur != null:
@@ -844,6 +956,31 @@ func _translate_disabled_effective(node: Node) -> bool:
 ## Out-of-scope panels keep a Czech boundary in English mode: their
 ## root Control disables native auto-translation (children inherit),
 ## and no native Label/Button text inside is an English catalog value.
+## Step 2 part A in 3D: the HUD texts follow a live language switch
+## while the landscape view is open (run after the first 3D entry).
+func _locale_part_a_3d_checks() -> void:
+	# The 3D HUD texts (tooltips, environment captions, steering tiles,
+	# loading notice) follow a live switch while the view is open.
+	var view_mode = _world.view_mode
+	_check(view_mode != null and view_mode._look_reset.tooltip_text == "Vrátit pohled dopředu" and view_mode._notice_label.text == "Připravuji 3D krajinu…", "3D HUD reset tooltip and loading notice read Czech")
+	_check(view_mode._env_captions[0].text == "Světlo ve scéně" and view_mode._env_captions[1].text == "Roční období", "3D environment captions read Czech")
+	_world.set_language("en")
+	await process_frame
+	_check(view_mode._look_reset.tooltip_text == "Look forward again" and view_mode._notice_label.text == "Preparing the 3D landscape…", "3D HUD reset tooltip and loading notice switch to English")
+	_check(view_mode._chase_button.tooltip_text == "View from behind the vehicle" and view_mode._turn_button.tooltip_text == "Turn the vehicle around" and view_mode._bird_button.tooltip_text == "Bird's-eye view", "3D HUD button tooltips switch to English")
+	_check(view_mode._env_button.tooltip_text == "Weather" and view_mode._env_captions[0].text == "Time of day" and view_mode._env_captions[1].text == "Season", "3D environment button and captions switch to English")
+	_check(view_mode._steer_button.tooltip_text == "Steering mode" and view_mode._steer_buttons["wheel"].tooltip_text == "Wheel" and view_mode._steer_buttons["arrows"].tooltip_text == "Arrows" and view_mode._steer_buttons["tilt"].tooltip_text == "Tilt", "Steering popover texts switch to English")
+	var hud_texts: Array = [view_mode._look_reset.tooltip_text, view_mode._chase_button.tooltip_text, view_mode._env_button.tooltip_text, view_mode._steer_button.tooltip_text, view_mode._notice_label.text]
+	for caption in view_mode._env_captions: hud_texts.append(caption.text)
+	for mode in view_mode._steer_buttons: hud_texts.append(view_mode._steer_buttons[mode].tooltip_text)
+	var czech_left := 0
+	for text in hud_texts:
+		if _has_czech(str(text)): czech_left += 1
+	_check(czech_left == 0, "No Czech text remains in the 3D HUD controls in English (%d left)" % czech_left)
+	_world.set_language("cs")
+	await process_frame
+
+
 func _locale_boundary_checks(en_translation: Translation) -> void:
 	var en_values := {}
 	for key in en_translation.get_message_list():
@@ -869,7 +1006,7 @@ func _locale_boundary_checks(en_translation: Translation) -> void:
 			if en_values.has(text_value): english_texts += 1
 		_check(stray_mode == 0, "%s children all inherit the Czech boundary (%d stray)" % [label, stray_mode])
 		_check(english_texts == 0, "%s holds no English catalog text in English mode (%d)" % [label, english_texts])
-	_check(_translate_disabled_effective(toolbar._play_notice) and _translate_disabled_effective(toolbar._save_notice), "Toolbar notices inherit the Czech boundary (Main notices stay Czech until step 2)")
+	_check(_translate_disabled_effective(toolbar._play_notice) and _translate_disabled_effective(toolbar._save_notice), "Toolbar notices inherit the boundary (every text goes through tr() by hand; Main notices translate at their source since step 2)")
 	var atlas = preload("res://scripts/view3d/celestial_atlas_panel.gd").new(null)
 	root.add_child(atlas)
 	await process_frame
@@ -993,6 +1130,21 @@ func _locale_overflow_checks(locale: String) -> void:
 	root.size = old_size
 	await create_timer(0.25).timeout
 	await process_frame
+
+
+## Minimal pose double for CabPicker.sync (kind/id/color/look only).
+class FakePose:
+	var kind := ""
+	var id := 0
+	var color := Color.WHITE
+	var look := 0
+
+
+func _fake_pose(kind: String, id: int) -> FakePose:
+	var pose := FakePose.new()
+	pose.kind = kind
+	pose.id = id
+	return pose
 
 
 func _way_offer(chosen: int, locked: bool, angles: Array) -> Dictionary:
