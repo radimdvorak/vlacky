@@ -342,8 +342,34 @@ func _sync_layout() -> void:
 	_warning_rect = Rect2()
 	if has_sel:
 		var w_entry := CelestialCatalog.entry(target_id)
-		if not str(w_entry.get("warning_cs", "")).is_empty():
-			_warn_row_h = 30.0 * _scale
+		var has_warning := not str(w_entry.get("warning_cs", "")).is_empty()
+		if has_warning or _show_good_time_control(target_id):
+			# The strip first widens to the available width: at tiny
+			# heights the tile grid shrinks the card, and neither the
+			# warning text nor the good-time pill may follow it down.
+			var want_w := minf(_size.x - 20.0 * _scale, maxf(_strip_rect.size.x, 260.0 * _scale))
+			if want_w > _strip_rect.size.x:
+				var dw := want_w - _strip_rect.size.x
+				_strip_rect.position.x -= dw * 0.5
+				_strip_rect.size.x += dw
+				_card_rect.position.x -= dw * 0.5
+				_card_rect.size.x += dw
+				_row_rect.position.x -= dw * 0.5
+				_row_rect.size.x += dw
+				for wkey in _tile_rects:
+					var wtr0: Rect2 = _tile_rects[wkey]
+					wtr0.position.x -= dw * 0.5
+					_tile_rects[wkey] = wtr0
+		if has_warning:
+			# The warning row grows to the full wrapped text (never a
+			# fixed two lines): measure it at the strip's own width
+			# and font, then lift the whole card clear of the bottom
+			# edge if the growth needs the room.
+			var wfont := get_theme_default_font()
+			var wsize := maxi(9, roundi(13.0 * _scale))
+			var warn_w := _strip_rect.size.x - 20.0 * _scale
+			var need_h := wfont.get_multiline_string_size(tr(str(w_entry.get("warning_cs", ""))), HORIZONTAL_ALIGNMENT_LEFT, warn_w, wsize, -1).y
+			_warn_row_h = need_h + 6.0 * _scale
 			_strip_rect.size.y += _warn_row_h
 			_card_rect.size.y += _warn_row_h
 			_row_rect.position.y += _warn_row_h
@@ -351,6 +377,17 @@ func _sync_layout() -> void:
 				var wtr: Rect2 = _tile_rects[wkey]
 				wtr.position.y += _warn_row_h
 				_tile_rects[wkey] = wtr
+			if _size.y > 0.0:
+				var overflow := _card_rect.end.y - (_size.y - 12.0 * _scale)
+				if overflow > 0.0:
+					var lift := Vector2(0.0, -minf(overflow, maxf(0.0, _card_rect.position.y - 8.0 * _scale)))
+					_card_rect.position += lift
+					_strip_rect.position += lift
+					_row_rect.position += lift
+					for wkey in _tile_rects:
+						var wtr2: Rect2 = _tile_rects[wkey]
+						wtr2.position += lift
+						_tile_rects[wkey] = wtr2
 	# Narrow portrait phones: the full-width fallback above would
 	# park the bottom-anchored card right over the bottom-left
 	# thumb zone (and the shelf would eat Back's press). Lift the
@@ -502,7 +539,13 @@ func _show_good_time_control(target_id: String) -> bool:
 
 func _good_time_width(target_id: String, btn_h: float) -> float:
 	if _guide != null and _guide.finder_target_id() == target_id and _guide.finder_state() == "found":
-		return maxf(btn_h * 2.1, 128.0 * _scale)
+		# As wide as the found label needs (icon + text + padding, in
+		# the draw's own font), so the time is never cut off.
+		var label := _format_good_time(_guide.finder_result())
+		var font := get_theme_default_font()
+		var fsize := maxi(10, roundi(14.0 * _scale))
+		var text_w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fsize).x
+		return maxf(btn_h * 2.1, 38.0 * _scale + text_w + 16.0 * _scale)
 	return btn_h
 
 
@@ -792,14 +835,15 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 		draw_multiline_string(font, Vector2(left_x, y_fact + font.get_ascent(fact_size)), fact,
 			HORIZONTAL_ALIGNMENT_LEFT, text_w, fact_size, 2, Color(ink, 0.90))
 	if has_warning and _warning_rect.size.x > 0.0:
-		# Own full-width row (review P2-1): wraps across the strip,
-		# capped at two lines, font shrinks to the row height -
-		# it can no longer run into the action buttons.
+		# Own full-width row (review P2-1): wraps across the strip at
+		# as many lines as the sentence needs (the row height was
+		# measured for exactly this), font shrinks only as a last
+		# resort - the full text is always shown.
 		var w_size := maxi(9, roundi(13.0 * s))
-		while w_size > 9 and font.get_multiline_string_size(warning, HORIZONTAL_ALIGNMENT_LEFT, _warning_rect.size.x, w_size, 2).y > _warning_rect.size.y:
+		while w_size > 9 and font.get_multiline_string_size(warning, HORIZONTAL_ALIGNMENT_LEFT, _warning_rect.size.x, w_size, -1).y > _warning_rect.size.y:
 			w_size -= 1
 		draw_multiline_string(font, Vector2(_warning_rect.position.x, _warning_rect.position.y + font.get_ascent(w_size)), warning,
-			HORIZONTAL_ALIGNMENT_LEFT, _warning_rect.size.x, w_size, 2, WARN_INK_DARK)
+			HORIZONTAL_ALIGNMENT_LEFT, _warning_rect.size.x, w_size, -1, WARN_INK_DARK)
 
 	var btn_fill := Color(0.08, 0.12, 0.19, 0.84)
 	if _find_rect.size.x > 0.0:
@@ -949,6 +993,10 @@ func _draw_good_time_btn(target_id: String, fill: Color, border: Color, ink: Col
 		var fsize := maxi(10, roundi(14.0 * s))
 		var tx := icon_c.x + 16.0 * s
 		var tw := maxf(20.0 * s, _good_time_rect.end.x - tx - 8.0 * s)
+		# The pill is measured for this label; the font only shrinks
+		# if the strip itself is too narrow to hold it whole.
+		while fsize > 9 and font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fsize).x > tw:
+			fsize -= 1
 		draw_string(font, Vector2(tx, _good_time_rect.get_center().y + font.get_ascent(fsize) * 0.36),
 			label, HORIZONTAL_ALIGNMENT_CENTER, tw, fsize, ink)
 		return
@@ -1006,7 +1054,7 @@ func _format_good_time(res: Dictionary) -> String:
 			var res_day := int(floorf(jd + float(off_min) / 1440.0 + 0.5))
 			var now_day := int(floorf(now_jd + float(now_off) / 1440.0 + 0.5))
 			day_off = res_day - now_day
-	var date_lbl := tr("dnes") if day_off == 0 else (tr("zítra") if day_off == 1 else ("%d. %d." % [int(fields["day"]), int(fields["month"])] if TranslationServer.get_locale().begins_with("cs") else "%s %d" % [CelestialCatalog.month_name(int(fields["month"])), int(fields["day"])]))
+	var date_lbl := tr("dnes") if day_off == 0 else (tr("zítra") if day_off == 1 else ("%d. %d." % [int(fields["day"]), int(fields["month"])] if TranslationServer.get_locale().begins_with("cs") else "%d %s" % [int(fields["day"]), CelestialCatalog.month_short_name(int(fields["month"]))]))
 	return "%s %02d:%02d" % [date_lbl, int(fields["hour"]), int(fields["minute"])]
 
 

@@ -475,7 +475,7 @@ func _locale_checks() -> void:
 	await process_frame
 	_check(sky_panel._lat_text(-35.0) == "35.0° S" and sky_panel._lon_text(16.0) == "16.0° E", "Sky panel coordinates read English with a dot decimal")
 	_check(sky_panel._moon_style_label(sky_state_b).begins_with("Moon style") and not _has_czech(sky_panel._moon_style_label(sky_state_b)) and not _has_czech(sky_panel._custom_text(sky_state_b)), "Sky panel Moon style and custom date read English")
-	_check(catalog_script.display_name("planet:venus") == "Venus" and catalog_script.month_name(3) == "March" and catalog_script.date_text(5, 3, 2027) == "March 5, 2027", "Catalog names, months and dates read English")
+	_check(catalog_script.display_name("planet:venus") == "Venus" and catalog_script.month_name(3) == "March" and catalog_script.date_text(5, 3, 2027) == "5 March 2027", "Catalog names, months and dates read English")
 	_world.set_language("cs")
 	await process_frame
 	_check(catalog_script.display_name("planet:venus") == "Venuše" and catalog_script.month_name(3) == "Březen", "Catalog names and months read Czech again")
@@ -961,10 +961,14 @@ func _is_fragment(line: String, start: int, end: int) -> bool:
 
 
 ## True for a bare snake_case identifier word ("missing", "reason"):
-## on a call line those are dictionary ids, never display texts. (A
-## real display key of that shape would be missed here — the message
-## dictionaries and the behavioral checks do not go through this
-## filter, and part B/C derivation must keep that in mind.)
+## on a call line those are dictionary ids, never display texts.
+## Display words of that shape are still caught when they are the
+## direct argument of tr()/show_play_notice_key()/set_save_notice_key()
+## or any literal on a _toy_button( line (its tips); the one
+## residual gap is an id-shaped display word nested as a .get()
+## default or a non-first argument — none exists in the part A
+## files (the derived set still covers every notice and HUD key,
+## and the behavioral checks do not go through this filter).
 func _is_id_word(text: String) -> bool:
 	if text.is_empty() or text[0] < "a" or text[0] > "z": return false
 	for ch in text:
@@ -1012,7 +1016,7 @@ func _part_a_source_keys() -> Array:
 				if str(lit[0]).is_empty(): continue
 				if line.contains("SPEED_NAMES"):
 					suffixes.append(lit[0])
-				elif not _is_fragment(line, int(lit[1]), int(lit[2])) and (not _is_id_word(str(lit[0])) or line.substr(0, int(lit[1])).rstrip(" \t").ends_with("tr(")):
+				elif not _is_fragment(line, int(lit[1]), int(lit[2])) and (not _is_id_word(str(lit[0])) or line.contains("_toy_button(") or line.substr(0, int(lit[1])).rstrip(" \t").ends_with("tr(") or line.substr(0, int(lit[1])).rstrip(" \t").ends_with("show_play_notice_key(") or line.substr(0, int(lit[1])).rstrip(" \t").ends_with("set_save_notice_key(")):
 					keys[lit[0]] = true
 	# Steering tiles: the [icon, "Volant"] entries in view_mode.gd.
 	for line in FileAccess.get_file_as_string("res://scripts/view3d/view_mode.gd").split("\n"):
@@ -1109,6 +1113,7 @@ func _part_b_source_keys() -> Array:
 			var value := str(entry.get(field, ""))
 			if not value.is_empty(): keys[value] = true
 	for value in catalog_script.MONTH_KEYS: keys[value] = true
+	for value in catalog_script.SHORT_MONTH_KEYS: keys[value] = true
 	var picker_script = preload("res://scripts/astronomy/sky_picker.gd")
 	for value in picker_script.NAMES.values(): keys[value] = true
 	return keys.keys()

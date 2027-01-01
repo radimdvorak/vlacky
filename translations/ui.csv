@@ -305,7 +305,7 @@ Antares,Antares,Antares
 Kastor,Kastor,Castor
 Pollux,Pollux,Pollux
 Naše nejbližší hvězda.,Naše nejbližší hvězda.,Our nearest star.
-Do Slunce se nikdy nedívej dalekohledem bez správného slunečního filtru.,Do Slunce se nikdy nedívej dalekohledem bez správného slunečního filtru.,Never look at the Sun through a telescope or binoculars without a proper solar filter.
+Do Slunce se nikdy nedívej dalekohledem bez správného slunečního filtru.,Do Slunce se nikdy nedívej dalekohledem bez správného slunečního filtru.,Never look at the Sun through a telescope or binoculars without a proper solar filter on the front.
 První planeta od Slunce.,První planeta od Slunce.,The first planet from the Sun.
 Nejteplejší planeta sluneční soustavy.,Nejteplejší planeta sluneční soustavy.,The hottest planet in the solar system.
 Tady žijeme. Náš domov.,Tady žijeme. Náš domov.,We live here. Our home.
@@ -314,12 +314,12 @@ Největší planeta sluneční soustavy.,Největší planeta sluneční soustavy
 Šestá planeta od Slunce. Má nádherné prstence.,Šestá planeta od Slunce. Má nádherné prstence.,The sixth planet from the Sun. It has beautiful rings.
 Otáčí se téměř na boku.,Otáčí se téměř na boku.,It spins almost on its side.
 Nejvzdálenější planeta od Slunce.,Nejvzdálenější planeta od Slunce.,The farthest planet from the Sun.
-Obíhá kolem Země.,Obíhá kolem Země.,It orbits around the Earth.
+Obíhá kolem Země.,Obíhá kolem Země.,It orbits the Earth.
 Pomáhá nám najít sever.,Pomáhá nám najít sever.,It helps us find north.
 "Skupinka hvězd, kterým říkáme také Kuřátka.","Skupinka hvězd, kterým říkáme také Kuřátka.","A group of stars, also called the Seven Sisters."
 Stav oblohy,Stav oblohy,Sky status
 Východ Slunce %s · Západ %s,Východ Slunce %s · Západ %s,Sunrise %s · Sunset %s
-Měsíc osvětlený z %d %%,Měsíc osvětlený z %d %%,Moonlit by %d %%
+Měsíc osvětlený z %d %%,Měsíc osvětlený z %d %%,Moon %d%% lit
 "Poloha %s, %s","Poloha %s, %s","Location %s, %s"
 Styl Měsíce není v této verzi k dispozici.,Styl Měsíce není v této verzi k dispozici.,The Moon style is not available in this version.
 Styl Měsíce: %s (%s),Styl Měsíce: %s (%s),Moon style: %s (%s)
@@ -356,11 +356,11 @@ Rok −1,Rok −1,Year −1
 Rok +1,Rok +1,Year +1
 Sezónní délka dne,Sezónní délka dne,Seasonal day length
 Pauza času oblohy,Pauza času oblohy,Pause sky time
-Zeměpisná poloha,Zeměpisná poloha,Geographical location
+Zeměpisná poloha,Zeměpisná poloha,Location
 Šířka,Šířka,Latitude
 Délka,Délka,Longitude
 Období (vývoj),Období (vývoj),Season (development)
-Pozorování oblohy,Pozorování oblohy,Sky observation
+Pozorování oblohy,Pozorování oblohy,Stargazing
 Kompas,Kompas,Compass
 Názvy objektů,Názvy objektů,Object names
 Namluvené názvy,Namluvené názvy,Spoken names
@@ -381,3 +381,17 @@ Sever (kompas),S,N
 Východ (kompas),V,E
 Jih (kompas),J,S
 Západ (kompas),Z,W
+ · 3D %d %%, · 3D %d %%, · 3D %d%%
+%d %%,%d %%,%d%%
+Leden (krátce),led,Jan
+Únor (krátce),úno,Feb
+Březen (krátce),bře,Mar
+Duben (krátce),dub,Apr
+Květen (krátce),kvě,May
+Červen (krátce),čvn,Jun
+Červenec (krátce),čvc,Jul
+Srpen (krátce),srp,Aug
+Září (krátce),zář,Sep
+Říjen (krátce),říj,Oct
+Listopad (krátce),lis,Nov
+Prosinec (krátce),pro,Dec

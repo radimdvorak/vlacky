@@ -466,7 +466,7 @@ func _degrees(value: float) -> String:
 func _custom_text(state) -> String:
 	if TranslationServer.get_locale().begins_with("cs"):
 		return "%d. %d. %d %02d:%02d" % [state.custom_day, state.custom_month, state.custom_year, state.custom_hour, state.custom_minute]
-	return "%s %d, %d %02d:%02d" % [CelestialCatalog.month_name(state.custom_month), state.custom_day, state.custom_year, state.custom_hour, state.custom_minute]
+	return "%d %s %d %02d:%02d" % [state.custom_day, CelestialCatalog.month_name(state.custom_month), state.custom_year, state.custom_hour, state.custom_minute]
 
 
 func _paint() -> void:
@@ -549,10 +549,15 @@ func _paint() -> void:
 	_button("names", button_color, ink, surface_color, tr("Názvy objektů"), state != null and state.names_enabled, 17)
 	var voice_czech := TranslationServer.get_locale().begins_with("cs")
 	var voice_label := tr("Namluvené názvy") + ("" if voice_czech else tr(" (jen česky)"))
-	_button("voice", button_color, ink, surface_color, voice_label, state != null and state.voice_enabled and voice_czech, 17)
+	if voice_czech:
+		_button("voice", button_color, ink, surface_color, voice_label, state != null and state.voice_enabled, 17)
+	else:
+		# Muted, clearly inert: the plate color with dimmed text, so
+		# the row never looks like a button that works in English.
+		_button("voice", surface_color, section_color, surface_color, voice_label, false, 17)
 	if state != null:
 		var voice_on: bool = state.voice_enabled and voice_czech
-		_speaker_icon(_targets["voice"], surface_color if voice_on else ink, voice_on)
+		_speaker_icon(_targets["voice"], surface_color if voice_on else (ink if voice_czech else section_color), voice_on)
 	_button("close", button_color, ink, surface_color, tr("Zavřít"), false, 18)
 
 

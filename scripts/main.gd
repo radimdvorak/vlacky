@@ -6145,7 +6145,7 @@ func performance_text() -> String:
 	var text := "%d FPS" % roundi(Engine.get_frames_per_second())
 	if in_3d():
 		var native: float = view_mode.pixel_ratio()
-		if native > 0.0: text += " · 3D %d %%" % roundi(clampf(view_mode.current_render_factor() / native, 0.0, 1.0) * 100.0)
+		if native > 0.0: text += tr(" · 3D %d %%") % roundi(clampf(view_mode.current_render_factor() / native, 0.0, 1.0) * 100.0)
 	return text
 
 

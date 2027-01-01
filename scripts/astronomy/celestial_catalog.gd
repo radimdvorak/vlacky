@@ -231,13 +231,24 @@ static func month_name(month: int) -> String:
 	return TranslationServer.translate(MONTH_KEYS[clampi(month, 1, 12) - 1])
 
 
+## Short month forms ("Sep") through their own context keys, for
+## narrow labels (the atlas good-time pill); Czech good-time labels
+## keep the numeric form and never read these.
+const SHORT_MONTH_KEYS := ["Leden (krátce)", "Únor (krátce)", "Březen (krátce)", "Duben (krátce)", "Květen (krátce)", "Červen (krátce)", "Červenec (krátce)", "Srpen (krátce)", "Září (krátce)", "Říjen (krátce)", "Listopad (krátce)", "Prosinec (krátce)"]
+
+
+## Localized short month name for a 1-12 month number.
+static func month_short_name(month: int) -> String:
+	return TranslationServer.translate(SHORT_MONTH_KEYS[clampi(month, 1, 12) - 1])
+
+
 ## A calendar date in the effective language's natural order: the
-## Czech numeric "5. 3. 2027" stays byte-identical, English reads
-## "March 5, 2027".
+## Czech numeric "5. 3. 2027" stays byte-identical, English (British
+## order) reads "5 March 2027".
 static func date_text(day: int, month: int, year: int) -> String:
 	if TranslationServer.get_locale().begins_with("cs"):
 		return "%d. %d. %d" % [day, month, year]
-	return "%s %d, %d" % [month_name(month), day, year]
+	return "%d %s %d" % [day, month_name(month), year]
 
 
 ## Display name from SkyPicker.NAMES for `id` in the effective

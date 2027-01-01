@@ -144,6 +144,13 @@ var _atlas_panel = null
 var _atlas_restore_after_telescope := false
 var _drawn_marker_ids: Dictionary = {}
 var _markers_painted := false
+## Per-locale caches for the compass letters and marker names, so a
+## frame never re-translates them; rebuilt on a language switch
+## (refresh_texts clears them, the locale compare is the backstop).
+var _compass_cache: Dictionary = {}
+var _compass_cache_locale := ""
+var _marker_name_cache: Dictionary = {}
+var _marker_name_locale := ""
 var _touches: Dictionary = {}
 var _drag_pointer := -2
 var _mouse_drag := false
@@ -1873,6 +1880,10 @@ func _play_voice_for(descriptor: Dictionary) -> void:
 ## repaint, and a spoken sentence that is playing or still loading
 ## stops at once when the effective language is no longer Czech.
 func refresh_texts() -> void:
+	_compass_cache.clear()
+	_compass_cache_locale = ""
+	_marker_name_cache.clear()
+	_marker_name_locale = ""
 	if not TranslationServer.get_locale().begins_with("cs"):
 		_stop_voice()
 	if _overlay != null: _overlay.queue_redraw()
@@ -2330,8 +2341,10 @@ func _draw_atlas_markers() -> void:
 		if shelf_rect.size.x > 0.0 and shelf_rect.has_point(pcenter):
 			continue
 		var entry := CelestialCatalog.entry(id)
-		var cname := CelestialCatalog.display_name(id)
-		var tsize := font.get_string_size(cname, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+		# Names are only looked up (and measured) in names mode;
+		# icon-only frames never touch the catalog or translations.
+		var cname := _marker_name(id) if mode == "names" else ""
+		var tsize := font.get_string_size(cname, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size) if mode == "names" else Vector2.ZERO
 		items.append({
 			"id": id,
 			"center": pcenter,
@@ -2370,6 +2383,27 @@ static func _compass_letters() -> Dictionary:
 	}
 
 
+## The compass letters cached per locale (the draw runs per frame).
+func _compass_letters_cached() -> Dictionary:
+	var loc := TranslationServer.get_locale()
+	if _compass_cache_locale != loc:
+		_compass_cache = _compass_letters()
+		_compass_cache_locale = loc
+	return _compass_cache
+
+
+## A marker's display name cached per locale; only called when
+## names are actually drawn (icon-only mode never looks them up).
+func _marker_name(id: String) -> String:
+	var loc := TranslationServer.get_locale()
+	if _marker_name_locale != loc:
+		_marker_name_cache.clear()
+		_marker_name_locale = loc
+	if not _marker_name_cache.has(id):
+		_marker_name_cache[id] = CelestialCatalog.display_name(id)
+	return str(_marker_name_cache[id])
+
+
 func _draw_compass() -> void:
 	var rect := compass_rect()
 	if rect.size.x <= 0.0:
@@ -2379,7 +2413,7 @@ func _draw_compass() -> void:
 	_plate(rect)
 	var font := _overlay.get_theme_default_font()
 	var font_size := int(round(15.0 * _scale))
-	var letters := _compass_letters()
+	var letters := _compass_letters_cached()
 	for letter in letters:
 		var world_az: float = letters[letter]
 		var is_north: bool = world_az == 0.0
