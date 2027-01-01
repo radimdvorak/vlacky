@@ -2390,7 +2390,7 @@ class ToolButton extends Button:
 						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.65)
 						PlaygroundArt.draw_icon(self)
 					Action.OBSERVATORY:
-						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.62)
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.58)
 						ObservatoryArt.draw_icon(self)
 					Action.CAR:
 						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 1.35)

@@ -98,7 +98,8 @@ var _garden_carrots: Dictionary = {}
 var _garden_roots: Dictionary = {}
 ## Observatories: feature id -> built live nodes (dome, shutter, telescope, inner, glass).
 var _observatories: Dictionary = {}
-var _obs_glass_night: StandardMaterial3D
+var _obs_glass_warm: StandardMaterial3D
+var _obs_glass_tex: ImageTexture
 
 func extend_bounds(area: Rect2, data) -> Rect2:
 	_refresh_options()
@@ -1650,13 +1651,24 @@ func sync_depots(depots: Array = []) -> void:
 ## gentle inner/porthole glow after dark. Never rebuilds the static world.
 func sync_observatories(observatories: Array = []) -> void:
 	if _observatories.is_empty(): return
-	var evening: bool = view.source.evening if view != null and view.source != null else geometry.evening
-	if evening and _obs_glass_night == null:
-		_obs_glass_night = StandardMaterial3D.new()
-		_obs_glass_night.albedo_color = window_night_color()
-		_obs_glass_night.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_obs_glass_night.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# The portholes warm exactly like the house window batch: shaded day glass
+	# crossfading to the shared warm emission (multiply x pane gradient), so
+	# on screen they match the houses instead of clipping to lemon yellow.
+	var intensity: float = clampf(view._windows_intensity(), 0.0, 1.0) if view != null and view.has_method("_windows_intensity") else 0.0
+	if _obs_glass_warm == null:
+		_obs_glass_warm = StandardMaterial3D.new()
+		_obs_glass_warm.albedo_texture = _obs_glass_texture()
+		_obs_glass_warm.emission_enabled = true
+		_obs_glass_warm.emission = view.window_warm_color() if view != null else Color(0.98, 0.82, 0.54)
+		_obs_glass_warm.emission_texture = _obs_glass_warm.albedo_texture
+		_obs_glass_warm.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+		_obs_glass_warm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var day_glass: Material = view.material(window_day_color()) if view != null else null
+	var wanted_glass: Material = day_glass
+	if intensity > 0.02:
+		_obs_glass_warm.emission_energy_multiplier = intensity
+		_obs_glass_warm.albedo_color = window_day_color() * (view.window_albedo_factor(intensity) if view != null else 0.14)
+		wanted_glass = _obs_glass_warm
 	for entry in (observatories if not observatories.is_empty() else view.source.read_observatories()):
 		var built: Dictionary = _observatories.get(entry.id, {})
 		# A rebuild can free the previous dome while a sync from the lamp bake
@@ -1675,13 +1687,31 @@ func sync_observatories(observatories: Array = []) -> void:
 		var shown := open_amount > 0.02
 		if telescope.visible != shown: telescope.visible = shown
 		var glass: MeshInstance3D = built.glass
-		var wanted_glass: Material = _obs_glass_night if evening else day_glass
 		if glass.material_override != wanted_glass: glass.material_override = wanted_glass
 		var inner: MeshInstance3D = built.inner
 		var inner_mat: StandardMaterial3D = inner.material_override
-		var glow := open_amount if evening else 0.0
-		var tint: Color = Color("7c6a58").lerp(window_night_color() * 0.78, glow)
+		var glow := open_amount * intensity
+		var warm: Color = view.window_warm_color() if view != null else Color(0.98, 0.82, 0.54)
+		var tint: Color = Color("7c6a58").lerp(warm * 0.8, glow)
 		if inner_mat.albedo_color != tint: inner_mat.albedo_color = tint
+
+
+## Gentle radial + vertical gradient for the porthole glass, like the house
+## pane texture without its mullion cross: brighter at the top, calm at the rim.
+func _obs_glass_texture() -> ImageTexture:
+	if _obs_glass_tex != null: return _obs_glass_tex
+	var size := 64
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		var v := (float(y) + 0.5) / float(size)
+		var grad := lerpf(1.0, 0.76, v)
+		for x in size:
+			var u := (float(x) + 0.5) / float(size)
+			var r := Vector2(u - 0.5, v - 0.5).length() * 2.0
+			var value := clampf(grad * lerpf(1.0, 0.82, r * r), 0.0, 1.0)
+			image.set_pixel(x, y, Color(value, value, value))
+	_obs_glass_tex = ImageTexture.create_from_image(image)
+	return _obs_glass_tex
 
 
 func _rocks(feature) -> void:
