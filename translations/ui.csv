@@ -413,7 +413,7 @@ CC0 1.0: dílo je volné a uvedení autora se nevyžaduje.,CC0 1.0: dílo je vol
 Další,Další,Next
 Ztišit,Ztišit,Mute
 Celoroční,Celoroční,All year
-Advent / Vánoce,Advent / Vánoce,Advent / Christmas
+Advent / Vánoce,Advent / Vánoce,Christmas
 Malá cesta,Malá cesta,Little Journey
 Slunečná odbočka,Slunečná odbočka,Sunny Branch
 Nástupištní valčík,Nástupištní valčík,Platform Waltz
@@ -486,11 +486,6 @@ Kolejiště je uložené. Dokončete instalaci v dialogu Androidu.,Kolejiště j
 Vydání se nepodařilo otevřít v prohlížeči.,Vydání se nepodařilo otevřít v prohlížeči.,The release could not be opened in the browser.
 Aktualizace je připravena k instalaci. Kolejiště teď nejde uložit; původní svět zůstává zachovaný.,Aktualizace je připravena k instalaci. Kolejiště teď nejde uložit; původní svět zůstává zachovaný.,The update is ready to install. The layout cannot be saved right now; your original world is kept.
 Aktualizace je připravena k instalaci.,Aktualizace je připravena k instalaci.,The update is ready to install.
-"Svět ve hře je teď v popředí, takže teď není možné zahájit stahování.
-Po návratu do hry klepněte znovu na Později.","Svět ve hře je teď v popředí, takže teď není možné zahájit stahování.
-Po návratu do hry klepněte znovu na Později.","Your world is in front of the game right now, so the download cannot start yet.
-When you return to the game, tap Later again."
-Při tomto stažení nebude možné pozastavit hru a vrátit se později; původní svět zůstává zachovaný.,Při tomto stažení nebude možné pozastavit hru a vrátit se později; původní svět zůstává zachovaný.,This download cannot be paused and resumed later; your original world is kept.
 Pro aktualizaci se nepodařilo připravit místo na disku.,Pro aktualizaci se nepodařilo připravit místo na disku.,There was no room on disk for the update.
 Aktualizaci se nepodařilo stáhnout. Zkuste to znovu.,Aktualizaci se nepodařilo stáhnout. Zkuste to znovu.,The update could not be downloaded. Please try again.
 Stažený instalátor se nepodařilo ověřit. Zkuste stažení znovu.,Stažený instalátor se nepodařilo ověřit. Zkuste stažení znovu.,The downloaded installer could not be verified. Please download it again.
@@ -501,7 +496,6 @@ Stahování bylo zrušeno.,Stahování bylo zrušeno.,The download was cancelled
 Aktualizaci se nepodařilo stáhnout nebo ověřit. Zkuste to později.,Aktualizaci se nepodařilo stáhnout nebo ověřit. Zkuste to později.,The update could not be downloaded or verified. Please try again later.
 Povolte instalace pro Vláčky a vraťte se do hry.,Povolte instalace pro Vláčky a vraťte se do hry.,Allow installs for Vláčky and return to the game.
 Aktualizaci nelze nainstalovat. Původní hra i kolejiště zůstávají zachované.,Aktualizaci nelze nainstalovat. Původní hra i kolejiště zůstávají zachované.,The update cannot be installed. Your original game and layout are kept.
-Aktualizaci nelze nainstalovat. Původní hra zůstává zachovaná.,Aktualizaci nelze nainstalovat. Původní hra zůstává zachovaná.,The update cannot be installed. Your original game is kept.
 Dobrovolná diagnostika pro dospělé. Technické údaje o chybách se odesílají službě Sentry. Bez obrázků a přiloženého uloženého kolejiště.,Dobrovolná diagnostika pro dospělé. Technické údaje o chybách se odesílají službě Sentry. Bez obrázků a přiloženého uloženého kolejiště.,Voluntary diagnostics for grown-ups. Technical error data is sent to Sentry. No screenshots and no saved layout attached.
 Odesílání v tomto sestavení není připravené.,Odesílání v tomto sestavení není připravené.,Sending is not set up in this build.
 "V Linuxu se hlášení chyb zapne jen při spuštění přes ./Vlacky.sh; přímé spuštění ./Vlacky.x86_64 hlášení nezapne, aby se neodeslalo celé prostředí vašeho shellu.","V Linuxu se hlášení chyb zapne jen při spuštění přes ./Vlacky.sh; přímé spuštění ./Vlacky.x86_64 hlášení nezapne, aby se neodeslalo celé prostředí vašeho shellu.","On Linux, crash reporting only turns on when you start the game through ./Vlacky.sh; starting ./Vlacky.x86_64 directly will not turn it on, so your whole shell environment is not sent."
@@ -509,19 +503,6 @@ Odesílání je zapnuté.,Odesílání je zapnuté.,Sending is on.
 Odesílání je vypnuté.,Odesílání je vypnuté.,Sending is off.
 Nastavení se nepodařilo uložit. Zkuste to později.,Nastavení se nepodařilo uložit. Zkuste to později.,The setting could not be saved. Please try again later.
 Povolit,Povolit,Allow
-Pro Windows zatím není připravené instalační vydání. Podrobnosti najdete na GitHub Releases.,Pro Windows zatím není připravené instalační vydání. Podrobnosti najdete na GitHub Releases.,There is no installation build for Windows yet. Details are on GitHub Releases.
-"Svět ve hře je teď v popředí, takže teď není možné zahájit stahování.
-Po návratu do hry klepněte znovu na Později.
-
-Při tomto stažení nebude možné pozastavit hru a vrátit se později; původní svět zůstává zachovaný.","Svět ve hře je teď v popředí, takže teď není možné zahájit stahování.
-Po návratu do hry klepněte znovu na Později.
-
-Při tomto stažení nebude možné pozastavit hru a vrátit se později; původní svět zůstává zachovaný.","Your world is in front of the game right now, so the download cannot start yet.
-When you return to the game, tap Later again.
-
-This download cannot be paused and resumed later; your original world is kept."
-Instalátor zavře hru. Původní svět zůstává zachovaný.,Instalátor zavře hru. Původní svět zůstává zachovaný.,The installer will close the game. Your original world is kept.
-Instalátor uloží kolejiště a zavře hru.,Instalátor uloží kolejiště a zavře hru.,The installer will save the layout and close the game.
 "Nová verze %s · %.1f MB
 %s
 Instalátor zavře hru. Původní svět zůstává zachovaný.","Nová verze %s · %.1f MB
@@ -544,3 +525,16 @@ Instalátor MSI najdete ve vydání na GitHubu.","New version %s
 %s
 You can find the MSI installer in the GitHub release."
 Back,Zpět,Back
+Nová verze %s · %.1f MB,Nová verze %s · %.1f MB,New version %s · %.1f MB
+"Nová verze %s · %.1f MB
+Instalátor zavře hru. Původní svět zůstává zachovaný.","Nová verze %s · %.1f MB
+Instalátor zavře hru. Původní svět zůstává zachovaný.","New version %s · %.1f MB
+The installer will close the game. Your original world is kept."
+"Nová verze %s · %.1f MB
+Instalátor uloží kolejiště a zavře hru.","Nová verze %s · %.1f MB
+Instalátor uloží kolejiště a zavře hru.","New version %s · %.1f MB
+The installer will save the layout and close the game."
+"Nová verze %s
+Instalátor MSI najdete ve vydání na GitHubu.","Nová verze %s
+Instalátor MSI najdete ve vydání na GitHubu.","New version %s
+You can find the MSI installer in the GitHub release."

@@ -187,15 +187,35 @@ func _finish_save_job() -> void:
 		world.call("finish_save_job")
 
 
+## The release notes come from the (Czech) changelog feed; until
+## English release notes exist, the offer simply leaves them out
+## in every non-Czech language (no blank line left behind). The
+## feed format and release tooling are untouched.
+func _czech_effective() -> bool:
+	return TranslationServer.get_locale().begins_with("cs")
+
+
 func _offer() -> void:
-	var notes: String = newest.notes.left(140)
+	var notes: String = newest.notes.left(140) if _czech_effective() else ""
 	if native != null:
-		panel.show_status_key("Nová verze %s · %.1f MB\n%s", [newest.version, newest.size / 1048576.0, notes], "Stáhnout", "Později")
+		if notes.is_empty() and not _czech_effective():
+			panel.show_status_key("Nová verze %s · %.1f MB", [newest.version, newest.size / 1048576.0], "Stáhnout", "Později")
+		else:
+			panel.show_status_key("Nová verze %s · %.1f MB\n%s", [newest.version, newest.size / 1048576.0, notes], "Stáhnout", "Později")
 	elif newest.has("windows"):
-		var offer_key := "Nová verze %s · %.1f MB\n%s\nInstalátor zavře hru. Původní svět zůstává zachovaný." if _save_blocked_reason() != "" else "Nová verze %s · %.1f MB\n%s\nInstalátor uloží kolejiště a zavře hru."
-		panel.show_status_key(offer_key, [newest.version, newest.windows.size / 1048576.0, notes], "Stáhnout", "Později")
+		var offer_key := ""
+		var offer_args: Array = [newest.version, newest.windows.size / 1048576.0]
+		if _czech_effective():
+			offer_key = "Nová verze %s · %.1f MB\n%s\nInstalátor zavře hru. Původní svět zůstává zachovaný." if _save_blocked_reason() != "" else "Nová verze %s · %.1f MB\n%s\nInstalátor uloží kolejiště a zavře hru."
+			offer_args.append(notes)
+		else:
+			offer_key = "Nová verze %s · %.1f MB\nInstalátor zavře hru. Původní svět zůstává zachovaný." if _save_blocked_reason() != "" else "Nová verze %s · %.1f MB\nInstalátor uloží kolejiště a zavře hru."
+		panel.show_status_key(offer_key, offer_args, "Stáhnout", "Později")
 	else:
-		panel.show_status_key("Nová verze %s\n%s\nInstalátor MSI najdete ve vydání na GitHubu.", [newest.version, notes], "Otevřít vydání", "Později")
+		if _czech_effective():
+			panel.show_status_key("Nová verze %s\n%s\nInstalátor MSI najdete ve vydání na GitHubu.", [newest.version, notes], "Otevřít vydání", "Později")
+		else:
+			panel.show_status_key("Nová verze %s\nInstalátor MSI najdete ve vydání na GitHubu.", [newest.version], "Otevřít vydání", "Později")
 
 
 func _accept() -> void:
@@ -263,14 +283,14 @@ func _native_event(event: String, message: String) -> void:
 		state = "ready"
 		# A ready message may promise that installation saves the world
 		# (the Windows installer does); never show that while blocked.
-		var shown_key := "Aktualizace je připravena k instalaci. Kolejiště teď nejde uložit; původní svět zůstává zachovaný." if _save_blocked_reason() != "" else _native_message_key(message)
+		var shown_key := "Aktualizace je připravena k instalaci. Kolejiště teď nejde uložit; původní svět zůstává zachovaný." if _save_blocked_reason() != "" else _native_message_key(message, "ready")
 		panel.show_status_key(shown_key, [], "Instalovat", "Později")
 	elif event == "permission":
 		state = "permission"
-		panel.show_status_key(_native_message_key(message), [], "Instalovat")
+		panel.show_status_key(_native_message_key(message, "permission"), [], "Instalovat")
 	elif event in ["error", "cancelled"]:
 		state = "available" if not newest.is_empty() else "idle"
-		if panel.opened: panel.show_status_key(_native_message_key(message), [], "Stáhnout" if state == "available" else "")
+		if panel.opened: panel.show_status_key(_native_message_key(message, event), [], "Stáhnout" if state == "available" else "")
 
 
 func _dismiss() -> void:
@@ -291,12 +311,25 @@ func _dismiss() -> void:
 ## Czech source key: known plugin/installer sentences translate,
 ## anything else (a percent string, an unknown wording) passes
 ## through tr() unchanged. Event ids and state codes never change.
-func _native_message_key(message: String) -> String:
-	return message if not message.is_empty() else "Aktualizace je připravena k instalaci."
+## An empty native message falls back to a fitting sentence for
+## its own event (the ready text is only for "ready").
+func _native_message_key(message: String, event: String) -> String:
+	if not message.is_empty(): return message
+	match event:
+		"permission": return "Povolte instalace pro Vláčky a vraťte se do hry."
+		"cancelled": return "Stahování bylo zrušeno."
+		"error": return "Aktualizaci se nepodařilo stáhnout nebo ověřit. Zkuste to později."
+	return "Aktualizace je připravena k instalaci."
 
 
 func refresh_texts() -> void:
-	if panel != null and panel.has_method("refresh_texts"):
+	# An open offer rebuilds whole (the release notes appear or
+	# disappear with the language); every other status only
+	# re-reads its text in the panel.
+	if panel != null and panel.opened and state == "available" and not newest.is_empty() \
+			and str(panel.get("_message_key")).begins_with("Nová verze"):
+		_offer()
+	elif panel != null and panel.has_method("refresh_texts"):
 		panel.call("refresh_texts")
 
 

@@ -445,6 +445,7 @@ func _locale_checks() -> void:
 	for source in part_c_keys:
 		if en_translation.get_message(source).is_empty(): part_c_missing += 1
 	_check(part_c_missing == 0, "Every step-2 part C parents' text has an English catalog entry (%d missing)" % part_c_missing)
+	_unused_key_checks()
 	# A visible play notice follows a live switch (Czech key + format
 	# args), in both directions, and a cleared one stays cleared.
 	toolbar.show_play_notice_key("Na tomto jezeře už pluje jiná loďka.")
@@ -545,7 +546,7 @@ func _locale_checks() -> void:
 	_check(music_catalog_c.title_of("little-journey") == "Malá cesta" and music_catalog_c.playlist_title("auto") == "Automaticky", "Music catalog titles read Czech")
 	_world.set_language("en")
 	await process_frame
-	_check(music_catalog_c.title_of("little-journey") == "Little Journey" and music_catalog_c.playlist_title("auto") == "Automatic" and music_catalog_c.playlist_title("winter") == "Winter" and music_catalog_c.playlist_title("advent") == "Advent / Christmas", "Music catalog titles read English (adapted tracks keep their known English titles)")
+	_check(music_catalog_c.title_of("little-journey") == "Little Journey" and music_catalog_c.playlist_title("auto") == "Automatic" and music_catalog_c.playlist_title("winter") == "Winter" and music_catalog_c.playlist_title("advent") == "Christmas", "Music catalog titles read English (adapted tracks keep their known English titles)")
 	var titles_empty := 0
 	for entry in music_catalog_c.TRACKS:
 		if music_catalog_c.title_of(str(entry["id"])).is_empty(): titles_empty += 1
@@ -1242,6 +1243,72 @@ func _part_c_source_keys() -> Array:
 	for entry in catalog_script.TRACKS: keys[str(entry["title"])] = true
 	for entry in catalog_script.PLAYLISTS: keys[str(entry["title"])] = true
 	return keys.keys()
+
+
+func _source_files_under(dir_path: String, extensions: Array) -> Array:
+	var found: Array = []
+	var stack := [dir_path]
+	while not stack.is_empty():
+		var current: String = stack.pop_back()
+		var d := DirAccess.open(current)
+		if d == null: continue
+		d.list_dir_begin()
+		var entry := d.get_next()
+		while entry != "":
+			if entry.begins_with("."):
+				entry = d.get_next()
+				continue
+			var full := current.path_join(entry)
+			if d.current_is_dir():
+				stack.append(full)
+			else:
+				for ext in extensions:
+					if entry.ends_with(str(ext)): found.append(full)
+			entry = d.get_next()
+		d.list_dir_end()
+	return found
+
+
+func _json_strings(value, into: Dictionary) -> void:
+	if value is String:
+		into[value] = true
+	elif value is Array:
+		for item in value: _json_strings(item, into)
+	elif value is Dictionary:
+		for item in value.values(): _json_strings(item, into)
+
+
+## Every catalog key must be used somewhere in the shipped sources
+## (scripts, data JSON values, scenes, the Android plugin): as an
+## exact string literal, or as a composed key derived here (the two
+## speed-end notices built from Train.SPEED_NAMES at the speed
+## bounds). An unused key fails, so invented sentences cannot
+## survive a table edit.
+func _unused_key_checks() -> void:
+	var used := {}
+	var text_files: Array = _source_files_under("res://scripts", [".gd"])
+	text_files.append_array(_source_files_under("res://tools/android-plugin", [".java"]))
+	for path in _source_files_under("res://", [".tscn", ".tres"]):
+		if str(path).begins_with("res://tests/"): continue
+		text_files.append(path)
+	for path in text_files:
+		for line in FileAccess.get_file_as_string(str(path)).split("\n"):
+			var stripped := line.strip_edges()
+			if stripped.begins_with("#") or stripped.begins_with("//"): continue
+			for lit in _quoted_literals(line):
+				if not str(lit[0]).is_empty(): used[str(lit[0])] = true
+	for path in _source_files_under("res://data", [".json"]):
+		_json_strings(JSON.parse_string(FileAccess.get_file_as_string(str(path))), used)
+	var train_script = preload("res://scripts/train.gd")
+	used[str(train_script.SPEED_NAMES[0]) + " \u2013 nejpomaleji"] = true
+	used[str(train_script.SPEED_NAMES[train_script.SPEED_NAMES.size() - 1]) + " \u2013 nejrychleji"] = true
+	var cs_translation: Translation = load("res://translations/ui.cs.translation")
+	_check(used.size() >= 1000, "The unused-key scan actually read the shipped sources (%d literals)" % used.size())
+	var unused := 0
+	for key in cs_translation.get_message_list():
+		if not used.has(key) and not used.has(cs_translation.get_message(key)):
+			unused += 1
+	_check(unused == 0, "Every UI catalog key is used in the shipped sources (%d unused)" % unused)
 
 
 ## Format placeholders of a catalog text ("%s"/"%d", "%%" skipped), in
