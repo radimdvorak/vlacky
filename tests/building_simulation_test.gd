@@ -463,6 +463,14 @@ func _gesture(op: Dictionary) -> Dictionary:
 			_motion_screen(current.lerp(release_at, float(part) / drop_steps), touch)
 			if not _headless: await process_frame
 	if op.get("second_magnet", false) and touch: await _second_finger_magnet(op)
+	if not release_at.is_finite():
+		# The release re-solves the placement at the release point with the magnet lock the
+		# press acquired; a tap has no motion update between press and release, so without
+		# this the snapshot would hold the press-time preview the release supersedes (730007:
+		# ghost 4.6 px from the placed cottage). One motion update at the final point puts
+		# the snapshot on the same solve the release will commit.
+		_motion(points[-1], touch)
+		if not _headless: await process_frame
 	var snap := _snapshot()
 	if op.cancel == "escape":
 		var event := InputEventKey.new()
