@@ -1,0 +1,156 @@
+,cs,en
+Grid,Grid,Grid
+Magnet,Magnet,Magnet
+Chodník,Chodník,Path
+Hudba,Hudba,Music
+Koleje,Koleje,Track
+Vlak,Vlak,Train
+Stanice,Stanice,Station
+Guma,Guma,Eraser
+Zpět,Zpět,Undo
+Ke kolejišti,Ke kolejišti,To the tracks
+Oprava,Oprava,Repair
+Znovu,Znovu,Redo
+Vagony,Vagony,Wagons
+Člověk,Člověk,Person
+Odbočka,Odbočka,Switch
+Přejezd,Přejezd,Crossing
+Tunel,Tunel,Tunnel
+Most,Most,Bridge
+Králík,Králík,Rabbit
+Sněhošlápek,Sněhošlápek,Walking snowman
+Večer,Večer,Evening
+Noc,Noc,Night
+Obloha,Obloha,Sky
+Ráno,Ráno,Morning
+Auto,Auto,Auto
+Car,Auto,Car
+Prázdná louka,Prázdná louka,Empty meadow
+Nový svět,Nový svět,New world
+Náhodná krajina,Náhodná krajina,Random world
+Vesnička,Vesnička,Village
+Městečko,Městečko,Town
+U vody,U vody,Waterside
+Aktualizace,Aktualizace,Updates
+Zvuk,Zvuk,Sound
+Šetřit baterii,Šetřit baterii,Save battery
+Hlášení chyb,Hlášení chyb,Error reports
+Posílání,Posílání,World sharing
+3D stíny,3D stíny,3D shadows
+Skály,Skály,Rocks
+Točna,Točna,Bus loop
+Sklad,Sklad,Warehouse
+Hřiště,Hřiště,Playground
+Lampa,Lampa,Lamp
+Sněhulák,Sněhulák,Snowman
+Zahrada,Zahrada,Garden
+Parkoviště,Parkoviště,Parking
+Čerpací stanice,Čerpací stanice,Fuel station
+Depo,Depo,Depot
+Pohled,Pohled,View
+Mapa,Mapa,Map
+3D,3D,3D
+Krajina,Krajina,Nature
+Kabina,Kabina,Cab
+Zrušit,Zrušit,Cancel
+Cestující,Cestující,People
+Kočka,Kočka,Cat
+Pes,Pes,Dog
+Želva,Želva,Turtle
+Srnka,Srnka,Deer
+Les,Les,Forest
+Pole,Pole,Field
+Louka,Louka,Meadow
+Prostředí,Prostředí,Weather
+Jaro,Jaro,Spring
+Léto,Léto,Summer
+Podzim,Podzim,Autumn
+Zima,Zima,Winter
+Rychle,Rychle,Fast
+Normálně,Normálně,Normal
+Pomalu,Pomalu,Slow
+Den,Den,Day
+Světlý,Světlý,Light
+Tmavý,Tmavý,Dark
+Chalupa,Chalupa,Cottage
+Dům,Dům,House
+Statek,Statek,Farm
+Železnice,Železnice,Railway
+Voda,Voda,Water
+Místa,Místa,Places
+Potok,Potok,Stream
+Jezírko,Jezírko,Lake
+Silnice,Silnice,Roads
+Doprava,Doprava,Traffic
+Hlavní silnice,Hlavní silnice,Main road
+STOP,STOP,STOP
+Semafor,Semafor,Lights
+Návěstidlo,Návěstidlo,Signal
+Lesní cesta,Lesní cesta,Forest road
+Chodníky,Chodníky,Paths
+FPS,FPS,FPS
+Zapnout,Zapnout,Turn on
+Vypnout,Vypnout,Turn off
+Ruka,Ruka,Hand
+Kino,Kino,Cinema
+Pauza,Pauza,Pause
+Spustit,Spustit,Resume
+Autobus,Autobus,Bus
+Náklaďák,Náklaďák,Truck
+Sucho,Sucho,Dry
+Déšť,Déšť,Rain
+Sníh,Sníh,Snow
+Mlha,Mlha,Fog
+Loďka,Loďka,Boat
+Molo,Molo,Pier
+Tůňka,Tůňka,Pond
+Vánoce,Vánoce,Christmas
+3D stíny: ano,3D stíny: ano,3D shadows: on
+3D stíny: ne,3D stíny: ne,3D shadows: off
+FPS: ano,FPS: ano,FPS: on
+FPS: ne,FPS: ne,FPS: off
+Posílání: ano,Posílání: ano,World sharing: on
+Posílání: ne,Posílání: ne,World sharing: off
+Vzhled ovládání,Vzhled ovládání,Appearance
+Vzhled a výkon,Vzhled a výkon,Look and performance
+Pro rodiče,Pro rodiče,For parents
+Verze %s,Verze %s,Version %s
+Nabídka hry,Nabídka hry,Game menu
+Mapa 2D,Mapa 2D,2D map
+Krajina 3D,Krajina 3D,3D landscape
+Pozastavit provoz,Pozastavit provoz,Pause traffic
+Pokračovat v jízdě,Pokračovat v jízdě,Resume traffic
+Chodník u silnice,Chodník u silnice,Path by road
+Vánoční mód,Vánoční mód,Christmas mode
+Automaticky,Automaticky,Automatic
+Teď,Teď,Now
+Skrýt FPS,Skrýt FPS,Hide FPS
+Ukázat FPS,Ukázat FPS,Show FPS
+Vypnout 3D stíny,Vypnout 3D stíny,Turn off 3D shadows
+Zapnout 3D stíny,Zapnout 3D stíny,Turn on 3D shadows
+Přestat posílat světy,Přestat posílat světy,Stop sending worlds
+Posílat dokončené světy,Posílat dokončené světy,Send finished worlds
+Mřížka,Mřížka,Grid
+Mřížka (90°),Mřížka (90°),Grid (90°)
+Mřížka (45°),Mřížka (45°),Grid (45°)
+Roční období,Roční období,Season
+Počasí,Počasí,Weather
+Světlo ve scéně,Světlo ve scéně,Time of day
+Začít nový svět?,Začít nový svět?,Start a new world?
+"Koleje, vlaky a náklad zmizí.","Koleje, vlaky a náklad zmizí.","Tracks, trains and cargo will disappear."
+Tlačítko Zpět je může vrátit.,Tlačítko Zpět je může vrátit.,Undo can bring them back.
+Vytvořit novou krajinu?,Vytvořit novou krajinu?,Create a new landscape?
+Začít na prázdné louce?,Začít na prázdné louce?,Start on an empty meadow?
+Postavit novou vesničku?,Postavit novou vesničku?,Build a new village?
+Postavit nové městečko?,Postavit nové městečko?,Build a new town?
+Postavit nový svět u vody?,Postavit nový svět u vody?,Build a new world by the water?
+Současný svět nahradí nový.,Současný svět nahradí nový.,The current world will be replaced.
+Tlačítko Zpět ho může vrátit.,Tlačítko Zpět ho může vrátit.,Undo can bring it back.
+Stavím nový svět…,Stavím nový svět…,Building a new world…
+Pro rodiče: podrž tlačítko déle.,Pro rodiče: podrž tlačítko déle.,Hold the button a little longer.
+Jazyk se nepodařilo uložit; platí jen do zavření hry.,Jazyk se nepodařilo uložit; platí jen do zavření hry.,Language could not be saved; it applies only until the game is closed.
+Rail stop,Zastávka,Rail stop
+Bus stop,Zastávka,Bus stop
+Sidewalk,Chodník,Sidewalk
+Zpět do nastavení,Zpět do nastavení,Back to settings
+Pro rodiče · podržet tlačítko déle,Pro rodiče · podržet tlačítko déle,For parents · hold the button longer

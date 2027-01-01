@@ -465,11 +465,7 @@ func handle(event: InputEvent) -> bool:
 		if _pointer != -2:
 			cancel_pointer()
 		return false
-	if event is InputEventKey:
-		if opened and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
-			close()
-			return true
-		return false
+	if event is InputEventKey: return false
 	var point := Vector2.ZERO
 	var pointer := -2
 	var pressed := false

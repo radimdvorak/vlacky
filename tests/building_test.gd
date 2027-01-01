@@ -377,6 +377,52 @@ func _magnet_houses() -> void:
 	_world._clear_press()
 
 
+	# 6. Stationary tap on a curved road: press and release at the same point
+	# must commit the ghost that was shown. The release used to re-solve with
+	# the lock the press acquired and land several pixels away from it
+	# (building simulation seed 730007: ghost 4.6 px from the placed cottage).
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	var arc := PackedVector2Array()
+	var arc_angle := 130.0
+	while arc_angle <= 300.0:
+		arc.append(Vector2(600, 400) + Vector2.from_angle(deg_to_rad(arc_angle)) * 210.0)
+		arc_angle += 6.0
+	_world._roads.replace([arc])
+	_world._roads.refresh()
+	_world._walkways.replace([])
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = true
+	_world._select_tool(Action.COTTAGE)
+	var tap_pos: Vector2 = Vector2(600, 400) + Vector2.from_angle(deg_to_rad(184.0)) * 232.5
+	_mouse(true, _screen(tap_pos))
+	var ghost: Transform2D = _world._feature_preview.transform if _world._feature_preview != null else Transform2D.IDENTITY
+	_check(_world._feature_preview != null and _world._feature_valid, "Stationary tap shows a valid magnet ghost beside the curved road")
+	_mouse(false, _screen(tap_pos))
+	_check(_world._features.size() == 1 and _world._features[0].transform.is_equal_approx(ghost), "Stationary tap commits the displayed ghost instead of re-solving with the acquired magnet lock")
+	_world._clear_press()
+
+
+	# 7. The stationary commit also revalidates the cached entrance strip:
+	# a footpath drawn across it while the press is held must refuse the
+	# placement instead of committing the cottage with a stale strip.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([PackedVector2Array([Vector2(150, 400), Vector2(850, 400)])])
+	_world._roads.refresh()
+	_world._walkways.replace([PackedVector2Array([Vector2(150, 455), Vector2(850, 455)])])
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = true
+	_world._select_tool(Action.COTTAGE)
+	_mouse(true, _screen(Vector2(365, 455)))
+	_check(_world._feature_preview != null and _world._feature_valid and not _world._aid_entrance_walkway.is_empty(), "Stationary press shows a valid ghost with its entrance strip (precondition)")
+	var strip_mid: Vector2 = _world._aid_entrance_walkway[0].lerp(_world._aid_entrance_walkway[1], 0.5)
+	_world._walkways.paths.append(PackedVector2Array([strip_mid + Vector2(-30, 0), strip_mid + Vector2(30, 0)]))
+	_world._walkways.refresh()
+	_check(BuildingAids.entrance_walkway_path(_world, _world._feature_preview, _world._aid_magnet_snap).is_empty(), "The crossing footpath invalidates the cached entrance strip (precondition)")
+	_mouse(false, _screen(Vector2(365, 455)))
+	_check(_world._features.is_empty() and _world._walkways.paths.size() == 2, "Stationary release refuses the pose whose entrance strip went stale")
+	_world._clear_press()
+
+
 func _hand_magnet_houses() -> void:
 	_world = await TestSupport.fresh_world(self, _world, true, true)
 	root.size = Vector2i(1280, 720)
@@ -1547,6 +1593,16 @@ func _toolbar_layout() -> void:
 			main_rects.append(rect)
 			_check(bar.encloses(rect) and playable.encloses(rect), "Main button %d fits the bar at %s" % [action, window])
 		_check(_no_overlaps(main_rects), "Main buttons do not overlap at %s" % [window])
+		# Top row groups keep the original gaps: [2D, 3D, home] wide
+		# [pause] wide [music, new world, ☰] — small within a group,
+		# wide between groups, never evened out.
+		var top_rects: Array[Rect2] = []
+		for top_action in [Action.VIEW_MAP, Action.VIEW_3D, Action.HOME, Action.PAUSE, Action.MUSIC, Action.NEW_WORLD, Action.WORLD]: top_rects.append(toolbar._buttons[top_action].get_global_rect())
+		var top_gaps: Array = []
+		for i in top_rects.size() - 1: top_gaps.append(top_rects[i + 1].position.x - top_rects[i].end.x)
+		var small_gaps := [top_gaps[0], top_gaps[1], top_gaps[4], top_gaps[5]]
+		var wide_gaps := [top_gaps[2], top_gaps[3]]
+		_check(small_gaps.all(func(gap): return is_equal_approx(gap, small_gaps[0])) and wide_gaps.all(func(gap): return is_equal_approx(gap, wide_gaps[0])) and wide_gaps[0] > small_gaps[0] + 0.5 * toolbar._ui_scale and _no_overlaps(top_rects) and top_rects.all(func(rect): return playable.encloses(rect)), "Top row keeps small within-group and larger between-group gaps at %s (%s)" % [window, top_gaps])
 		# One row keeps the gaps and the transport plate; a narrow window wraps the buttons into two even rows.
 		var single_row: bool = window.x >= 1000
 		_check(toolbar._transport_band == single_row and toolbar._tool_spacers.size() == 3, "Transport plate and three gaps appear only in a single row at %s" % [window])
@@ -1572,6 +1628,53 @@ func _toolbar_layout() -> void:
 			TestSupport.tap_button(self, _world, group)
 			await process_frame
 			_check(not toolbar.picker_open(), "Tapping the group button closes picker %d at %s" % [group, window])
+
+
+	# At 320x360 the row still fits on screen: both gaps shrink together
+	# (the wide gap staying wider) before the buttons themselves shrink.
+	root.size = Vector2i(320, 360)
+	await process_frame
+	await process_frame
+	var tiny_rects: Array[Rect2] = []
+	for top_action in [Action.VIEW_MAP, Action.VIEW_3D, Action.HOME, Action.PAUSE, Action.MUSIC, Action.NEW_WORLD, Action.WORLD]: tiny_rects.append(toolbar._buttons[top_action].get_global_rect())
+	var tiny_gaps: Array = []
+	for i in tiny_rects.size() - 1: tiny_gaps.append(tiny_rects[i + 1].position.x - tiny_rects[i].end.x)
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(tiny_rects[0].merge(tiny_rects.back())) and _no_overlaps(tiny_rects) and tiny_gaps[2] > tiny_gaps[0] and tiny_gaps[3] > tiny_gaps[4], "Top row fits 320x360 with the wide gap still wider than the small one (%s)" % [tiny_gaps])
+	_check(not toolbar._zoom_control.get_global_rect().intersects(tiny_rects[0]), "Top row does not overlap the zoom control at 320x360")
+	# The FPS readout sits clear of the map button at this width too.
+	toolbar.set_performance_text("60 FPS")
+	toolbar.set_performance_info(true)
+	await process_frame
+	_check(toolbar._performance_label.visible and not toolbar._performance_label.get_global_rect().intersects(tiny_rects[0]), "FPS readout does not overlap the map button at 320x360")
+	toolbar.set_performance_info(false)
+	toolbar.set_performance_text("")
+	toolbar.set_performance_text("60 FPS")
+	toolbar.set_performance_info(true)
+	await process_frame
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	_check(not toolbar._performance_label.visible, "FPS readout hides while a panel is open at 320x360")
+	toolbar.set_performance_text("61 FPS")
+	_check(not toolbar._performance_label.visible, "Fresh FPS text does not show the readout again under an open panel")
+	toolbar.close_menus()
+	await process_frame
+	_check(toolbar._performance_label.visible, "FPS readout returns under the top row after the panel closes")
+	toolbar.set_performance_info(false)
+	toolbar.set_performance_text("")
+	# With the Christmas button offered, all eight top-row buttons are
+	# sized together and still fit on screen without overlapping.
+	toolbar.set_christmas(true, false)
+	await create_timer(2.2).timeout
+	await process_frame
+	var eight_rects: Array[Rect2] = []
+	for top_action in [Action.CHRISTMAS, Action.VIEW_MAP, Action.VIEW_3D, Action.HOME, Action.PAUSE, Action.MUSIC, Action.NEW_WORLD, Action.WORLD]: eight_rects.append(toolbar._buttons[top_action].get_global_rect())
+	var eight_min: float = eight_rects[0].size.x
+	for rect in eight_rects: eight_min = minf(eight_min, rect.size.x)
+	_check(_no_overlaps(eight_rects) and eight_rects.all(func(rect): return Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(rect)) and eight_min >= 33.0 * toolbar._ui_scale and eight_rects.all(func(rect): return is_equal_approx(rect.size.x, eight_rects[0].size.x)), "All eight top buttons fit 320x360 together at one size (%s px)" % [eight_rects[0].size.x])
+	toolbar.set_christmas(false, false)
+	await process_frame
+	root.size = Vector2i(1280, 720)
+	await process_frame
 
 
 ## The Semafor tool sits in the Doprava row between STOP and the eraser;

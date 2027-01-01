@@ -90,6 +90,7 @@ func _run() -> void:
 		await _measure("vehicles_pan", 0.4, true)
 		# Autosave writes solely to this disposable probe world's own file.
 		world.save_path = "user://performance-world.json" if OS.get_name() == "Android" else OS.get_environment("TEMP").path_join("vlacky-performance-world-%d.json" % OS.get_process_id())
+		world.language_settings_path = "user://language.cfg" if OS.get_name() == "Android" else OS.get_environment("TEMP").path_join("vlacky-performance-language-%d.cfg" % OS.get_process_id())
 		world.persistence_enabled = true
 		world._persistence_ready = true
 		world._save_job = ProbeSaveJob.new()

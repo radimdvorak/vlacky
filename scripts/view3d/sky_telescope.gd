@@ -2676,10 +2676,7 @@ func toggle_detail() -> bool:
 func handle_input(event: InputEvent) -> bool:
 	# Everything is consumed while the telescope is up (the
 	# explorer already swallowed emulation duplicates).
-	if event is InputEventKey:
-		if event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
-			_explorer.handle_go_back()
-		return true
+	if event is InputEventKey: return true
 	if event is InputEventScreenTouch:
 		return _touch(event)
 	if event is InputEventScreenDrag:

@@ -65,6 +65,7 @@ const WorldGenerator := preload("res://scripts/world_generator.gd")
 const WorldPresets := preload("res://scripts/world_presets/world_presets.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
+const LanguageSettings := preload("res://scripts/language_settings.gd")
 const SkyState := preload("res://scripts/astronomy/sky_state.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
@@ -78,6 +79,13 @@ var _crash_reports: Node
 var _soundscape: Node
 ## Předvolby zvuku v user://audio.cfg (oddělené od světa) a rodičovský panel Zvuk.
 var audio_settings_path := "user://audio.cfg"
+## Device language preference in user://language.cfg (separate from the
+## world, like audio.cfg). `language_choice` is a startup preset: empty
+## means the saved choice (or automatic by device); tests pin "cs".
+var language_settings_path := "user://language.cfg"
+var language_choice := ""
+var _language_choice := "auto"
+var _language := "cs"
 ## Tests: a world file imported in place of the pending Android one (the real import path runs).
 var android_import_source := ""
 var _audio := AudioSettings.new()
@@ -213,6 +221,8 @@ var _aid_feature_magnet := false
 var _aid_hand_carry := false
 var _aid_hand_moved := false
 var _aid_press_world := Vector2.ZERO
+## World point of the last feature preview solve; a release at this point commits that displayed pose.
+var _aid_last_preview_point := Vector2.INF
 var _aid_second_touch_index := -1
 var _aid_second_touch_origin := Vector2.ZERO
 var _aid_second_touch_valid := false
@@ -253,9 +263,10 @@ var _lakes_before: Array = []
 var _pools_before: Array = []
 var _generate_pending := false
 var _preset_pending := ""
-## Android Back belongs to the question about a new world, and what it did before.
-var _back_held := false
-var _back_quits := true
+## Ends the program once `_close_and_save` has saved; tests substitute it. Empty means SceneTree.quit().
+var quit_game: Callable
+## SceneTree.quit_on_go_back from before this world, given back when it leaves.
+var _tree_quit_on_go_back := true
 var _stream_last := Vector2.ZERO
 var _stream_overflow := false
 const Appearance := preload("res://scripts/appearance.gd")
@@ -628,6 +639,13 @@ var _clack := AudioSettings.sfx_player()
 
 # --- Start, ukládání a snímek -------------------------------------------------
 
+## Android Back is only ever a notification while the game runs: `_go_back`
+## alone decides what it does, including leaving the game.
+func _enter_tree() -> void:
+	_tree_quit_on_go_back = get_tree().quit_on_go_back
+	get_tree().quit_on_go_back = false
+
+
 func _ready() -> void:
 	var vehicle_atlas := preload("res://scripts/vehicle_atlas.gd").new()
 	set_meta("vehicle_atlas", vehicle_atlas)
@@ -785,6 +803,7 @@ func _ready() -> void:
 	_clack.volume_db = -12.0
 	_clack.pitch_scale = 0.65
 	add_child(_clack)
+	_apply_initial_language()
 	_toolbar = Toolbar.new()
 	add_child(_toolbar)
 	_toolbar.aids_changed.connect(_on_aids_changed)
@@ -804,6 +823,8 @@ func _ready() -> void:
 	_toolbar.day_auto_requested.connect(func(enabled: bool): set_day_auto(enabled))
 	_toolbar.sky_settings_requested.connect(_open_sky_settings)
 	_toolbar.appearance_requested.connect(_set_appearance)
+	_toolbar.language_requested.connect(set_language)
+	_toolbar.set_language_choice(_language_choice)
 	_toolbar.music_requested.connect(_set_music)
 	_toolbar.battery_saver_requested.connect(set_battery_saver)
 	_toolbar.shadows_3d_requested.connect(set_shadows_3d)
@@ -863,7 +884,6 @@ func _ready() -> void:
 	_toolbar.generate_requested.connect(func(): _request_world_reset(true))
 	_toolbar.preset_requested.connect(func(kind): _request_world_reset(true, kind))
 	_toolbar.reset_confirmed.connect(_replace_world)
-	_toolbar.reset_pending_changed.connect(_sync_back_button, CONNECT_DEFERRED)
 	_toolbar.zoom_requested.connect(_zoom_from_control)
 	_toolbar.zoom_reset_requested.connect(func(): _zoom_from_control(1.0))
 	_toolbar.cinema_requested.connect(_start_cinema)
@@ -1150,6 +1170,7 @@ func _save_completed(result: Dictionary) -> void:
 
 
 func _exit_tree() -> void:
+	get_tree().quit_on_go_back = _tree_quit_on_go_back
 	DisplayServer.screen_set_keep_on(false)
 	# The worker owns only plain data; join it before releasing the script.
 	if _save_job.active(): _save_job.finish(true)
@@ -1158,11 +1179,15 @@ func _exit_tree() -> void:
 	_retire_day_prefetch()
 
 
+## The one way out of the game, for the window's close button and the last
+## Android Back alike. Waits for a running autosave and writes the newest state
+## before quitting; a later PAUSED notification only writes the same state again.
 func _close_and_save() -> void:
 	_cancel_interaction()
 	_save_world()
 	_flush_audio()
-	get_tree().quit()
+	if quit_game.is_valid(): quit_game.call()
+	else: get_tree().quit()
 
 
 func set_simulation_paused(value: bool) -> void:
@@ -1324,21 +1349,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	_selection_hint.refresh.call_deferred()
+	if is_escape(event):
+		if escape_step(event): get_viewport().set_input_as_handled()
+		return
 	if _cinema and (event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventKey) and event.pressed:
 		# Any touch only leaves cinema; it never builds or moves anything.
 		_stop_cinema()
 		get_viewport().set_input_as_handled()
 		return
 	if (event is InputEventMouseButton or event is InputEventScreenTouch) and event.pressed: _soundscape.unlock()
-	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and (_toolbar.picker_open() or _drawing != null or _erasing or _painting or _streaming or _walking_draw or _road_drawing or _pressed_car != null or _dragged_car != null or _placing_car or _placing_train or _placing_person or _pressed_train != null or _dragged_train != null or _dragged_cargo != null or _wagon_drag != null or _feature_preview != null or _station_preview != null or _vehicle_controls.available() or is_instance_valid(_house_rotation.house) or _pressed_boat != null or _dragged_boat != null or _placing_boat or _placing_pond):
-		_cancel_interaction()
-		_house_rotation.clear_selection()
-		_vehicle_controls.clear()
-		_selection_hint.refresh()
-		return
-	if _toolbar.reset_pending and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		_cancel_interaction()
-		_toolbar.cancel_reset()
+	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and not event.shift_pressed and _toolbar.wheel_scroll_at(event.position, (-72.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 72.0) * event.factor):
+		# Wheel over an open menu panel scrolls the page in 2D and 3D
+		# alike, instead of zooming the map and closing the menu.
+		get_viewport().set_input_as_handled()
 		return
 	if in_3d() and _blocks_3d_pointer(event):
 		if event is InputEventScreenTouch:
@@ -2053,7 +2076,11 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 		if _toolbar.action_at(screen_pos) == action and screen_pos.distance_to(_press_origin) <= TAP_SLOP:
 			_clear_press()
 			if action in Toolbar.PARENT_ACTIONS and Time.get_ticks_msec() - _ui_press_msec < parent_gate_msec:
-				_toolbar.show_play_notice("Pro rodiče: podrž tlačítko déle.")
+				# On the parents subpage the caption line already says
+				# to hold, always in view: no notice may cover the tiles
+				# being pressed. Elsewhere the notice reminds on a plate.
+				if not _toolbar.parents_page_open():
+					_toolbar.show_play_notice(tr("Pro rodiče: podrž tlačítko déle."))
 				return
 			_toolbar.activate(action)
 			return
@@ -2192,13 +2219,19 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 			_commit_object_action()
 		else: _pending_feature.react_to_horn(_pending_feature.position)
 	elif _feature_preview != null:
-		_update_feature(_screen_to_world(screen_pos))
+		var release_world := _screen_to_world(screen_pos)
 		var tapped = _feature_original
 		if tapped != null and tapped.kind == "snowman" and _aid_hand_carry and not _aid_hand_moved and screen_pos.distance_to(_press_origin) <= TAP_SLOP:
 			# A plain tap on a standing snowman leans it instead of carrying it.
 			_cancel_feature()
 			if tapped.has_snowman(): _greet_snowman(tapped)
+		elif _can_commit_displayed_feature(release_world):
+			# Stationary release: commit the pose the player sees, revalidated,
+			# instead of re-solving with the lock the press just acquired.
+			_feature_valid = _displayed_feature_valid()
+			_finish_feature()
 		else:
+			_update_feature(release_world)
 			_finish_feature()
 	elif _wagon_drag != null:
 		_finish_wagon_drag(_screen_to_world(screen_pos))
@@ -6203,15 +6236,16 @@ func free_drive_input_suspended() -> bool:
 	return simulation_paused or has_modal_open() or not _window_focused
 
 
-## Every modal panel (CanvasLayer 30) that owns all input while open.
+## Every modal panel (CanvasLayer 30) that owns all input while open, in
+## draw order (the last one is on top and takes Android Back first).
 ## Shared by `has_modal_open()` and 3D overlay marking so no modal panel
 ## can ever swallow input while culled invisible in 3D.
 func modal_panels() -> Array:
 	var panels: Array = []
-	if _sky_panel != null: panels.append(_sky_panel)
 	if _audio_panel != null: panels.append(_audio_panel)
-	if _updater != null and is_instance_valid(_updater.panel): panels.append(_updater.panel)
+	if _sky_panel != null: panels.append(_sky_panel)
 	if _crash_reports != null and is_instance_valid(_crash_reports.panel): panels.append(_crash_reports.panel)
+	if _updater != null and is_instance_valid(_updater.panel): panels.append(_updater.panel)
 	return panels
 
 
@@ -6328,6 +6362,57 @@ func _set_audio_playlist(id: String) -> void:
 	_soundscape.set_playlist(id)
 	_store_music()
 	_flush_audio()
+
+
+## Startup language: an explicit preset (`language_choice`, tests pin
+## Czech there) wins; otherwise the saved device choice, or automatic by
+## device. Without persistence (tests and tools) and without a preset the
+## Czech source language is used, so suites stay deterministic on any CI
+## locale. Runs before the toolbar exists so its first texts are right.
+func _apply_initial_language() -> void:
+	var preset := ""
+	if language_choice in LanguageSettings.CHOICES: preset = language_choice
+	elif persistence_enabled: preset = LanguageSettings.load_choice(language_settings_path)
+	else: preset = "cs"
+	_set_language(preset, false)
+
+
+## The parents' language switch (and tests): applies live without a
+## restart and without touching the world, the selected tool or trains.
+func set_language(choice: String) -> void:
+	_set_language(choice, true)
+
+
+func _set_language(choice: String, save: bool) -> void:
+	_language_choice = LanguageSettings.sanitize_choice(choice)
+	_language = LanguageSettings.resolve_choice(_language_choice, OS.get_locale())
+	_register_ui_translations()
+	TranslationServer.set_locale(_language)
+	if save and persistence_enabled:
+		if LanguageSettings.save_choice(language_settings_path, _language_choice) != OK:
+			push_warning("Language preference could not be saved: %s" % language_settings_path)
+			# Tell the parent here, not only in the log: the choice they
+			# just made holds only until the game is closed. Close the
+			# menus first, or the open menu covers the notice on short
+			# windows.
+			if is_instance_valid(_toolbar):
+				_toolbar.close_menus()
+				_toolbar.show_play_notice(tr("Jazyk se nepodařilo uložit; platí jen do zavření hry."))
+	if is_instance_valid(_toolbar):
+		_toolbar.set_language_choice(_language_choice)
+		_toolbar.refresh_texts()
+
+
+## Project translations auto-load in the game, but not in headless
+## `--script` test runs (verified on Godot 4.7.2); registering what is
+## missing makes tr() behave the same everywhere. Idempotent by the
+## bundled resource itself (has_translation), not by locale lookup.
+## A missing locale entry falls back to Czech via the project fallback.
+func _register_ui_translations() -> void:
+	for locale in ["cs", "en"]:
+		var resource: Resource = load("res://translations/ui.%s.translation" % locale)
+		if resource is Translation and not TranslationServer.has_translation(resource):
+			TranslationServer.add_translation(resource)
 
 
 func _open_audio_settings() -> void:
@@ -6575,7 +6660,29 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 	_update_feature(pos)
 
 
+## Whether a release at `release_world` may commit the currently displayed
+## magnet pose: only when the finger has not moved since that pose was
+## solved, and only for the poses the magnet solver owns (houses, gardens
+## and playgrounds). Anything else keeps the release solve.
+func _can_commit_displayed_feature(release_world: Vector2) -> bool:
+	return _aid_feature_magnet and _lamp_stroke == null and _feature_preview != null and release_world == _aid_last_preview_point and (_feature_preview.is_house() or _feature_preview.kind in ["garden", "playground"])
+
+
+## Revalidation of the displayed magnet pose, with the same checks the
+## solver applied when it produced the pose. A pose that became invalid
+## is refused by the caller, never silently shifted to a different one.
+func _displayed_feature_valid() -> bool:
+	if _feature_preview == null: return false
+	# The cached entrance strip is part of the displayed pose: if the
+	# world changed under it since the preview solve, refuse rather
+	# than commit a strip that no longer belongs there.
+	if not _aid_entrance_walkway.is_empty() and _entrance_for_snap(_aid_magnet_snap) != _aid_entrance_walkway: return false
+	if _feature_preview.kind in ["garden", "playground"]: return BuildingAids.plot_placement_valid(self, _feature_preview)
+	return BuildingAids.house_placement_valid(self, _feature_preview, true)
+
+
 func _update_feature(pos: Vector2) -> void:
+	_aid_last_preview_point = pos
 	if _lamp_stroke != null:
 		_lamp_stroke.update(pos)
 		if _aid_feature_magnet:
@@ -6916,6 +7023,7 @@ func _cancel_feature() -> void:
 	_aid_hand_carry = false
 	_aid_hand_moved = false
 	_aid_second_touch_valid = false
+	_aid_last_preview_point = Vector2.INF
 	if _toolbar != null: _toolbar.set_hand_magnet_visible(false)
 	_aid_base_rotation = 0.0
 	_aid_magnet_lock = {}
@@ -7139,6 +7247,16 @@ func _commit_object_action(obstacle_edit := ObstacleEdit.NONE) -> void:
 				record["selected"] = before_selected[record.get("node")]
 		if before_cmp != after_cmp:
 			_push_history({"kind": "state", "before": _action_before, "after": after, "obstacle_edit": obstacle_edit, "toggle_switch": toggle_switch})
+
+
+## A change the world made by itself (a figure arrived, somebody took a crate). It is
+## saved and shown, but it is no step of Zpět, keeps Znovu, leaves an unfinished action
+## of the child alone and does not end Free Drive. Undo of an earlier action restores
+## its whole snapshot, so figures and crates stay consistent without a step of their own.
+func commit_automatic_change() -> void:
+	if not is_free_drive_active(): world_state.notify_edited()
+	_refresh_wishes()
+	_request_save()
 
 
 func _update_history_buttons() -> void:
@@ -7722,9 +7840,7 @@ func _scene_bounds(include_nature := true, frame_layout := false) -> Rect2:
 # --- Běh na pozadí a nový svět ------------------------------------------------
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _toolbar != null and _toolbar.reset_pending:
-		_cancel_interaction()
-		_toolbar.cancel_reset()
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST: _go_back()
 	if what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 		_in_background = false
 		_window_focused = true
@@ -7746,6 +7862,70 @@ func _notification(what: int) -> void:
 		_save_world()
 		_flush_audio()
 		if view_mode != null and is_instance_valid(view_mode): view_mode._sync_free_drive_hud()
+
+
+## One Android Back request: exactly one step, or the end of the game when
+## there is nothing left to step out of. The end saves like closing the window:
+## the system need not report the background before it tears the game down.
+func _go_back() -> void:
+	_cancel_held_press()
+	if not _back_step(): _close_and_save()
+
+
+## The one order shared by Android Back and Escape: modal panel, new-world
+## question, parents subpage, open menu, cinema, then the 3D view's own step.
+## Takes at most one step and returns whether it took one.
+func _back_step() -> bool:
+	if _toolbar == null: return false
+	var panels := modal_panels()
+	panels.reverse()
+	for panel in panels:
+		if panel.opened:
+			panel.go_back()
+			return true
+	if _toolbar.reset_pending:
+		_cancel_interaction()
+		_toolbar.cancel_reset()
+	elif _toolbar.parents_page_open(): _toolbar.activate(Toolbar.Action.MENU_BACK)
+	elif _toolbar.picker_open(): _toolbar.close_menus()
+	elif _cinema: _stop_cinema()
+	else: return view_mode != null and is_instance_valid(view_mode) and view_mode.go_back_step()
+	return true
+
+
+## Drops a press held on the toolbar (its buttons, music or zoom), so that
+## its release does nothing. Returns whether there was one.
+func _cancel_held_press() -> bool:
+	if _ui_action == Toolbar.Action.NONE and not _music_interacting and not _zoom_interacting: return false
+	_toolbar.zoom_control().cancel_interaction()
+	_cancel_interaction(false)
+	return true
+
+
+static func is_escape(event: InputEvent) -> bool:
+	return event is InputEventKey and event.pressed and (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE)
+
+
+## One Escape, whoever heard it first (the 3D view or this node): a held
+## toolbar press is dropped, then one step in the order of Android Back, then
+## the steps only Escape has (3D to the map, unfinished work, selections).
+## Escape never leaves the game. A modal panel handles its own Escape.
+func escape_step(event: InputEvent = null) -> bool:
+	if event != null and event.is_echo(): return false
+	var cancelled := _cancel_held_press()
+	if _back_step(): return true
+	if not cancelled and view_mode != null and is_instance_valid(view_mode) and view_mode.leave_to_map(): return true
+	if not cancelled and not _has_unfinished_work(): return false
+	_cancel_interaction()
+	_house_rotation.clear_selection()
+	_vehicle_controls.clear()
+	_selection_hint.refresh()
+	return true
+
+
+## A stroke, placement, carried object, held press or selection that Escape drops.
+func _has_unfinished_work() -> bool:
+	return _drawing != null or _erasing or _painting or _streaming or _walking_draw or _road_drawing or _pressed_car != null or _dragged_car != null or _placing_car or _placing_train or _placing_person or _pressed_train != null or _dragged_train != null or _dragged_cargo != null or _wagon_drag != null or _feature_preview != null or _station_preview != null or _vehicle_controls.available() or is_instance_valid(_house_rotation.house) or _pressed_boat != null or _dragged_boat != null or _placing_boat or _placing_pond or _pending_switch != null or _pending_sign or not _pending_signal.is_empty() or _pending_signal_erase or _pending_feature != null or _placing_signal or _pressed_station != null or _pressed_house != null or _pressed_snowman != null or _pressed_garden != null or _pressed_fuel != null or _pressed_depot != null
 
 
 func _request_world_reset(generated := false, preset := "") -> void:
@@ -7770,16 +7950,6 @@ func _replace_world() -> void:
 		if not _toolbar.reset_pending or _preset_pending != preset or _generate_pending != generated: return
 		_toolbar.cancel_reset()
 	_reset_world(generated, preset)
-
-
-## While the question is open, Android Back closes it instead of the game. Always called deferred: the engine
-## asks whether to quit only after everybody has heard about the press, and the view of the landscape gives
-## the button back the same way when the question closes it.
-func _sync_back_button() -> void:
-	if _toolbar.reset_pending == _back_held: return
-	_back_held = _toolbar.reset_pending
-	if _back_held: _back_quits = get_tree().quit_on_go_back
-	get_tree().quit_on_go_back = not _back_held and _back_quits
 
 
 func _set_upload(value: bool) -> void:
@@ -9254,7 +9424,7 @@ func request_figure_move(figure_id: int, feature_id: int, slot: String, by_child
 			if not sailing_piers().has(park): return false
 			var waiting: Vector2 = park.free_waiting_spot(item)
 			if waiting == Vector2.INF: return false
-			_action_before = _capture_history_state() if record_object_history else {}
+			if by_child: _action_before = _capture_history_state() if record_object_history else {}
 			item.arrived = false
 			item.trip_to = null
 			item.journey_wish = ""
@@ -9262,33 +9432,31 @@ func request_figure_move(figure_id: int, feature_id: int, slot: String, by_child
 			item.place(park, park.to_local(waiting), true)
 			item.hop(by_child)
 			_clack.play()
-			_commit_object_action()
-			_action_before = {}
+			_finish_figure_move(by_child)
 			return true
-		# A figure arriving by itself does not take the wheel from the child: like the
-		# platform helpers it then leaves no undo step, which would end Free Drive.
-		var driving := not by_child and is_free_drive_active()
-		_action_before = _capture_history_state() if record_object_history and not driving else {}
+		if slot == "door" and park.resident() != null: return false
+		if slot != "door" and not spot.free: continue
+		if by_child: _action_before = _capture_history_state() if record_object_history else {}
 		if slot == "door":
 			# A free house: the figure walks in through the door and stays inside.
-			if park.resident() != null:
-				_action_before = {}
-				return false
 			item.journey_wish = ""
 			park.enter(item, by_child)
 		else:
-			if not spot.free: continue
 			item.journey_wish = ""
 			park.attach(item, slot)
 		item.hop(by_child)
 		_clack.play()
-		if driving:
-			_refresh_wishes()
-			_request_save()
-		else: _commit_object_action()
-		_action_before = {}
+		_finish_figure_move(by_child)
 		return true
 	return false
+
+
+func _finish_figure_move(by_child: bool) -> void:
+	if not by_child:
+		commit_automatic_change()
+		return
+	_commit_object_action()
+	_action_before = {}
 
 
 func _push_swing(park: Node2D) -> bool:

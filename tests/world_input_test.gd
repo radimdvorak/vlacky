@@ -38,6 +38,65 @@ func _escape_construction() -> void:
 			_check(Main.WorldStore.capture(_world) == before and _world._history.size() == depth and _world._drawing == null and not _world._erasing and _world._active_index == -1, "Escape and subsequent release leave geometry, history and input unchanged: " + mode)
 
 
+## Escape must cancel every pending press, not only the ones its
+## condition happened to list: a switch/sign/signal tap, a pressed
+## feature or station, and a signal placement in progress all wait in
+## state set at press time and act at release. Each state is exercised
+## ALONE (one at a time, so no case can pass by riding on another
+## state's presence in the Escape condition): set it the way its press
+## does, then Escape and release must clear it without touching the
+## world or its history.
+func _escape_pending_presses() -> void:
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	var before := Main.WorldStore.capture(_world)
+	var depth := _world._history.size()
+	var feature := Main.RailFeature.new()
+	feature.kind = "cottage"
+	var fuel := Main.FuelStation.new()
+	var station := Main.Station.new()
+	var cases: Array = [
+		["pending switch", func() -> void: _world._pending_switch = feature, func() -> bool: return _world._pending_switch == null],
+		["pending sign", func() -> void: _world._pending_sign = true, func() -> bool: return not _world._pending_sign],
+		["pending signal tap", func() -> void: _world._pending_signal = {"uid": 424242}, func() -> bool: return _world._pending_signal.is_empty()],
+		["pending signal erase", func() -> void: _world._pending_signal_erase = true, func() -> bool: return not _world._pending_signal_erase],
+		["pending feature", func() -> void: _world._pending_feature = feature, func() -> bool: return _world._pending_feature == null],
+		["placing signal", func() -> void: _world._placing_signal = true, func() -> bool: return not _world._placing_signal],
+		["pressed station", func() -> void: _world._pressed_station = station, func() -> bool: return _world._pressed_station == null],
+		["pressed house", func() -> void: _world._pressed_house = feature, func() -> bool: return _world._pressed_house == null],
+		["pressed snowman", func() -> void: _world._pressed_snowman = feature, func() -> bool: return _world._pressed_snowman == null],
+		["pressed garden", func() -> void: _world._pressed_garden = feature, func() -> bool: return _world._pressed_garden == null],
+		["pressed fuel station", func() -> void: _world._pressed_fuel = fuel, func() -> bool: return _world._pressed_fuel == null],
+		["pressed depot", func() -> void: _world._pressed_depot = feature, func() -> bool: return _world._pressed_depot == null],
+	]
+	for entry in cases:
+		_world._clear_press()
+		_world._active_index = Main.MOUSE_POINTER
+		_world._press_origin = Vector2(300, 300)
+		entry[1].call()
+		_check(not entry[2].call(), "Precondition: %s is pending before Escape" % entry[0])
+		var key := InputEventKey.new()
+		key.keycode = KEY_ESCAPE
+		key.pressed = true
+		root.push_input(key, true)
+		_check(entry[2].call(), "Escape itself clears %s, before any release" % entry[0])
+		_mouse(MOUSE_BUTTON_LEFT, false, Vector2(300, 300))
+		_check(entry[2].call() and Main.WorldStore.capture(_world) == before and _world._history.size() == depth and _world._active_index == -1, "Escape on %s and the following release leave world, history and input unchanged" % entry[0])
+	# A real press with the signal tool in progress cancels the same way.
+	_world._select_tool(Main.Toolbar.Action.TRAIN_SIGNAL)
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(500, 300))
+	_check(_world._placing_signal, "Signal placement begins on press")
+	var key2 := InputEventKey.new()
+	key2.keycode = KEY_ESCAPE
+	key2.pressed = true
+	root.push_input(key2, true)
+	_check(not _world._placing_signal and _world._signal_preview.is_empty(), "Escape itself stops the signal placement, before any release")
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(500, 300))
+	_check(not _world._placing_signal and _world._signal_preview.is_empty() and _world._active_index == -1, "Escape cancels a signal placement in progress")
+	feature.free()
+	fuel.free()
+	station.free()
+
+
 ## The Chodník tool: a touch tap on a street between footpaths lays a crossing; a second finger cancels it.
 func _tap_crossing_input() -> void:
 	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
@@ -113,7 +172,7 @@ func _public_contracts_checks() -> void:
 	_world._walkways.replace([PackedVector2Array([Vector2(100, 100), Vector2(300, 100)])])
 	_check(is_equal_approx(_world._walkways.path_length(0), 200.0) and is_equal_approx(_world._walkways.path_length(99), 0.0), "Walkways.path_length returns path length and 0 for out-of-range ids")
 	var tb: Main.Toolbar = _world._toolbar
-	_check(tb.ui_scale() > 0.0 and tb.panel_rect().has_area() and tb.home_rect().has_area() and tb.avoid_rects().size() >= 5 and tb.top_button_rects().size() == 3, "Toolbar exposes public layout queries")
+	_check(tb.ui_scale() > 0.0 and tb.panel_rect().has_area() and tb.home_rect().has_area() and tb.avoid_rects().size() >= 5 and tb.top_button_rects().size() == 4, "Toolbar exposes public layout queries")
 	_check(tb.zoom_control() != null and tb.music_controls() != null and not tb.remove_hot(), "Toolbar exposes control handles and remove state")
 	var station := Main.Station.new()
 	_world.add_child(station)
@@ -852,6 +911,7 @@ func _run() -> void:
 	_touch(0, false, Vector2(100, 400), true)
 
 	await _escape_construction()
+	await _escape_pending_presses()
 	# Po změně velikosti okna zůstává převod souřadnic sladěný s kamerou.
 	before = _world._camera.position
 	root.size = Vector2i(960, 600)
