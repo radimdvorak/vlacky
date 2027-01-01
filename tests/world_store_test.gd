@@ -21,7 +21,13 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+## Uploaders and updaters that entered the tree, in any world of this suite.
+var _online_nodes := 0
+
+
 func _run() -> void:
+	node_added.connect(func(node: Node):
+		if node.get_script() in [Main.WorldUploader, Main.Updater]: _online_nodes += 1)
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--close-probe="):
 			await _close_probe(argument.trim_prefix("--close-probe="))
@@ -2432,6 +2438,8 @@ func _building_aids_config_checks() -> void:
 	_write_text(graphics, "[building_aids]\ngrid=true\nmagnet=true\n")
 	var isolated = load("res://main.tscn").instantiate()
 	isolated.persistence_enabled = false
+	isolated.uploader_enabled = false
+	isolated.updater_enabled = false
 	isolated.graphics_settings_path = graphics
 	root.add_child(isolated)
 	await process_frame
@@ -2770,6 +2778,9 @@ func _fresh_world(path: String, fast_autosave := true, audio := "", import_sourc
 		await TestSupport.dispose_world(self, _world, 0.05)
 	_world = load("res://main.tscn").instantiate()
 	_world.save_path = path
+	# Both are on by default once saving is on: the uploader keeps its own files in user://, the updater goes online.
+	_world.uploader_enabled = false
+	_world.updater_enabled = false
 	# Music, sound and graphics/aid settings live beside the test world, never in the real user:// folder.
 	_world.audio_settings_path = audio if not audio.is_empty() else path.get_base_dir().path_join("audio.cfg")
 	_world.graphics_settings_path = graphics if not graphics.is_empty() else path.get_base_dir().path_join("graphics.cfg")
@@ -2831,6 +2842,8 @@ func _rail_signal_saves() -> void:
 
 
 func _finish() -> void:
+	# The uploader reads and writes user:// only from its _ready, so never entering the tree is proof enough.
+	_check(_online_nodes == 0, "No uploader or updater ever ran in this suite, so user:// stays untouched (%d)" % _online_nodes)
 	_world._save_timer.stop()
 	_world._checkpoint_timer.stop()
 	await TestSupport.dispose_world(self, _world)
