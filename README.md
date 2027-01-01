@@ -2,7 +2,7 @@
 
 **Česky** | [English](#english)
 
-**Klidná hra pro děti, ve které si postavíš vlastní svět a ten pak žije.** Prstem nakreslíš koleje, silnice a potoky, rozjedeš vlaky, auta a loďky a večer se podíváš na skutečné hvězdy nad svou krajinou. Nejsou tu body, prohrávání, časový tlak ani povinné úkoly. Pro Android tablet a Windows PC, zdarma a bez reklam.
+**Klidná hra pro děti, ve které si postavíš vlastní svět a ten pak žije.** Prstem nakreslíš koleje, silnice a potoky, rozjedeš vlaky, auta a loďky a večer se podíváš na skutečné hvězdy nad svou krajinou. Nejsou tu body, prohrávání, časový tlak ani povinné úkoly. Pro Android tablet a Windows PC, česky i anglicky, zdarma a bez reklam.
 
 **[Stáhnout pro Android a Windows](https://github.com/radimdvorak/vlacky-releases/releases/latest)** · [Jak se hraje](docs/hrani.md) · [Novinky](CHANGELOG.md) · [Soukromí](PRIVACY.md) · [Jak přispět](CONTRIBUTING.md) · [Licence MIT](LICENSE)
 
@@ -13,6 +13,7 @@
 | ![Stejná vesnice ve 3D z nadhledu](docs/images/landscape-3d.png)<br>**3D krajina** – stejný svět z nadhledu, z kabiny i očima postaviček | ![Auta čekají na semaforu a vlak projíždí přejezdem](docs/images/traffic.png)<br>**Doprava** – semafory, přejezdy, autobusy a vlaky |
 | ![Zasněžená vesnice se zimními stromy a hřištěm](docs/images/winter.png)<br>**Zima** – každé roční období promění celou krajinu | ![Orion a další souhvězdí nakreslená na noční obloze](docs/images/constellations.png)<br>**Souhvězdí** – obrázky na skutečných hvězdách |
 | ![Velký obrázek Saturnu s prstenci v okuláru](docs/images/telescope.png)<br>**Dalekohled** – Saturn s prstenci zblízka | ![Atlas s obrázky Slunce, planet, Měsíce, Polárky a Plejád](docs/images/planet-atlas.png)<br>**Atlas planet** – ťukni na obrázek a pohled se k planetě sám otočí |
+| ![Nabídka ☰ se vzhledem ovládání, jazykem s vlaječkami a výkonem](docs/images/menu.png)<br>**Nabídka ☰** – vzhled, jazyk a stránka pro rodiče | ![Pět obrázků nových světů nad vesnicí](docs/images/new-world.png)<br>**Nový svět** – prázdná louka, náhodná krajina nebo hotový svět |
 
 *Skutečné snímky ze hry.*
 
@@ -20,7 +21,7 @@
 
 - **Živý svět.** Postavičky a zvířátka mají svá přání: chtějí na hřiště, do zahrady, na loďku nebo domů. Dojdou tam samy po chodnících nebo se svezou vlakem, autobusem či plachetnicí, i s přestupem. Můžeš jim pomoct, nebo se jen dívat.
 - **Volné stavění.** Koleje, silnice, chodníky, potoky a jezírka kreslíš prstem a provoz při tom jede dál. Mosty a přejezdy vznikají samy. Mřížka a Magnet pomohou s rovnými ulicemi a domky u cest a každou úpravu vrátí Zpět.
-- **Hotové světy.** V nabídce ☰ → Nový svět si vedle prázdné louky a náhodné krajiny můžeš založit také Vesničku, Městečko nebo svět U vody – každý pokaždé trochu jiný a celý dál přestavitelný.
+- **Hotové světy.** Tlačítkem Nový svět vlevo od nabídky ☰ si vedle prázdné louky a náhodné krajiny můžeš založit také Vesničku, Městečko nebo svět U vody – každý pokaždé trochu jiný a celý dál přestavitelný.
 - **Doprava.** Vlaky s vagony, nákladem a cestujícími, výhybky, návěstidla, tunely a depo; auta, náklaďáky na dvě bedýnky, sklady s nakládací rampou a překladištěm u stanice, autobusy, parkoviště a čerpací stanice. Na křižovatkách fungují značky i automatické semafory pro auta a chodce.
 - **Domečky, zahrady a hřiště.** V domcích se bydlí, v zahradě roste mrkev a jablka, na hřišti je skluzavka, houpačka a kolotoč a místa se občas klidně ozvou přáním s bedýnkou.
 - **Roční období, počasí a denní doba.** Jaro, léto, podzim a zima mění krajinu, oblečení i hudbu. Den může sám plynout od rána do noci a tlačítko „Teď“ nastaví hru podle skutečného dne venku. V prosinci se dá zapnout vánoční výzdoba.
@@ -28,7 +29,8 @@
 - **Planetárium.** Z balónu těsně nad střechami vidíš ve dne i v noci skutečnou oblohu: hvězdy, Mléčnou dráhu, planety, Slunce a Měsíc s fázemi. Ťuknutím do krajiny balón přeletí jinam, ťuknutím na souhvězdí se na hvězdách objeví jeho obrázek. Vše funguje bez internetu.
 - **Dalekohled.** Krátery na Měsíci, čtyři Jupiterovy měsíce, Plejády i velké obrázky planet. Slunce ukáže jen přes sluneční filtr, s povrchem ze snímků NASA.
 - **Obrázkový atlas.** Slunce, osm planet, Měsíc, Polárka a Plejády: atlas objekt na obloze sám najde, ukáže, jestli je právě vidět, a poradí vhodnou chvíli.
-- **Pro rodiče.** Hra se sama ukládá a nastavení je chráněné podržením tlačítka. Nemá účty, reklamy ani analytiku; hlášení chyb a posílání světů jsou ve výchozím stavu vypnuté.
+- **Česky i anglicky.** Jazyk přepneš v nabídce ☰ hned, bez restartu, nebo ho necháš podle zařízení. Děti číst nemusí, skoro všechno jsou obrázky. Namluvená jména na obloze jsou zatím jen česky.
+- **Pro rodiče.** Hra se sama ukládá a nastavení pro dospělé je chráněné podržením tlačítka. Nemá účty, reklamy ani analytiku; hlášení chyb a posílání světů jsou ve výchozím stavu vypnuté.
 
 Rychlý začátek, rady pro rodiče a podrobné ovládání: **[Jak se hraje](docs/hrani.md)**.
 
@@ -100,7 +102,7 @@ Stejné simulace, PC sondu výkonu a snímky hotových světů s místní HTML g
 
 `-Render` ověří skutečnou kresbu a uloží PNG nálezů do temp. `-ProfileRoads` přidá `road-profile.json` s časy plánování, kontrol a obnovy silnic pro každou operaci; vnořené časy se nesčítají. Simulace je bez zvuku a má vypnuté ukládání hry. Další stavební situace a pravidla lze doplňovat do `tests/simulation/actions.gd` a `tests/simulation/audit.gd`.
 
-Galerii v README vyrobí `tools/readme_gallery.gd` skutečnou hrou (potřebuje vykreslování, ne `--headless`): `godot --path . --resolution 1600x900 --script res://tools/readme_gallery.gd -- --output=<složka>`. Ukázkovou vesnici postaví přes skutečné ovládání, nečte žádný uložený svět a nic neukládá; vybrané snímky se zmenší na 1280 × 720 do `docs/images/`. Snímky vlastního světa vyrobí `tools/readme_shots.gd` z **kopie** uloženého světa (`-- --world=<kopie>/world.json --output=<složka>`); ukládání je vypnuté a cesty uvnitř `user://` oba skripty odmítnou.
+Galerii v README vyrobí `tools/readme_gallery.gd` skutečnou hrou (potřebuje vykreslování, ne `--headless`): `godot --path . --resolution 1600x900 --script res://tools/readme_gallery.gd -- --output=<složka> --language=cs` (anglické snímky `--language=en`). Ukázkovou vesnici postaví přes skutečné ovládání, nečte žádný uložený svět a nic neukládá; vybrané snímky se zmenší na 1280 × 720 do `docs/images/`, anglické do `docs/images/en/`. Snímky vlastního světa vyrobí `tools/readme_shots.gd` z **kopie** uloženého světa (`-- --world=<kopie>/world.json --output=<složka>`); ukládání je vypnuté a cesty uvnitř `user://` oba skripty odmítnou.
 
 Průzkumná simulace příběhů postaviček vyjíždí pevným krokem a hlídá každou postavičku: jestli někdo jde dlouho, nedojde, čeká na vlak, který odjede, nebo nechá bedýnku ležet. Hlídá i vstupy dítěte do rozběhnutého příběhu: Zpět a Znovu, uložení a načtení za chůze, odnesení či smazání cíle, plný dav, zimu a pauzu, ťuknutí ve 3D, dlouhý běh a příběhy s automatickými chodníky, lávkami přes potoky a přesuny Rukou. Běží mimo `Full`; nález vrací kód 1. Nové situace a hlídače se doplňují do `tests/story_simulation_test.gd`.
 
@@ -212,33 +214,35 @@ Kód, grafika a původní hudba jsou pod licencí [MIT](LICENSE). Převzaté skl
 
 [← Česky](#vláčky)
 
-**A calm game for children: build your own little world and watch it come alive.** In *Vláčky* ("Little Trains") you draw tracks, roads and streams with a finger, set trains, cars and boats going, and in the evening look up at the real stars above your landscape. No scores, no losing, no time pressure, no tasks. For Android tablets and Windows PCs; free and ad-free. The game texts are in Czech, but most controls are pictures and the [English guide](docs/how-to-play.md) explains the labels.
+**A calm game for children: build your own little world and watch it come alive.** In *Vláčky* ("Little Trains") you draw tracks, roads and streams with a finger, set trains, cars and boats going, and in the evening look up at the real stars above your landscape. No scores, no losing, no time pressure, no tasks. For Android tablets and Windows PCs; free and ad-free. The whole game can be played in English or Czech, and most controls are pictures, so a child does not need to read.
 
 **[Download for Android and Windows](https://github.com/radimdvorak/vlacky-releases/releases/latest)** · [How to play](docs/how-to-play.md) · [News](CHANGELOG.en.md) · [Privacy](PRIVACY.md#english) · [Contributing](CONTRIBUTING.md#english) · [MIT License](LICENSE)
 
-![The 2D map: a village inside a railway loop, traffic lights, a garden, a playground and a lake with a sailing boat](docs/images/map-2d.png)
+![The 2D map: a village inside a railway loop, traffic lights, a garden, a playground and a lake with a sailing boat](docs/images/en/map-2d.png)
 
 | | |
 | --- | --- |
 | ![The same village in 3D from above](docs/images/landscape-3d.png)<br>**3D landscape** – the same world from above, from the cab or through a figure's eyes | ![Cars waiting at traffic lights while a train passes a level crossing](docs/images/traffic.png)<br>**Traffic** – traffic lights, level crossings, buses and trains |
-| ![The village under snow with winter trees and a playground](docs/images/winter.png)<br>**Winter** – every season changes the whole landscape | ![Orion and other constellations drawn on the night sky](docs/images/constellations.png)<br>**Constellations** – pictures on the real stars |
-| ![A large picture of Saturn with its rings in the eyepiece](docs/images/telescope.png)<br>**Telescope** – Saturn and its rings up close | ![The atlas with pictures of the Sun, planets, Moon, Polaris and Pleiades](docs/images/planet-atlas.png)<br>**Planet atlas** – tap a picture and the view turns to the planet |
+| ![The village under snow with winter trees and a playground](docs/images/winter.png)<br>**Winter** – every season changes the whole landscape | ![Orion and other constellations drawn on the night sky](docs/images/en/constellations.png)<br>**Constellations** – pictures on the real stars |
+| ![A large picture of Saturn with its rings in the eyepiece](docs/images/telescope.png)<br>**Telescope** – Saturn and its rings up close | ![The atlas with pictures of the Sun, planets, Moon, Polaris and Pleiades](docs/images/en/planet-atlas.png)<br>**Planet atlas** – tap a picture and the view turns to the planet |
+| ![The ☰ menu with the control look, the language with flags and performance](docs/images/en/menu.png)<br>**The ☰ menu** – look, language and a page for parents | ![Five pictures of new worlds above the village](docs/images/en/new-world.png)<br>**New world** – an empty meadow, a random landscape or a finished world |
 
-*Real screenshots from the game.*
+*Real screenshots from the English version of the game.*
 
 ### What's inside
 
 - **A living world.** People and animals have wishes: a playground, a garden, a boat trip or home. They walk there along the paths or take the train, the bus or the sailing boat, changing on the way if needed. Help them, or just watch.
 - **Free building.** Draw tracks, roads, paths, streams and lakes with a finger while the traffic keeps moving. Bridges and level crossings appear by themselves. Grid and Magnet help with straight streets and houses along roads, and Undo takes back any edit.
-- **Finished worlds.** In the ☰ menu under New world, next to the empty meadow and the random landscape, you can also start a Village, a Town or a Waterside world – each a little different every time and fully rebuildable.
+- **Finished worlds.** With the New world button just left of the ☰ menu, next to the empty meadow and the random landscape, you can also start a Village, a Town or a Waterside world – each a little different every time and fully rebuildable.
 - **Traffic.** Trains with wagons, cargo and passengers, switches, signals, tunnels and a depot; cars, flatbed trucks with room for two crates, roadside warehouses with a loading ramp and station transshipment, buses, car parks and petrol stations. Junctions work with road signs or with automatic traffic lights for cars and pedestrians.
 - **Houses, gardens and playgrounds.** Figures live in the houses, carrots and apples grow in the garden, the playground has a slide, a swing and a roundabout, and places occasionally show a calm wish with a little crate.
-- **Seasons, weather and time of day.** Spring, summer, autumn and winter change the landscape, the clothes and the music. The day can pass by itself from morning to night, and the "Teď" (Now) button matches the game to the real day outside. In December you can turn on Christmas decorations.
+- **Seasons, weather and time of day.** Spring, summer, autumn and winter change the landscape, the clothes and the music. The day can pass by itself from morning to night, and the "Now" button matches the game to the real day outside. In December you can turn on Christmas decorations.
 - **3D landscape.** See your world from above, from the cab of a train or a car, from a boat or through the eyes of a figure – and drive cars, trucks and buses yourself in 3D with a steering wheel, arrows or device tilt, with an optional Driving Assistant. On snow, meadows and fields your wheels draw as you go, and you can burst through piles of leaves, snow and hay. Give a lift to a figure waving at the roadside and take it where it wishes to go.
 - **Planetarium.** From a balloon just above the roofs you see the real sky by day and night: stars, the Milky Way, planets, the Sun and the Moon with its phases. Tap the landscape and the balloon floats there; tap a constellation and its picture appears on the stars. It all works offline.
 - **Telescope.** Craters on the Moon, Jupiter's four largest moons, the Pleiades and large pictures of the planets. It shows the Sun only through a solar filter, with a surface built from NASA images.
 - **Picture atlas.** The Sun, eight planets, the Moon, Polaris and the Pleiades: the atlas finds an object in the sky for you, shows whether it is visible now and suggests a good time to look.
-- **For parents.** The game saves itself, and settings are protected by holding the button. There are no accounts, ads or analytics; error reporting and world sharing are off by default.
+- **English and Czech.** Switch the language in the ☰ menu at once, with no restart, or let it follow the device. Spoken names in the sky are Czech only for now and stay silent in English.
+- **For parents.** The game saves itself, and the grown-up settings are protected by holding the button. There are no accounts, ads or analytics; error reporting and world sharing are off by default.
 
 Quick start, notes for parents and detailed controls: **[How to play](docs/how-to-play.md)**.
 
@@ -248,9 +252,9 @@ Quick start, notes for parents and detailed controls: **[How to play](docs/how-t
 
 1. On the tablet, open the link to the latest release and download `Vlacky-<version>.apk` from **Assets**.
 2. Open the downloaded file; if Android asks, allow installation from the browser.
-3. Choose **Instalovat** (Install) and **Otevřít** (Open).
+3. Choose **Install** and then **Open**.
 
-The game checks for new versions shortly after launch and when you return to the app or its window; repeated returns check at most once a minute. During continuous play it checks every six hours. A new version is marked by an orange dot on the **☰ menu**; a manual check is at **☰ → Pro rodiče → Aktualizace** (For parents → Updates; hold the button). On Android and Windows the game offers to download and install the update, and it saves the layout before installing. On Windows it downloads and verifies the MSI; after you press **Instalovat** (Install), the game closes and the installer opens. When it has finished, start the game from the Start menu. For older releases without the MSI verification data, the game opens the release page.
+The game checks for new versions shortly after launch and when you return to the app or its window; repeated returns check at most once a minute. During continuous play it checks every six hours. A new version is marked by an orange dot on the **☰ menu**; a manual check is at **☰ → For parents → Updates** (hold the button). On Android and Windows the game offers to download and install the update, and it saves the layout before installing. On Windows it downloads and verifies the MSI; after you press **Install**, the game closes and the installer opens. When it has finished, start the game from the Start menu. For older releases without the MSI verification data, the game opens the release page.
 
 **Windows:** Windows 10/11, 64-bit. Download and run the installer `Vlacky-<version>-windows-x64.msi`. It installs the game for the current user without administrator rights and adds it to the Start menu. A newer MSI replaces an older installation; you can uninstall it through Windows Settings. The saved layout is kept.
 
@@ -266,7 +270,7 @@ The game saves changes in the background after 2 s of quiet, at most once every 
 
 ### Error reporting
 
-In the **☰ → Pro rodiče → Hlášení chyb** (For parents → Error reporting) menu, an adult can allow or turn off sending technical diagnostics to the Sentry service. The default is off. The consent is stored separately from the layout. Without a configured project, nothing is sent. Reports contain the error, device data, object counts, the 3D camera state and a limited history of actions; they do not include the saved world, screenshots, ordinary logs or GDScript local variables.
+In the **☰ → For parents → Error reports** menu, an adult can allow or turn off sending technical diagnostics to the Sentry service. The default is off. The consent is stored separately from the layout. Without a configured project, nothing is sent. Reports contain the error, device data, object counts, the 3D camera state and a limited history of actions; they do not include the saved world, screenshots, ordinary logs or GDScript local variables.
 
 ### Development
 
@@ -280,7 +284,7 @@ The Android, Windows and Linux exports automatically prepare the Sentry SDK 2.5.
 
 #### World sharing
 
-When **Posílání** (sharing) is on, the game encrypts the world on the device with the public key from `diagnostics/worlds-public.pem` (RSA + AES-256 + HMAC) and sends it by `POST` to a proxy in Cloudflare Workers ([`server/upload-worker`](server/upload-worker/README.md)). The worker checks the shape of the envelope and its limits and stores it in the private repository `radimdvorak/vlacky-svety` as `worlds/<device>/<file>.json`. The game contains no token, only the public address of the worker in `diagnostics/upload.json` (`{"endpoint": "https://…/v1/worlds"}`); with an empty address, sharing cannot be turned on. On a development PC the address can be overridden with the `VLACKY_UPLOAD_ENDPOINT` variable (for example `http://localhost:8787/v1/worlds` for `wrangler dev`). `tools/world-key.ps1` creates the private key only in `%LOCALAPPDATA%\Vlacky\world-key` (back it up to Bitwarden), and worlds are decrypted with it by `tools/decrypt-worlds.ps1 -Source <folder> -Output <folder>`.
+When **World sharing** is on, the game encrypts the world on the device with the public key from `diagnostics/worlds-public.pem` (RSA + AES-256 + HMAC) and sends it by `POST` to a proxy in Cloudflare Workers ([`server/upload-worker`](server/upload-worker/README.md)). The worker checks the shape of the envelope and its limits and stores it in the private repository `radimdvorak/vlacky-svety` as `worlds/<device>/<file>.json`. The game contains no token, only the public address of the worker in `diagnostics/upload.json` (`{"endpoint": "https://…/v1/worlds"}`); with an empty address, sharing cannot be turned on. On a development PC the address can be overridden with the `VLACKY_UPLOAD_ENDPOINT` variable (for example `http://localhost:8787/v1/worlds` for `wrangler dev`). `tools/world-key.ps1` creates the private key only in `%LOCALAPPDATA%\Vlacky\world-key` (back it up to Bitwarden), and worlds are decrypted with it by `tools/decrypt-worlds.ps1 -Source <folder> -Output <folder>`.
 
 #### Tests
 
@@ -310,7 +314,7 @@ The same simulations, the PC performance probe and shots of the finished worlds 
 
 `-Render` checks the real drawing and saves PNGs of the findings to temp. `-ProfileRoads` adds `road-profile.json` with the times of planning, checks and restoration of roads for each operation; nested times are not added together. The simulation has no sound and has saving of the game switched off. Further building situations and rules can be added in `tests/simulation/actions.gd` and `tests/simulation/audit.gd`.
 
-The README gallery is produced by `tools/readme_gallery.gd` in the real game (it needs rendering, not `--headless`): `godot --path . --resolution 1600x900 --script res://tools/readme_gallery.gd -- --output=<folder>`. It builds a demo village through the real controls, reads no saved world and saves nothing; the chosen shots are scaled to 1280 × 720 into `docs/images/`. Shots of your own world come from `tools/readme_shots.gd` and a **copy** of the saved world (`-- --world=<copy>/world.json --output=<folder>`); saving is off, and both scripts refuse paths inside `user://`.
+The README gallery is produced by `tools/readme_gallery.gd` in the real game (it needs rendering, not `--headless`): `godot --path . --resolution 1600x900 --script res://tools/readme_gallery.gd -- --output=<folder> --language=en` (Czech shots with `--language=cs`). It builds a demo village through the real controls, reads no saved world and saves nothing; the chosen shots are scaled to 1280 × 720 into `docs/images/` (Czech) and `docs/images/en/` (English). Shots of your own world come from `tools/readme_shots.gd` and a **copy** of the saved world (`-- --world=<copy>/world.json --output=<folder>`); saving is off, and both scripts refuse paths inside `user://`.
 
 The exploratory story simulation of the figures advances in fixed steps and watches each figure: whether someone walks for a long time, does not arrive, waits for a train that leaves, or leaves a crate lying. It also watches the child's inputs into a running story: Undo and Redo, saving and loading while walking, removing or deleting a target, a full crowd, winter and pause, tapping in 3D, a long run, and stories with automatic pavements, footbridges over streams and moves with the Hand. It runs outside `Full`; a finding returns exit code 1. New situations and watchers are added in `tests/story_simulation_test.gd`.
 
@@ -414,4 +418,4 @@ Thank you to the developers of [Relay](https://github.com/relaycodehq/relay), th
 
 ### License
 
-Code, graphics and the original music are released under the [MIT License](LICENSE). The other music tracks are under CC0 1.0 or CC BY 4.0; their authors, sources and changes are listed in [`sounds/README.md`](sounds/README.md) and in the game under ☰ → *Pro rodiče* → *Zvuk* → *Hudba a licence*. The [Tabler Icons](https://tabler.io/icons) have their own MIT license ([`assets/icons/tabler/LICENSE`](assets/icons/tabler/LICENSE)); the standalone star catalog data file (`data/astronomy/hyg_stars.bin`, derived from HYG Database v4.1) is licensed under CC BY-SA 4.0 ([`data/astronomy/LICENSE`](data/astronomy/LICENSE)); the Moon surface map comes from NASA SVS CGI Moon Kit (public domain), the Sun images from NASA SDO (public domain, courtesy of NASA/SDO and the AIA, EVE, and HMI science teams), the Milky Way texture from NASA SVS Deep Star Maps 2020 (public domain, Gaia DR2 data: ESA/Gaia/DPAC), the Moon, planet and Galilean moon ephemerides are ported from Astronomy Engine (MIT); constellation lines come from Stellarium (CC BY-SA 4.0), constellation art by Johan Meuris is under the Free Art License 1.3, telescope planet textures from Solar System Scope (CC BY 4.0) and Czech voice names from the Piper voice `cs_CZ-jirka-medium` (CC0, base model CC BY 4.0), see [`data/astronomy/THIRD_PARTY_NOTICES.txt`](data/astronomy/THIRD_PARTY_NOTICES.txt). The Sentry SDK is downloaded only during the build and is governed by its own license.
+Code, graphics and the original music are released under the [MIT License](LICENSE). The other music tracks are under CC0 1.0 or CC BY 4.0; their authors, sources and changes are listed in [`sounds/README.md`](sounds/README.md) and in the game under ☰ → *For parents* → *Sound* → *Music and licences*. The [Tabler Icons](https://tabler.io/icons) have their own MIT license ([`assets/icons/tabler/LICENSE`](assets/icons/tabler/LICENSE)); the standalone star catalog data file (`data/astronomy/hyg_stars.bin`, derived from HYG Database v4.1) is licensed under CC BY-SA 4.0 ([`data/astronomy/LICENSE`](data/astronomy/LICENSE)); the Moon surface map comes from NASA SVS CGI Moon Kit (public domain), the Sun images from NASA SDO (public domain, courtesy of NASA/SDO and the AIA, EVE, and HMI science teams), the Milky Way texture from NASA SVS Deep Star Maps 2020 (public domain, Gaia DR2 data: ESA/Gaia/DPAC), the Moon, planet and Galilean moon ephemerides are ported from Astronomy Engine (MIT); constellation lines come from Stellarium (CC BY-SA 4.0), constellation art by Johan Meuris is under the Free Art License 1.3, telescope planet textures from Solar System Scope (CC BY 4.0) and Czech voice names from the Piper voice `cs_CZ-jirka-medium` (CC0, base model CC BY 4.0), see [`data/astronomy/THIRD_PARTY_NOTICES.txt`](data/astronomy/THIRD_PARTY_NOTICES.txt). The Sentry SDK is downloaded only during the build and is governed by its own license.

@@ -3,9 +3,9 @@ extends SceneTree
 ## game's own tools, through real toolbar taps and strokes. No saved world is read and nothing is
 ## saved (persistence is off), so the gallery can be repeated on any computer.
 ## Needs a real renderer (not --headless):
-##   godot --path . --resolution 1600x900 --script res://tools/readme_gallery.gd -- --output=<folder> [--only=map,landscape,traffic,winter,constellations,telescope,atlas]
-## The shots become docs/images/{map-2d,landscape-3d,traffic,winter,constellations,telescope,planet-atlas}.png,
-## scaled to 1280x720. Writes <shot>.png (1600x900) with the controls exactly as the game shows them. An output folder
+##   godot --path . --resolution 1600x900 --script res://tools/readme_gallery.gd -- --output=<folder> [--language=cs|en] [--only=map,menu,worlds,landscape,traffic,winter,constellations,telescope,atlas]
+## The shots become docs/images/{map-2d,menu,new-world,landscape-3d,traffic,winter,constellations,telescope,planet-atlas}.png
+## (Czech; the shots without any text serve both) and docs/images/en/ (English), scaled to 1280x720. Writes <shot>.png (1600x900) with the controls exactly as the game shows them. An output folder
 ## inside either user profile (installed or development) is refused.
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
@@ -17,6 +17,7 @@ const NO_AIDS := {"grid": false, "magnet": false, "sidewalk": 0}
 
 var destination := ""
 var only: Array = []
+var language := "cs"
 var world
 
 
@@ -29,15 +30,20 @@ func wanted(shot_name: String) -> bool: return only.is_empty() or only.has(shot_
 func run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--output="): destination = arg.trim_prefix("--output=")
+		elif arg.begins_with("--language="): language = arg.trim_prefix("--language=")
 		elif arg.begins_with("--only="): only = arg.trim_prefix("--only=").split(",", false)
-	if destination.is_empty() or ProfileGuard.is_profile_path(destination):
+	if destination.is_empty() or language not in ["cs", "en"] or ProfileGuard.is_profile_path(destination):
 		push_error("Usage: -- --output=<folder outside the user profiles>")
 		quit(2)
 		return
 	DirAccess.make_dir_recursive_absolute(destination)
 	AudioServer.set_bus_mute(0, true)
+	# The menu names the newest version in the changelog; project.godot keeps a development number.
+	var heading := RegEx.create_from_string("(?m)^## \\[(\\d+\\.\\d+\\.\\d+)\\]").search(FileAccess.get_file_as_string("res://CHANGELOG.md"))
+	if heading != null: ProjectSettings.set_setting("application/config/version", heading.get_string(1))
 	world = await Support.fresh_world(self, null, false, true)
 	assert(not world.persistence_enabled)
+	world._set_language(language, false)  # never saved
 	world._set_season("summer")
 	world._set_weather("clear")
 	world._set_evening(false)
@@ -50,6 +56,14 @@ func run() -> void:
 		fit_map()
 		await frames(10)
 		await shot("map")
+	for menu in [["menu", Action.WORLD], ["worlds", Action.NEW_WORLD]]:
+		if not wanted(menu[0]): continue
+		fit_map()
+		world._toolbar.activate(menu[1])
+		await run_for(1.0)
+		await shot(menu[0])
+		world._toolbar.activate(menu[1])
+		await run_for(0.5)
 	if wanted("landscape") or wanted("traffic"):
 		world.set_view_mode(1)
 		await ready_3d()
@@ -212,7 +226,7 @@ func sky() -> void:
 		explorer.el_deg = 37.0
 		explorer.fov_deg = 72.0
 		explorer.update_camera(0.0)
-		await run_for(6.0)  # the day light finishes its fade
+		await run_for(12.0)  # the day light finishes its fade and the pictures load
 		await shot("constellations")
 		real_sky.set_constellation_lines_mode("off")
 		real_sky.set_constellation_art_mode("selected")
@@ -254,9 +268,8 @@ func set_time(year: int, month: int, day: int, hour: int, minute: int) -> void:
 
 
 func until_crossing_closed() -> void:
-	var until := Time.get_ticks_msec() + 40000
 	await run_for(3.0)
-	while Time.get_ticks_msec() < until:
+	for i in 4000:
 		await frames(1)
 		for train in world._trains:
 			for car in train.cars:
@@ -271,11 +284,18 @@ func ready_3d() -> void:
 
 
 func run_for(seconds: float) -> void:
+	# Fades and lazy loading also advance per frame, so a slow software renderer needs a frame count too.
 	var until := Time.get_ticks_msec() + int(seconds * 1000.0)
-	while Time.get_ticks_msec() < until: await frames(1)
+	var left := int(seconds * 30.0)
+	while Time.get_ticks_msec() < until or left > 0:
+		await frames(1)
+		left -= 1
 
 
 func shot(shot_name: String) -> void:
+	# Light controls whatever the hour (the automatic look turns dark in the evening).
+	world._appearance.dark = false
+	world._apply_appearance()
 	await frames(2)
 	var image := root.get_texture().get_image()
 	var error := image.save_png(destination.path_join(shot_name + ".png"))
