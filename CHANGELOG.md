@@ -4,7 +4,7 @@ Přehled změn podle vydaných verzí pro Android, Windows a Linux. Nové polož
 
 ## [Nevydáno]
 
-- Hra umí anglicky: v nabídce ☰ → Pro rodiče zvolíš Auto (podle zařízení), Čeština nebo English a spodní lišta, hlavní nabídky, prostředí i potvrzování nového světa se přepnou hned, bez restartu. Volba se pamatuje na zařízení. Podrobné panely (Zvuk, Obloha a další) zatím zůstávají česky.
+- Hra umí anglicky: nahoře v nabídce ☰ v sekci Jazyk / Language zvolíš Auto (podle zařízení), Čeština nebo English a spodní lišta, hlavní nabídky, prostředí i potvrzování nového světa se přepnou hned, bez restartu. Volba se pamatuje na zařízení. Podrobné panely (Zvuk, Obloha a další) zatím zůstávají česky.
 
 ## [0.58.3] – 2027-01-01
 
