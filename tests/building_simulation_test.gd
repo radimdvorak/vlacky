@@ -480,6 +480,17 @@ func _gesture(op: Dictionary) -> Dictionary:
 		_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	if release_at.is_finite(): _pointer_screen(release_at, false, touch)
 	else: _pointer(points[-1], false, touch)
+	if op.cancel == "focus":
+		# The player returns to the app: focus comes back, and the first tap resumes the paused
+		# simulation (the pause-resume path in Main swallows that tap on purpose). Without this
+		# modelling the next operation's first tap is eaten the same way and its aid or tool
+		# selection silently does nothing (aid_unreachable/aid_state after every focus cancel).
+		# On Windows the focus-out does not pause, so no resume tap is sent there.
+		_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+		if _world.simulation_paused:
+			Support.tap_button(self, _world, Main.Toolbar.Action.PAUSE, touch)
+			Support.settle_animations(self)
+			await process_frame
 	return snap
 
 
