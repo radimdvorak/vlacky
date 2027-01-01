@@ -7,7 +7,7 @@ An overview of changes by released version for Android, Windows and Linux. New i
 ## [Unreleased]
 
 - A clearer main menu: a new world has its own button just left of ☰ (a landscape with a house and a green plus) and opens only the five world pictures; Empty meadow has a picture of a meadow instead of arrows. The ☰ menu keeps Appearance (control look), Language and Look and performance; for grown-ups there is a wide row with a padlock, and a short tap on it opens a page with Sound, Updates, Error reports, World sharing and Sky (Sky now needs a longer press too). A new world still asks for confirmation and can be undone.
-- The whole game can speak English: in the ☰ menu, in the Jazyk / Language section, choose Auto (by device, globe), Čeština with the Czech flag or English with the British flag. Menus, in-play notices, 3D controls, the sky and the grown-up panels switch at once, with no restart, and the choice is remembered on the device. Spoken names in the sky are Czech only for now and stay silent in English.
+- The whole game can be played in English: in the ☰ menu, in the Jazyk / Language section, choose Auto (by device, globe), Čeština with the Czech flag or English with the British flag. Menus, in-play notices, 3D controls, the sky and the grown-up panels switch at once, with no restart, and the choice is remembered on the device. Spoken names in the sky are Czech only for now and stay silent in English.
 - The Back button on a tablet and the Escape key make at most one step per press: they close an open window or menu, then Cinema, the Planetarium or driving yourself. From 3D, Back then goes to the map and on the map it does nothing, so it never ends the game by accident; you leave with the Home button or gesture, and the game saves as you do. Back does not cancel an update download. A button held down while Escape is pressed will not act when released.
 - Undo after a new world brings back the previous world at the first tap. Figures who walk to a playground, garden or home by themselves, and whoever takes a crate of produce, no longer add their own Undo step or clear Redo.
 - The new-world question shows a picture of the currently chosen world on its button, menus at the top right open aligned with the ☰ button, and the British flag has clean edges.
@@ -233,7 +233,7 @@ Explore the real night sky, discover constellation pictures and watch the Moon a
 - A small compass shows the cardinal directions, and tapping north finds Polaris.
 - The telescope shows the Moon with craters, Jupiter with its four moons, Saturn with rings, Venus and the sparkling Pleiades. Tapping a planet opens its large picture. The telescope never looks at the Sun; its eyepiece closes before it.
 - Parents can turn on small object names and spoken Czech names ("That is Leo.") in ☰ → For parents → Sky. Both are off by default. The compass can also be turned off there.
-- Fixed tapping a snowman built at Christmas: it now leans over and can be carried away.
+- Fixed tapping a snowman built right beside a Christmas snowman: it now leans over and can be carried away.
 - Figures no longer stand on top of each other and do not get stuck at house doors.
 - Cars and buses no longer get stuck at a junction with a short branch.
 
@@ -947,9 +947,3 @@ First release for Android, with updates directly in the game.
 - Roads with junctions, level crossings and bridges; passenger cars drive on the right and wait for trains.
 - Generated landscape with woods, fields, lakes and streams; painting the landscape, little houses, seasons, evening and music.
 - New world → Updates finds a new version, downloads it, verifies it, and saves the layout before installing.
-
-
-
-
-
-
