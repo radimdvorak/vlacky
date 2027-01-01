@@ -38,8 +38,9 @@ const REPORT_SCHEMA := 2
 ## The harness behaviour a replay was recorded with; a recording without `format` is format 1. Format 2 keeps
 ## the wall clock out of the run: the 2D simulation is held while the 3D view is prepared (`view_switch`), the
 ## waits of a world swap (`save_reload`, a seed start) run with the engine time frozen and the old world held,
-## and a hold restarts only the nodes it stopped. Format 3 also advances the automatic crossing gates in the
-## fixed step (`_simulate`), like the real loop; in formats 1 and 2 their barrier and approaching were only
+## and a hold restarts only the nodes it stopped. Format 3 also advances the automatic crossing gates, the
+## parking manoeuvres and the crate wishes in the fixed step (`_simulate`), in scene-tree order like the
+## real loop, and the hold includes them; in formats 1 and 2 their barrier and approaching were only
 ## recomputed at the frames between operations, so a gate could hold cars with a stale state for a whole
 ## advance. A format 1 or 2 replay plays back with the earlier behaviour, so an older recording does not
 ## diverge only because the harness changed.
@@ -959,7 +960,7 @@ func _save_reload() -> Array:
 	var saved_aids: Dictionary = _aids_state()
 	# The old world is stopped before the new one takes its layout frames: with the time frozen it would
 	# still run _process(0) in them, and a waiting figure setting off draws from the global generator.
-	if not _legacy(): Gesture.hold_simulation(previous)
+	if not _legacy(): Gesture.hold_simulation(previous, _gates_advanced())
 	_world = await _fresh_world()
 	await _release(previous)
 	Main.WorldStore.restore(_world, document)
@@ -1030,35 +1031,46 @@ func _structure() -> Array:
 
 
 ## Simulates `seconds` of live play at a fixed step; the engine's own process is paused so the
-## world advances exactly once per step.
+## world advances exactly once per step, in `_step_nodes` order.
 func _simulate(seconds: float) -> void:
 	_pause_engine()
+	var nodes := _step_nodes()
 	for i in int(round(seconds / STEP)):
-		_world._process(STEP)
-		for train in _world._trains:
-			if is_instance_valid(train): train._process(STEP)
-		for boat in _world._boats:
-			if is_instance_valid(boat): boat._process(STEP)
-		for feature in _world._features:
-			if is_instance_valid(feature) and feature.has_method("_process"): feature._process(STEP)
-		if _gates_advanced():
-			# The automatic crossing gates are the roads' own nodes, not features of the world;
-			# the real loop advances them every frame, so the fixed step does the same, once.
-			for node in _world._roads._crossing_nodes:
-				if is_instance_valid(node) and not (node in _world._features): node._process(STEP)
-		_world._traffic.step(STEP, _world._traffic.FINE_STEP)
-		_world._helpers._process(STEP)
-		_world._walks._process(STEP)
-		_world._takers._process(STEP)
-		_world._invitations._process(STEP)
+		for node in nodes:
+			if node == _world._traffic: node.step(STEP, node.FINE_STEP)
+			elif is_instance_valid(node) and node.has_method("_process"): node._process(STEP)
 		Support.advance_animations(self, STEP)
 		_issues.append_array(_watch.tick(_world, STEP))
 	_checks += _watch.take_checks()
 	_resume_engine()
 
 
+## The nodes the fixed step advances, in the order it advances them. Formats 1 and 2 keep the
+## order they were recorded with. Format 3 uses the production order — the nodes in the order
+## the scene tree calls them (traffic and the parking manoeuvres before the trains, the boats,
+## the features and the generated crossing gates, which are the roads' own nodes) — and also
+## advances the parking manoeuvres and the crate wishes, which the real loop processes every
+## frame but formats 1 and 2 left to the engine frames between operations.
+func _step_nodes() -> Array:
+	var nodes: Array = [_world]
+	nodes.append_array(_world._trains)
+	nodes.append_array(_world._boats)
+	nodes.append_array(_world._features)
+	nodes.append_array([_world._traffic, _world._helpers, _world._walks, _world._takers, _world._invitations])
+	if not _gates_advanced(): return nodes
+	nodes.append_array([_world._crate_wishes, _world._parking])
+	for node in _world._roads._crossing_nodes:
+		if is_instance_valid(node) and not (node in nodes): nodes.append(node)
+	var flat: Array = [_world]
+	flat.append_array(_world.find_children("*", "Node", true, false))
+	var index := {}
+	for i in flat.size(): index[flat[i]] = i
+	nodes.sort_custom(func(a, b): return int(index.get(a, flat.size())) < int(index.get(b, flat.size())))
+	return nodes
+
+
 func _pause_engine() -> void:
-	_held = Gesture.hold_simulation(_world)
+	_held = Gesture.hold_simulation(_world, _gates_advanced())
 
 
 ## Format 1 restarted every simulation node, also one that was idle on its own.
@@ -1075,14 +1087,15 @@ func _legacy() -> bool:
 	return _format < 2
 
 
-## True from format 3 on: the automatic crossing gates advance in the fixed step.
+## True from format 3 on: the fixed step advances the automatic crossing gates, the parking
+## manoeuvres and the crate wishes, in scene-tree order, and the hold includes them.
 func _gates_advanced() -> bool:
 	return _format >= 3
 
 
 ## The 3D view or the map through its button; format 2 holds the 2D simulation while the view is prepared.
 func _view(action: int, touch := false) -> int:
-	return await Gesture.view(self, _world, action, touch, not _legacy())
+	return await Gesture.view(self, _world, action, touch, not _legacy(), _gates_advanced())
 
 
 ## The behaviour format of a parsed replay, or -1 for a file that is not a live-play replay or names a
@@ -1109,7 +1122,7 @@ func _fresh_world():
 func _release(world) -> void:
 	# The old world stops before any wait: no new sounds may start while the audio thread releases the
 	# stopped voices, and its simulation may not move on while the next world already lives.
-	if not _legacy(): Gesture.hold_simulation(world)
+	if not _legacy(): Gesture.hold_simulation(world, _gates_advanced())
 	world.process_mode = Node.PROCESS_MODE_DISABLED
 	for player in world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
@@ -1750,6 +1763,38 @@ func _verify_crossing_gate() -> void:
 		_expect(false, "The gate self-test needs a train standing over the waterside forest crossing")
 		return
 	var feature = crossing.feature
+	# Format 3 steps the gates, the parking manoeuvres and the crate wishes, in scene-tree
+	# order; format 2 has none of them. The order is read from the running tree, not assumed.
+	var nodes := _step_nodes()
+	var flat: Array = [_world]
+	flat.append_array(_world.find_children("*", "Node", true, false))
+	var tree_index := {}
+	for i in flat.size(): tree_index[flat[i]] = i
+	var ordered := true
+	var last := -1
+	for node in nodes:
+		if not (node in tree_index): ordered = false
+		elif int(tree_index[node]) < last: ordered = false
+		else: last = int(tree_index[node])
+	_expect(ordered, "Format 3 steps its nodes in scene-tree (production) order")
+	_expect(feature in nodes and _world._parking in nodes and _world._crate_wishes in nodes, "Format 3 steps the crossing gates, the parking manoeuvres and the crate wishes")
+	var saved_format := _format
+	_format = 2
+	var legacy_nodes := _step_nodes()
+	_format = saved_format
+	_expect(not (feature in legacy_nodes) and not (_world._parking in legacy_nodes), "Format 2 steps neither the gates nor the parking manoeuvres, as recorded")
+	# The hold includes them from format 3 on, and restarts only the nodes that were
+	# processing: a gate stopped by hand stays stopped, the barrier does not move on an
+	# engine frame while held.
+	feature.set_process(false)
+	var held_now: Array = Gesture.hold_simulation(_world, true)
+	_expect(not held_now.has(feature) and held_now.has(_world._parking), "The format 3 hold stops the gates and the parking manoeuvres that were processing")
+	var barrier_held: float = feature.barrier
+	await process_frame
+	_expect(is_equal_approx(feature.barrier, barrier_held), "A held gate does not move on an engine frame")
+	Gesture.release_simulation(held_now)
+	_expect(not feature.is_processing() and _world._parking.is_processing(), "Releasing the hold restarts only the nodes that were processing")
+	feature.set_process(true)
 	var saw_down := false
 	var saw_open := false
 	var waited := 0.0
@@ -1757,11 +1802,37 @@ func _verify_crossing_gate() -> void:
 		_simulate(0.25)
 		waited += 0.25
 		if feature.barrier > 0.9: saw_down = true
-		if not _train_spans(train, crossing) and not feature.approaching and feature.barrier < 0.05:
-			saw_open = true
+		if not _train_spans(train, crossing) and not feature.approaching:
 			break
 	_expect(saw_down, "The automatic gate barrier comes down in the fixed step while the train is over the crossing")
+	# Opening, one step at a time: the barrier moves by at most one update per step (a second
+	# update would move it twice as far), and traffic reads the barrier of the step it starts
+	# in — a car held at the line does not move on the step whose gate update takes the
+	# barrier to opening, only on the next (production order: traffic before the gates).
+	var watch_car = null
+	for car in _world._cars:
+		if is_instance_valid(car) and _world._traffic._crossing_limit(car, INF) == 0.0:
+			watch_car = car
+			break
+	var one_update := true
+	var read_old_barrier := watch_car == null
+	var moved_after_open := watch_car == null
+	var steps := 0
+	while steps < 240 and not saw_open:
+		var barrier_before: float = feature.barrier
+		var approaching_before: bool = feature.approaching
+		var pos_before: Vector2 = watch_car.position if watch_car != null and is_instance_valid(watch_car) else Vector2.INF
+		_simulate(STEP)
+		steps += 1
+		var moved_down: float = barrier_before - feature.barrier
+		if barrier_before < 1.0 and (moved_down < -0.001 or moved_down > 2.5 * STEP + 0.001): one_update = false
+		if watch_car != null and is_instance_valid(watch_car):
+			if barrier_before > 0.01 and watch_car.position != pos_before: read_old_barrier = false
+			if barrier_before <= 0.01 and not approaching_before and watch_car.position != pos_before: moved_after_open = true
+		if not feature.approaching and feature.barrier < 0.05: saw_open = true
 	_expect(saw_open, "The automatic gate opens in the fixed step after the train has left the crossing")
+	_expect(one_update, "The gate barrier moves by one update per fixed step, never two")
+	_expect(read_old_barrier and moved_after_open, "Traffic reads the barrier from before the gate update of its step, and the held car moves once it is open")
 
 
 func _expect(ok: bool, label: String, issues: Array = []) -> void:

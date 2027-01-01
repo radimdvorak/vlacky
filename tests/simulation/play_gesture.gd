@@ -166,11 +166,19 @@ static func screen_tap(tree: SceneTree, point: Vector2, touch: bool) -> void:
 		tree.root.push_input(event, true)
 
 
-## The nodes of the 2D simulation that the engine calls each frame.
-static func simulation_nodes(world) -> Array:
+## The nodes of the 2D simulation that the engine calls each frame. `extended` (replay format 3)
+## adds the nodes the fixed step also advances from format 3 on: the automatic crossing gates
+## (the roads' own nodes, not world features), the parking manoeuvres and the crate wishes, so
+## they cannot keep processing on engine frames while the simulation is held.
+static func simulation_nodes(world, extended := false) -> Array:
 	var nodes: Array = [world, world._traffic, world._helpers, world._walks, world._takers, world._invitations]
 	for group in [world._trains, world._boats, world._features]:
 		for node in group: if is_instance_valid(node): nodes.append(node)
+	if extended:
+		for node in world._roads._crossing_nodes:
+			if is_instance_valid(node) and not (node in nodes): nodes.append(node)
+		nodes.append(world._crate_wishes)
+		nodes.append(world._parking)
 	return nodes
 
 
@@ -178,9 +186,9 @@ static func simulation_nodes(world) -> Array:
 ## or holds still while it waits for something else. Returns the nodes that were processing and are now
 ## stopped; `release_simulation` restarts only those, so a node that was idle on its own (a lamp, a pier,
 ## a train held by a drag) stays idle.
-static func hold_simulation(world) -> Array:
+static func hold_simulation(world, extended := false) -> Array:
 	var held: Array = []
-	for node in simulation_nodes(world):
+	for node in simulation_nodes(world, extended):
 		if node.is_processing():
 			node.set_process(false)
 			held.append(node)
@@ -207,11 +215,11 @@ static func frozen_wait(tree: SceneTree, seconds: float) -> void:
 ## is held, as during `_simulate`, so per-frame work such as one waiting figure setting off per frame does
 ## not depend on that number. Returns the frames the preparation took. `hold` false is the behaviour of
 ## format 1 replays, recorded before the hold existed: only the time stands still.
-static func view(tree: SceneTree, world, action: int, touch := false, hold := true) -> int:
+static func view(tree: SceneTree, world, action: int, touch := false, hold := true, extended := false) -> int:
 	await button(tree, world, action, touch)
 	var frames := 0
 	var time := freeze_time()
-	var held: Array = hold_simulation(world) if hold else []
+	var held: Array = hold_simulation(world, extended) if hold else []
 	while world.view_mode != null and world.view_mode.preparing and frames < VIEW_FRAMES_LIMIT:
 		await tree.process_frame
 		frames += 1
