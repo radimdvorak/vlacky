@@ -377,6 +377,31 @@ func _magnet_houses() -> void:
 	_world._clear_press()
 
 
+	# 6. Stationary tap on a curved road: press and release at the same point
+	# must commit the ghost that was shown. The release used to re-solve with
+	# the lock the press acquired and land several pixels away from it
+	# (building simulation seed 730007: ghost 4.6 px from the placed cottage).
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	var arc := PackedVector2Array()
+	var arc_angle := 130.0
+	while arc_angle <= 300.0:
+		arc.append(Vector2(600, 400) + Vector2.from_angle(deg_to_rad(arc_angle)) * 210.0)
+		arc_angle += 6.0
+	_world._roads.replace([arc])
+	_world._roads.refresh()
+	_world._walkways.replace([])
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = true
+	_world._select_tool(Action.COTTAGE)
+	var tap_pos: Vector2 = Vector2(600, 400) + Vector2.from_angle(deg_to_rad(184.0)) * 232.5
+	_mouse(true, _screen(tap_pos))
+	var ghost: Transform2D = _world._feature_preview.transform if _world._feature_preview != null else Transform2D.IDENTITY
+	_check(_world._feature_preview != null and _world._feature_valid, "Stationary tap shows a valid magnet ghost beside the curved road")
+	_mouse(false, _screen(tap_pos))
+	_check(_world._features.size() == 1 and _world._features[0].transform.is_equal_approx(ghost), "Stationary tap commits the displayed ghost instead of re-solving with the acquired magnet lock")
+	_world._clear_press()
+
+
 func _hand_magnet_houses() -> void:
 	_world = await TestSupport.fresh_world(self, _world, true, true)
 	root.size = Vector2i(1280, 720)

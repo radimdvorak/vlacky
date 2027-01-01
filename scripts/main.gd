@@ -221,6 +221,8 @@ var _aid_feature_magnet := false
 var _aid_hand_carry := false
 var _aid_hand_moved := false
 var _aid_press_world := Vector2.ZERO
+## World point of the last feature preview solve; a release at this point commits that displayed pose.
+var _aid_last_preview_point := Vector2.INF
 var _aid_second_touch_index := -1
 var _aid_second_touch_origin := Vector2.ZERO
 var _aid_second_touch_valid := false
@@ -2203,13 +2205,19 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 			_commit_object_action()
 		else: _pending_feature.react_to_horn(_pending_feature.position)
 	elif _feature_preview != null:
-		_update_feature(_screen_to_world(screen_pos))
+		var release_world := _screen_to_world(screen_pos)
 		var tapped = _feature_original
 		if tapped != null and tapped.kind == "snowman" and _aid_hand_carry and not _aid_hand_moved and screen_pos.distance_to(_press_origin) <= TAP_SLOP:
 			# A plain tap on a standing snowman leans it instead of carrying it.
 			_cancel_feature()
 			if tapped.has_snowman(): _greet_snowman(tapped)
+		elif _can_commit_displayed_feature(release_world):
+			# Stationary release: commit the pose the player sees, revalidated,
+			# instead of re-solving with the lock the press just acquired.
+			_feature_valid = _displayed_feature_valid()
+			_finish_feature()
 		else:
+			_update_feature(release_world)
 			_finish_feature()
 	elif _wagon_drag != null:
 		_finish_wagon_drag(_screen_to_world(screen_pos))
@@ -6637,7 +6645,25 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 	_update_feature(pos)
 
 
+## Whether a release at `release_world` may commit the currently displayed
+## magnet pose: only when the finger has not moved since that pose was
+## solved, and only for the poses the magnet solver owns (houses, gardens
+## and playgrounds). Anything else keeps the release solve.
+func _can_commit_displayed_feature(release_world: Vector2) -> bool:
+	return _aid_feature_magnet and _lamp_stroke == null and _feature_preview != null and release_world == _aid_last_preview_point and (_feature_preview.is_house() or _feature_preview.kind in ["garden", "playground"])
+
+
+## Revalidation of the displayed magnet pose, with the same checks the
+## solver applied when it produced the pose. A pose that became invalid
+## is refused by the caller, never silently shifted to a different one.
+func _displayed_feature_valid() -> bool:
+	if _feature_preview == null: return false
+	if _feature_preview.kind in ["garden", "playground"]: return BuildingAids.plot_placement_valid(self, _feature_preview)
+	return BuildingAids.house_placement_valid(self, _feature_preview, true)
+
+
 func _update_feature(pos: Vector2) -> void:
+	_aid_last_preview_point = pos
 	if _lamp_stroke != null:
 		_lamp_stroke.update(pos)
 		if _aid_feature_magnet:
@@ -6978,6 +7004,7 @@ func _cancel_feature() -> void:
 	_aid_hand_carry = false
 	_aid_hand_moved = false
 	_aid_second_touch_valid = false
+	_aid_last_preview_point = Vector2.INF
 	if _toolbar != null: _toolbar.set_hand_magnet_visible(false)
 	_aid_base_rotation = 0.0
 	_aid_magnet_lock = {}
