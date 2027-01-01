@@ -56,6 +56,8 @@ func _ready() -> void:
 	add_child(panel)
 	panel.accepted.connect(_accept)
 	panel.dismissed.connect(_dismiss)
+	# A stray Back must not throw away a running download; its Zrušit button (or Escape) does.
+	panel.back_blocked = func() -> bool: return state == "download"
 	panel.shown.connect(_on_panel_shown)
 	_automatic_timer = Timer.new()
 	_automatic_timer.one_shot = true

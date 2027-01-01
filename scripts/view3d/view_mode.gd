@@ -217,17 +217,6 @@ var _explorer
 ## landscape, cab and Planetarium alike.
 var _sky_date_bar
 var _atlas_panel
-## Android Back ownership, shared by the Planetarium and the Sky
-## Date card: while either owns the session, quit_on_go_back is
-## false (Back arrives as a notification and steps back one level
-## instead of quitting). The value saved by the first claimant is
-## restored deferred when the LAST owner lets go; the token keeps a
-## stale deferred restore from clobbering a re-claimed session, so
-## closing the card inside the Planetarium keeps Back owned there.
-var _go_back_token := 0
-var _go_back_held := false
-var _go_back_release_pending := false
-var _go_back_saved_value := true
 var _picker_clock := 0.0
 var _view_before: Dictionary = {}
 var _focus := Vector3.ZERO
@@ -349,9 +338,7 @@ func _ready() -> void:
 	_cab_picker.toggle_requested.connect(_toggle_cab_picker)
 	_cab_picker.selected.connect(_select_cab)
 	_cab_picker.drive_requested.connect(_drive_vehicle)
-	_cab_picker.opened_changed.connect(func(_opened):
-		cancel_input(false)
-		_sync_quit_on_go_back())
+	_cab_picker.opened_changed.connect(func(_opened): cancel_input(false))
 	_controls.add_child(_cab_picker)
 	_driving_hud = DrivingHUD.new()
 	_driving_hud.horn_requested.connect(_free_drive_horn)
@@ -523,7 +510,6 @@ func _on_sky_date_bar_opened_changed(is_open: bool) -> void:
 		_clear_local_input()
 		if _explorer != null:
 			_explorer.cancel_pointer()
-	_sync_quit_on_go_back()
 
 
 func _on_atlas_opened_changed(is_open: bool) -> void:
@@ -534,7 +520,6 @@ func _on_atlas_opened_changed(is_open: bool) -> void:
 			_cab_picker.close()
 		if _explorer != null:
 			_explorer.cancel_pointer()
-	_sync_quit_on_go_back()
 
 
 func set_shadows_enabled(enabled: bool) -> void:
@@ -922,7 +907,6 @@ func _toggle_cab_picker() -> void:
 	if not active() or preparing or (world.simulation_paused and not allow_paused_navigation): return
 	if _cab_picker.opened:
 		_cab_picker.close()
-		_sync_quit_on_go_back()
 		return
 	world._toolbar.close_menus()
 	_close_steering_popover()
@@ -930,7 +914,6 @@ func _toggle_cab_picker() -> void:
 	_close_sky_date_bar()
 	_refresh_cab_picker()
 	_cab_picker.open()
-	_sync_quit_on_go_back()
 
 
 func _toy_button(icon: String, tip: String, action: Callable) -> Button:
@@ -1054,7 +1037,6 @@ func _toggle_env_panel() -> void:
 			_env_now_button.refresh_now_preview()
 	else:
 		_env_panel.hide()
-	_sync_quit_on_go_back()
 
 
 func _close_env_panel() -> void:
@@ -1065,7 +1047,6 @@ func _close_env_panel() -> void:
 	_env_panel.hide()
 	_env_button.chosen = false
 	_env_button.queue_redraw()
-	_sync_quit_on_go_back()
 
 
 ## Steering-mode selector (Stage B): the top-bar button and its
@@ -1123,7 +1104,6 @@ func _toggle_steering_popover() -> void:
 	_steer_open = true
 	_resize()
 	_sync_steering_button()
-	_sync_quit_on_go_back()
 
 
 func _close_steering_popover() -> void:
@@ -1131,7 +1111,6 @@ func _close_steering_popover() -> void:
 	_steer_open = false
 	if _steer_panel != null: _steer_panel.hide()
 	_sync_steering_button()
-	_sync_quit_on_go_back()
 
 
 func _select_steering_mode(mode: String) -> void:
@@ -1348,7 +1327,6 @@ func begin_camera_override() -> Dictionary:
 		_cab_picker.close()
 	var snapshot := capture_camera_snapshot()
 	_clear_local_input()
-	_claim_quit_on_go_back()
 	if world != null and world._toolbar != null:
 		world._toolbar.visible = false
 	for button in [_look_reset, _bird_button, _cab_button, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _env_button, _steer_button, _assist_button]:
@@ -1381,7 +1359,6 @@ func end_camera_override(snapshot: Dictionary, restore_camera := true) -> void:
 		view.camera.fov = float(snapshot["camera_fov"])
 	if restore_camera and not snapshot.is_empty():
 		restore_camera_snapshot(snapshot)
-	_sync_quit_on_go_back()
 	# set_mode would set this, but a plain override return restores
 	# the mode directly; _resize re-shows the other buttons, not this one.
 	_look_reset.visible = mode == CAB and not _free_drive_chase_locked()
@@ -1524,7 +1501,6 @@ func notify_free_drive_changed() -> void:
 		_tap_snapshot.clear()
 		_snap = true
 	_sync_free_drive_hud()
-	_sync_quit_on_go_back()
 	_refresh_cab_picker()
 
 
@@ -1576,15 +1552,9 @@ func _free_drive_horn() -> void:
 
 ## PC keys, scoped to the active Free Drive only (never the landscape WASD):
 ## W/Up gas, S/Down brake-or-reverse, Space brake-only, A/D steer, H horn,
-## C chase/cab, Esc exit once open popovers above have had their claim.
+## C chase/cab. Escape never comes here (see Main.escape_step).
 func _handle_free_drive_key(event: InputEventKey) -> bool:
 	var code := event.physical_keycode
-	if code == KEY_ESCAPE:
-		if not event.pressed or event.echo: return false
-		if world._toolbar.picker_open(): return false
-		world.request_free_drive_stop(false)
-		_driving_hud.show_key_hints()
-		return true
 	# Drive keys are tracked per physical key and combined, so releasing W
 	# while Up is still held (or A while Left is held) keeps the action.
 	if code in [KEY_W, KEY_UP, KEY_S, KEY_DOWN, KEY_SPACE, KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT]:
@@ -1789,9 +1759,7 @@ func _process(delta: float) -> void:
 	# modal closes or focus returns, resuming tilt with recalibration.
 	var drive_toggled := _free_drive_active() != _free_drive_shown
 	_sync_free_drive_hud()
-	if drive_toggled:
-		_sync_quit_on_go_back()
-		_refresh_cab_picker()
+	if drive_toggled: _refresh_cab_picker()
 	_update_env_panel(delta)
 	_env_preview_clock += delta
 	if _env_preview_clock >= 1.0:
@@ -2101,6 +2069,10 @@ func _input(event: InputEvent) -> void:
 	if world.has_method("has_modal_open") and world.has_modal_open():
 		cancel_input(false)
 		return
+	# Escape has one owner and one order (Main), ahead of every branch below.
+	if world.is_escape(event):
+		if world.escape_step(event): get_viewport().set_input_as_handled()
+		return
 	# Pausing and resuming, the toolbar and its menus stay with the game.
 	if not allow_paused_navigation and (world.simulation_paused or not world._resume_pointers.is_empty()):
 		cancel_input(true)
@@ -2189,19 +2161,11 @@ func _input(event: InputEvent) -> void:
 	if _cab_picker.handle(event):
 		get_viewport().set_input_as_handled()
 		return
-	if _cab_picker.opened:
-		if event is InputEventKey and event.pressed and event.physical_keycode == KEY_ESCAPE:
-			_cab_picker.close()
-			get_viewport().set_input_as_handled()
-		return
-	# Steering popover (Free Drive): Escape or a press outside it (and
+	if _cab_picker.opened: return
+	# Steering popover (Free Drive): a press outside it (and
 	# outside its button) closes it whole, claiming only that finger;
 	# presses inside fall through to the mode tiles below. Closing
 	# never cancels the driving HUD, so held pedals keep rolling.
-	if _steer_open and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
-		_close_steering_popover()
-		get_viewport().set_input_as_handled()
-		return
 	if _steer_open and (event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT)) and event.pressed:
 		var steer_point: Vector2 = event.position
 		if not _steer_panel.get_global_rect().has_point(steer_point) and not (_steer_button.visible and _steer_button.get_global_rect().has_point(steer_point)):
@@ -2210,14 +2174,10 @@ func _input(event: InputEvent) -> void:
 			if not world._toolbar.contains(steer_point):
 				get_viewport().set_input_as_handled()
 				return
-	# Environment popover: Escape or a press outside it closes it whole, so
+	# Environment popover: a press outside it closes it whole, so
 	# the tap never reaches the camera; presses inside fall through to its
 	# buttons (_blocked keeps them off the camera). A press on the game
 	# toolbar only closes the popover and stays with the toolbar.
-	if _env_open and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
-		_close_env_panel()
-		get_viewport().set_input_as_handled()
-		return
 	if _env_open and (event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT)) and event.pressed:
 		var point: Vector2 = event.position
 		if not _env_panel.get_global_rect().has_point(point) and not (_env_button.visible and _env_button.get_global_rect().has_point(point)):
@@ -2229,8 +2189,7 @@ func _input(event: InputEvent) -> void:
 	# before the ordinary HUD buttons, the planetarium entry star and the
 	# camera, but only behind the modal/pause locks, the planetarium
 	# surfaces, toolbar hits and any open cab-picker shelf or Environment
-	# popover handled above. Esc here exits the drive (popovers first);
-	# outside Free Drive the generic Esc-to-MAP below still applies.
+	# popover handled above.
 	if _free_drive_active() and _driving_hud != null and not _explorer_on():
 		if event is InputEventKey:
 			if _handle_free_drive_key(event):
@@ -2242,11 +2201,6 @@ func _input(event: InputEvent) -> void:
 	# The Sky Explorer entry star (inactive): only reached when no
 	# popover above claimed the event (review P1 #3).
 	if _explorer != null and _explorer.handle_input(event):
-		get_viewport().set_input_as_handled()
-		return
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
-		if world._toolbar.picker_open(): return  # Main closes the menu instead.
-		set_mode(MAP)
 		get_viewport().set_input_as_handled()
 		return
 	# Way arrows claim their own pointer behind every popover and the
@@ -2367,7 +2321,11 @@ func _gesture(event: InputEvent) -> bool:
 		if event is InputEventScreenDrag:
 			return _swallowed_touches.has(event.index)
 		if event is InputEventMouseButton:
-			if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]: return true
+			if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+				# Even with the camera locked, the wheel over an open
+				# toolbar menu panel scrolls the panel (as in 2D).
+				if event.pressed and not event.shift_pressed and world._toolbar.wheel_scroll_at(event.position, (-72.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 72.0) * event.factor): return true
+				return true
 			if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 				if event.pressed:
 					if _blocked(event.position): return false
@@ -2431,9 +2389,11 @@ func _gesture(event: InputEvent) -> bool:
 		return true
 	if event is InputEventMouseButton:
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			# Wheel over an overlay (e.g. the environment popover) is
-			# consumed here: consumed means set_input_as_handled() upstream,
-			# so the wheel never falls through to the 2D zoom either.
+			# Wheel over an open toolbar menu panel scrolls the panel
+			# (this runs before Main's handler, so it must do it here);
+			# wheel over any other overlay is simply consumed, so it
+			# never falls through to the 2D zoom either.
+			if not event.shift_pressed and world._toolbar.wheel_scroll_at(event.position, (-72.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 72.0) * event.factor): return true
 			if _blocked(event.position): return true
 			_tap_possible = false
 			_tap_snapshot.clear()
@@ -2565,79 +2525,30 @@ func _turn(movement: Vector2) -> void:
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		cancel_input(true)
-	# Android Back (review P2 #5/#1 round 2): while observing,
-	# quit_on_go_back is false (saved at entry), so Back reaches us
-	# as a notification instead of a quit and steps back ONE level
-	# (telescope detail -> real view -> observing -> landscape).
-	# auto_accept_quit is NEVER touched: Main owns it (false, so
-	# every close runs _close_and_save). Outside the explorer
-	# nothing changes: Back still quits through Main.
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _sky_date_bar_open():
-		# One Back step: close the Sky Date card first, never leave
-		# the Planetarium (or quit) on the same press.
-		get_viewport().set_input_as_handled()
-		_sky_date_bar.close()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _atlas_open():
-		get_viewport().set_input_as_handled()
-		_atlas_panel.close()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _cab_picker != null and _cab_picker.opened:
-		get_viewport().set_input_as_handled()
-		_cab_picker.close()
-		_sync_quit_on_go_back()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _steer_open:
-		get_viewport().set_input_as_handled()
-		_close_steering_popover()
-		_sync_quit_on_go_back()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _env_open:
-		get_viewport().set_input_as_handled()
-		_toggle_env_panel()
-		_sync_quit_on_go_back()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _explorer_on():
-		get_viewport().set_input_as_handled()
-		_explorer.handle_go_back()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _free_drive_active():
-		# Never quit the app mid-drive: one Back ends the toy session
-		# cleanly (handback), the next Back quits as usual.
-		get_viewport().set_input_as_handled()
-		world.request_free_drive_stop(false)
-		_sync_quit_on_go_back()
 
 
-## Claims Back ownership for the Planetarium / Sky Date card: the
-## first claimant saves the current quit_on_go_back value; every
-## claim bumps the token so a pending deferred restore from an
-## earlier release goes stale.
-func _claim_quit_on_go_back() -> void:
-	# A same-frame re-entry (the previous release's deferred
-	# restore has not run yet, quit_on_go_back still false) must
-	# not recapture the cleared value over the saved one.
-	if not _go_back_held and not _go_back_release_pending:
-		_go_back_saved_value = get_tree().quit_on_go_back
-	_go_back_held = true
-	_go_back_release_pending = false
-	_go_back_token += 1
-	get_tree().quit_on_go_back = false
+## The view's own step for Android Back and Escape: popovers first, then one
+## level of the Planetarium, then Free Drive (handed back, never quit
+## mid-drive). At most one step; returns whether it took one. Only
+## Main._back_step calls this, after everything that lies above the view.
+func go_back_step() -> bool:
+	if _sky_date_bar_open(): _sky_date_bar.close()
+	elif _atlas_open(): _atlas_panel.close()
+	elif _cab_picker != null and _cab_picker.opened: _cab_picker.close()
+	elif _steer_open: _close_steering_popover()
+	elif _env_open: _close_env_panel()
+	elif _explorer_on(): _explorer.handle_go_back()
+	elif _free_drive_active(): world.request_free_drive_stop(false)
+	else: return false
+	return true
 
 
-## Reconciles Back ownership with the two owners: claimed while
-## the Planetarium is on or the Sky Date card is open, released
-## (deferred, token-guarded) when the last owner lets go.
-func _sync_quit_on_go_back() -> void:
-	if _explorer_on() or _sky_date_bar_open() or _atlas_open() or _free_drive_active() or (_cab_picker != null and _cab_picker.opened) or _env_open or _steer_open:
-		_claim_quit_on_go_back()
-	elif _go_back_held:
-		_go_back_held = false
-		_go_back_release_pending = true
-		call_deferred("_restore_quit_on_go_back", _go_back_token, _go_back_saved_value)
-
-
-## Deferred restore of the saved quit_on_go_back value; ignored
-## when a newer claim already started (its saved value must win).
-func _restore_quit_on_go_back(token: int, value: bool) -> void:
-	if token != _go_back_token or _go_back_held:
-		return
-	_go_back_release_pending = false
-	get_tree().quit_on_go_back = value
+## Escape's last step in 3D, back to the map; a paused or still preparing view stays.
+func leave_to_map() -> bool:
+	if not active() or preparing: return false
+	if not allow_paused_navigation and (world.simulation_paused or not world._resume_pointers.is_empty()): return false
+	set_mode(MAP)
+	return true
 
 
 ## Physical window pixels per logical canvas pixel.

@@ -715,6 +715,7 @@ func _run() -> void:
 	_check(_world._save_blocked and _world._save_world() == ERR_FILE_CORRUPT and not FileAccess.file_exists(failed_target), "Failed migration blocks empty-world autosave instead of hiding recoverable backup")
 	_check(FileAccess.file_exists(bad_import), "Failed migration keeps original backup untouched")
 	await _background_saves()
+	await _last_back_saves()
 	await _autosave_frequency()
 	await _shortened_switch_save()
 	await _tail_exact_live_save()
@@ -2276,6 +2277,35 @@ func _walking_records(data: Dictionary) -> Array:
 	return data.cargo.filter(func(record): return record.has("walk_feature"))
 
 
+## The last Android Back saves like closing the window, also over a running autosave.
+func _last_back_saves() -> void:
+	for job_running in [false, true]:
+		var label := "with a save running" if job_running else "before any autosave"
+		var path := _directory.path_join("last-back-%s.json" % job_running)
+		await _fresh_world(path)
+		_world._save_timer.stop()
+		_world._checkpoint_timer.stop()
+		var quits := [0]
+		_world.quit_game = func(): quits[0] += 1
+		if job_running:
+			for x in 80:
+				for y in 64: _world._landscape.cells[Vector2i(x, y)] = "forest"
+			_world._autosave_world()
+		_line(Vector2(200, 350), Vector2(800, 350))
+		_world._save_timer.stop()
+		_check(_world._tracks.size() == 1 and _world._save_job.active() == job_running and (job_running or not FileAccess.file_exists(path)), "A finished track is not on disk yet %s (precondition)" % label)
+		_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+		_check(quits[0] == 1 and not _world._save_job.active(), "The last Back asks to quit once, with no writer left, %s" % label)
+		var saved: Dictionary = Store.load_world(path)
+		_check(saved.get("data", {}).get("tracks", []).size() == 1, "The last Back saves the finished track %s" % label)
+		# Android may still report the background before it ends the game.
+		_world.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+		for i in 3: await process_frame
+		var again: Dictionary = Store.load_world(path)
+		_check(quits[0] == 1 and _world._last_save_error == OK and not _world._save_job.active() and again.status == "loaded" and not again.recovered and _same(again.data.tracks, saved.get("data", {}).get("tracks", [])), "A second save from going to the background is harmless %s" % label)
+		_world.set_simulation_paused(false)
+
+
 func _close_probe(path: String) -> void:
 	await _fresh_world(path)
 	_line(Vector2(200, 350), Vector2(900, 350))
@@ -2743,6 +2773,7 @@ func _fresh_world(path: String, fast_autosave := true, audio := "", import_sourc
 	# Music, sound and graphics/aid settings live beside the test world, never in the real user:// folder.
 	_world.audio_settings_path = audio if not audio.is_empty() else path.get_base_dir().path_join("audio.cfg")
 	_world.graphics_settings_path = graphics if not graphics.is_empty() else path.get_base_dir().path_join("graphics.cfg")
+	_world.language_settings_path = path.get_base_dir().path_join("language.cfg")
 	# An Android import is started by the real persistence path; tests point it at a world file instead of the adb folder.
 	_world.android_import_source = import_source
 	_world.record_object_history = false

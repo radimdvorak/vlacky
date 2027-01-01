@@ -383,6 +383,124 @@ static func draw_landscape_icon(canvas: CanvasItem, c: Vector2, r: float, ink: C
 		bc + Vector2(r * 0.36, r * 0.04)]), ink, w * 0.95, true)
 
 
+## New world: a small landscape with a house, a sun and a green plus
+## badge in the corner — a new place to build in, clearly different
+## from the map, the 3D-view hills and the Krajina tree tool.
+static func draw_new_world_icon(canvas: CanvasItem, c: Vector2, r: float, ink: Color, dark := false) -> void:
+	var w := maxf(1.8, r * 0.12)
+	var sun_c := c + Vector2(-r * 0.58, -r * 0.52)
+	canvas.draw_circle(sun_c, r * 0.26, Color("f0b95a"))
+	for i in 6:
+		var a := TAU * float(i) / 6.0 + 0.3
+		canvas.draw_line(sun_c + Vector2.from_angle(a) * r * 0.34, sun_c + Vector2.from_angle(a) * r * 0.46, Color("f0b95a"), w * 0.8, true)
+	var hill_back := PackedVector2Array()
+	for i in 9:
+		var t := float(i) / 8.0
+		hill_back.append(c + Vector2(lerpf(-r * 1.0, r * 0.35, t), r * 0.55 - sin(t * PI) * r * 0.55))
+	hill_back.append(c + Vector2(r * 0.35, r * 0.72))
+	hill_back.append(c + Vector2(-r * 1.0, r * 0.72))
+	canvas.draw_colored_polygon(hill_back, Color("8ab86b"))
+	var hill_front := PackedVector2Array()
+	for i in 9:
+		var t := float(i) / 8.0
+		hill_front.append(c + Vector2(lerpf(-r * 0.75, r * 1.05, t), r * 0.72 - sin(t * PI) * r * 0.42))
+	hill_front.append(c + Vector2(r * 1.05, r * 0.82))
+	hill_front.append(c + Vector2(-r * 0.75, r * 0.82))
+	canvas.draw_colored_polygon(hill_front, Color("63994a"))
+	canvas.draw_line(c + Vector2(-r * 1.02, r * 0.74), c + Vector2(r * 1.06, r * 0.84), ink, w, true)
+	# A little house on the front hill.
+	var hx := c.x + r * 0.28
+	var hy := c.y + r * 0.52
+	canvas.draw_rect(Rect2(hx - r * 0.26, hy - r * 0.30, r * 0.52, r * 0.34), Color("f1e6cf"))
+	canvas.draw_colored_polygon(PackedVector2Array([Vector2(hx - r * 0.34, hy - r * 0.28), Vector2(hx, hy - r * 0.52), Vector2(hx + r * 0.34, hy - r * 0.28)]), Color("c9705a"))
+	canvas.draw_rect(Rect2(hx - r * 0.07, hy - r * 0.14, r * 0.14, r * 0.18), Color("8b704d"))
+	# The green plus badge: new.
+	var badge := c + Vector2(r * 0.66, -r * 0.62)
+	canvas.draw_circle(badge, r * 0.38, Color("2f9e44") if not dark else Color("51cf66"))
+	canvas.draw_arc(badge, r * 0.36, 0.0, TAU, 24, ink, w * 0.7, true)
+	canvas.draw_line(badge + Vector2(-r * 0.21, 0), badge + Vector2(r * 0.21, 0), Color.WHITE, r * 0.17, true)
+	canvas.draw_line(badge + Vector2(0, -r * 0.21), badge + Vector2(0, r * 0.21), Color.WHITE, r * 0.17, true)
+
+
+## Empty meadow: a rolling grass hill with tufts, two flowers and a
+## small sun. No refresh arrows — it reads as a meadow, not a reload.
+static func draw_meadow_icon(canvas: CanvasItem, c: Vector2, r: float, ink: Color, dark := false) -> void:
+	var sun_c := c + Vector2(r * 0.62, -r * 0.58)
+	canvas.draw_circle(sun_c, r * 0.24, Color("f0b95a"))
+	canvas.draw_arc(sun_c, r * 0.24, 0.0, TAU, 24, ink, maxf(1.2, r * 0.07), true)
+	var hill := PackedVector2Array()
+	for i in 11:
+		var t := float(i) / 10.0
+		hill.append(c + Vector2(lerpf(-r * 1.05, r * 1.05, t), r * 0.30 + sin(t * PI) * r * 0.18))
+	hill.append(c + Vector2(r * 1.05, r * 0.85))
+	hill.append(c + Vector2(-r * 1.05, r * 0.85))
+	canvas.draw_colored_polygon(hill, Color("63994a") if not dark else Color("7db56e"))
+	var crest := PackedVector2Array()
+	for i in 11:
+		var t := float(i) / 10.0
+		crest.append(c + Vector2(lerpf(-r * 1.05, r * 1.05, t), r * 0.30 + sin(t * PI) * r * 0.18))
+	canvas.draw_polyline(crest, ink, maxf(1.6, r * 0.10), true)
+	var grass := Color("3e7040") if not dark else Color("a8cc7e")
+	for fx in [-0.65, -0.15, 0.45]:
+		var base := c + Vector2(r * fx, r * (0.52 + 0.10 * sin((fx + 1.05) / 2.1 * PI)))
+		for side in [-1.0, 0.0, 1.0]:
+			canvas.draw_line(base, base + Vector2(side * r * 0.13, -r * 0.30), grass, maxf(1.4, r * 0.09), true)
+	for flower in [Vector2(-0.38, 0.30), Vector2(0.18, 0.16)]:
+		var head := c + Vector2(r * flower.x, r * flower.y)
+		canvas.draw_line(head + Vector2(0, r * 0.30), head, grass, maxf(1.4, r * 0.09), true)
+		for i in 5:
+			var a := TAU * float(i) / 5.0
+			canvas.draw_circle(head + Vector2.from_angle(a) * r * 0.13, r * 0.10, Color("f4a9c0"))
+		canvas.draw_circle(head, r * 0.09, Color("f2c053"))
+
+
+## Padlock: a shackle arc over a rounded body with a keyhole. Stroke
+## only, so it reads on both plates at tile size.
+static func draw_padlock_icon(canvas: CanvasItem, c: Vector2, r: float, ink: Color) -> void:
+	var w := maxf(1.8, r * 0.20)
+	canvas.draw_arc(c + Vector2(0, -r * 0.28), r * 0.58, PI, TAU, 20, ink, w, true)
+	var body := StyleBoxFlat.new()
+	body.bg_color = Color(0, 0, 0, 0)
+	body.border_color = ink
+	body.set_border_width_all(maxi(2, roundi(w)))
+	body.set_corner_radius_all(maxi(2, roundi(r * 0.22)))
+	body.content_margin_left = -1.0
+	var body_rect := Rect2(c + Vector2(-r * 0.72, -r * 0.34), Vector2(r * 1.44, r * 1.20))
+	canvas.draw_style_box(body, body_rect)
+	canvas.draw_circle(c + Vector2(0, r * 0.12), r * 0.16, ink)
+	canvas.draw_line(c + Vector2(0, r * 0.16), c + Vector2(0, r * 0.48), ink, w * 0.85, true)
+
+
+## Czech flag (3:2, as drawn at tile size): white over red with the
+## blue hoist triangle, real colours in both appearances and a thin
+## outline so the white band stays visible on light and dark plates.
+static func draw_czech_flag(canvas: CanvasItem, rect: Rect2, outline: Color) -> void:
+	canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x, rect.size.y * 0.5)), Color("f5f5f5"))
+	canvas.draw_rect(Rect2(rect.position + Vector2(0, rect.size.y * 0.5), Vector2(rect.size.x, rect.size.y * 0.5)), Color("d7141a"))
+	canvas.draw_colored_polygon(PackedVector2Array([rect.position, rect.position + Vector2(0, rect.size.y), rect.position + Vector2(rect.size.x * 0.5, rect.size.y * 0.5)]), Color("11457e"))
+	canvas.draw_rect(rect, outline, false, 1.6, true)
+
+
+## British flag (Union Jack, simplified for tile size): blue field,
+## white and red saltires, then the white and red cross of St George.
+## Real colours in both appearances, thin outline like the Czech flag.
+static func draw_british_flag(canvas: CanvasItem, rect: Rect2, outline: Color) -> void:
+	var tl := rect.position
+	var tr := rect.position + Vector2(rect.size.x, 0)
+	var bl := rect.position + Vector2(0, rect.size.y)
+	var br := rect.end
+	canvas.draw_rect(rect, Color("012169"))
+	canvas.draw_line(tl, br, Color("ffffff"), rect.size.y * 0.34, true)
+	canvas.draw_line(tr, bl, Color("ffffff"), rect.size.y * 0.34, true)
+	canvas.draw_line(tl, br, Color("c8102e"), rect.size.y * 0.16, true)
+	canvas.draw_line(tr, bl, Color("c8102e"), rect.size.y * 0.16, true)
+	canvas.draw_rect(Rect2(rect.position.x + rect.size.x * 0.38, rect.position.y, rect.size.x * 0.24, rect.size.y), Color("ffffff"))
+	canvas.draw_rect(Rect2(rect.position.x, rect.position.y + rect.size.y * 0.32, rect.size.x, rect.size.y * 0.36), Color("ffffff"))
+	canvas.draw_rect(Rect2(rect.position.x + rect.size.x * 0.435, rect.position.y, rect.size.x * 0.13, rect.size.y), Color("c8102e"))
+	canvas.draw_rect(Rect2(rect.position.x, rect.position.y + rect.size.y * 0.40, rect.size.x, rect.size.y * 0.20), Color("c8102e"))
+	canvas.draw_rect(rect, outline, false, 1.6, true)
+
+
 ## Cab inside view: rounded windshield looking out at the horizon,
 ## converging track/road and a small sun.
 static func draw_cab_inside_icon(canvas: CanvasItem, c: Vector2, r: float, ink: Color, dark := false) -> void:

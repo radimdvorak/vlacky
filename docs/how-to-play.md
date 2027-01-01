@@ -4,7 +4,7 @@
 
 A guide to *Vláčky* ("Little Trains") for players and parents. Download and installation are in the [README](../README.md#english), privacy in [PRIVACY.md](../PRIVACY.md#english).
 
-The game speaks Czech, but almost everything is a picture, so a child does not need to read. Where a button has a Czech label, this guide gives it in **bold** with an English translation. The [Czech guide](hrani.md) describes the finer rules in more detail.
+The main menus speak Czech or English — switch in ☰ in the **Jazyk / Language** section with the **Auto**, **Čeština** (Czech flag) and **English** (British flag) buttons (no need to hold them; Auto follows the device: Czech and Slovak devices read Czech, everything else English) — but almost everything is a picture, so a child does not need to read. Where a button has a Czech label, this guide gives it in **bold** with an English translation. The [Czech guide](hrani.md) describes the finer rules in more detail.
 
 **Contents:** [Quick start](#quick-start) · [For parents](#for-parents) · [Controls](#controls) · [Railway](#railway) · [Roads and traffic](#roads-and-traffic) · [People and animals](#people-and-animals) · [Places](#places) · [Water and landscape](#water-and-landscape) · [Seasons, weather and time of day](#seasons-weather-and-time-of-day) · [3D view](#3d-view) · [Watching the sky](#watching-the-sky) · [Sound and music](#sound-and-music) · [Czech labels](#czech-labels-in-the-game)
 
@@ -23,27 +23,27 @@ Nothing can go wrong: **Zpět** (Undo) takes back any edit, and there are no poi
 
 - **No reading needed.** There is no score, no losing, no advertising and no purchases.
 - **Saving is automatic.** After launch, trains and cars stand still until the child taps them.
-- **Menu ☰ → Pro rodiče (For parents)** holds the settings for adults. **Hold** these buttons for a moment; a short tap only shows a reminder.
+- **Menu ☰ → the Pro rodiče (For parents) padlock row** holds the settings for adults. **Hold** these buttons for a moment; a short tap only shows a reminder.
 
 | Button | What it does |
 | --- | --- |
 | **Zvuk** (Sound) | Volume of the music and of the game sounds, driving sounds and nature sounds on or off, choice of playlist, music licences |
 | **Aktualizace** (Updates) | Shows the version, checks for a new one and installs it after you confirm |
-| **Hlášení chyb** (Error reporting) | Sends technical crash reports; **off** by default |
+| **Hlášení chyb** (Error reports) | Sends technical crash reports; **off** by default |
 | **Posílání** (World sharing) | Sends the old world, encrypted, to the author when a new world is started; **off** by default |
 | **Obloha** (Sky) | Time source, location, length of the game day, look of the sky, object names and spoken names |
 
 - **The internet** is used only to check for updates, and for the two optional services above if you turn them on. Details are in [PRIVACY.md](../PRIVACY.md#english).
 - **Vzhled a výkon** (Look and performance) in the ☰ menu is open to everyone. **Šetřit baterii** (Save battery) keeps the game at 30 frames per second, **3D stíny** (3D shadows) turns shadows on or off, and **FPS** shows the frame rate.
-- **Nový svět** (New world) in the ☰ menu offers **Prázdná louka** (Empty meadow), **Náhodná krajina** (Random landscape) and three finished worlds. **Vesnička** (Village) comes in two shapes — a ring street with a farm, or a village green with a winding lane — both with a railway loop, a station, a depot and a forest track. **Městečko** (Town) also comes in two shapes — a grid of four blocks, or a longer town of five — both with traffic lights, a warehouse with a siding behind it, a depot, two stations and a bus terminal. **U vody** (Waterside) has a river with a chain of pools running into a lake, bridges, a promenade, piers and a sailing boat. Each is built from a random seed, so it looks a little different every time, and everything in it can be rebuilt like in any world. The game asks for confirmation, and Undo brings the old world back.
+- **Nový svět** (New world) has its own button just left of ☰ (a little landscape with a house and a green plus). A short tap opens only its five pictures: **Prázdná louka** (Empty meadow), **Náhodná krajina** (Random world) and three finished worlds. **Vesnička** (Village) comes in two shapes — a ring street with a farm, or a village green with a winding lane — both with a railway loop, a station, a depot and a forest track. **Městečko** (Town) also comes in two shapes — a grid of four blocks, or a longer town of five — both with traffic lights, a warehouse with a siding behind it, a depot, two stations and a bus terminal. **U vody** (Waterside) has a river with a chain of pools running into a lake, bridges, a promenade, piers and a sailing boat. Each is built from a random seed, so it looks a little different every time, and everything in it can be rebuilt like in any world. The game asks for confirmation, and Undo brings the old world back.
 - **Pause** stops traffic and music. The first tap anywhere only resumes the game. On a tablet the game also pauses when it goes to the background.
 
 ## Controls
 
 - **Ruka** (Hand) is the default mode, the first button on the left. One finger moves the view, starts trains and cars, and carries things: trains, wagons, cars, crates, passengers, houses and other buildings. After you place an object, the game returns to the Hand.
 - **Two fingers** move and zoom the map. On a PC, drag with the right or middle mouse button and zoom with the wheel.
-- **Bottom bar:** Hand, Railway, Roads, Traffic, Water, Paths, Passengers, Places, Landscape, Environment, Undo and Redo. Most buttons open a menu of pictures.
-- **Top icons:** pause, **2D** map, **3D** landscape, show the whole layout, music and the ☰ menu.
+- **Bottom bar:** Hand, Railway, Roads, Traffic, Water, Paths, People, Places, Nature, Weather, Undo and Redo. Most buttons open a menu of pictures.
+- **Top icons:** pause, **2D** map, **3D** landscape, show the whole layout, music, the new-world button and the ☰ menu.
 - **Bin:** while you carry something, a bin appears at the top. Drop the object there to remove it.
 - **Preview:** while you are placing something, you see where it will go. A warm or red colour means it does not fit there. Escape on a PC cancels the move.
 - **Follow:** tap a train or a car and an eye appears above the Hand. Tap the eye to follow the vehicle.
@@ -109,7 +109,7 @@ A small panel above Undo and Redo:
 
 ## Seasons, weather and time of day
 
-Everything is under **Prostředí** (Environment), both on the map and in the 3D view; weather is chosen on the map.
+Everything is under **Prostředí** (Weather), both on the map and in the 3D view; weather is chosen on the map.
 
 - **Teď** (Now) matches the game to the real world outside: today's season, date and time of day. A brand-new game starts this way.
 - **Spring, summer, autumn and winter** change trees, gardens, clothes and music. In winter there is snow on the roofs and ice on the water, so boats wait for the thaw. **Auto** lets the seasons follow one another every 5, 10 or 20 minutes.
@@ -177,9 +177,10 @@ The note at the top opens the name of the song, the volume, mute and the next so
 | Czech | English | Czech | English |
 | --- | --- | --- | --- |
 | Ruka | Hand | Místa | Places |
-| Železnice | Railway | Krajina | Landscape |
-| Silnice | Roads | Prostředí | Environment |
+| Železnice | Railway | Krajina | Nature |
+| Silnice | Roads | Prostředí | Weather |
 | Doprava | Traffic | Zpět / Znovu | Undo / Redo |
 | Voda | Water | Guma | Eraser |
 | Chodníky | Paths | Teď | Now |
-| Cestující | Passengers | Pro rodiče | For parents |
+| Cestující | People | Pro rodiče | For parents |
+|  |  | Jazyk / Language | Language (section in ☰: Auto / Čeština / English, with flags) |

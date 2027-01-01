@@ -59,3 +59,8 @@ environment/defaults/default_clear_color=Color(0.74, 0.87, 0.6, 1)
 options/auto_init=false
 options/attach_log=false
 schema_version=5
+
+[internationalization]
+
+locale/fallback="cs"
+translations=PackedStringArray("res://translations/ui.cs.translation", "res://translations/ui.en.translation")

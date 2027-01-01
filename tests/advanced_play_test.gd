@@ -1022,7 +1022,8 @@ func _sky_panel_checks() -> void:
 	var state = _world.sky_state
 	_control_tap(Action.WORLD, true)
 	await process_frame
-	_check(toolbar.group_menu_open(Action.WORLD) and toolbar._buttons[Action.SKY_SETTINGS].is_visible_in_tree(), "Game menu offers the Obloha settings")
+	_check(toolbar.group_menu_open(Action.WORLD) and toolbar._buttons[Action.PARENTS_MENU].is_visible_in_tree() and not toolbar._buttons[Action.SKY_SETTINGS].is_visible_in_tree(), "Game menu offers the padlock row to the parents subpage where Obloha lives")
+	await _reveal_world_button(Action.SKY_SETTINGS)
 	_control_tap(Action.SKY_SETTINGS, true)
 	await process_frame
 	_check(panel.opened and not toolbar.picker_open(), "Obloha button opens the advanced sky panel")
@@ -1114,8 +1115,10 @@ func _sky_panel_checks() -> void:
 	DirAccess.make_dir_recursive_absolute(directory)
 	var path := directory.path_join("graphics.cfg")
 	var old_path := _world.graphics_settings_path
+	var old_language_path := _world.language_settings_path
 	var old_save := _world.save_path
 	_world.graphics_settings_path = path
+	_world.language_settings_path = directory.path_join("language.cfg")
 	_world.save_path = directory.path_join("world.json")
 	_world.persistence_enabled = true
 	state.milky_way_enabled = false
@@ -1127,6 +1130,7 @@ func _sky_panel_checks() -> void:
 	panel.press("planets")
 	_world.persistence_enabled = false
 	_world.graphics_settings_path = old_path
+	_world.language_settings_path = old_language_path
 	_world.save_path = old_save
 	var stored := Main.GraphicsSettings.load_sky(path)
 	_check(stored.get("style_preset") == "vivid" and is_equal_approx(float(stored.get("latitude_deg", 0.0)), -35.0), "Panel preferences persist to a temp GraphicsSettings file")
@@ -2065,12 +2069,13 @@ func _world_upload() -> void:
 	_check(queued.size() == 3 and queued.filter(func(n): return n.ends_with("-reset-bbbbbb.json")).size() == 1
 		and queued.filter(func(n): return n.ends_with("-aaaaaa.json")).all(func(n): return FileAccess.get_file_as_string(uploader.queue_directory + "/" + n) == "older"), "A queued world never overwrites an older one with the same name")
 	uploader.free()
-	_check(Main.Toolbar.PARENT_ACTIONS.has(Main.Toolbar.Action.UPLOAD) and Main.Toolbar.PARENT_ACTIONS.has(Main.Toolbar.Action.UPDATE), "Updates, reports and uploads are parent actions")
+	_check(Main.Toolbar.PARENT_ACTIONS.has(Main.Toolbar.Action.UPLOAD) and Main.Toolbar.PARENT_ACTIONS.has(Main.Toolbar.Action.UPDATE) and Main.Toolbar.PARENT_ACTIONS.has(Main.Toolbar.Action.SKY_SETTINGS) and Main.Toolbar.PARENT_ACTIONS.has(Main.Toolbar.Action.AUDIO) and Main.Toolbar.PARENT_ACTIONS.has(Main.Toolbar.Action.DIAGNOSTICS), "Updates, reports, uploads, sound and Obloha are parent actions")
 	var requested := [0]
 	_world._toolbar.upload_requested.connect(func(_value): requested[0] += 1)
 	_world.parent_gate_msec = 1500
 	_control_tap(Action.WORLD, true)
 	await process_frame
+	await _reveal_world_button(Action.UPLOAD)
 	_control_tap(Action.UPLOAD, true)
 	_check(requested[0] == 0, "A quick tap on a parent button does not act")
 	_world.parent_gate_msec = 0
@@ -2822,7 +2827,8 @@ func _audio_panel_narrow() -> void:
 ## the world, and a tap on a button afterwards still works.
 func _menu_touch_scroll() -> void:
 	await _fresh()
-	root.size = Vector2i(320, 360)
+	# The settings page fits 320x360 whole; at 320x280 it scrolls.
+	root.size = Vector2i(320, 280)
 	await process_frame
 	await process_frame
 	var toolbar = _world._toolbar
@@ -2830,27 +2836,33 @@ func _menu_touch_scroll() -> void:
 	await process_frame
 	await process_frame
 	var panel: PanelContainer = toolbar._group_panels[Action.WORLD]
-	var scroll: ScrollContainer = panel.get_child(0)
+	var scroll: ScrollContainer = toolbar._settings_scroll
 	var reach: float = scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page
-	_check(toolbar.group_menu_open(Action.WORLD) and reach > 40, "On a 320 by 360 window the world menu holds more than fits and scrolls")
+	_check(toolbar.group_menu_open(Action.WORLD) and reach > 40, "On a 320 by 280 window the world menu holds more than fits and scrolls")
 	var camera: Vector2 = _world._camera.position
 	var start := Vector2(panel.get_global_rect().get_center().x, panel.get_global_rect().end.y - 30)
 	_panel_touch(0, true, start)
 	for step in 6: _panel_drag(0, start + Vector2(0, -20.0 * (step + 1)))
 	_panel_touch(0, false, start + Vector2(0, -120))
 	_check(scroll.scroll_vertical > 0 and toolbar.group_menu_open(Action.WORLD) and _world._camera.position == camera, "A finger drag over the world menu scrolls its sections, and the world stays where it was")
-	# Dragging to the end and then tapping: the tap still opens the parental Zvuk panel.
+	# Dragging to the end reveals the padlock row; tapping it opens the
+	# parents subpage, and a tap there still opens the parental Zvuk panel.
 	var to_end := start + Vector2(0, -200)
-	for swipe in 2:
+	for swipe in 4:
 		_panel_touch(0, true, start)
 		for step in 12: _panel_drag(0, start + Vector2(0, -20.0 * (step + 1)))
 		_panel_touch(0, false, to_end)
 	_check(absf(scroll.scroll_vertical - reach) < 2.0, "The menu scroll stops at the end of its sections")
 	await process_frame  # The container moves the buttons in its next layout.
+	var parents_center: Vector2 = toolbar._buttons[Action.PARENTS_MENU].get_global_rect().get_center()
+	_panel_touch(0, true, parents_center)
+	_panel_touch(0, false, parents_center)
+	await process_frame
+	_check(toolbar.parents_page_open(), "After scrolling, a tap on the padlock row opens the parents subpage")
 	var audio_center := Support.button_center(_world, Action.AUDIO)
 	_panel_touch(0, true, audio_center)
 	_panel_touch(0, false, audio_center)
-	_check(_world._audio_panel.opened, "After scrolling, a tap on Pro rodiče → Zvuk still opens the panel")
+	_check(_world._audio_panel.opened, "On the subpage, a tap on Zvuk still opens the panel")
 	_world._audio_panel.close()
 	toolbar.close_menus()
 	root.size = Vector2i(1280, 720)
@@ -2875,8 +2887,14 @@ func _music_widget() -> void:
 		await process_frame
 		_control_tap(Action.MUSIC, true)
 		var rect: Rect2 = toolbar._music.get_global_rect()
+		# At 320 px seven 48 px buttons plus the narrowest proportional
+		# gaps (3/6) still exceed the width (7*48=336 > 308), so the top
+		# row shrinks to 40 px buttons there only; from ~396 px up the
+		# buttons are the usual 48 px again (see Toolbar._layout).
+		var min_target: float = (40.0 if size.x <= 320 else 48.0) * toolbar._ui_scale
 		_check(widget.opened and Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(widget.get_global_rect())
-			and rect.size.x >= 48 * toolbar._ui_scale and not rect.intersects(toolbar._reset.get_global_rect())
+			and rect.size.x >= min_target and not rect.intersects(toolbar._reset.get_global_rect())
+			and not rect.intersects(toolbar._new_world.get_global_rect())
 			and not rect.intersects(toolbar._home.get_global_rect()), "Music panel and distinct upper hit target fit " + str(size))
 		_check(toolbar._music.icon_action == Action.MUSIC_ON, "First touch unlocks music and changes the note to playing")
 		var rail: Rect2 = widget.slider_rect()
@@ -5236,7 +5254,7 @@ func _world_reset() -> void:
 	_world._zoom_at(Vector2(640, 300), 1.3)
 	var old_position: Vector2 = _world._camera.position
 	var old_zoom: Vector2 = _world._camera.zoom
-	_control_tap(Action.WORLD)
+	_control_tap(Action.NEW_WORLD)
 	await process_frame
 	_control_tap(Action.RESET)
 	await process_frame
@@ -5257,14 +5275,14 @@ func _world_reset() -> void:
 	_check(toolbar.reset_pending and not _world._tracks.is_empty(), "Dragging off confirmation does not reset")
 	_control_tap(Action.CANCEL_RESET, true)
 	_check(not toolbar.reset_pending and without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(before), "Touch cancel preserves the world")
-	_control_tap(Action.WORLD)
+	_control_tap(Action.NEW_WORLD)
 	await process_frame
 	_control_tap(Action.RESET)
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_check(not toolbar.reset_pending, "Focus loss dismisses pending reset")
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
 	_world.set_simulation_paused(false)
-	_control_tap(Action.WORLD, true)
+	_control_tap(Action.NEW_WORLD, true)
 	await process_frame
 	_control_tap(Action.RESET, true)
 	await process_frame

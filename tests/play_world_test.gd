@@ -293,7 +293,7 @@ func _environment_and_appearance() -> void:
 	_control_tap(Action.WORLD, true)
 	await process_frame
 	var narrow_panel: PanelContainer = toolbar._group_panels[Action.WORLD]
-	var narrow_scroll: ScrollContainer = narrow_panel.get_child(0)
+	var narrow_scroll: ScrollContainer = toolbar._settings_scroll
 	var narrow_caption: Label = narrow_scroll.get_child(0).get_child(0).get_child(0)
 	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(narrow_panel.get_global_rect()), "Main menu with appearance fits narrow window")
 	_check(toolbar._version_label != null and toolbar._version_label.is_visible_in_tree() and toolbar._version_label.size.x > 10.0 and toolbar._version_label.size.y > 6.0 and narrow_scroll.get_global_rect().encloses(toolbar._version_label.get_global_rect()) and not toolbar._version_label.get_global_rect().intersects(narrow_caption.get_global_rect()), "Version label remains visible without overlap inside narrow world menu")
@@ -1462,14 +1462,14 @@ func _generated_world() -> void:
 	_stroke([Vector2(200, 350), Vector2(1100, 350)])
 	var original := Main.HistoryState.capture(_world)
 	var old_view: Vector2 = _world._camera.position
-	_control_tap(Action.WORLD, true)
+	_control_tap(Action.NEW_WORLD, true)
 	await process_frame
-	_check(_world._toolbar.group_menu_open(Action.WORLD) and not _world._toolbar.reset_pending, "Top-right New World opens dropdown without replacing scene")
+	_check(_world._toolbar.group_menu_open(Action.NEW_WORLD) and not _world._toolbar.reset_pending, "Top-right New World opens dropdown without replacing scene")
 	_control_tap(Action.GENERATE, true)
 	_check(_world._toolbar.reset_pending and without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(original), "Generated terrain asks before replacing existing railway")
 	_control_tap(Action.CANCEL_RESET)
 	_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(original), "Cancelling generation leaves whole scene untouched")
-	_control_tap(Action.WORLD)
+	_control_tap(Action.NEW_WORLD)
 	await process_frame
 	_control_tap(Action.GENERATE)
 	_control_tap(Action.CONFIRM_RESET)
@@ -1488,9 +1488,9 @@ func _generated_world() -> void:
 	root.size = Vector2i(320, 360)
 	await process_frame
 	await process_frame
-	_control_tap(Action.WORLD, true)
+	_control_tap(Action.NEW_WORLD, true)
 	await process_frame
-	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(_world._toolbar._group_panels[Action.WORLD].get_global_rect()), "New World dropdown fits narrow touch viewport")
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(_world._toolbar._group_panels[Action.NEW_WORLD].get_global_rect()), "New World dropdown fits narrow touch viewport")
 	_control_tap(Action.GENERATE, true)
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_check(not _world._toolbar.reset_pending and _world._tracks.size() == 1, "Focus loss cancels pending generated world without losing railway")
@@ -1659,7 +1659,7 @@ func _finished_world_menu() -> void:
 		await _fresh()
 		_stroke([Vector2(200, 350), Vector2(1100, 350)])
 		var original := Main.HistoryState.capture(_world)
-		_control_tap(Action.WORLD, true)
+		_control_tap(Action.NEW_WORLD, true)
 		await process_frame
 		_control_tap(action, true)
 		await process_frame
@@ -1667,8 +1667,8 @@ func _finished_world_menu() -> void:
 		_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 		_check(not quit_on_go_back and not _world._toolbar.reset_pending and _world._tracks.size() == 1, "Android Back closes the question and keeps the world")
 		await process_frame
-		_check(quit_on_go_back, "The next Back leaves the game as before")
-		_control_tap(Action.WORLD, true)
+		_check(Support.press_back(_world), "The next Back leaves the game as before")
+		_control_tap(Action.NEW_WORLD, true)
 		await process_frame
 		_control_tap(action, true)
 		_check(_world._toolbar.reset_pending and _world._tracks.size() == 1 and _world._toolbar._reset_message.text.begins_with(Main.Toolbar.PRESET_QUESTIONS[kind]), "%s asks before replacing the world" % kind)
@@ -1688,12 +1688,12 @@ func _finished_world_menu() -> void:
 		root.size = size
 		await process_frame
 		await process_frame
-		_control_tap(Action.WORLD, true)
+		_control_tap(Action.NEW_WORLD, true)
 		await process_frame
-		var panel: Rect2 = _world._toolbar._group_panels[Action.WORLD].get_global_rect()
-		_check(Main.Toolbar.WORLD_SECTIONS[0][1].all(func(action): return panel.encloses(_world._toolbar._buttons[action].get_global_rect())) and Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel), "All five new worlds are in reach on a %s screen" % size)
+		var panel: Rect2 = _world._toolbar._group_panels[Action.NEW_WORLD].get_global_rect()
+		_check(Main.Toolbar.NEW_WORLD_ACTIONS.all(func(action): return panel.encloses(_world._toolbar._buttons[action].get_global_rect())) and Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel), "All five new worlds are in reach on a %s screen" % size)
 		for action in Main.Toolbar.PRESET_ACTIONS:
-			if not _world._toolbar.group_menu_open(Action.WORLD): _control_tap(Action.WORLD, true)
+			if not _world._toolbar.group_menu_open(Action.NEW_WORLD): _control_tap(Action.NEW_WORLD, true)
 			await process_frame
 			_control_tap(action, true)
 			_check(_world._toolbar.reset_pending and _world._preset_pending == Main.Toolbar.PRESET_ACTIONS[action], "A tap reaches %s on a %s screen" % [Main.Toolbar.PRESET_ACTIONS[action], size])

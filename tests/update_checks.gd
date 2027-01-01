@@ -353,6 +353,7 @@ static func _blocked_world(tree: SceneTree, path: String):
 	blocked.save_path = path
 	blocked.audio_settings_path = path.get_base_dir().path_join("audio.cfg")
 	blocked.graphics_settings_path = path.get_base_dir().path_join("graphics.cfg")
+	blocked.language_settings_path = path.get_base_dir().path_join("language.cfg")
 	blocked.android_import_source = ""
 	# Never touch the real user:// upload state or start update checks.
 	blocked.uploader_enabled = false

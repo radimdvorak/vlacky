@@ -84,6 +84,8 @@ func _init(owner_vm: Node, explorer = null, guide = null) -> void:
 
 
 func _ready() -> void:
+	# Out-of-scope panel (localization step 2): stays Czech in English mode.
+	auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	hide()
@@ -532,9 +534,6 @@ func handle(event: InputEvent) -> bool:
 		return false
 	if event.device == InputEvent.DEVICE_ID_EMULATION:
 		return false
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
-		close()
-		return true
 	var pointer := -2
 	var point := Vector2.ZERO
 	var pressed := false

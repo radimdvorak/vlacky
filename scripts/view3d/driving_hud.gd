@@ -149,6 +149,8 @@ var _exit_hint: Label
 
 
 func _ready() -> void:
+	# Out-of-scope panel (localization step 2): stays Czech in English mode.
+	auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visibility_layer = 2
 	_ensure_controls()

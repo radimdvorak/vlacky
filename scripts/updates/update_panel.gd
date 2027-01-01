@@ -5,6 +5,8 @@ signal dismissed
 ## Emitted on the closed-to-open transition only, so owners can reset any
 ## pointer state the opening gesture may have left behind.
 signal shown
+## Asked before Android Back closes the panel; true swallows it.
+var back_blocked: Callable
 var opened := false
 var _root: Control
 var _panel: Panel
@@ -22,6 +24,9 @@ func _ready() -> void:
 	_root = Control.new()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Out-of-scope panel (localization step 2; also the crash-report
+	# panel's surface): native texts stay Czech in English mode.
+	_root.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	add_child(_root)
 	var shade := ColorRect.new()
 	shade.color = Color(0.05, 0.1, 0.1, 0.4)
@@ -72,6 +77,11 @@ func hide_panel() -> void:
 	_root.hide()
 
 
+## One step of Android Back: the same as the close button, unless blocked.
+func go_back() -> void:
+	if not (back_blocked.is_valid() and back_blocked.call()): dismissed.emit()
+
+
 func set_dark(dark: bool) -> void:
 	_dark = dark
 	var surface := StyleBoxFlat.new()
@@ -114,7 +124,7 @@ func _input(event: InputEvent) -> void:
 	if not opened: return
 	if event is InputEventKey:
 		get_viewport().set_input_as_handled()
-		if event.pressed and event.keycode == KEY_ESCAPE: dismissed.emit()
+		if event.pressed and not event.echo and event.keycode == KEY_ESCAPE: dismissed.emit()
 		return
 	if event is InputEventMouseMotion or event is InputEventScreenDrag:
 		get_viewport().set_input_as_handled()

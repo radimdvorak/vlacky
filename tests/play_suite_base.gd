@@ -116,6 +116,15 @@ func _touch_world(index: int, pressed: bool, point: Vector2) -> void:
 	root.push_input(event, true)
 
 
+## Scrolls the open top-right menu until the button is inside its
+## scroll viewport (shared helper in TestSupport, which also asserts
+## the tap point resolves to the action before any tap happens).
+## A false result fails the check here, so no caller taps blindly.
+func _reveal_world_button(action: int) -> void:
+	var revealed: bool = await Support.reveal_world_button(self, _world, action)
+	_check(revealed, "Menu button %d is revealed inside its scroll viewport" % action)
+
+
 func _control_tap(action: int, touch := false) -> void:
 	var point: Vector2 = _world._toolbar._buttons[action].get_global_rect().get_center()
 	for pressed in [true, false]:

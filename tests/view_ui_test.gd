@@ -1,11 +1,13 @@
 extends "res://tests/view_suite_base.gd"
 ## UI, dotykový vstup, kamery a ovládání kabiny.
 
+const BackChecks := preload("res://tests/back_checks.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const WorldView := preload("res://scripts/view3d/world_view.gd")
 const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
 const Train := preload("res://scripts/train.gd")
 const TiltSteering := preload("res://scripts/view3d/tilt_steering.gd")
+const LanguageSettings := preload("res://scripts/language_settings.gd")
 
 ## Injectable Choose-the-Way provider state (reads, last subject,
 ## accepted requests and the current fake offer) for `_way_arrows_checks`.
@@ -18,6 +20,13 @@ func _run() -> void:
 	_world = await TestSupport.fresh_world(self, _world)
 	_record_suite_fixture()
 	var toolbar = _world._toolbar
+	_group_begin("_locale_checks")
+	await _locale_checks()
+	_group_end()
+	_group_begin("_menu_new_world_checks")
+	await _menu_new_world_checks()
+	_group_end()
+	toolbar = _world._toolbar
 	_group_begin("_palette_layer_checks")
 	_palette_layer_checks()
 	_group_end()
@@ -29,13 +38,13 @@ func _run() -> void:
 	var expected_version := str(ProjectSettings.get_setting("application/config/version", "")).strip_edges()
 	var version_label: Label = toolbar._version_label
 	var world_panel: PanelContainer = toolbar._group_panels[Action.WORLD]
-	var world_scroll: ScrollContainer = world_panel.get_child(0)
+	var world_scroll: ScrollContainer = toolbar._settings_scroll
 	var world_header: HBoxContainer = world_scroll.get_child(0).get_child(0)
 	var world_caption: Label = world_header.get_child(0)
 	_check(version_label != null and version_label.is_visible_in_tree() and version_label.text == "Verze %s" % expected_version, "World menu displays current application version directly in the header")
 	_check(version_label.size.x > 10.0 and version_label.size.y > 6.0, "Version label has non-trivial rendered size")
 	_check(world_scroll.get_global_rect().encloses(version_label.get_global_rect()), "Version label fits inside the world menu scroll viewport")
-	_check(not version_label.get_global_rect().intersects(world_caption.get_global_rect()), "Version label does not overlap the New World caption")
+	_check(not version_label.get_global_rect().intersects(world_caption.get_global_rect()), "Version label does not overlap the appearance caption")
 	var shadows_button: Control = toolbar._buttons[Action.SHADOWS_3D]
 	_check(shadows_button.is_visible_in_tree() and shadows_button.selected, "Game menu exposes enabled 3D shadows before the first 3D view")
 	_tap(shadows_button.get_global_rect().get_center())
@@ -237,7 +246,710 @@ func _run() -> void:
 	_group_begin("_free_drive_bridge_camera_checks")
 	await _free_drive_bridge_camera_checks()
 	_group_end()
+	_group_begin("_back_map_checks")
+	await _back_map_checks()
+	_group_end()
+	_group_begin("_back_3d_checks")
+	await _back_3d_checks()
+	_group_end()
+	await TestSupport.dispose_world(self, _world)
+	_check(quit_on_go_back, "The world gives the engine's Back setting back when it leaves")
 	await _finish()
+
+
+## Localization (step 1 + review fixes): automatic choice by device
+## locale, completeness of the English catalog against sources derived
+## from the running UI code (button labels in every state, tooltips,
+## captions, environment titles, reset-dialog lines), live cs<->en
+## switching without losing the world/tool/open picker, the Czech
+## boundary of the out-of-scope panels, and label fit at tablet, phone
+## and narrow sizes. Runs first and restores Czech before other checks.
+func _locale_checks() -> void:
+	var Action = Main.Toolbar.Action
+	var toolbar = _world._toolbar
+	_check(LanguageSettings.resolve_choice("auto", "cs_CZ") == "cs", "Automatic language maps cs to Czech")
+	_check(LanguageSettings.resolve_choice("auto", "sk_SK") == "cs", "Automatic language maps sk to Czech")
+	_check(LanguageSettings.resolve_choice("auto", "en_US") == "en", "Automatic language maps en to English")
+	_check(LanguageSettings.resolve_choice("auto", "de_DE") == "en", "Automatic language maps de to English")
+	_check(LanguageSettings.resolve_choice("auto", "C") == "en", "Automatic language maps the C locale to English")
+	_check(LanguageSettings.resolve_choice("cs", "en_US") == "cs" and LanguageSettings.resolve_choice("en", "cs_CZ") == "en", "An explicit language choice wins over the device locale")
+	_check(LanguageSettings.sanitize_choice("de") == "auto" and LanguageSettings.sanitize_choice("") == "auto", "An unknown language choice sanitizes to automatic")
+	var persistence_path := "%s/vlacky-language-check-%d.cfg" % [OS.get_temp_dir(), OS.get_process_id()]
+	_check(LanguageSettings.save_choice(persistence_path, "en") == OK and LanguageSettings.load_choice(persistence_path) == "en", "The language choice round-trips through its device file")
+	var broken := FileAccess.open(persistence_path, FileAccess.WRITE)
+	broken.store_string("not a config [[[\nbroken===")
+	broken.close()
+	Engine.print_error_messages = false  # Godot logs the parse error of the deliberately broken file.
+	_check(LanguageSettings.save_choice(persistence_path, "en") == OK and LanguageSettings.load_choice(persistence_path) == "en", "An explicit choice replaces a malformed language file instead of staying unsaveable")
+	Engine.print_error_messages = true
+	_check(LanguageSettings.save_choice(persistence_path, "de") == OK and LanguageSettings.load_choice(persistence_path) == "auto", "An invalid saved choice reads back as automatic")
+	DirAccess.remove_absolute(persistence_path)
+	# An unwritable destination tells the parent on screen (and keeps the
+	# choice for this run), not only in the log.
+	var saved_language_path: String = _world.language_settings_path
+	_world.language_settings_path = OS.get_temp_dir().path_join("vlacky-language-missing-%d/language.cfg" % OS.get_process_id())
+	_world.persistence_enabled = true
+	root.size = Vector2i(320, 360)
+	await create_timer(0.25).timeout
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	_check(await TestSupport.reveal_world_button(self, _world, Action.LANG_EN), "The English language button is revealed inside the menu scroll viewport at 320x360")
+	TestSupport.tap_button(self, _world, Action.LANG_EN, true)
+	await process_frame
+	_check(not toolbar.group_menu_open(Action.WORLD), "A failed language save closes the open menu so its notice is not hidden behind it on a short window")
+	_check(toolbar._play_notice.visible and toolbar._play_notice.text == "Language could not be saved; it applies only until the game is closed.", "A failed language save shows the parent the until-closing notice in the current language (real tap on English)")
+	_check(_world._language == "en", "The unsaved choice still applies for this run")
+	_world.persistence_enabled = false
+	_world.language_settings_path = saved_language_path
+	root.size = Vector2i(1280, 720)
+	await create_timer(0.25).timeout
+	_world.set_language("cs")
+	await process_frame
+	var cs_translation: Translation = load("res://translations/ui.cs.translation")
+	var en_translation: Translation = load("res://translations/ui.en.translation")
+	_check(cs_translation != null and en_translation != null, "Both the Czech source and the English UI translation load")
+	var missing_en := 0
+	for key in cs_translation.get_message_list():
+		if en_translation.get_message(key).is_empty(): missing_en += 1
+	_check(missing_en == 0, "Every Czech UI source has a non-empty English entry (%d missing)" % missing_en)
+	# Sources derived from the code paths themselves, so deleting a whole
+	# CSV row fails here: every button label (all state variants), every
+	# tooltip (all state variants), section captions, environment
+	# titles, the version pattern and every reset-dialog line variant.
+	var sources := {}
+	var special_key_actions := [Action.CAR, Action.SIDEWALK_AID, Action.SMALL_STATION, Action.BUS_STOP]
+	for action in toolbar._buttons:
+		if action in [Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN]: continue
+		if not special_key_actions.has(action): sources[toolbar._buttons[action].display_label()] = true
+	for key in ["Car", "Sidewalk", "Rail stop", "Bus stop"]: sources[key] = true
+	for action in [Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.UPLOAD]:
+		var stateful_button = toolbar._buttons[action]
+		var was_selected: bool = stateful_button.selected
+		for sel in [true, false]:
+			stateful_button.selected = sel
+			sources[stateful_button.display_label()] = true
+		stateful_button.selected = was_selected
+	for action in toolbar._buttons:
+		var tip: String = toolbar._buttons[action].tooltip_text
+		if not tip.is_empty(): sources[tip] = true
+	var grid_before: int = toolbar.grid_mode
+	for mode in 3:
+		toolbar.grid_mode = mode
+		sources[toolbar._grid_tooltip()] = true
+	toolbar.grid_mode = grid_before
+	toolbar.set_tool(toolbar.active_tool())
+	toolbar.set_simulation_paused(true)
+	sources[toolbar._buttons[Action.PAUSE].tooltip_text] = true
+	toolbar.set_simulation_paused(false)
+	toolbar.set_performance_info(true)
+	sources[toolbar._buttons[Action.PERFORMANCE_INFO].tooltip_text] = true
+	toolbar.set_performance_info(false)
+	toolbar.set_shadows_3d(false)
+	sources[toolbar._buttons[Action.SHADOWS_3D].tooltip_text] = true
+	toolbar.set_shadows_3d(true)
+	toolbar.set_upload(true)
+	sources[toolbar._buttons[Action.UPLOAD].tooltip_text] = true
+	toolbar.set_upload(false)
+	toolbar.set_tool(toolbar.active_tool())
+	for caption in toolbar._world_captions:
+		if caption.text != "Jazyk / Language": sources[caption.text] = true
+	sources["Verze %s"] = true
+	for env_label in toolbar._environment_labels: sources[env_label.text] = true
+	for line in toolbar._reset_lines: sources[line] = true
+	for preset in ["village", "town", "waterside"]:
+		toolbar.show_reset_confirmation(false, preset)
+		for line in toolbar._reset_lines: sources[line] = true
+		toolbar.cancel_reset()
+	toolbar.show_reset_confirmation(true)
+	for line in toolbar._reset_lines: sources[line] = true
+	toolbar.cancel_reset()
+	toolbar.show_reset_confirmation(false)
+	for line in toolbar._reset_lines: sources[line] = true
+	toolbar.cancel_reset()
+	toolbar.show_building("village")
+	for line in toolbar._reset_lines: sources[line] = true
+	toolbar.cancel_reset()
+	sources["Pro rodiče: podrž tlačítko déle."] = true
+	sources["Jazyk se nepodařilo uložit; platí jen do zavření hry."] = true
+	var code_missing := 0
+	for source in sources:
+		if en_translation.get_message(str(source)).is_empty(): code_missing += 1
+	_check(code_missing == 0, "Every text the toolbar code can show has an English catalog entry (%d missing)" % code_missing)
+	var cs_labels := {}
+	for action in toolbar._buttons:
+		cs_labels[action] = toolbar._buttons[action].display_label()
+	var tracks_before := _world._tracks.size()
+	var trains_before := _world._trains.size()
+	toolbar.activate(Action.RAIL_TOOLS)
+	await process_frame
+	_check(toolbar.group_menu_open(Action.RAIL_TOOLS) and toolbar.active_tool() == Action.TRACK, "The railway picker is open with the track tool before the language switch")
+	_world.set_language("en")
+	await process_frame
+	_check(_world._language == "en" and TranslationServer.get_locale() == "en", "Switching to English applies without a restart")
+	_check(toolbar.group_menu_open(Action.RAIL_TOOLS) and toolbar.active_tool() == Action.TRACK, "The open picker and selected tool survive switching to English (never reopened)")
+	_check(toolbar._buttons[Action.HAND].display_label() == "Hand" and toolbar._buttons[Action.RAIL_TOOLS].display_label() == "Railway", "Bottom bar labels read English after the switch")
+	_check(toolbar._buttons[Action.CAR].display_label() == "Car" and toolbar._buttons[Action.DAY_AUTO].display_label() == "Auto", "The car and the automatic modes keep their own English words")
+	_check(toolbar._buttons[Action.SMALL_STATION].display_label() == "Rail stop" and toolbar._buttons[Action.BUS_STOP].display_label() == "Bus stop" and toolbar._buttons[Action.SIDEWALK_AID].display_label() == "Sidewalk", "Rail stop, bus stop and the roadside sidewalk keep their own English words")
+	_check(toolbar._buttons[Action.LANG_EN].selected and not toolbar._buttons[Action.LANG_CS].selected and not toolbar._buttons[Action.LANG_AUTO].selected, "The English choice shows selected in the language section")
+	_check(toolbar._buttons[Action.WORLD].tooltip_text == "Game menu", "Top-row tooltips read English after the switch")
+	_check(toolbar._world_captions[1].text == "Jazyk / Language", "The language section caption stays bilingual in English")
+	_check(toolbar._world_captions[0].text == "Appearance" and toolbar._world_captions[3].text == "For parents · hold the button longer", "Menu section titles read English after the switch")
+	_check(str(toolbar.WORLD_SECTIONS[1][0]) == "Jazyk / Language" and (toolbar.WORLD_SECTIONS[1][1] as Array).has(Action.LANG_EN) and not (toolbar.WORLD_SECTIONS[0][1] as Array).has(Action.LANG_EN) and toolbar.PARENT_ACTIONS.has(Action.SKY_SETTINGS), "Language is its own section in the settings page and Obloha is hold-gated with the other parents actions")
+	var expected_version := str(ProjectSettings.get_setting("application/config/version", "")).strip_edges()
+	_check(toolbar._version_label.text == "Version %s" % expected_version, "The version label reads English after the switch")
+	_check(toolbar._environment_labels[0].text == "Season" and toolbar._environment_labels[1].text == "Weather" and toolbar._environment_labels[2].text == "Time of day", "Environment panel titles read English after the switch")
+	_check(toolbar._buttons[Action.ENVIRONMENT].display_label() == "Weather" and toolbar._buttons[Action.ENVIRONMENT_NOW].display_label() == "Now", "Environment button labels read English after the switch")
+	var identical := ["Auto", "Grid", "Magnet", "FPS", "STOP", "3D"]
+	var untranslated := 0
+	for action in cs_labels:
+		if action in [Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN]: continue
+		var en_label: String = toolbar._buttons[action].display_label()
+		if en_label == cs_labels[action] and not cs_labels[action] in identical: untranslated += 1
+	_check(untranslated == 0, "Every in-scope button label differs in English unless the word is the same (%d stale)" % untranslated)
+	_locale_boundary_checks(en_translation)
+	_world.set_language("cs")
+	await process_frame
+	_check(toolbar.group_menu_open(Action.RAIL_TOOLS) and toolbar.active_tool() == Action.TRACK, "The still-open picker and tool survive switching back to Czech (never reopened)")
+	_check(_world._language == "cs" and toolbar._buttons[Action.HAND].display_label() == "Ruka", "Switching back restores the Czech source labels")
+	_check(toolbar._buttons[Action.LANG_CS].selected and not toolbar._buttons[Action.LANG_EN].selected, "The Czech choice shows selected after switching back")
+	_check(_world._tracks.size() == tracks_before and _world._trains.size() == trains_before and not _world._save_dirty, "The world is untouched by the language switches")
+	toolbar.close_menus()
+	await process_frame
+	# On a short window the settings page scrolls; reopening resets it.
+	root.size = Vector2i(320, 300)
+	await create_timer(0.25).timeout
+	await process_frame
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	toolbar.scroll_menu_by(300.0)
+	await process_frame
+	var world_scroll: ScrollContainer = toolbar._settings_scroll
+	_check(world_scroll.scroll_vertical > 0, "The world menu can be scrolled away from the top (precondition)")
+	toolbar.close_menus()
+	await process_frame
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	_check(world_scroll.scroll_vertical == 0, "Reopening the menu resets its scroll to the top")
+	_check(world_scroll.get_global_rect().has_point(toolbar._buttons[Action.LANG_EN].get_global_rect().get_center()), "The language row is on screen after reopening the menu")
+	toolbar.close_menus()
+	root.size = Vector2i(1280, 720)
+	await create_timer(0.25).timeout
+	await process_frame
+	await process_frame
+	_world.set_language("en")
+	await process_frame
+	toolbar.show_reset_confirmation(false, "village")
+	_check(toolbar._reset_message.text == "Build a new village?\nThe current world will be replaced.\nUndo can bring it back.", "The new-world confirmation reads English")
+	toolbar.cancel_reset()
+	toolbar.show_reset_confirmation(true)
+	_check(toolbar._reset_message.text == "Create a new landscape?\nThe current world will be replaced.\nUndo can bring it back.", "The random-landscape confirmation reads English")
+	toolbar.cancel_reset()
+	toolbar.show_building("village")
+	_check(toolbar._reset_message.text == "Building a new world…", "The building notice reads English")
+	toolbar.cancel_reset()
+	await _locale_overflow_checks("en")
+	_world.set_language("cs")
+	await process_frame
+	await _locale_overflow_checks("cs")
+
+
+## The split top-right menus: the new-world button opens only its own
+## panel with the five world pictures; ☰ shows the settings inline
+## (appearance, language, look) plus the padlock row into the parents
+## subpage. Opening one closes the other, both buttons show their open
+## state, Obloha is hold-gated like the other parents actions, the
+## wheel scrolls the panel, clipped tiles cannot be tapped outside
+## the viewport, Escape/Back leave the subpage predictably, and a real
+## tap still goes tile -> confirmation -> replace -> Undo.
+func _menu_new_world_checks() -> void:
+	var Action = Main.Toolbar.Action
+	var tb = _world._toolbar
+	toolbar_close_all(tb)
+	_tap(tb._buttons[Action.NEW_WORLD].get_global_rect().get_center())
+	await process_frame
+	_check(tb.group_menu_open(Action.NEW_WORLD) and not tb.group_menu_open(Action.WORLD), "New-world button opens only its own panel")
+	_check(tb._buttons[Action.NEW_WORLD].selected and not tb._buttons[Action.WORLD].selected, "Both top buttons show their open state")
+	_check(Main.Toolbar.NEW_WORLD_ACTIONS.all(func(world_action): return tb._buttons[world_action].is_visible_in_tree()) and not Main.Toolbar.group_options(Action.WORLD).any(func(world_action): return world_action in Main.Toolbar.NEW_WORLD_ACTIONS), "New-world panel shows exactly the five world pictures and ☰ holds none of them")
+	_tap(tb._buttons[Action.RESET].get_global_rect().get_center())
+	await process_frame
+	_check(tb.reset_pending and _world._tracks.is_empty() and not tb.group_menu_open(Action.NEW_WORLD), "A world tile only asks, it never replaces without the confirmation")
+	tb.cancel_reset()
+	# Switch panels: opening ☰ closes the new-world panel and vice versa.
+	_tap(tb._buttons[Action.NEW_WORLD].get_global_rect().get_center())
+	await process_frame
+	_tap(tb._buttons[Action.WORLD].get_global_rect().get_center())
+	await process_frame
+	_check(tb.group_menu_open(Action.WORLD) and not tb.group_menu_open(Action.NEW_WORLD) and tb._buttons[Action.WORLD].selected, "Opening ☰ closes the new-world panel")
+	_check(tb._buttons[Action.DARK_APPEARANCE].is_visible_in_tree() and tb._buttons[Action.LANG_EN].is_visible_in_tree() and tb._buttons[Action.SHADOWS_3D].is_visible_in_tree() and tb._buttons[Action.PARENTS_MENU].is_visible_in_tree() and not tb._buttons[Action.RESET].is_visible_in_tree(), "☰ shows appearance, language, look and the padlock row, without world tiles")
+	# Held feedback: a press held down shows on the tile.
+	var shadows_c: Vector2 = tb._buttons[Action.SHADOWS_3D].get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, shadows_c)
+	_check(tb._buttons[Action.SHADOWS_3D].held, "A held tile shows pressed feedback while the press is down")
+	_mouse(MOUSE_BUTTON_LEFT, false, shadows_c)
+	await process_frame
+	_check(not tb._buttons[Action.SHADOWS_3D].held, "Pressed feedback clears on release")
+	# The release acted (and closed the menu): turn shadows back on for
+	# the checks that follow, then reopen the settings page.
+	tb.activate(Action.WORLD)
+	await process_frame
+	_tap(tb._buttons[Action.SHADOWS_3D].get_global_rect().get_center())
+	await process_frame
+	tb.activate(Action.WORLD)
+	await process_frame
+	# The padlock row opens the subpage by a short tap; back returns.
+	_tap(tb._buttons[Action.PARENTS_MENU].get_global_rect().get_center())
+	await process_frame
+	_check(tb.parents_page_open() and tb.group_menu_open(Action.WORLD) and tb._buttons[Action.MENU_BACK].is_visible_in_tree() and tb._buttons[Action.AUDIO].is_visible_in_tree() and tb._buttons[Action.SKY_SETTINGS].is_visible_in_tree() and not tb._buttons[Action.DARK_APPEARANCE].is_visible_in_tree(), "Padlock row opens the parents subpage with its back row")
+	_tap(tb._buttons[Action.MENU_BACK].get_global_rect().get_center())
+	await process_frame
+	_check(not tb.parents_page_open() and tb._buttons[Action.DARK_APPEARANCE].is_visible_in_tree(), "Back row returns to the settings page")
+	# Obloha persists a device preference, so it is hold-gated too.
+	_tap(tb._buttons[Action.PARENTS_MENU].get_global_rect().get_center())
+	await process_frame
+	_world.parent_gate_msec = 1500
+	var sky_c: Vector2 = tb._buttons[Action.SKY_SETTINGS].get_global_rect().get_center()
+	# Drive the press timestamp instead of waiting in real time, so a
+	# slow frame cannot flip the just-below case over the gate.
+	_mouse(MOUSE_BUTTON_LEFT, true, sky_c)
+	_check(tb._buttons[Action.SKY_SETTINGS].held, "Obloha shows held feedback while pressed")
+	_world._ui_press_msec = Time.get_ticks_msec() - 1400
+	_mouse(MOUSE_BUTTON_LEFT, false, sky_c)
+	await process_frame
+	_check(not _world._sky_panel.opened, "Obloha held just below the 1.5 s gate does not act")
+	_mouse(MOUSE_BUTTON_LEFT, true, sky_c)
+	_world._ui_press_msec = Time.get_ticks_msec() - 1600
+	_mouse(MOUSE_BUTTON_LEFT, false, sky_c)
+	await process_frame
+	_check(_world._sky_panel.opened, "Obloha held just above the 1.5 s gate opens the sky panel")
+	_world.parent_gate_msec = 0
+	_world._sky_panel.close()
+	tb.activate(Action.WORLD)
+	await process_frame
+	tb.activate(Action.PARENTS_MENU)
+	await process_frame
+	_check(tb.parents_page_open(), "Parents subpage reopened for the Escape walk (precondition)")
+	# Escape and Android Back from the subpage return to settings first.
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	root.push_input(escape, true)
+	await process_frame
+	_check(not tb.parents_page_open() and tb.group_menu_open(Action.WORLD), "Escape leaves the parents subpage for the settings page")
+	root.push_input(escape, true)
+	await process_frame
+	_check(not tb.group_menu_open(Action.WORLD), "A second Escape closes the menu")
+	tb.activate(Action.WORLD)
+	await process_frame
+	tb.activate(Action.PARENTS_MENU)
+	await process_frame
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not tb.parents_page_open() and tb.group_menu_open(Action.WORLD) and not quit_on_go_back, "Android Back leaves the subpage for settings, whose open panel keeps Back claimed")
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not tb.group_menu_open(Action.WORLD) and TestSupport.press_back(_world), "Android Back with the settings panel open closes it instead of quitting")
+	tb.activate(Action.NEW_WORLD)
+	await process_frame
+	await process_frame
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not tb.group_menu_open(Action.NEW_WORLD) and TestSupport.press_back(_world), "Android Back with the new-world panel open closes it instead of quitting")
+	# Escape while a toolbar button is held cancels the tap: the
+	# release after it must not open the panel.
+	var new_c: Vector2 = tb._buttons[Action.NEW_WORLD].get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, new_c)
+	_check(_world._ui_action == Action.NEW_WORLD, "Press on the new-world button is held (precondition)")
+	var escape_held := InputEventKey.new()
+	escape_held.keycode = KEY_ESCAPE
+	escape_held.pressed = true
+	root.push_input(escape_held, true)
+	_check(_world._ui_action == Action.NONE, "Escape itself cancels the held toolbar press")
+	_mouse(MOUSE_BUTTON_LEFT, false, new_c)
+	await process_frame
+	_check(not tb.group_menu_open(Action.NEW_WORLD), "Releasing after Escape does not open the new-world panel")
+	tb.close_menus()
+	await process_frame
+	# Android Back in cinema leaves cinema instead of quitting.
+	_world._start_cinema()
+	await process_frame
+	await process_frame
+	_check(_world._cinema and not quit_on_go_back, "Cinema claims Back (precondition)")
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not _world._cinema and TestSupport.press_back(_world), "Back leaves cinema instead of quitting")
+	# Wheel over the open panel scrolls it instead of zooming and closing.
+	var old_size := root.size
+	root.size = Vector2i(320, 300)
+	await create_timer(0.25).timeout
+	await process_frame
+	tb.activate(Action.WORLD)
+	await process_frame
+	await process_frame
+	var panel_c: Vector2 = tb._group_panels[Action.WORLD].get_global_rect().get_center()
+	var zoom_before: Vector2 = _world._camera.zoom
+	var scroll_before: int = tb._settings_scroll.scroll_vertical
+	_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, panel_c)
+	await process_frame
+	_check(tb._settings_scroll.scroll_vertical > scroll_before and _world._camera.zoom == zoom_before and tb.group_menu_open(Action.WORLD), "Mouse wheel over the open panel scrolls it without zooming or closing")
+	# A tile clipped below the viewport cannot be tapped from outside
+	# it. At 320x240 the performance tile's centre is below the fold at
+	# scroll 0 — checked unconditionally, so a layout change that
+	# unclips it fails here instead of silently skipping the tap.
+	root.size = Vector2i(320, 240)
+	await create_timer(0.25).timeout
+	await process_frame
+	tb.scroll_menu_by(-100000.0)
+	await process_frame
+	var perf_button: Control = tb._buttons[Action.PERFORMANCE_INFO]
+	var perf_rect: Rect2 = perf_button.get_global_rect()
+	var outside_point := Vector2(perf_rect.get_center().x, minf(perf_rect.end.y - 4.0, tb._settings_scroll.get_global_rect().end.y + 8.0))
+	var perf_before: bool = _world.performance_info
+	_check(not tb._settings_scroll.get_global_rect().has_point(perf_rect.get_center()) and perf_rect.has_point(outside_point) and not tb._settings_scroll.get_global_rect().has_point(outside_point), "Precondition: the performance tile is clipped below the viewport at 320x240")
+	_check(tb.action_at(outside_point) != Action.PERFORMANCE_INFO, "A clipped tile is not tappable outside its scroll viewport")
+	_tap(outside_point)
+	await process_frame
+	_check(_world.performance_info == perf_before, "Tapping the clipped part does not act")
+	# The parents' hold reminder must stay visible over the open
+	# subpage at this size, not hidden behind its panel.
+	_world.parent_gate_msec = 1500
+	# The clipped-tile tap above landed outside the panel, which closed
+	# it (as a tap outside should); reopen ☰ on the parents subpage.
+	tb.activate(Action.WORLD)
+	await process_frame
+	tb.activate(Action.PARENTS_MENU)
+	await process_frame
+	await process_frame
+	_tap(tb._buttons[Action.AUDIO].get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(tb._world_captions[3].is_visible_in_tree() and (not tb._play_notice.visible or not tb._play_notice.get_global_rect().intersects(tb._buttons[Action.UPLOAD].get_global_rect())), "The hold reminder stays in the parents page caption line at 320x240 and covers no tile")
+	var notice_plate: StyleBoxFlat = tb._play_notice.get_theme_stylebox("normal")
+	_check(notice_plate != null and notice_plate.bg_color.a > 0.9 and notice_plate.content_margin_left > 0.0 and notice_plate.content_margin_top > 0.0, "The hold reminder sits on an opaque padded plate")
+	_world._set_appearance("dark")
+	await process_frame
+	_check(notice_plate.bg_color.get_luminance() < 0.4, "The reminder plate recolours for the dark appearance")
+	_world._set_appearance("light")
+	await process_frame
+	_world.parent_gate_msec = 0
+	tb.close_menus()
+	root.size = old_size
+	await create_timer(0.25).timeout
+	await process_frame
+	# Real tap -> confirmation -> replace -> Undo, through the new button.
+	_world._select_tool(Action.TRACK)
+	_stroke(PackedVector2Array([Vector2(200, 350), Vector2(900, 350)]))
+	_check(_world._tracks.size() == 1, "Fixture track stands before the replacement (precondition)")
+	# Escape while Undo is held: the release must not undo.
+	var undo_c: Vector2 = tb._buttons[Action.UNDO].get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, undo_c)
+	_check(_world._ui_action == Action.UNDO, "Press on Undo is held (precondition)")
+	var escape_undo := InputEventKey.new()
+	escape_undo.keycode = KEY_ESCAPE
+	escape_undo.pressed = true
+	root.push_input(escape_undo, true)
+	_mouse(MOUSE_BUTTON_LEFT, false, undo_c)
+	await process_frame
+	_check(_world._tracks.size() == 1 and not tb._buttons[Action.UNDO].held, "Escape-held Undo release does nothing")
+	tb.show_play_notice("Testovací hláška.")
+	_tap(tb._buttons[Action.NEW_WORLD].get_global_rect().get_center())
+	await process_frame
+	_touch_tap(71, tb._buttons[Action.RESET].get_global_rect().get_center())
+	await process_frame
+	_check(tb.reset_pending and _world._tracks.size() == 1, "Touch tap on Prázdná louka asks before replacing")
+	_check(not tb._play_notice.visible or tb._reset_overlay.get_index() > tb._play_notice.get_index(), "The confirmation stays above a notice that was running when it opened")
+	tb.show_play_notice("Druhá hláška.")
+	_check(tb._reset_overlay.get_index() > tb._play_notice.get_index(), "A notice shown during the confirmation never covers it")
+	# Escape while the confirmation button itself is held must cancel
+	# the press AND close the dialog (not leave it open).
+	var confirm_c: Vector2 = tb._buttons[Action.CONFIRM_RESET].get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, confirm_c)
+	_check(_world._ui_action == Action.CONFIRM_RESET, "Press on the confirmation button is held (precondition)")
+	var escape_confirm := InputEventKey.new()
+	escape_confirm.keycode = KEY_ESCAPE
+	escape_confirm.physical_keycode = KEY_ESCAPE
+	escape_confirm.pressed = true
+	root.push_input(escape_confirm, true)
+	_check(not tb.reset_pending and _world._tracks.size() == 1, "Escape with the confirmation held closes the dialog and keeps the world")
+	_mouse(MOUSE_BUTTON_LEFT, false, confirm_c)
+	await process_frame
+	_check(not tb.reset_pending and _world._tracks.size() == 1, "Releasing after that Escape neither confirms nor reopens")
+	_tap(tb._buttons[Action.NEW_WORLD].get_global_rect().get_center())
+	await process_frame
+	_touch_tap(71, tb._buttons[Action.RESET].get_global_rect().get_center())
+	await process_frame
+	_check(tb.reset_pending and _world._tracks.size() == 1, "Confirmation reopened for the real replacement (precondition)")
+	_tap(tb._buttons[Action.CONFIRM_RESET].get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(not tb.reset_pending and _world._tracks.is_empty(), "Confirmed tap replaces the world")
+	_tap(tb._buttons[Action.UNDO].get_global_rect().get_center())
+	await process_frame
+	_check(_world._tracks.size() == 1, "One Undo after the replacement brings the track back")
+	_world._undo_last_track()
+	_world._select_tool(Action.HAND)
+
+
+## Android Back and Escape over the 2D map: one owner, one step per request.
+func _back_map_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._select_tool(Main.Toolbar.Action.HAND)
+	var tb = _world._toolbar
+	var Action = Main.Toolbar.Action
+	_check(not quit_on_go_back, "The engine never leaves the game on Back by itself")
+	var on_map := func(): _world.set_view_mode(0)
+	var rows := BackChecks.common_rows(_world, on_map, "", BackChecks.QUIT)
+	rows.append(["map", on_map, BackChecks.QUIT, BackChecks.QUIT])
+	rows.append(["question", func(): _world._request_world_reset(), "", BackChecks.QUIT])
+	rows.append(["tool menu", func(): tb.activate(Action.ROADS), "", BackChecks.QUIT])
+	rows.append(["cinema", func(): _world._start_cinema(), "", BackChecks.QUIT])
+	await BackChecks.run_table(self, _world, rows, _check, {"download": ["", ""]})
+	await BackChecks.held_press(self, _world, "map", on_map, "", _check)
+	await BackChecks.held_press(self, _world, "settings", func(): tb.activate(Action.WORLD), "", _check)
+	await BackChecks.held_press(self, _world, "parents", func(): tb.activate(Action.WORLD); tb.activate(Action.PARENTS_MENU), "settings", _check)
+	# A key held down repeats; only its first press is a step.
+	tb.activate(Action.WORLD)
+	tb.activate(Action.PARENTS_MENU)
+	var repeated := BackChecks.escape_key()
+	repeated.echo = true
+	root.push_input(repeated, true)
+	_check(tb.parents_page_open(), "A repeated Escape of a held key takes no step")
+	# Escape alone also drops unfinished work; Back leaves it to the game's end.
+	BackChecks.clear(_world)
+	_world._select_tool(Action.TRACK)
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(300, 350))
+	var motion := InputEventMouseMotion.new()
+	motion.position = Vector2(600, 350)
+	motion.relative = Vector2(300, 0)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(motion, true)
+	_check(_world._drawing != null, "A track is being drawn (precondition)")
+	_escape_key()
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(600, 350))
+	_check(_world._drawing == null and not _world._toolbar.reset_pending, "Escape still drops an unfinished track")
+	_world._select_tool(Action.HAND)
+	await process_frame
+
+
+## The same order over the cab, the landscape and Free Drive.
+func _back_3d_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+	_world._traffic.adopt_network()
+	_world._traffic.set_process(false)
+	var car := Main.RoadCar.new()
+	car.world = _world
+	car.road = 0
+	car.offset = 400.0
+	car.direction = 1
+	_world.add_child(car)
+	_world._cars.append(car)
+	_world._traffic.adopt_network()
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	var view: ViewMode = _world.view_mode
+	var car_id: int = car.get_instance_id()
+	var cab := func():
+		if view.mode != ViewMode.CAB or view.subject_id != car_id:
+			view.set_mode(ViewMode.CAB, car_id)
+			await _settle()
+	var landscape := func():
+		if view.mode != ViewMode.LANDSCAPE:
+			view.set_mode(ViewMode.LANDSCAPE)
+			await _settle()
+	var drive := func():
+		await cab.call()
+		_world.request_free_drive_start(car_id)
+	var rows := BackChecks.common_rows(_world, drive, "drive 3d", "3d")
+	rows.append(["landscape", landscape, BackChecks.QUIT, BackChecks.QUIT])
+	rows.append(["cab", cab, BackChecks.QUIT, BackChecks.QUIT])
+	rows.append(["settings in landscape", func(): await landscape.call(); _world._toolbar.activate(Main.Toolbar.Action.WORLD), "3d", BackChecks.QUIT])
+	rows.append(["fleet", func(): await cab.call(); view._toggle_cab_picker(), "3d", BackChecks.QUIT])
+	rows.append(["environment", func(): await cab.call(); view._toggle_env_panel(), "3d", BackChecks.QUIT])
+	rows.append(["drive", drive, "3d", BackChecks.QUIT])
+	rows.append(["paused drive", func(): await drive.call(); _world.set_simulation_paused(true), "3d", BackChecks.QUIT])
+	rows.append(["fleet over drive", func(): await drive.call(); view._toggle_cab_picker(), "drive 3d", "3d"])
+	rows.append(["steering over drive", func(): await drive.call(); view._toggle_steering_popover(), "drive 3d", "3d"])
+	rows.append(["environment over drive", func(): await drive.call(); view._toggle_env_panel(), "drive 3d", "3d"])
+	await BackChecks.run_table(self, _world, rows, _check, {"landscape": ["", ""], "cab": ["", ""], "paused drive": ["3d", "3d"], "download over drive 3d": ["drive 3d", "3d"]})
+	await BackChecks.held_press(self, _world, "landscape", landscape, "3d", _check)
+	await BackChecks.held_press(self, _world, "drive", drive, "3d", _check)
+	await BackChecks.held_press(self, _world, "parents over drive", func(): await drive.call(); _world._toolbar.activate(Main.Toolbar.Action.WORLD); _world._toolbar.activate(Main.Toolbar.Action.PARENTS_MENU), "settings drive 3d", _check)
+
+
+func toolbar_close_all(tb) -> void:
+	tb.close_menus()
+	tb.cancel_reset()
+
+
+## Whether native auto-translation is off for this control: walk up to
+## the nearest ancestor (or self) that pins a mode.
+func _translate_disabled_effective(node: Node) -> bool:
+	var cur: Node = node
+	while cur != null:
+		if cur is Control:
+			var mode: int = (cur as Control).auto_translate_mode
+			if mode == Control.AUTO_TRANSLATE_MODE_DISABLED: return true
+			if mode == Control.AUTO_TRANSLATE_MODE_ALWAYS: return false
+		cur = cur.get_parent()
+	return false
+
+
+## Out-of-scope panels keep a Czech boundary in English mode: their
+## root Control disables native auto-translation (children inherit),
+## and no native Label/Button text inside is an English catalog value.
+func _locale_boundary_checks(en_translation: Translation) -> void:
+	var en_values := {}
+	for key in en_translation.get_message_list():
+		var value: String = en_translation.get_message(key)
+		if value != key: en_values[value] = true
+	var toolbar = _world._toolbar
+	var panels := {}
+	panels["Audio panel"] = _world._audio_panel.get_child(0)
+	panels["Sky panel"] = _world._sky_panel.get_child(0)
+	panels["Crash panel"] = _world._crash_reports.panel.get_child(0)
+	if _world._updater != null: panels["Update panel"] = _world._updater.panel.get_child(0)
+	panels["Music controls"] = toolbar._music_controls
+	for label in panels:
+		var root_control: Node = panels[label]
+		_check(_translate_disabled_effective(root_control), "%s root disables native auto-translation" % label)
+		var stray_mode := 0
+		var english_texts := 0
+		for node in root_control.find_children("*", "Control", true, false):
+			if not _translate_disabled_effective(node): stray_mode += 1
+			var text_value := ""
+			if node is Label: text_value = (node as Label).text
+			elif node is Button: text_value = (node as Button).text
+			if en_values.has(text_value): english_texts += 1
+		_check(stray_mode == 0, "%s children all inherit the Czech boundary (%d stray)" % [label, stray_mode])
+		_check(english_texts == 0, "%s holds no English catalog text in English mode (%d)" % [label, english_texts])
+	_check(_translate_disabled_effective(toolbar._play_notice) and _translate_disabled_effective(toolbar._save_notice), "Toolbar notices inherit the Czech boundary (Main notices stay Czech until step 2)")
+	var atlas = preload("res://scripts/view3d/celestial_atlas_panel.gd").new(null)
+	root.add_child(atlas)
+	await process_frame
+	_check(_translate_disabled_effective(atlas), "Atlas panel root disables native auto-translation")
+	atlas.queue_free()
+	await process_frame
+	var cab_picker = preload("res://scripts/view3d/cab_picker.gd").new()
+	root.add_child(cab_picker)
+	await process_frame
+	_check(_translate_disabled_effective(cab_picker), "Cab picker root disables native auto-translation")
+	cab_picker.queue_free()
+	await process_frame
+	var driving_hud = preload("res://scripts/view3d/driving_hud.gd").new()
+	root.add_child(driving_hud)
+	await process_frame
+	_check(_translate_disabled_effective(driving_hud), "Driving HUD root disables native auto-translation")
+	driving_hud.queue_free()
+	await process_frame
+	var explorer_parent := Control.new()
+	root.add_child(explorer_parent)
+	var explorer = preload("res://scripts/view3d/sky_explorer.gd").new(null)
+	explorer.build(explorer_parent)
+	await process_frame
+	_check(_translate_disabled_effective(explorer._overlay), "Planetarium overlay disables native auto-translation")
+	explorer_parent.queue_free()
+	await process_frame
+	explorer.free()
+
+
+## Fitted label width and readable size at tablet (1280x768), phone
+## (1200x540) and narrow (430x900) sizes, with every group picker, the
+## world menu, the hand menu, the environment panel, the reset dialog
+## and the bottom bar itself open in turn. English must stay at or
+## above 6 logical px, Czech (the source, already tight on narrow
+## screens) at or above 5.
+func _locale_overflow_checks(locale: String) -> void:
+	var Action = Main.Toolbar.Action
+	var toolbar = _world._toolbar
+	var old_size := root.size
+	var floor_logical := 6.0 if locale == "en" else 5.0
+	for size in [Vector2i(1280, 768), Vector2i(1200, 540), Vector2i(430, 900)]:
+		root.size = size
+		await create_timer(0.25).timeout
+		await process_frame
+		var panels: Array = []
+		for group in toolbar.group_keys(): panels.append(group)
+		panels.append(Action.ENVIRONMENT)
+		var worst := 99.0
+		var worst_label := ""
+		var overflow := 0
+		var caption_overflow := 0
+		for panel_action in panels:
+			toolbar.close_menus()
+			await process_frame
+			toolbar.activate(panel_action)
+			await process_frame
+			await process_frame
+			for action in toolbar._buttons:
+				var button = toolbar._buttons[action]
+				if button.icon_only or not button.is_visible_in_tree() or button.size.x <= 0.0: continue
+				var fitted: int = button.fitted_font_size()
+				var logical := float(fitted) / toolbar.ui_scale()
+				if logical < worst:
+					worst = logical
+					worst_label = button.display_label()
+				var text_width := ThemeDB.fallback_font.get_string_size(button.display_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, fitted).x
+				if text_width > button.size.x - 8.0 * toolbar.ui_scale() + 1.0: overflow += 1
+			if panel_action == Action.WORLD:
+				var scroll: ScrollContainer = toolbar._settings_scroll
+				for caption in toolbar._world_captions:
+					if caption.is_visible_in_tree() and caption.get_combined_minimum_size().x > scroll.get_global_rect().size.x + 1.0: caption_overflow += 1
+				# The parents subpage tiles fit the same way (the new-world
+				# panel is covered by the main loop through group_keys).
+				toolbar.activate(Action.PARENTS_MENU)
+				await process_frame
+				await process_frame
+				for action in toolbar._buttons:
+					var parents_button = toolbar._buttons[action]
+					if parents_button.icon_only or not parents_button.is_visible_in_tree() or parents_button.size.x <= 0.0: continue
+					var parents_fitted: int = parents_button.fitted_font_size()
+					var parents_logical := float(parents_fitted) / toolbar.ui_scale()
+					if parents_logical < worst:
+						worst = parents_logical
+						worst_label = parents_button.display_label()
+					var parents_width := ThemeDB.fallback_font.get_string_size(parents_button.display_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, parents_fitted).x
+					if parents_width > parents_button.size.x - 8.0 * toolbar.ui_scale() + 1.0: overflow += 1
+				toolbar.activate(Action.MENU_BACK)
+				await process_frame
+			if panel_action == Action.ENVIRONMENT:
+				for env_label in toolbar._environment_labels:
+					if env_label.visible and env_label.get_combined_minimum_size().x > toolbar._environment_panel.size.x + 1.0: caption_overflow += 1
+		# Hand menu: selecting Hand first, the second tap opens its extras.
+		toolbar.close_menus()
+		await process_frame
+		toolbar.activate(Action.HAND)
+		await process_frame
+		toolbar.activate(Action.HAND)
+		await process_frame
+		await process_frame
+		for action in toolbar._buttons:
+			var hand_button = toolbar._buttons[action]
+			if hand_button.icon_only or not hand_button.is_visible_in_tree() or hand_button.size.x <= 0.0: continue
+			var hand_fitted: int = hand_button.fitted_font_size()
+			var hand_width := ThemeDB.fallback_font.get_string_size(hand_button.display_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, hand_fitted).x
+			if hand_width > hand_button.size.x - 8.0 * toolbar.ui_scale() + 1.0: overflow += 1
+		_world._select_tool(Action.TRACK)
+		# Reset confirmation: message enclosed by its panel, lines fit.
+		toolbar.show_reset_confirmation(false, "village")
+		await process_frame
+		await process_frame
+		var reset_fits: bool = toolbar._reset_panel.get_global_rect().encloses(toolbar._reset_message.get_global_rect())
+		var reset_font := roundi(18 * toolbar.ui_scale())
+		for line in toolbar._reset_message.text.split("\n"):
+			if ThemeDB.fallback_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, reset_font).x > toolbar._reset_message.size.x + 1.0: reset_fits = false
+		_check(reset_fits, "The reset confirmation fits its panel at %dx%d (%s)" % [size.x, size.y, locale])
+		toolbar.cancel_reset()
+		_check(overflow == 0, "No %s label overflows its button at %dx%d (%d overflowing)" % [locale, size.x, size.y, overflow])
+		_check(caption_overflow == 0, "No %s section or environment title overflows its panel at %dx%d (%d overflowing)" % [locale, size.x, size.y, caption_overflow])
+		_check(worst >= floor_logical, "Smallest %s fitted label at %dx%d stays readable (%.1f logical px, %s)" % [locale, size.x, size.y, worst, worst_label])
+	toolbar.close_menus()
+	root.size = old_size
+	await create_timer(0.25).timeout
+	await process_frame
 
 
 func _way_offer(chosen: int, locked: bool, angles: Array) -> Dictionary:
@@ -1918,6 +2630,33 @@ func _free_drive_checks(view: ViewMode) -> void:
 				break
 	view.set_mode(ViewMode.CAB, car_id)
 	await _settle()
+	# Android Back has one owner and one step per press:
+	# parents -> settings -> closed -> leave Free Drive -> default.
+	_check(_world.request_free_drive_start(car_id) and view._free_drive_active(), "Free Drive starts for the Back sequence (precondition)")
+	await _settle()
+	await process_frame
+	await process_frame
+	_check(not quit_on_go_back, "Free Drive claims Back (precondition)")
+	var back_tb = _world._toolbar
+	back_tb.activate(Main.Toolbar.Action.WORLD)
+	await process_frame
+	await process_frame
+	back_tb.activate(Main.Toolbar.Action.PARENTS_MENU)
+	await process_frame
+	await process_frame
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not back_tb.parents_page_open() and back_tb.group_menu_open(Main.Toolbar.Action.WORLD) and view._free_drive_active() and not quit_on_go_back, "Back step 1: parents subpage -> settings, Free Drive still claimed")
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not back_tb.group_menu_open(Main.Toolbar.Action.WORLD) and view._free_drive_active() and not quit_on_go_back, "Back step 2: settings -> closed, Free Drive still claimed")
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not view._free_drive_active() and TestSupport.press_back(_world), "Back step 3: leaves Free Drive and gives Back back")
+	_world.request_free_drive_stop(false)
 	# Narrow phones in the ordinary cab: the wheel fits the row, no overlap.
 	for w in [360, 412, 430, 448]:
 		root.size = Vector2i(w, 640)
@@ -2600,10 +3339,10 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_check(_world.is_free_drive_active() and not quit_on_go_back, "Back fixture: Free Drive claims Android Back")
 	view._toggle_cab_picker()
 	await process_frame
-	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	_check(not view._cab_picker.opened and _world.is_free_drive_active(), "Back closes the fleet shelf first and keeps driving")
-	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	await process_frame
 	_check(not _world.is_free_drive_active() and view.mode == ViewMode.CAB, "The next Back exits Free Drive cleanly instead of quitting")
@@ -2613,22 +3352,22 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_check(_world.is_free_drive_active(), "Back fixture re-enters for the Environment case")
 	view._toggle_env_panel()
 	await process_frame
-	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	_check(not view._env_open and _world.is_free_drive_active(), "Back closes the Environment popover first and keeps driving")
-	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	await process_frame
 	_check(not _world.is_free_drive_active(), "The next Back exits Free Drive after Environment")
 	view._wheel_button.pressed.emit()
 	await process_frame
 	await process_frame
-	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	await process_frame
 	_check(not _world.is_free_drive_active() and car.free_drive == false, "Back with no popovers open exits Free Drive directly")
 	await _settle()
-	_check(quit_on_go_back, "Android Back ownership releases after the drive ends")
+	_check(TestSupport.press_back(_world), "Android Back ownership releases after the drive ends")
 	# Dismissing popovers outside Free Drive also releases Back ownership:
 	# the fleet shelf via its x, Escape and an outside tap, and the
 	# Environment popover via an outside tap and via opening the shelf.
@@ -2638,20 +3377,20 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_tap(view._cab_picker._close.get_global_rect().get_center())
 	await process_frame
 	await process_frame
-	_check(not view._cab_picker.opened and quit_on_go_back, "Dismissing the fleet shelf with x releases Back ownership")
+	_check(not view._cab_picker.opened and TestSupport.press_back(_world), "Dismissing the fleet shelf with x releases Back ownership")
 	view._toggle_cab_picker()
 	await process_frame
 	_free_key_event(KEY_ESCAPE, true)
 	_free_key_event(KEY_ESCAPE, false)
 	await process_frame
 	await process_frame
-	_check(not view._cab_picker.opened and quit_on_go_back, "Dismissing the fleet shelf with Escape releases Back ownership")
+	_check(not view._cab_picker.opened and TestSupport.press_back(_world), "Dismissing the fleet shelf with Escape releases Back ownership")
 	view._toggle_cab_picker()
 	await process_frame
 	_tap(Vector2(1200, 650))
 	await process_frame
 	await process_frame
-	_check(not view._cab_picker.opened and quit_on_go_back, "Dismissing the fleet shelf with an outside tap releases Back ownership")
+	_check(not view._cab_picker.opened and TestSupport.press_back(_world), "Dismissing the fleet shelf with an outside tap releases Back ownership")
 	_tap(view._env_button.get_global_rect().get_center())
 	await process_frame
 	await process_frame
@@ -2659,7 +3398,7 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_tap(Vector2(640, 180))
 	await process_frame
 	await process_frame
-	_check(not view._env_open and quit_on_go_back, "Dismissing Environment with an outside tap releases Back ownership")
+	_check(not view._env_open and TestSupport.press_back(_world), "Dismissing Environment with an outside tap releases Back ownership")
 	_tap(view._env_button.get_global_rect().get_center())
 	await process_frame
 	await process_frame
@@ -2669,7 +3408,7 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_tap(view._cab_picker._close.get_global_rect().get_center())
 	await process_frame
 	await process_frame
-	_check(not view._cab_picker.opened and quit_on_go_back, "Closing the shelf after Environment releases Back ownership")
+	_check(not view._cab_picker.opened and TestSupport.press_back(_world), "Closing the shelf after Environment releases Back ownership")
 	# Restore the state the following checks expect (cab on the locomotive).
 	if loco_id != 0: view.set_mode(ViewMode.CAB, loco_id)
 	await _settle()
@@ -4061,10 +4800,12 @@ func _open_world_action(action: int) -> void:
 		_tap(tb._buttons[Main.Toolbar.Action.WORLD].get_global_rect().get_center())
 		await process_frame
 		await process_frame
-	var button: Control = tb._buttons[action]
-	if button != null and not Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(button.get_global_rect()):
-		tb.scroll_menu_by(400.0)
+	if action in Main.Toolbar.PARENTS_ACTIONS and not tb.parents_page_open():
+		_tap(tb._buttons[Main.Toolbar.Action.PARENTS_MENU].get_global_rect().get_center())
 		await process_frame
+		await process_frame
+	_check(await TestSupport.reveal_world_button(self, _world, action), "Menu action %d is revealed before the tap" % action)
+	var button: Control = tb._buttons[action]
 	_tap(button.get_global_rect().get_center())
 	await process_frame
 	await process_frame
@@ -4188,7 +4929,7 @@ func _hud_touch_checks(view: ViewMode) -> void:
 
 func _menu_surface_over(tb, area: Rect2) -> Vector2:
 	var panel: Rect2 = tb._group_panels[Main.Toolbar.Action.WORLD].get_global_rect()
-	var buttons: Array = tb.group_options(Main.Toolbar.Action.WORLD).map(func(action): return tb._buttons[action].get_global_rect())
+	var buttons: Array = tb.group_options(Main.Toolbar.Action.WORLD).filter(func(action): return tb._buttons[action].is_visible_in_tree()).map(func(action): return tb._buttons[action].get_global_rect())
 	for y in range(ceili(area.position.y) + 1, floori(area.end.y), 2):
 		for x in range(ceili(area.position.x) + 1, floori(area.end.x), 2):
 			var point := Vector2(x, y)
@@ -4476,18 +5217,18 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 	await process_frame
 	_mouse(MOUSE_BUTTON_WHEEL_UP, true, tb._group_panels[Main.Toolbar.Action.WORLD].get_global_rect().get_center())
 	await process_frame
-	_check(view._distance == dist_before, "Wheel over the open world menu does not zoom the camera")
+	_check(view._distance == dist_before and tb.group_menu_open(Main.Toolbar.Action.WORLD), "Wheel over the open world menu does not zoom the camera and keeps the menu open")
 	tb.close_menus()
 	_touch_tap(62, view._cab_button.get_global_rect().get_center())
 	await process_frame
 	# Short window: press WORLD, release on the menu scrollbar; the next
 	# tap must work at once (self-heal) and the menu must scroll by touch.
-	root.size = Vector2i(1280, 500)
+	root.size = Vector2i(320, 320)
 	await process_frame
 	await process_frame
 	tb.activate(Main.Toolbar.Action.WORLD)
 	await process_frame
-	var world_scroll: ScrollContainer = tb._group_panels[Main.Toolbar.Action.WORLD].get_child(0)
+	var world_scroll: ScrollContainer = tb._settings_scroll
 	var vbar: VScrollBar = world_scroll.get_v_scroll_bar()
 	var world_c500: Vector2 = tb._buttons[Main.Toolbar.Action.WORLD].get_global_rect().get_center()
 	var pause_c500: Vector2 = tb._pause.get_global_rect().get_center()
@@ -4503,14 +5244,46 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 	if not tb.group_menu_open(Main.Toolbar.Action.WORLD):
 		tb.activate(Main.Toolbar.Action.WORLD)
 		await process_frame
+	# The wheel over the overflowing panel scrolls it in 3D too (the
+	# view consumes wheel input before Main's handler ever sees it).
+	var wheel_dist_before: float = view._distance
+	var wheel_scroll_before: int = world_scroll.scroll_vertical
+	var wheel_panel_c: Vector2 = tb._group_panels[Main.Toolbar.Action.WORLD].get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, wheel_panel_c)
+	await process_frame
+	_check(world_scroll.scroll_vertical > wheel_scroll_before and view._distance == wheel_dist_before and tb.group_menu_open(Main.Toolbar.Action.WORLD), "Wheel over the overflowing panel scrolls it in 3D without zooming the camera")
+	tb.scroll_menu_by(-100000.0)
+	await process_frame
+	# Escape with a toolbar button held in 3D cancels the press and
+	# stays in 3D (the view must not switch to the map before Main
+	# sees the key). The bottom bar is hidden in 3D, so the held
+	# button is the new-world button; Undo is covered in 2D above.
+	tb.close_menus()
+	await process_frame
+	var new_world_c3: Vector2 = tb._buttons[Main.Toolbar.Action.NEW_WORLD].get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, new_world_c3)
+	_check(_world._ui_action == Main.Toolbar.Action.NEW_WORLD, "New-world button is held in 3D (precondition)")
+	var escape_3d := InputEventKey.new()
+	escape_3d.keycode = KEY_ESCAPE
+	escape_3d.physical_keycode = KEY_ESCAPE
+	escape_3d.pressed = true
+	root.push_input(escape_3d, true)
+	await process_frame
+	_check(_world.in_3d() and _world._ui_action == Main.Toolbar.Action.NONE, "Escape with a held button in 3D cancels the press and stays in 3D")
+	_mouse(MOUSE_BUTTON_LEFT, false, new_world_c3)
+	await process_frame
+	_check(not tb.group_menu_open(Main.Toolbar.Action.NEW_WORLD) and _world.in_3d(), "Releasing after Escape in 3D does not open the panel")
+	tb.activate(Main.Toolbar.Action.WORLD)
+	await process_frame
+	await process_frame
 	var scroll_before: int = world_scroll.scroll_vertical
 	var panel_c: Vector2 = tb._group_panels[Main.Toolbar.Action.WORLD].get_global_rect().get_center()
-	_touch(63, true, panel_c + Vector2(0, 120))
+	_touch(63, true, panel_c + Vector2(0, 80))
 	for step in 6:
-		_drag(63, panel_c + Vector2(0, 120 - 20.0 * (step + 1)), Vector2(0, -20))
-	_touch(63, false, panel_c + Vector2(0, 0))
+		_drag(63, panel_c + Vector2(0, 80 - 20.0 * (step + 1)), Vector2(0, -20))
+	_touch(63, false, panel_c + Vector2(0, -40))
 	await process_frame
-	_check(world_scroll.scroll_vertical != scroll_before, "Touch drag scrolls the world menu at a short window in 3D")
+	_check(world_scroll.scroll_vertical != scroll_before, "Touch drag scrolls the world menu at a short window in 3D (before=%d after=%d open=%s ui_action=%d panel=%s mode=%s)" % [scroll_before, world_scroll.scroll_vertical, tb.group_menu_open(Main.Toolbar.Action.WORLD), _world._ui_action, tb._group_panels[Main.Toolbar.Action.WORLD].get_global_rect(), view.mode])
 	tb.close_menus()
 	root.size = Vector2i(1280, 720)
 	await process_frame

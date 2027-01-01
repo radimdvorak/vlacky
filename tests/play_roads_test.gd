@@ -5168,6 +5168,7 @@ func _free_drive_stage1() -> void:
 	DirAccess.remove_absolute(chase_path)
 	_check(Main.GraphicsSettings.save_chase(chase_path, false) == OK, "Chase fixture writes the saved preference")
 	_world.graphics_settings_path = chase_path
+	_world.language_settings_path = chase_path.get_base_dir().path_join("vlacky-freedrive-language-%d-%d.cfg" % [OS.get_process_id(), Time.get_ticks_msec()])
 	_world.persistence_enabled = true
 	var drive = _world._free_drive
 	var start_ok: bool = _world.request_free_drive_start(driven.get_instance_id())
@@ -11414,7 +11415,9 @@ func _wash_camera() -> void:
 	var path := OS.get_temp_dir().path_join("vlacky-wash-chase-%d-%d.cfg" % [OS.get_process_id(), Time.get_ticks_msec()])
 	_check(Main.GraphicsSettings.save_chase(path, false) == OK, "Camera fixture writes the saved preference")
 	var usual: String = _world.graphics_settings_path
+	var usual_language: String = _world.language_settings_path
 	_world.graphics_settings_path = path
+	_world.language_settings_path = path.get_base_dir().path_join("vlacky-wash-language-%d-%d.cfg" % [OS.get_process_id(), Time.get_ticks_msec()])
 	_world.persistence_enabled = true
 	_check(_world.chase_camera, "Camera fixture: a drive begins from behind")
 	under.call()
@@ -11451,6 +11454,7 @@ func _wash_camera() -> void:
 	_world.request_free_drive_stop(false)
 	_world.persistence_enabled = false
 	_world.graphics_settings_path = usual
+	_world.language_settings_path = usual_language
 	DirAccess.remove_absolute(path)
 
 
