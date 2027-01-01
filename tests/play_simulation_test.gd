@@ -855,6 +855,14 @@ func _season_check(winter_before: Dictionary = {}) -> Array:
 	var winter: bool = _world._season == "winter"
 	for boat in _world._boats:
 		if not is_instance_valid(boat): continue
+		# A carried boat re-reads the season when it is set down; until then its freeze is
+		# legitimately the old one. Every other boat gets the refresh its next frame would
+		# run here: after a history restore the boat's water revision is reset
+		# (Boat.restore_state), so the next refresh recomputes `frozen` from the season —
+		# with zero-length advances no frame ran between the restore and this check, and
+		# the boat still showed the pre-restore freeze (710018).
+		if boat.held: continue
+		boat._refresh_water()
 		_checks += 1
 		if boat.frozen != winter: issues.append(_bad("boat_freeze", "A boat does not match the winter freeze of its lake", false))
 	_checks += 1
@@ -1784,48 +1792,69 @@ func _verify_crossing_gate() -> void:
 	_format = saved_format
 	_expect(not (feature in legacy_nodes) and not (_world._parking in legacy_nodes), "Format 2 steps neither the gates nor the parking manoeuvres, as recorded")
 	# The hold includes them from format 3 on, and restarts only the nodes that were
-	# processing: a gate stopped by hand stays stopped, the barrier does not move on an
-	# engine frame while held.
-	feature.set_process(false)
+	# processing: the gate under test is actively processing throughout (so a hold that
+	# forgot the gates fails here), and a second gate stopped by hand beforehand is the
+	# control that must stay stopped after the release.
+	var idle_gate = null
+	for node in _world._roads._crossing_nodes:
+		if is_instance_valid(node) and node != feature:
+			idle_gate = node
+			break
+	_expect(idle_gate != null, "The gate self-test needs a second crossing gate for the hold control")
+	if idle_gate != null: idle_gate.set_process(false)
 	var held_now: Array = Gesture.hold_simulation(_world, true)
-	_expect(not held_now.has(feature) and held_now.has(_world._parking), "The format 3 hold stops the gates and the parking manoeuvres that were processing")
+	_expect(held_now.has(feature) and not feature.is_processing(), "The format 3 hold stops an actively processing gate")
+	_expect(held_now.has(_world._parking) and not _world._parking.is_processing(), "The format 3 hold stops the parking manoeuvres that were processing")
 	var barrier_held: float = feature.barrier
 	await process_frame
 	_expect(is_equal_approx(feature.barrier, barrier_held), "A held gate does not move on an engine frame")
 	Gesture.release_simulation(held_now)
-	_expect(not feature.is_processing() and _world._parking.is_processing(), "Releasing the hold restarts only the nodes that were processing")
-	feature.set_process(true)
+	_expect(feature.is_processing() and _world._parking.is_processing(), "Releasing the hold restarts the gates and parking that were processing")
+	if idle_gate != null:
+		_expect(not idle_gate.is_processing() and not held_now.has(idle_gate), "Releasing the hold does not restart a gate that was idle")
+		idle_gate.set_process(true)
 	var saw_down := false
 	var saw_open := false
+	# The car held by this very gate is picked up while the gate is down: its limit (vehicles
+	# excluded, so only the gate closure counts) is 0, and forcing this gate open frees it.
+	# By the time the train has left, such a car may already have gone.
+	var watch_car = null
 	var waited := 0.0
-	while waited < 120.0:
+	while waited < 300.0 and watch_car == null:
 		_simulate(0.25)
 		waited += 0.25
 		if feature.barrier > 0.9: saw_down = true
-		if not _train_spans(train, crossing) and not feature.approaching:
-			break
+		for car in _world._cars:
+			if not is_instance_valid(car): continue
+			if _world._traffic._crossing_limit(car, INF, false) != 0.0: continue
+			var was_approaching: bool = feature.approaching
+			var was_barrier: float = feature.barrier
+			feature.approaching = false
+			feature.barrier = 0.0
+			var freed_here: bool = _world._traffic._crossing_limit(car, INF, false) != 0.0
+			feature.approaching = was_approaching
+			feature.barrier = was_barrier
+			if freed_here:
+				watch_car = car
+				break
 	_expect(saw_down, "The automatic gate barrier comes down in the fixed step while the train is over the crossing")
 	# Opening, one step at a time: the barrier moves by at most one update per step (a second
 	# update would move it twice as far), and traffic reads the barrier of the step it starts
 	# in — a car held at the line does not move on the step whose gate update takes the
 	# barrier to opening, only on the next (production order: traffic before the gates).
-	var watch_car = null
-	for car in _world._cars:
-		if is_instance_valid(car) and _world._traffic._crossing_limit(car, INF) == 0.0:
-			watch_car = car
-			break
+	_expect(watch_car != null, "The gate self-test needs a car held at this crossing's line")
 	var one_update := true
-	var read_old_barrier := watch_car == null
-	var moved_after_open := watch_car == null
+	var read_old_barrier := watch_car != null
+	var moved_after_open := false
 	var steps := 0
-	while steps < 240 and not saw_open:
+	while steps < 600 and not moved_after_open:
 		var barrier_before: float = feature.barrier
 		var approaching_before: bool = feature.approaching
 		var pos_before: Vector2 = watch_car.position if watch_car != null and is_instance_valid(watch_car) else Vector2.INF
 		_simulate(STEP)
 		steps += 1
 		var moved_down: float = barrier_before - feature.barrier
-		if barrier_before < 1.0 and (moved_down < -0.001 or moved_down > 2.5 * STEP + 0.001): one_update = false
+		if not feature.approaching and barrier_before < 1.0 and moved_down > 2.5 * STEP + 0.001: one_update = false
 		if watch_car != null and is_instance_valid(watch_car):
 			if barrier_before > 0.01 and watch_car.position != pos_before: read_old_barrier = false
 			if barrier_before <= 0.01 and not approaching_before and watch_car.position != pos_before: moved_after_open = true
