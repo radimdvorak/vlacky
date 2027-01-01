@@ -18,6 +18,7 @@ extends Control
 
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+const CelestialCatalog := preload("res://scripts/astronomy/celestial_catalog.gd")
 signal opened_changed(value: bool)
 
 const HOLD_DELAY_MSEC := 380
@@ -418,10 +419,16 @@ func _offset_for_date(date: Array) -> int:
 
 func _caption() -> String:
 	var date := _displayed_date()
-	var text := "%d. %d. %d" % [int(date[2]), int(date[1]), int(date[0])]
+	var text := CelestialCatalog.date_text(int(date[2]), int(date[1]), int(date[0]))
 	if date == _today_date():
-		text += " · Dnes"
+		text += tr(" · Dnes")
 	return text
+
+
+## Re-reads the caption in the current locale (ViewMode calls this on
+## a live language switch; the bar redraws its card at once).
+func refresh_texts() -> void:
+	queue_redraw()
 
 
 ## Fraction along the displayed year (Jan 1 .. Dec 31) for a date

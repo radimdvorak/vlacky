@@ -140,7 +140,7 @@ func _draw() -> void:
 	reset_plate.bg_color = Color(ink, 0.3 if _reset_pressed else 0.12)
 	reset_plate.set_corner_radius_all(roundi(12 * ui_scale))
 	draw_style_box(reset_plate, reset_rect())
-	_text("%d %%" % roundi(value * 100), Rect2(Vector2(6, 0) * ui_scale, Vector2(56 * ui_scale, size.y)), ink)
+	_text(tr("%d %%") % roundi(value * 100), Rect2(Vector2(6, 0) * ui_scale, Vector2(56 * ui_scale, size.y)), ink)
 	_text("100 %", reset_rect(), ink)
 
 

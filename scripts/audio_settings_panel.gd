@@ -318,6 +318,14 @@ func _row(x: float, y: float, w: float, h: float) -> Rect2:
 	return Rect2(_body_rect.position + Vector2(x, y) * _scale - Vector2(0, _scroll), Vector2(w, h) * _scale)
 
 
+## Re-reads every painted text in the current locale (Main calls
+## this on a live language switch): the credits cache rebuilds at
+## the new language's line breaks.
+func refresh_texts() -> void:
+	_credit_width = -1.0
+	if opened: _relayout()
+
+
 func _paint() -> void:
 	if not opened: return
 	var ink := Color("dce5d2") if _dark else Color("4d6343")
@@ -332,30 +340,30 @@ func _paint() -> void:
 	if _view == CREDITS:
 		_paint_credits(ink, button)
 		return
-	_text("Zvuk", _at(24, 18, 300, 40), ink, 24, HORIZONTAL_ALIGNMENT_LEFT)
+	_text(tr("Zvuk"), _at(24, 18, 300, 40), ink, 24, HORIZONTAL_ALIGNMENT_LEFT)
 	# The sections scroll below the title; a row is drawn only where it is wholly visible.
 	var bw := _body_rect.size.x / _scale
 	var music_level: float = _model.volume if _model != null else 0.0
 	var selected: String = _model.playlist_id if _model != null else "auto"
-	_text_in_body("Hudba", _switch_label_rect("music_toggle"), ink, 20, HORIZONTAL_ALIGNMENT_LEFT)
-	_button_in_body("music_toggle", button, ink, "Zapnuto" if _music_on() else "Vypnuto", 18)
-	_text_in_body("Hlasitost hudby", _row(0, 60, 300, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
-	_text_in_body("%d %%" % roundi(music_level * 100), _row(bw - 120, 60, 120, 30), ink, 18, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text_in_body(tr("Hudba"), _switch_label_rect("music_toggle"), ink, 20, HORIZONTAL_ALIGNMENT_LEFT)
+	_button_in_body("music_toggle", button, ink, tr("Zapnuto") if _music_on() else tr("Vypnuto"), 18)
+	_text_in_body(tr("Hlasitost hudby"), _row(0, 60, 300, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
+	_text_in_body(tr("%d %%") % roundi(music_level * 100), _row(bw - 120, 60, 120, 30), ink, 18, HORIZONTAL_ALIGNMENT_RIGHT)
 	_rail_in_body("music_slider", ink, music_level)
-	_text_in_body("Herní zvuky", _row(0, 148, 300, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
-	_text_in_body("%d %%" % roundi(_sfx * 100), _row(bw - 120, 148, 120, 30), ink, 18, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text_in_body(tr("Herní zvuky"), _row(0, 148, 300, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
+	_text_in_body(tr("%d %%") % roundi(_sfx * 100), _row(bw - 120, 148, 120, 30), ink, 18, HORIZONTAL_ALIGNMENT_RIGHT)
 	_rail_in_body("sfx_slider", ink, _sfx)
-	_text_in_body("Zvuky jízdy", _switch_label_rect("drive_sounds_toggle"), ink, 20, HORIZONTAL_ALIGNMENT_LEFT)
-	_button_in_body("drive_sounds_toggle", button, ink, "Zapnuto" if _drive_sounds else "Vypnuto", 18)
-	_text_in_body("Zvuky okolí", _switch_label_rect("ambient_sounds_toggle"), ink, 20, HORIZONTAL_ALIGNMENT_LEFT)
-	_button_in_body("ambient_sounds_toggle", button, ink, "Zapnuto" if _ambient_sounds else "Vypnuto", 18)
-	_text_in_body("Seznam skladeb", _row(0, 342, bw, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
+	_text_in_body(tr("Zvuky jízdy"), _switch_label_rect("drive_sounds_toggle"), ink, 20, HORIZONTAL_ALIGNMENT_LEFT)
+	_button_in_body("drive_sounds_toggle", button, ink, tr("Zapnuto") if _drive_sounds else tr("Vypnuto"), 18)
+	_text_in_body(tr("Zvuky okolí"), _switch_label_rect("ambient_sounds_toggle"), ink, 20, HORIZONTAL_ALIGNMENT_LEFT)
+	_button_in_body("ambient_sounds_toggle", button, ink, tr("Zapnuto") if _ambient_sounds else tr("Vypnuto"), 18)
+	_text_in_body(tr("Seznam skladeb"), _row(0, 342, bw, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
 	for id in MusicCatalog.playlist_ids():
 		var chosen: bool = id == selected
 		_button_in_body("playlist_%s" % id, ink if chosen else button, surface_color if chosen else ink, MusicCatalog.playlist_title(id), 16)
-	_button_in_body("credits", button, ink, "Hudba a licence", 18)
+	_button_in_body("credits", button, ink, tr("Hudba a licence"), 18)
 	# The close button is in the footer, always on screen.
-	_button(_targets["close"], button, ink, "Zavřít", 18)
+	_button(_targets["close"], button, ink, tr("Zavřít"), 18)
 
 
 ## The label of a switch row takes what its button leaves free.
@@ -380,7 +388,7 @@ func _rail_in_body(target: String, ink: Color, ratio: float) -> void:
 
 
 func _paint_credits(ink: Color, button: Color) -> void:
-	_text("Hudba a licence", _at(24, 18, 400, 40), ink, 24, HORIZONTAL_ALIGNMENT_LEFT)
+	_text(tr("Hudba a licence"), _at(24, 18, 400, 40), ink, 24, HORIZONTAL_ALIGNMENT_LEFT)
 	var area: Rect2 = _targets["credits_area"]
 	var y := area.position.y - _scroll
 	for line in _credit_lines:
@@ -388,7 +396,7 @@ func _paint_credits(ink: Color, button: Color) -> void:
 		if y >= area.position.y and y + height <= area.end.y:
 			_text(line.text, Rect2(Vector2(area.position.x, y), Vector2(area.size.x, height)), ink, line.size, HORIZONTAL_ALIGNMENT_LEFT)
 		y += height
-	_button(_targets["back"], button, ink, "Zpět", 18)
+	_button(_targets["back"], button, ink, tr("Back"), 18)  # cs "Zpět": navigation, not the toolbar Undo
 
 
 func _rail(rect: Rect2, ink: Color, ratio: float) -> void:
@@ -425,19 +433,19 @@ func _build_credits(width: float) -> void:
 	_credit_lines.clear()
 	_credit_height = 0.0
 	var font := ThemeDB.fallback_font
-	_add_credit("Původní skladby hry (8): projekt Vláčky, licence MIT z repozitáře.", 16, font, width)
+	_add_credit(tr("Původní skladby hry (8): projekt Vláčky, licence MIT z repozitáře."), 16, font, width)
 	for entry in MusicCatalog.TRACKS:
 		if not entry.has("source_url"): continue
-		var heading: String = entry.title
-		if entry.has("original_title"): heading += " (%s)" % entry.original_title
+		var heading: String = MusicCatalog.title_of(str(entry.get("id", "")))
+		if entry.has("original_title") and str(entry.original_title) != heading: heading += " (%s)" % entry.original_title
 		_add_credit(heading, 18, font, width)
-		_add_credit("Autor: %s · licence %s" % [entry.author, entry.license], 15, font, width)
-		_add_credit("Licence: %s" % entry.license_url, 14, font, width)
-		_add_credit("Zdroj: %s" % entry.source_url, 14, font, width)
-		_add_credit("Upraveno: převod do Ogg Vorbis a sjednocená hlasitost.", 14, font, width)
+		_add_credit(tr("Autor: %s · licence %s") % [entry.author, entry.license], 15, font, width)
+		_add_credit(tr("Licence: %s") % entry.license_url, 14, font, width)
+		_add_credit(tr("Zdroj: %s") % entry.source_url, 14, font, width)
+		_add_credit(tr("Upraveno: převod do Ogg Vorbis a sjednocená hlasitost."), 14, font, width)
 		_add_credit(" ", 10, font, width)
-	_add_credit("CC0 1.0: dílo je volné a uvedení autora se nevyžaduje.", 15, font, width)
-	_add_credit("CC BY 4.0: uveďte autora, název, odkaz na licenci a že dílo bylo upraveno.", 15, font, width)
+	_add_credit(tr("CC0 1.0: dílo je volné a uvedení autora se nevyžaduje."), 15, font, width)
+	_add_credit(tr("CC BY 4.0: uveďte autora, název, odkaz na licenci a že dílo bylo upraveno."), 15, font, width)
 
 
 func _add_credit(text: String, pixels: int, font: Font, width: float) -> void:

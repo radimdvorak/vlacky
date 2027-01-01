@@ -71,6 +71,7 @@ const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
 const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 const DayLight := preload("res://scripts/astronomy/day_light.gd")
+const CelestialCatalog := preload("res://scripts/astronomy/celestial_catalog.gd")
 const RoadSidewalks := preload("res://scripts/road_sidewalks.gd")
 const Updater := preload("res://scripts/updates/updater.gd")
 var _updater: Node
@@ -963,7 +964,7 @@ func _start_persistence() -> void:
 			_last_saved_json = WorldStore.encode(restored)
 	elif saved.status != "missing":
 		_save_blocked = true
-		_toolbar.set_save_notice("Uložené kolejiště se nepodařilo načíst.\nPůvodní svět zůstává zachovaný, nové změny se zatím neukládají.")
+		_toolbar.set_save_notice_key("Uložené kolejiště se nepodařilo načíst.\nPůvodní svět zůstává zachovaný, nové změny se zatím neukládají.")
 		push_warning("Uložené kolejiště nelze načíst (%s). Soubory zůstávají zachované: %s" % [saved.status, save_path])
 	_save_timer = Timer.new()
 	_save_timer.one_shot = true
@@ -1017,7 +1018,7 @@ func _import_android_world(source := "") -> void:
 		DirAccess.rename_absolute(source, source + ".imported")
 	else:
 		_save_blocked = true
-		_toolbar.set_save_notice("Import kolejiště se nezdařil.\nZáloha zůstává zachovaná; nový svět se zatím neukládá.")
+		_toolbar.set_save_notice_key("Import kolejiště se nezdařil.\nZáloha zůstává zachovaná; nový svět se zatím neukládá.")
 		push_warning("Import kolejiště se nezdařil; záloha zůstává zachovaná.")
 
 
@@ -1158,12 +1159,12 @@ func _save_completed(result: Dictionary) -> void:
 	if error != OK: _save_dirty = true
 	if error == OK:
 		_last_saved_json = result.encoded
-		_toolbar.set_save_notice("")
+		_toolbar.set_save_notice_key("")
 		# Retry a deferred fresh-install flush the pre-write attempt
 		# could not complete (the flag stays set until a write succeeds).
 		_flush_pending_fresh_sky_save()
 	else:
-		_toolbar.set_save_notice("Kolejiště se teď nepodařilo uložit.\nNové změny zatím nejsou uložené.")
+		_toolbar.set_save_notice_key("Kolejiště se teď nepodařilo uložit.\nNové změny zatím nejsou uložené.")
 		if error != _last_save_error:
 			push_warning("Kolejiště se nepodařilo uložit: %s (%s)" % [save_path, error_string(error)])
 	_last_save_error = error
@@ -2079,7 +2080,7 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 				# to hold, always in view: no notice may cover the tiles
 				# being pressed. Elsewhere the notice reminds on a plate.
 				if not _toolbar.parents_page_open():
-					_toolbar.show_play_notice(tr("Pro rodiče: podrž tlačítko déle."))
+					_toolbar.show_play_notice_key("Pro rodiče: podrž tlačítko déle.")
 				return
 			_toolbar.activate(action)
 			return
@@ -2163,7 +2164,7 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 					_pop.play()
 					_commit_object_action()
 				else:
-					_toolbar.show_play_notice("Na tomto jezeře už pluje jiná loďka.")
+					_toolbar.show_play_notice_key("Na tomto jezeře už pluje jiná loďka.")
 	elif _pressed_house != null:
 		var house := _pressed_house
 		_pressed_house = null
@@ -2251,7 +2252,7 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 		if screen_pos.distance_to(_press_origin) <= TAP_SLOP:
 			if _pressed_station.helper_hit(_screen_to_world(_press_origin)):
 				_pressed_station.helpers = not _pressed_station.helpers
-				_toolbar.show_play_notice("Pomocníčci pomáhají" if _pressed_station.helpers else "Pomocníčci odpočívají")
+				_toolbar.show_play_notice_key("Pomocníčci pomáhají" if _pressed_station.helpers else "Pomocníčci odpočívají")
 			else:
 				_pressed_station.automatic_departure = not _pressed_station.automatic_departure
 				if not _pressed_station.automatic_departure: _pressed_station.helpers = false
@@ -2298,7 +2299,7 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 			if _tool == Toolbar.Action.HAND and _pressed_car.road >= 0: _vehicle_controls.select_vehicle(_pressed_car)
 			if _pressed_car.road < 0:
 				if not (_pressed_car.auto_parked and _pressed_car.parked_lot is FuelStation):
-					_toolbar.show_play_notice("Auto přenes zpátky na silnici.")
+					_toolbar.show_play_notice_key("Auto přenes zpátky na silnici.")
 			else:
 				_pressed_car.stopped = false if departing else not _pressed_car.stopped
 				if departing:
@@ -3107,11 +3108,11 @@ func _finish_road_stroke() -> void:
 		# Nothing new laid (a stroke that rides a road with footpaths already there) is no step to undo.
 		if road_changed or not sidewalks.is_empty(): _commit_object_action(ObstacleEdit.CLEARANCE)
 	elif over_pond:
-		_toolbar.show_play_notice(ROAD_POND_NOTICE)
+		_toolbar.show_play_notice_key(ROAD_POND_NOTICE)
 	else:
 		# Keep the obstacle lit for a moment so the child sees what is in the way.
 		_roads.show_blockers(_roads.find_blockers(pieces), 2.0)
-		_toolbar.show_play_notice("Silnici blokuje červeně označená překážka." if _roads.has_blockers() else "Silnice potřebuje širší oblouk nebo volné místo mimo stavby, tunely a souběžné koleje.")
+		_toolbar.show_play_notice_key("Silnici blokuje červeně označená překážka." if _roads.has_blockers() else "Silnice potřebuje širší oblouk nebo volné místo mimo stavby, tunely a souběžné koleje.")
 
 
 ## Tracks the junction under `point` for the traffic light preview: the
@@ -3129,16 +3130,16 @@ func _apply_sign(point: Vector2) -> void:
 		return
 	var node: int = _roads.Signs.junction_at(_roads.network, point, maxf(40, _screen_radius(36)))
 	if node < 0:
-		_toolbar.show_play_notice("Značku dej na křižovatku – ťukni na světlé kolečko.")
+		_toolbar.show_play_notice_key("Značku dej na křižovatku – ťukni na světlé kolečko.")
 		return
 	if not _roads.apply_sign(node, Toolbar.SIGN_ACTIONS[_tool]):
-		if _roads.sign_rejection == "no_room": _toolbar.show_play_notice("Na mostě tu pro značku není místo.")
+		if _roads.sign_rejection == "no_room": _toolbar.show_play_notice_key("Na mostě tu pro značku není místo.")
 		return
 	_commit_object_action()
 
 
 ## A tap of the traffic light tool: a supported junction gains its signals
-## as one undo step; anything else pulses red there and hints in Czech.
+## as one undo step; anything else pulses red there and hints by its source key.
 func _apply_traffic_light(point: Vector2) -> void:
 	var node: int = _roads.TrafficLights.junction_at(_roads.network, point, maxf(40.0, _screen_radius(36)))
 	var res: Dictionary = _roads.apply_traffic_light(node, false)
@@ -3156,7 +3157,7 @@ func _apply_traffic_light(point: Vector2) -> void:
 		"already_present": "Na téhle křižovatce už semafor je.",
 		"limit": "V krajině už je nejvyšší počet semaforů.",
 	}
-	_toolbar.show_play_notice(str(notices.get(res.get("reason", "not_junction"), notices["not_junction"])))
+	_toolbar.show_play_notice_key(str(notices.get(res.get("reason", "not_junction"), notices["not_junction"])))
 
 
 ## Tracks the tap for the signal placement preview: the signal at the
@@ -3192,7 +3193,7 @@ func _apply_signal_placement(point: Vector2) -> void:
 		"water": "Návěstidlo nestojí ve vodě.",
 		"signal": "Tady už návěstidlo je.",
 	}
-	_toolbar.show_play_notice(str(notices.get(str(res.get("reason", "track")), notices["track"])))
+	_toolbar.show_play_notice_key(str(notices.get(str(res.get("reason", "track")), notices["track"])))
 
 
 ## The placed signals with their live aspect and arm animation
@@ -3227,7 +3228,7 @@ func _place_car(point: Vector2) -> void:
 	if not plan.valid:
 		_update_placement_preview(point)
 		_placement_preview.reject()
-		_toolbar.show_play_notice("V krajině už je 32 aut." if plan.reason == "limit_world" else "Auto polož na volný úsek silnice mimo křižovatku a přejezd.")
+		_toolbar.show_play_notice_key("V krajině už je 32 aut." if plan.reason == "limit_world" else "Auto polož na volný úsek silnice mimo křižovatku a přejezd.")
 		return
 	var at: Dictionary = plan.destination
 	var car := RoadCar.new()
@@ -3509,9 +3510,9 @@ func _finish_deck_edit(build: Callable) -> void:
 			node.queue_free()
 	_redo_stack.assign(redo)
 	_update_history_buttons()
-	if pond_conflict: _toolbar.show_play_notice(POND_BRIDGE_NOTICE)
-	elif ramp_conflict: _toolbar.show_play_notice("Přejezd potřebuje místo za nájezdem na most.")
-	else: _toolbar.show_play_notice("Pod nízkým mostem by se loďka nevešla. Počkej, až odpluje.")
+	if pond_conflict: _toolbar.show_play_notice_key(POND_BRIDGE_NOTICE)
+	elif ramp_conflict: _toolbar.show_play_notice_key("Přejezd potřebuje místo za nájezdem na most.")
+	else: _toolbar.show_play_notice_key("Pod nízkým mostem by se loďka nevešla. Počkej, až odpluje.")
 
 
 func _new_barrier_over_boat(previous: StreamNetwork, candidate: StreamNetwork) -> bool:
@@ -3746,7 +3747,7 @@ func _finish_boat_drag(point: Vector2) -> void:
 		boat.held = false
 		boat.modulate = Color.WHITE
 		var messages := {"taken": "Na tomto jezeře už jedna loďka pluje.", "overlap": "Tady už jiná loďka stojí."}
-		_toolbar.show_play_notice(messages.get(plan.reason, "Loďka plave jen po vodě, dost daleko od břehu."))
+		_toolbar.show_play_notice_key(str(messages.get(plan.reason, "Loďka plave jen po vodě, dost daleko od břehu.")))
 	boat.speed = 0.0
 	boat.wake_visible = false
 	boat.queue_redraw()
@@ -3852,10 +3853,10 @@ func _place_pond(point: Vector2) -> void:
 		_update_placement_preview(point)
 		_placement_preview.reject()
 		if plan.reason == "limit":
-			_toolbar.show_play_notice("Ve světě může být nejvýše %d tůněk." % WorldStore.MAX_POOLS)
+			_toolbar.show_play_notice_key("Ve světě může být nejvýše %d tůněk.", [WorldStore.MAX_POOLS])
 			return
 		var messages := {"missing": "Tůňku polož na potok.", "end": "Tůňka potřebuje víc místa od konce potoka.", "junction": "Tůňka nepatří k rozvětvení ani k ústí do jezera.", "overlap": "Vedle je už jiná tůňka.", "lake": "Tůňku polož na potok, ne k jezeru.", "bridge": POND_BRIDGE_NOTICE, "built": "Tady je stavba; tůňka potřebuje volnou vodu."}
-		_toolbar.show_play_notice(messages.get(plan.reason, "Tůňku tady nejde položit."))
+		_toolbar.show_play_notice_key(str(messages.get(plan.reason, "Tůňku tady nejde položit.")))
 		return
 	_streams.pools = _streams.pools + [plan.position]
 	_streams.refresh()
@@ -3870,12 +3871,12 @@ func _place_boat(point: Vector2) -> void:
 		_update_placement_preview(point)
 		_placement_preview.reject()
 		var messages := {"taken": "Na tomto jezeře už jedna loďka pluje.", "overlap": "Tady už jiná loďka stojí."}
-		_toolbar.show_play_notice(messages.get(plan.reason, "Loďku polož na jezírko, dost daleko od břehu."))
+		_toolbar.show_play_notice_key(str(messages.get(plan.reason, "Loďku polož na jezírko, dost daleko od břehu.")))
 		return
 	if _boats.size() >= MAX_BOATS:
 		_update_placement_preview(point)
 		_placement_preview.reject()
-		_toolbar.show_play_notice("Na světě může být nejvýše %d loďek." % MAX_BOATS)
+		_toolbar.show_play_notice_key("Na světě může být nejvýše %d loďek.", [MAX_BOATS])
 		return
 	var boat := Boat.new()
 	boat.world = self
@@ -4042,10 +4043,10 @@ func _finish_walkway_stroke() -> void:
 	if _tool == Toolbar.Action.WALKWAY_ERASE:
 		if changed: _commit_object_action(ObstacleEdit.CLEARANCE)
 	elif valid and changed: _commit_object_action(ObstacleEdit.CLEARANCE)
-	elif over_pond: _toolbar.show_play_notice(POND_BRIDGE_NOTICE)
-	elif over_fence: _toolbar.show_play_notice("Přes plot zahrady nebo hřiště chodník nevede. Obejdi ho ke brance.")
-	elif over_lake: _toolbar.show_play_notice("Přes hluboké jezero chodník nevede. Přejdi po břehu nebo po molu.")
-	elif not valid: _toolbar.show_play_notice("Chodníků je v krajině už dost.")
+	elif over_pond: _toolbar.show_play_notice_key(POND_BRIDGE_NOTICE)
+	elif over_fence: _toolbar.show_play_notice_key("Přes plot zahrady nebo hřiště chodník nevede. Obejdi ho ke brance.")
+	elif over_lake: _toolbar.show_play_notice_key("Přes hluboké jezero chodník nevede. Přejdi po břehu nebo po molu.")
+	elif not valid: _toolbar.show_play_notice_key("Chodníků je v krajině už dost.")
 
 
 func _update_stream(point: Vector2) -> void:
@@ -4127,7 +4128,7 @@ func _finish_stream() -> void:
 	_lakes_before = []
 	_pools_before = []
 	if notice.is_empty(): _commit_object_action(ObstacleEdit.GEOMETRY if changed else ObstacleEdit.NONE)
-	else: _toolbar.show_play_notice(notice)
+	else: _toolbar.show_play_notice_key(notice)
 
 
 # --- Přenášení nákladu a přání postaviček -------------------------------------
@@ -5290,7 +5291,7 @@ func sky_panel_status() -> Dictionary:
 	# (review P1): on a DST day the displayed hour can still be CET
 	# while sunrise is already CEST (and vice versa in autumn).
 	return {
-		"date": "%d. %d. %d" % [int(fields["day"]), int(fields["month"]), int(fields["year"])],
+		"date": CelestialCatalog.date_text(int(fields["day"]), int(fields["month"]), int(fields["year"])),
 		"time": "%02d:%02d" % [int(fields["hour"]), int(fields["minute"])],
 		"sunrise": _local_time_text(_event_on_date(events.get("rises_jd_utc", []), shown_date, time), time),
 		"sunset": _local_time_text(_event_on_date(events.get("sets_jd_utc", []), shown_date, time), time),
@@ -6121,7 +6122,7 @@ func set_shadows_3d(value: bool) -> void:
 	if value == shadows_3d: return
 	# Persist first: a driver failure after switching on must not lose the choice.
 	if persistence_enabled and GraphicsSettings.save_shadows(graphics_settings_path, value) != OK:
-		_toolbar.show_play_notice("Nastavení stínů se nepodařilo uložit. Zkuste to znovu.")
+		_toolbar.show_play_notice_key("Nastavení stínů se nepodařilo uložit. Zkuste to znovu.")
 		return
 	shadows_3d = value
 	_toolbar.set_shadows_3d(value)
@@ -6143,7 +6144,7 @@ func performance_text() -> String:
 	var text := "%d FPS" % roundi(Engine.get_frames_per_second())
 	if in_3d():
 		var native: float = view_mode.pixel_ratio()
-		if native > 0.0: text += " · 3D %d %%" % roundi(clampf(view_mode.current_render_factor() / native, 0.0, 1.0) * 100.0)
+		if native > 0.0: text += tr(" · 3D %d %%") % roundi(clampf(view_mode.current_render_factor() / native, 0.0, 1.0) * 100.0)
 	return text
 
 
@@ -6209,7 +6210,7 @@ func _save_free_drive_settings() -> void:
 func _on_aids_changed() -> void:
 	queue_redraw()
 	if persistence_enabled and GraphicsSettings.save_building_aids(graphics_settings_path, _toolbar.grid_mode, _toolbar.magnet_enabled, _toolbar.sidewalk_mode) != OK:
-		_toolbar.show_play_notice("Nastavení pomůcek se nepodařilo uložit. Zkuste to znovu.")
+		_toolbar.show_play_notice_key("Nastavení pomůcek se nepodařilo uložit. Zkuste to znovu.")
 
 
 func set_view_mode(value: int) -> void:
@@ -6396,10 +6397,20 @@ func _set_language(choice: String, save: bool) -> void:
 			# windows.
 			if is_instance_valid(_toolbar):
 				_toolbar.close_menus()
-				_toolbar.show_play_notice(tr("Jazyk se nepodařilo uložit; platí jen do zavření hry."))
+				_toolbar.show_play_notice_key("Jazyk se nepodařilo uložit; platí jen do zavření hry.")
 	if is_instance_valid(_toolbar):
 		_toolbar.set_language_choice(_language_choice)
 		_toolbar.refresh_texts()
+	if is_instance_valid(view_mode):
+		view_mode.refresh_texts()
+	if is_instance_valid(_sky_panel) and _sky_panel.has_method("refresh_texts"):
+		_sky_panel.call("refresh_texts")
+	if is_instance_valid(_audio_panel) and _audio_panel.has_method("refresh_texts"):
+		_audio_panel.call("refresh_texts")
+	if is_instance_valid(_updater) and _updater.has_method("refresh_texts"):
+		_updater.call("refresh_texts")
+	if is_instance_valid(_crash_reports) and _crash_reports.has_method("refresh_texts"):
+		_crash_reports.call("refresh_texts")
 
 
 ## Project translations auto-load in the game, but not in headless
@@ -6905,7 +6916,7 @@ func _finish_feature_placement() -> void:
 	# Dropped beside the track, a moved piece simply stays where it was.
 	if not _feature_valid:
 		if is_instance_valid(_feature_preview) and _feature_preview.kind == "depot" and _feature_preview.on_ramp:
-			_toolbar.show_play_notice(RAMP_DEPOT_NOTICE)
+			_toolbar.show_play_notice_key(RAMP_DEPOT_NOTICE)
 		return
 	if _lamp_stroke != null:
 		_lamp_stroke.commit()
@@ -7573,7 +7584,7 @@ func _update_station_preview(world_pos: Vector2) -> void:
 
 func _finish_station_placement() -> void:
 	if not _station_preview_valid:
-		if _station_on_ramp: _toolbar.show_play_notice(RAMP_STATION_NOTICE)
+		if _station_on_ramp: _toolbar.show_play_notice_key(RAMP_STATION_NOTICE)
 		return
 	if _moving_station == null:
 		_station = _station_preview
@@ -7957,10 +7968,10 @@ func _replace_world() -> void:
 
 func _set_upload(value: bool) -> void:
 	if _uploader == null or not _uploader.set_enabled(value):
-		_toolbar.show_play_notice("Posílání světů zatím není v této verzi hry nastavené.")
+		_toolbar.show_play_notice_key("Posílání světů zatím není v této verzi hry nastavené.")
 		return
 	_toolbar.set_upload(_uploader.enabled)
-	_toolbar.show_play_notice("Posílání světů je zapnuté." if _uploader.enabled else "Posílání světů je vypnuté.")
+	_toolbar.show_play_notice_key("Posílání světů je zapnuté." if _uploader.enabled else "Posílání světů je vypnuté.")
 
 
 ## The finished world is handed to the uploader (own thread) before it is replaced.
@@ -7991,7 +8002,7 @@ func _reset_world(generated := false, preset := "") -> void:
 				# Not even the fallback stood complete: the old world stays exactly as it was,
 				# without a history record or a generation change, and the player is told calmly.
 				HistoryState.apply(self, before)
-				_toolbar.show_play_notice("Nový svět se nepovedlo postavit. Tvůj svět zůstal, jak byl.")
+				_toolbar.show_play_notice_key("Nový svět se nepovedlo postavit. Tvůj svět zůstal, jak byl.")
 				return
 			_frame_view(built.plan.view)
 			target = _capture_history_state()
@@ -8270,7 +8281,7 @@ func _finish_track_stroke() -> void:
 	if _roads.rail_overlaps(track.points):
 		track.fade_out()
 		_reset_draw_snaps()
-		_toolbar.show_play_notice("Koleje mohou silnici křížit, potřebují ale vlastní trasu.")
+		_toolbar.show_play_notice_key("Koleje mohou silnici křížit, potřebují ale vlastní trasu.")
 		return
 
 	var supplied := track.points.duplicate()
@@ -8279,7 +8290,7 @@ func _finish_track_stroke() -> void:
 	if _deck_crosses_pond(supplied, "rail"):
 		track.fade_out()
 		_reset_draw_snaps()
-		_toolbar.show_play_notice(POND_BRIDGE_NOTICE)
+		_toolbar.show_play_notice_key(POND_BRIDGE_NOTICE)
 		return
 	if not _snap_mid.is_empty():
 		_finish_drawing_to_track(track)
@@ -8291,7 +8302,7 @@ func _finish_track_stroke() -> void:
 	if _deck_crosses_pond(track.curve.get_baked_points(), "rail"):
 		track.fade_out()
 		_reset_draw_snaps()
-		_toolbar.show_play_notice(POND_BRIDGE_NOTICE)
+		_toolbar.show_play_notice_key(POND_BRIDGE_NOTICE)
 		return
 	if connecting:
 		_connect_tracks(track)
@@ -8658,7 +8669,7 @@ func _place_train(world_pos: Vector2) -> void:
 		_update_placement_preview(world_pos)
 		_placement_preview.reject()
 		var messages := {"missing": "Polož vláček na koleje.", "limit_world": "Ve světě může být nejvýše 5 vláčků.", "limit_track": "Na jednu kolej lze přidat nejvýše 3 vlaky.", "occupied": "Tady není místo pro celou soupravu."}
-		_toolbar.show_play_notice(messages[plan.reason])
+		_toolbar.show_play_notice_key(str(messages[plan.reason]))
 		return
 	var train: Train = plan.train
 	_train_layer.add_child(train)
@@ -8667,7 +8678,7 @@ func _place_train(world_pos: Vector2) -> void:
 	train.departed.connect(_on_train_departed)
 	_trains.append(train)
 	_refresh_station_stops()
-	_toolbar.show_play_notice("")
+	_toolbar.show_play_notice_key("")
 	_bell.play()
 	_return_to_hand()
 	_commit_object_action()
@@ -8825,14 +8836,14 @@ func _finish_repair() -> void:
 		return
 	if _deck_crosses_pond(_drawing.points, "rail"):
 		_cancel_drawing()
-		_toolbar.show_play_notice(POND_BRIDGE_NOTICE)
+		_toolbar.show_play_notice_key(POND_BRIDGE_NOTICE)
 		return
 	# A reshaped track over water may not bring a bridge ramp under its own
 	# station or engine shed.
 	var on_ramp_before := _curve_ramp_blocks(source, source.curve)
 	if _curve_ramp_blocks(source, result.curve).any(func(item): return not on_ramp_before.has(item)):
 		_cancel_drawing()
-		_toolbar.show_play_notice(WATER_RAMP_NOTICE)
+		_toolbar.show_play_notice_key(WATER_RAMP_NOTICE)
 		return
 	for train in _trains:
 		if not _switches.is_empty() and _network.protected_span(source, result, train):
@@ -8920,7 +8931,7 @@ func _finish_branch() -> void:
 		return
 	if _deck_crosses_pond(shaped, "rail"):
 		_cancel_drawing()
-		_toolbar.show_play_notice(POND_BRIDGE_NOTICE)
+		_toolbar.show_play_notice_key(POND_BRIDGE_NOTICE)
 		return
 	_drawing.use_curve(curve, false)
 	var branch: Track = _drawing
@@ -9337,7 +9348,7 @@ func request_vehicle_drive(vehicle_id: int, action: String) -> bool:
 func request_boat_drive(boat: Node2D, action: String) -> bool:
 	if (action == "depart") != (boat.mode == Boat.MODE_WAIT): return false
 	if not boat.toggle_mode():
-		_toolbar.show_play_notice("Na tomto jezeře už pluje jiná loďka.")
+		_toolbar.show_play_notice_key("Na tomto jezeře už pluje jiná loďka.")
 		return false
 	_pop.play()
 	_commit_object_action()
@@ -9510,13 +9521,13 @@ func request_vehicle_speed(vehicle_id: int, direction: int) -> bool:
 	if level < 0 or direction == 0: return false
 	var chosen := clampi(level + signi(direction), 0, Train.SPEED_STEPS.size() - 1)
 	if chosen == level:
-		_toolbar.show_play_notice(Train.SPEED_NAMES[level] + (" – nejpomaleji" if direction < 0 else " – nejrychleji"))
+		_toolbar.show_play_notice_key(Train.SPEED_NAMES[level] + (" – nejpomaleji" if direction < 0 else " – nejrychleji"))
 		return false
 	for train in world_state.trains:
 		if not train.cars.is_empty() and train.cars[0].get_instance_id() == vehicle_id: train.speed_scale = Train.SPEED_STEPS[chosen]
 	for car in world_state.road_cars:
 		if car.get_instance_id() == vehicle_id: car.speed_scale = Train.SPEED_STEPS[chosen]
-	_toolbar.show_play_notice(Train.SPEED_NAMES[chosen])
+	_toolbar.show_play_notice_key(Train.SPEED_NAMES[chosen])
 	world_state.notify_edited()
 	_request_save()
 	return true
@@ -9537,7 +9548,7 @@ func request_train_auto(vehicle_id: int) -> bool:
 		if train.cars.is_empty() or train.cars[0].get_instance_id() != vehicle_id: continue
 		if train.editing: return false
 		train.set_auto_drive(not train.auto_drive)
-		_toolbar.show_play_notice("Jede sám" if train.auto_drive else "Čeká na ťuknutí")
+		_toolbar.show_play_notice_key("Jede sám" if train.auto_drive else "Čeká na ťuknutí")
 		world_state.notify_edited()
 		_request_save()
 		return true
@@ -9654,8 +9665,8 @@ func request_road_vehicle_action(id: int, action: String) -> bool:
 			_action_before = _capture_history_state() if record_object_history else {}
 			var returned: bool = return_car_to_road(id)
 			if returned: _commit_object_action()
-			elif _roads.network.edges.is_empty(): _toolbar.show_play_notice("Nakresli na mapě silnici a zkus to znovu.")
-			else: _toolbar.show_play_notice("Návrat se nepovedl. Zkus to později nebo se vrať za volant.")
+			elif _roads.network.edges.is_empty(): _toolbar.show_play_notice_key("Nakresli na mapě silnici a zkus to znovu.")
+			else: _toolbar.show_play_notice_key("Návrat se nepovedl. Zkus to později nebo se vrať za volant.")
 			_action_before = {}
 			return returned
 		var departing: bool = car.dwell_remaining > 0

@@ -4,9 +4,9 @@
 
 A guide to *Vláčky* ("Little Trains") for players and parents. Download and installation are in the [README](../README.md#english), privacy in [PRIVACY.md](../PRIVACY.md#english).
 
-The main menus speak Czech or English — switch in ☰ in the **Jazyk / Language** section with the **Auto**, **Čeština** (Czech flag) and **English** (British flag) buttons (no need to hold them; Auto follows the device: Czech and Slovak devices read Czech, everything else English) — but almost everything is a picture, so a child does not need to read. Where a button has a Czech label, this guide gives it in **bold** with an English translation. The [Czech guide](hrani.md) describes the finer rules in more detail.
+The main menus speak Czech or English — switch in ☰ in the **Jazyk / Language** section with the **Auto**, **Čeština** (Czech flag) and **English** (British flag) buttons (no need to hold them; Auto follows the device: Czech and Slovak devices read Czech, everything else English) — but almost everything is a picture, so a child does not need to read. The in-game notices that explain why something could not be placed or saved, and the 3D view's buttons, switch language too (even mid-notice, with a panel open). Buttons are named here by their English label first (the Czech source label follows where it differs); everything switches language live, the detailed panels for parents included. The spoken sky names are Czech only and stay silent in English. The [Czech guide](hrani.md) describes the finer rules in more detail.
 
-**Contents:** [Quick start](#quick-start) · [For parents](#for-parents) · [Controls](#controls) · [Railway](#railway) · [Roads and traffic](#roads-and-traffic) · [People and animals](#people-and-animals) · [Places](#places) · [Water and landscape](#water-and-landscape) · [Seasons, weather and time of day](#seasons-weather-and-time-of-day) · [3D view](#3d-view) · [Watching the sky](#watching-the-sky) · [Sound and music](#sound-and-music) · [Czech labels](#czech-labels-in-the-game)
+**Contents:** [Quick start](#quick-start) · [For parents](#for-parents) · [Controls](#controls) · [Railway](#railway) · [Roads and traffic](#roads-and-traffic) · [People and animals](#people-and-animals) · [Places](#places) · [Water and landscape](#water-and-landscape) · [Seasons, weather and time of day](#seasons-weather-and-time-of-day) · [3D view](#3d-view) · [Watching the sky](#watching-the-sky) · [Sound and music](#sound-and-music) · [Labels](#labels-in-the-game)
 
 ## Quick start
 
@@ -167,21 +167,21 @@ The ordinary Sun in the sky is shown as usual, but in the telescope it may appea
 
 ### Sky settings for parents
 
-In **☰ → Pro rodiče → Obloha** you can choose the time source, the location (Central Europe, the Equator, northern Norway, the southern hemisphere, or exact degrees) and the length of the game day. You can also turn on small object names and spoken names, both in Czech and both off by default, or go back to the plain classic sky.
+In **☰ → Pro rodiče → Obloha** you can choose the time source, the location (Central Europe, the Equator, northern Norway, the southern hemisphere, or exact degrees) and the length of the game day. You can also turn on small object names and spoken names, both in Czech and both off by default; in English the spoken names stay silent (their **Spoken names** row says so). Or go back to the plain classic sky.
 
 ## Sound and music
 
 The note at the top opens the name of the song, the volume, mute and the next song. Each season has its own playlist, and December in winter has a Christmas one. On Windows the music pauses when the window is minimised.
 
-## Czech labels in the game
+## Labels in the game
 
-| Czech | English | Czech | English |
+| English | Czech | English | Czech |
 | --- | --- | --- | --- |
-| Ruka | Hand | Místa | Places |
-| Železnice | Railway | Krajina | Nature |
-| Silnice | Roads | Prostředí | Weather |
-| Doprava | Traffic | Zpět / Znovu | Undo / Redo |
-| Voda | Water | Guma | Eraser |
-| Chodníky | Paths | Teď | Now |
-| Cestující | People | Pro rodiče | For parents |
-|  |  | Jazyk / Language | Language (section in ☰: Auto / Čeština / English, with flags) |
+| Hand | Ruka | Places | Místa |
+| Railway | Železnice | Nature | Krajina |
+| Roads | Silnice | Weather | Prostředí |
+| Traffic | Doprava | Undo / Redo | Zpět / Znovu |
+| Water | Voda | Eraser | Guma |
+| Paths | Chodníky | Now | Teď |
+| People | Cestující | For parents | Pro rodiče |
+|  |  | Language (section in ☰: Auto / Čeština / English, with flags) | Jazyk / Language |

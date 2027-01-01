@@ -10,6 +10,7 @@ const CelestialCatalog := preload("res://scripts/astronomy/celestial_catalog.gd"
 const CelestialGuide := preload("res://scripts/view3d/celestial_guide.gd")
 const CelestialMarkers := preload("res://scripts/view3d/celestial_markers.gd")
 const CelestialResolver := preload("res://scripts/astronomy/celestial_resolver.gd")
+const ObservationFinder := preload("res://scripts/astronomy/observation_finder.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 const SkyTelescope := preload("res://scripts/view3d/sky_telescope.gd")
 const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
@@ -860,6 +861,102 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	await runner.process_frame
 	vm._resize()
 	await runner.process_frame
+
+	# Step 2 B-fixes (Sol P2/P3): the Sun warning always fits whole
+	# (320x240 included) and the found good-time pill always fits its
+	# longest label, in both languages; compass letters and marker
+	# names are cached per locale and never looked up in icon mode.
+	var prev_planets_b: bool = state.planets_enabled
+	state.planets_enabled = true
+	state.set_custom_datetime(2026, 3, 15, 22, 0, 0.0, 60)
+	w._day_auto = false
+	w.world_state.set_day_phase("night")
+	w._weather = "clear"
+	w._day_events_key = ""
+	w._apply_environment()
+	if vm.view != null and vm.view.astronomical_sky != null:
+		vm.view.astronomical_sky.snap_to(w.world_state)
+	var entered_b := ex.enter()
+	await runner.process_frame
+	await runner.process_frame
+	await runner.process_frame
+	await runner.process_frame
+	check.call(entered_b, "B-fixes block: Planetarium entry succeeds")
+	# A pill target with a prepared state that is not acceptable now
+	# (the pill's own showing condition), picked from the live guide.
+	var pill_target := ""
+	for entry_b in CelestialCatalog.entries():
+		var pid: String = entry_b["id"]
+		if pid == "earth" or pid in ObservationFinder.UNSEARCHABLE_IDS:
+			continue
+		var pstate: Dictionary = guide.state_of(pid)
+		if pstate.is_empty() or ObservationFinder.acceptable_state(pstate) or bool(pstate.get("weather_faint", false)):
+			continue
+		pill_target = pid
+		break
+	check.call(not pill_target.is_empty(), "B-fixes block: a good-time pill target exists in the fixture (%s)" % pill_target)
+	var off_min: int = state.time.hybrid_offset_minutes_at_jd(SkyMath.julian_date(2026, 9, 30, 21, 0, 0.0))
+	var jd_long: float = SkyMath.julian_date(2026, 9, 30, 21, 0, 0.0) - float(off_min) / 1440.0
+	for lang in ["cs", "en"]:
+		w.set_language(lang)
+		for sz in [Vector2i(320, 240), Vector2i(1200, 540), Vector2i(800, 1280)]:
+			var panel = vm._atlas_panel
+			ex.select_target("sun", false)
+			panel.layout(sz, 1.0)
+			var font = panel.get_theme_default_font()
+			var warn_s2: Rect2 = panel.warning_rect()
+			var warn_text := TranslationServer.translate(str(CelestialCatalog.entry("sun").get("warning_cs", "")))
+			var wsize2 := maxi(9, roundi(13.0 * panel._scale))
+			var need_h: float = font.get_multiline_string_size(warn_text, HORIZONTAL_ALIGNMENT_LEFT, warn_s2.size.x, wsize2, -1).y
+			check.call(warn_s2.size.x > 0.0 and need_h <= warn_s2.size.y + 1.0 and warn_s2.end.y <= float(sz.y) + 0.5 and panel.card_rect().end.y <= float(sz.y) + 0.5,
+				"Sun warning fits whole (%s %dx%d, need %.1f of %.1f, warn %s)" % [lang, sz.x, sz.y, need_h, warn_s2.size.y, str(warn_s2)])
+			ex.select_target(pill_target, false)
+			guide._finder_target_id = pill_target
+			guide._finder_state = "found"
+			guide._finder_result = {"jd": jd_long}
+			panel.layout(sz, 1.0)
+			var label2: String = panel._format_good_time({"jd": jd_long})
+			var expect2 := "30. 9. 21:00" if lang == "cs" else "30 Sep 21:00"
+			check.call(label2 == expect2, "Good-time longest label reads %s (got %s)" % [expect2, label2])
+			var fsize2 := maxi(10, roundi(14.0 * panel._scale))
+			var need_w: float = 38.0 * panel._scale + font.get_string_size(label2, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fsize2).x + 16.0 * panel._scale
+			check.call(panel._good_time_rect.size.x >= need_w - 0.5,
+				"Good-time pill fits the longest label (%s %dx%d, rect %.1f need %.1f)" % [lang, sz.x, sz.y, panel._good_time_rect.size.x, need_w])
+			guide._finder_state = "idle"
+			guide._finder_target_id = ""
+			guide._finder_result = {}
+	# Explorer caches: compass letters and marker names per locale.
+	w.set_language("cs")
+	await runner.process_frame
+	await runner.process_frame
+	await runner.process_frame
+	var comp1: Dictionary = ex._compass_letters_cached()
+	var comp2: Dictionary = ex._compass_letters_cached()
+	check.call(comp1 == comp2 and comp1.get("S") == 0.0, "Compass letters cache serves Czech S=0")
+	ex.set_markers_mode("symbols")
+	ex._marker_name_cache.clear()
+	ex._marker_name_locale = TranslationServer.get_locale()
+	ex._overlay.queue_redraw()
+	await runner.process_frame
+	await runner.process_frame
+	check.call(ex._marker_name_cache.is_empty(), "Marker names are not looked up in icon-only mode")
+	ex.set_markers_mode("names")
+	ex._overlay.queue_redraw()
+	await runner.process_frame
+	await runner.process_frame
+	check.call(not ex._marker_name_cache.is_empty(), "Marker names are cached in names mode")
+	w.set_language("en")
+	check.call(ex._marker_name_cache.is_empty(), "Marker name cache is cleared by the language switch")
+	var comp_en: Dictionary = ex._compass_letters_cached()
+	check.call(comp_en.get("N") == 0.0 and comp_en.get("S") == 180.0, "Compass cache rebuilds in English (N=0, S=180)")
+	await runner.process_frame
+	await runner.process_frame
+	ex._marker_name("planet:venus")
+	check.call(ex._marker_name("planet:venus") == "Venus", "Marker names read English after the switch")
+	w.set_language("cs")
+	await runner.process_frame
+	ex.exit(true)
+	state.planets_enabled = prev_planets_b
 
 	# Restore preference.
 	state.celestial_markers_mode = prev_markers

@@ -44,7 +44,9 @@ var _bar_drag := false
 
 
 func _ready() -> void:
-	# Out-of-scope panel (localization step 2): stays Czech in English mode.
+	# Every text here goes through tr() by hand (step 2 part A) and is
+	# re-read by refresh_texts() on a language switch; native
+	# auto-translation stays off so nothing translates twice.
 	auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visibility_layer = 2
@@ -52,7 +54,7 @@ func _ready() -> void:
 	# The selector lives inside the bottom pill capsule (landscape
 	# chevron end, cab right half): the backdrop owns its surface.
 	_selector.plate_visible = false
-	_selector.tooltip_text = "Vybrat, koho sledovat"
+	_selector.tooltip_text = tr("Vybrat, koho sledovat")
 	_selector.pressed.connect(func(): toggle_requested.emit())
 	add_child(_selector)
 	_drive.icon_name = Icons.PLAY
@@ -69,13 +71,13 @@ func _ready() -> void:
 	var header := HBoxContainer.new()
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(header)
-	_title.text = "Vybrat, koho sledovat"
+	_title.text = tr("Vybrat, koho sledovat")
 	_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_title.visibility_layer = 2
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title)
 	_close.text = "×"
-	_close.tooltip_text = "Zavřít výběr"
+	_close.tooltip_text = tr("Zavřít výběr")
 	_close.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_close.visibility_layer = 2
 	_close.pressed.connect(close)
@@ -126,7 +128,7 @@ func sync(poses: Array, subject: int, dark_theme: bool, christmas := false) -> v
 			button.figure_look = PersonLookAssign.display_look(int(pose.get("look")) if _is_figure(pose) else 0)
 			button.figure_christmas = christmas
 			button.is_figure = _is_figure(pose)
-			button.tooltip_text = FIGURE_NAMES.get(pose.kind, "Postavička") if button.is_figure else {"car": "Auto", "bus": "Autobus", RoadKind.TRUCK: "Náklaďák", "locomotive": "Lokomotiva", "boat": "Plachetnice"}[pose.kind]
+			button.tooltip_text = _kind_tooltip(pose.kind, button.is_figure)
 			button.pressed.connect(_choose.bind(pose.id))
 			_grid.add_child(button)
 			_buttons[pose.id] = button
@@ -155,6 +157,27 @@ func sync(poses: Array, subject: int, dark_theme: bool, christmas := false) -> v
 	layout(_viewport_size, _anchor, _scale, _panel_top_limit)
 
 
+## The tooltip of one picker entry by its kind: figure kinds read
+## through FIGURE_NAMES, vehicles through their own names (the car
+## uses the "Car" key, like the toolbar's car tool).
+func _kind_tooltip(kind: String, is_figure: bool) -> String:
+	if is_figure: return tr(FIGURE_NAMES.get(kind, "Postavička"))
+	return tr({"car": "Car", "bus": "Autobus", RoadKind.TRUCK: "Náklaďák", "locomotive": "Lokomotiva", "boat": "Plachetnice"}[kind])
+
+
+## Re-reads every text of the picker in the current locale (called by
+## ViewMode on a live language switch, also while the panel is open):
+## sync() alone would keep the tooltips it built in the old language.
+func refresh_texts() -> void:
+	_selector.tooltip_text = tr("Vybrat, koho sledovat")
+	_title.text = tr("Vybrat, koho sledovat")
+	_close.tooltip_text = tr("Zavřít výběr")
+	for button in _buttons.values():
+		button.tooltip_text = _kind_tooltip(button.vehicle_kind, button.is_figure)
+	if _drive.visible:
+		_drive.tooltip_text = tr("Rozjet vybrané vozidlo" if _drive_action == "depart" else "Zastavit vybrané vozidlo")
+
+
 static func _is_figure(pose) -> bool:
 	return not pose.kind.is_empty() and pose.kind != "crate" and not pose.kind in VEHICLE_KINDS
 
@@ -170,7 +193,7 @@ func sync_drive(vehicle_id: int, action: String, dark_theme: bool) -> bool:
 		_drive_id = vehicle_id
 		_drive_action = action
 		_drive.icon_name = Icons.PLAY if action == "depart" else Icons.STOP
-		_drive.tooltip_text = "Rozjet vybrané vozidlo" if action == "depart" else "Zastavit vybrané vozidlo"
+		_drive.tooltip_text = tr("Rozjet vybrané vozidlo" if action == "depart" else "Zastavit vybrané vozidlo")
 		_drive.dark = dark_theme
 		_drive.queue_redraw()
 	_drive.visible = shown

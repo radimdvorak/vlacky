@@ -65,6 +65,7 @@ func _run() -> void:
 	_check(_world.view_mode != null and _world.view_mode.preparing and _world.view_mode._notice.visible and _world.view_mode._notice_progress.visible and not _world.in_3d(), "First 3D entry shows a preparation notice with a progress bar over the map")
 	await _settle()
 	_check(_world.view_mode.mode == ViewMode.LANDSCAPE and not _world.view_mode._notice.visible and _world.view_mode._notice_progress.value >= 0.99, "The first 3D entry fills the progress bar and opens the landscape once prepared")
+	await _locale_part_a_3d_checks()
 	_world.set_performance_info(true, false)
 	_world._refresh_performance_text()
 	var readout: String = toolbar._performance_label.text
@@ -417,6 +418,180 @@ func _locale_checks() -> void:
 	_check(toolbar._buttons[Action.LANG_CS].selected and not toolbar._buttons[Action.LANG_EN].selected, "The Czech choice shows selected after switching back")
 	_check(_world._tracks.size() == tracks_before and _world._trains.size() == trains_before and not _world._save_dirty, "The world is untouched by the language switches")
 	toolbar.close_menus()
+	await process_frame
+	# Step 2 part A: Main's notices, the cab picker and the 3D HUD texts.
+	# Every catalog entry keeps the same format placeholders in both
+	# languages (the template is translated, then formatted).
+	var placeholder_mismatch := 0
+	for key in cs_translation.get_message_list():
+		if _placeholders(cs_translation.get_message(key)) != _placeholders(en_translation.get_message(key)):
+			placeholder_mismatch += 1
+	_check(placeholder_mismatch == 0, "Every UI catalog entry keeps the same format placeholders in Czech and English (%d mismatched)" % placeholder_mismatch)
+	var part_a_keys := _part_a_source_keys()
+	_check(part_a_keys.size() >= 100, "The derived part A source keys were actually read from the scripts (%d found)" % part_a_keys.size())
+	var part_a_missing := 0
+	for source in part_a_keys:
+		if en_translation.get_message(source).is_empty(): part_a_missing += 1
+	_check(part_a_missing == 0, "Every step-2 part A notice and HUD text has an English catalog entry (%d missing)" % part_a_missing)
+	var part_b_keys := _part_b_source_keys()
+	_check(part_b_keys.size() >= 105, "The derived part B source keys were actually read from the scripts (%d found)" % part_b_keys.size())
+	var part_b_missing := 0
+	for source in part_b_keys:
+		if en_translation.get_message(source).is_empty(): part_b_missing += 1
+	_check(part_b_missing == 0, "Every step-2 part B sky text has an English catalog entry (%d missing)" % part_b_missing)
+	var part_c_keys := _part_c_source_keys()
+	_check(part_c_keys.size() >= 110, "The derived part C source keys were actually read from the scripts (%d found)" % part_c_keys.size())
+	var part_c_missing := 0
+	for source in part_c_keys:
+		if en_translation.get_message(source).is_empty(): part_c_missing += 1
+	_check(part_c_missing == 0, "Every step-2 part C parents' text has an English catalog entry (%d missing)" % part_c_missing)
+	# A visible play notice follows a live switch (Czech key + format
+	# args), in both directions, and a cleared one stays cleared.
+	toolbar.show_play_notice_key("Na tomto jezeře už pluje jiná loďka.")
+	_check(toolbar._play_notice.visible and toolbar._play_notice.text == "Na tomto jezeře už pluje jiná loďka.", "A boat notice shows the Czech source in Czech")
+	_world.set_language("en")
+	await process_frame
+	_check(toolbar._play_notice.text == "Another boat is already sailing on this lake.", "The visible boat notice switches to English with the language")
+	toolbar.show_play_notice_key("Ve světě může být nejvýše %d tůněk.", [16])
+	_check(toolbar._play_notice.text == "There can be at most 16 ponds in this world.", "A formatted pond-limit notice translates its template, then formats")
+	_world.set_language("cs")
+	await process_frame
+	_check(toolbar._play_notice.text == "Ve světě může být nejvýše 16 tůněk.", "The formatted notice switches back to Czech with its number")
+	toolbar.show_play_notice_key("")
+	_world.set_language("en")
+	await process_frame
+	_check(not toolbar._play_notice.visible, "A cleared notice stays cleared across a language switch")
+	_world.set_language("cs")
+	await process_frame
+	# The persistent save notice follows a live switch too.
+	toolbar.set_save_notice_key("Kolejiště se teď nepodařilo uložit.\nNové změny zatím nejsou uložené.")
+	_world.set_language("en")
+	await process_frame
+	_check(toolbar._save_notice.visible and toolbar._save_notice.text == "The layout could not be saved just now.\nNew changes are not saved yet.", "The visible save notice switches to English with the language")
+	toolbar.set_save_notice_key("")
+	_world.set_language("cs")
+	await process_frame
+	# Step 2 part B builders: sky panel coordinates/labels and the
+	# catalog's names, months and dates, in both languages.
+	var sky_panel = _world._sky_panel
+	var sky_state_b = _world.sky_state
+	var catalog_script = preload("res://scripts/astronomy/celestial_catalog.gd")
+	_check(sky_panel._lat_text(-35.0) == "35,0° j. š." and sky_panel._lon_text(16.0) == "16,0° v. d." and catalog_script.date_text(5, 3, 2027) == "5. 3. 2027", "Sky panel coordinates and catalog dates read Czech")
+	_world.set_language("en")
+	await process_frame
+	_check(sky_panel._lat_text(-35.0) == "35.0° S" and sky_panel._lon_text(16.0) == "16.0° E", "Sky panel coordinates read English with a dot decimal")
+	_check(sky_panel._moon_style_label(sky_state_b).begins_with("Moon style") and not _has_czech(sky_panel._moon_style_label(sky_state_b)) and not _has_czech(sky_panel._custom_text(sky_state_b)), "Sky panel Moon style and custom date read English")
+	_check(catalog_script.display_name("planet:venus") == "Venus" and catalog_script.month_name(3) == "March" and catalog_script.date_text(5, 3, 2027) == "5 March 2027", "Catalog names, months and dates read English")
+	_world.set_language("cs")
+	await process_frame
+	_check(catalog_script.display_name("planet:venus") == "Venuše" and catalog_script.month_name(3) == "Březen", "Catalog names and months read Czech again")
+	# A refresh may only re-read the label text: a visible notice keeps
+	# its deadline, and a hidden one (expired, or behind the new-world
+	# confirmation) stays hidden across a switch.
+	toolbar.show_play_notice_key("Na tomto jezeře už pluje jiná loďka.")
+	await create_timer(1.0).timeout
+	var deadline_left: float = toolbar._play_notice_timer.time_left
+	_world.set_language("en")
+	await process_frame
+	_check(toolbar._play_notice.visible and toolbar._play_notice.text == "Another boat is already sailing on this lake." and toolbar._play_notice_timer.time_left < 2.5 and toolbar._play_notice_timer.time_left > deadline_left - 0.5, "Switching language re-reads a visible notice without restarting its deadline")
+	toolbar._play_notice_timer.timeout.emit()
+	await process_frame
+	_check(not toolbar._play_notice.visible, "The notice hides when its timer expires (precondition)")
+	_world.set_language("cs")
+	await process_frame
+	_check(not toolbar._play_notice.visible, "An expired notice stays hidden across a language switch")
+	toolbar.show_play_notice_key("Na tomto jezeře už pluje jiná loďka.")
+	toolbar.show_reset_confirmation(false, "village")
+	await process_frame
+	_check(not toolbar._play_notice.visible, "The new-world confirmation hides the notice (precondition)")
+	_world.set_language("en")
+	await process_frame
+	_check(not toolbar._play_notice.visible, "A confirmation-hidden notice stays hidden across a language switch")
+	toolbar.cancel_reset()
+	_world.set_language("cs")
+	await process_frame
+	_check(not toolbar._play_notice.visible, "The hidden notice does not return after the confirmation closes")
+	# The cab picker re-reads its texts on a switch, open panel included:
+	# a standalone picker gets the same refresh_texts() ViewMode calls.
+	var cab_picker = preload("res://scripts/view3d/cab_picker.gd").new()
+	root.add_child(cab_picker)
+	await process_frame
+	var cab_kinds := [["car", 101], ["bus", 102], ["truck", 103], ["locomotive", 104], ["boat", 105], ["person", 106], ["cat", 107], ["dog", 108], ["turtle", 109], ["deer", 110], ["rabbit", 111], ["snowman", 112]]
+	cab_picker.sync(cab_kinds.map(func(entry): return _fake_pose(entry[0], entry[1])), 101, false)
+	await process_frame
+	_check(cab_picker._title.text == "Vybrat, koho sledovat" and cab_picker._buttons[101].tooltip_text == "Auto" and cab_picker._buttons[107].tooltip_text == "Kočka", "Cab picker title and entry names read Czech")
+	var cab_missing := 0
+	for entry in cab_kinds:
+		var cs_tip: String = cab_picker._buttons[entry[1]].tooltip_text
+		if en_translation.get_message(cs_tip).is_empty(): cab_missing += 1
+	_check(cab_missing == 0, "Every cab picker entry name (figures and vehicles, derived from the picker itself) has an English catalog entry (%d missing)" % cab_missing)
+	_world.set_language("en")
+	await process_frame
+	cab_picker.refresh_texts()
+	_check(cab_picker._title.text == "Choose who to follow" and cab_picker._buttons[101].tooltip_text == "Car" and cab_picker._buttons[107].tooltip_text == "Cat" and cab_picker._buttons[110].tooltip_text == "Deer" and cab_picker._buttons[104].tooltip_text == "Locomotive" and cab_picker._buttons[105].tooltip_text == "Sailboat" and cab_picker._buttons[106].tooltip_text == "Little figure", "Cab picker title and entry names switch to English (the car keeps its own word)")
+	_check(not _has_czech(cab_picker._title.text) and not _has_czech(cab_picker._selector.tooltip_text) and not _has_czech(cab_picker._close.tooltip_text), "No Czech text remains in the cab picker chrome in English")
+	cab_picker.queue_free()
+	await process_frame
+	_world.set_language("cs")
+	await process_frame
+	# Step 2 part C: the parents' panels. Music titles translate at
+	# display (authors, licences and URLs never do); the audio
+	# credits, the update panel and the crash consent panel follow a
+	# live switch while open. Together with the part A/B behavioral
+	# checks this is the overall scan for Czech left in English;
+	# the deliberate exceptions are author names, licence names and
+	# URLs, the project name Vláčky and the language names.
+	var music_catalog_c = preload("res://scripts/music_catalog.gd")
+	_check(music_catalog_c.title_of("little-journey") == "Malá cesta" and music_catalog_c.playlist_title("auto") == "Automaticky", "Music catalog titles read Czech")
+	_world.set_language("en")
+	await process_frame
+	_check(music_catalog_c.title_of("little-journey") == "Little Journey" and music_catalog_c.playlist_title("auto") == "Automatic" and music_catalog_c.playlist_title("winter") == "Winter" and music_catalog_c.playlist_title("advent") == "Advent / Christmas", "Music catalog titles read English (adapted tracks keep their known English titles)")
+	var titles_empty := 0
+	for entry in music_catalog_c.TRACKS:
+		if music_catalog_c.title_of(str(entry["id"])).is_empty(): titles_empty += 1
+	for entry in music_catalog_c.PLAYLISTS:
+		if music_catalog_c.playlist_title(str(entry["id"])).is_empty(): titles_empty += 1
+	_check(titles_empty == 0, "Every catalog track and playlist title reads in English (%d empty)" % titles_empty)
+	var audio_panel_c = _world._audio_panel
+	audio_panel_c._credit_width = -1.0
+	audio_panel_c._build_credits(400.0)
+	var author_exceptions := {}
+	for entry in music_catalog_c.TRACKS:
+		if entry.has("author"): author_exceptions[str(entry["author"])] = true
+	var credits_czech := 0
+	for line in audio_panel_c._credit_lines:
+		var stripped: String = line["text"]
+		for author in author_exceptions: stripped = stripped.replace(str(author), "")
+		stripped = stripped.replace("Vláčky", "")
+		if _has_czech(stripped): credits_czech += 1
+	_check(credits_czech == 0, "Audio credits hold no Czech in English beyond author names and the project name (%d lines)" % credits_czech)
+	audio_panel_c._credit_width = -1.0
+	audio_panel_c._relayout()
+	_world.set_language("cs")
+	await process_frame
+	audio_panel_c._credit_width = -1.0
+	audio_panel_c._build_credits(400.0)
+	_check(audio_panel_c._credit_lines.size() > 0 and _has_czech(str(audio_panel_c._credit_lines[0]["text"])), "Audio credits rebuild in Czech after switching back")
+	audio_panel_c._credit_width = -1.0
+	audio_panel_c._relayout()
+	if _world._updater != null:
+		var update_panel_c = _world._updater.panel
+		update_panel_c.show_status_key("Máte aktuální verzi Vláčků (%s).", ["0.58.3"])
+		_check(update_panel_c._message.text == "Máte aktuální verzi Vláčků (0.58.3)." and update_panel_c._title.text == "Aktualizace Vláčků", "Update panel shows the Czech source")
+		_world.set_language("en")
+		await process_frame
+		_check(update_panel_c._message.text == "You have the latest version of Vláčky (0.58.3)." and update_panel_c._title.text == "Vláčky update" and not _has_czech(update_panel_c._message.text.replace("Vláčky", "")), "The open update panel switches to English without reopening")
+		update_panel_c.hide_panel()
+		_world.set_language("cs")
+		await process_frame
+	var crash_c = _world._crash_reports
+	crash_c.show_settings()
+	_check(crash_c.panel._title.text == "Hlášení chyb" and crash_c.panel._message.text.contains("Sentry"), "Crash consent panel shows the Czech source")
+	_world.set_language("en")
+	await process_frame
+	_check(crash_c.panel._title.text == "Error reports" and crash_c.panel._message.text.contains("Sentry") and not _has_czech(crash_c.panel._message.text), "The open crash panel switches to English with the privacy meaning intact")
+	crash_c.panel.hide_panel()
+	_world.set_language("cs")
 	await process_frame
 	# On a short window the settings page scrolls; reopening resets it.
 	root.size = Vector2i(320, 300)
@@ -871,6 +1046,268 @@ func toolbar_close_all(tb) -> void:
 
 ## Whether native auto-translation is off for this control: walk up to
 ## the nearest ancestor (or self) that pins a mode.
+## All quoted literals of one line as [value, start, end], unescaped.
+func _quoted_literals(line: String) -> Array:
+	var found: Array = []
+	var re := RegEx.new()
+	re.compile("\"((?:[^\"\\\\]|\\\\.)*)\"")
+	for m in re.search_all(line):
+		var raw := m.get_string(1)
+		var value := raw.replace("\\n", "\n").replace("\\\"", "\"").replace("\\\\", "\\")
+		found.append([value, m.get_start(), m.get_end()])
+	return found
+
+
+## A literal glued to a `+` on either side is a fragment (a speed
+## suffix), not a catalog key of its own.
+func _is_fragment(line: String, start: int, end: int) -> bool:
+	var before := line.substr(0, start).rstrip(" \t")
+	if before.ends_with("+") or before.ends_with("(+"): return true
+	return line.substr(end).lstrip(" \t").begins_with("+")
+
+
+## True for a bare snake_case identifier word ("missing", "reason"):
+## on a call line those are dictionary ids, never display texts.
+## Display words of that shape are still caught when they are the
+## direct argument of tr()/show_play_notice_key()/set_save_notice_key()
+## or any literal on a _toy_button( line (its tips); the one
+## residual gap is an id-shaped display word nested as a .get()
+## default or a non-first argument — none exists in the part A
+## files (the derived set still covers every notice and HUD key,
+## and the behavioral checks do not go through this filter).
+func _is_id_word(text: String) -> bool:
+	if text.is_empty() or text[0] < "a" or text[0] > "z": return false
+	for ch in text:
+		if not ((ch >= "a" and ch <= "z") or ch == "_"): return false
+	return true
+
+
+## Step-2 source keys derived from the real scripts (never a second
+## hand-written list): the *_NOTICE constants, the message dictionaries
+## (their values, single-line ones included), the notice assignments
+## and the literal arguments of tr() / show_play_notice_key() /
+## set_save_notice_key() / _toy_button() in main.gd and view_mode.gd,
+## plus Train.SPEED_NAMES with the two composed end keys.
+## The cab picker's names are derived behaviorally in _locale_checks
+## (its sync tooltips for every kind), not here.
+func _part_a_source_keys() -> Array:
+	var keys := {}
+	var suffixes: Array = []
+	for path in ["res://scripts/main.gd", "res://scripts/view3d/view_mode.gd"]:
+		var in_dict := false
+		for line in FileAccess.get_file_as_string(path).split("\n"):
+			var stripped := line.strip_edges()
+			if stripped.begins_with("#"): continue
+			if in_dict:
+				for lit in _quoted_literals(line):
+					if line.substr(0, int(lit[1])).rstrip(" \t").ends_with(":") and not str(lit[0]).is_empty():
+						keys[lit[0]] = true
+				if stripped == "}": in_dict = false
+				continue
+			if line.contains("var notices := {") or line.contains("var messages := {"):
+				if line.find("}", line.find("{")) >= 0:
+					for lit in _quoted_literals(line):
+						if line.substr(0, int(lit[1])).rstrip(" \t").ends_with(":") and not str(lit[0]).is_empty():
+							keys[lit[0]] = true
+				else:
+					in_dict = true
+				continue
+			if line.contains("tile_keys") and line.contains(":= {"):
+				for lit in _quoted_literals(line):
+					if line.substr(0, int(lit[1])).rstrip(" \t").ends_with(":") and not str(lit[0]).is_empty():
+						keys[lit[0]] = true
+			var is_call := line.contains("show_play_notice_key(") or line.contains("set_save_notice_key(") or line.contains("tr(\"") or line.contains("notice = \"") or line.contains("_env_row(") or line.contains("_toy_button(") or (line.contains("_NOTICE") and line.contains(":="))
+			if not is_call: continue
+			for lit in _quoted_literals(line):
+				if str(lit[0]).is_empty(): continue
+				if line.contains("SPEED_NAMES"):
+					suffixes.append(lit[0])
+				elif not _is_fragment(line, int(lit[1]), int(lit[2])) and (not _is_id_word(str(lit[0])) or line.contains("_toy_button(") or line.substr(0, int(lit[1])).rstrip(" \t").ends_with("tr(") or line.substr(0, int(lit[1])).rstrip(" \t").ends_with("show_play_notice_key(") or line.substr(0, int(lit[1])).rstrip(" \t").ends_with("set_save_notice_key(")):
+					keys[lit[0]] = true
+	# Steering tiles: the [icon, "Volant"] entries in view_mode.gd.
+	for line in FileAccess.get_file_as_string("res://scripts/view3d/view_mode.gd").split("\n"):
+		if line.contains("Icons.") and line.contains(":= {"):
+			for lit in _quoted_literals(line):
+				if line.substr(0, int(lit[1])).rstrip(" \t").ends_with(","):
+					keys[lit[0]] = true
+	for speed_name in Train.SPEED_NAMES: keys[speed_name] = true
+	if suffixes.size() >= 2:
+		keys[str(Train.SPEED_NAMES[0]) + str(suffixes[0])] = true
+		keys[str(Train.SPEED_NAMES[Train.SPEED_NAMES.size() - 1]) + str(suffixes[suffixes.size() - 1])] = true
+	return keys.keys()
+
+
+## The literals inside every tr(...) / TranslationServer.translate(...)
+## call span of one line (ternary branches included, code format
+## strings outside the calls excluded).
+func _tr_span_literals(line: String) -> Array:
+	var literals := _quoted_literals(line)
+	var found: Array = []
+	var from := 0
+	while from < line.length():
+		var open := -1
+		var scan := from
+		while scan < line.length():
+			var cand := line.find("tr(", scan)
+			var tcand := line.find(".translate(", scan)
+			if tcand >= 0 and (cand < 0 or tcand < cand):
+				open = tcand + 10
+				break
+			if cand < 0: break
+			if cand > 0:
+				var prev := line.substr(cand - 1, 1)
+				if prev == "_" or (prev >= "a" and prev <= "z") or (prev >= "A" and prev <= "Z") or (prev >= "0" and prev <= "9"):
+					scan = cand + 3
+					continue
+			open = cand
+			break
+		if open < 0: break
+		var paren := line.find("(", open)
+		var depth := 0
+		var in_string := false
+		var escaped := false
+		var close := line.length()
+		for i in range(paren, line.length()):
+			var ch := line[i]
+			if in_string:
+				if escaped: escaped = false
+				elif ch == "\\": escaped = true
+				elif ch == "\"": in_string = false
+				continue
+			if ch == "\"": in_string = true
+			elif ch == "(":
+				depth += 1
+			elif ch == ")":
+				depth -= 1
+				if depth == 0:
+					close = i
+					break
+		for lit in literals:
+			if int(lit[1]) > paren and int(lit[2]) <= close and not str(lit[0]).is_empty():
+				# A dictionary field id inside the call (get("fact_cs"))
+				# is not a display text.
+				var before := line.substr(0, int(lit[1])).rstrip(" \t")
+				if before.ends_with("get(") or before.ends_with("["): continue
+				found.append(lit[0])
+		from = close + 1
+	return found
+
+
+## Step-2 part B source keys, derived like part A's: the literal
+## tr() arguments in the sky files (span-precise, so code format
+## strings on the same line never count), the sky panel's label
+## dictionaries and _notice assignment, the atlas facts/warnings
+## and month keys from CelestialCatalog, and the SkyPicker.NAMES
+## values. Constellation names are not here (they come from the
+## catalog JSON's name_en, never the CSV).
+func _part_b_source_keys() -> Array:
+	var keys := {}
+	for path in ["res://scripts/sky_settings_panel.gd", "res://scripts/view3d/sky_date_bar.gd", "res://scripts/view3d/celestial_atlas_panel.gd", "res://scripts/view3d/sky_explorer.gd"]:
+		for line in FileAccess.get_file_as_string(path).split("\n"):
+			if line.strip_edges().begins_with("#"): continue
+			for value in _tr_span_literals(line):
+				keys[value] = true
+			if line.contains("_notice = \""):
+				for lit in _quoted_literals(line):
+					if not str(lit[0]).is_empty(): keys[lit[0]] = true
+	var panel_script = preload("res://scripts/sky_settings_panel.gd")
+	for value in panel_script.PRESET_LABELS.values(): keys[value] = true
+	for value in panel_script.MOON_STYLE_LABELS.values(): keys[value] = true
+	var catalog_script = preload("res://scripts/astronomy/celestial_catalog.gd")
+	for entry in catalog_script.entries():
+		for field in ["fact_cs", "warning_cs"]:
+			var value := str(entry.get(field, ""))
+			if not value.is_empty(): keys[value] = true
+	for value in catalog_script.MONTH_KEYS: keys[value] = true
+	for value in catalog_script.SHORT_MONTH_KEYS: keys[value] = true
+	var picker_script = preload("res://scripts/astronomy/sky_picker.gd")
+	for value in picker_script.NAMES.values(): keys[value] = true
+	return keys.keys()
+
+
+## Step-2 part C source keys, derived like A/B: the tr() spans in
+## the audio panel, music controls and crash panel; every literal
+## on a show_status_key( line in the updater and the update panel
+## (message templates and button keys); the sentence literals the
+## Windows installer emits; the sentence literals in the Android
+## plugin sources; and every catalog track and playlist title.
+## Native messages double as their own Czech keys, so the plugin
+## and installer sentences must all be catalog entries.
+func _part_c_source_keys() -> Array:
+	var keys := {}
+	for path in ["res://scripts/audio_settings_panel.gd", "res://scripts/music_controls.gd", "res://scripts/diagnostics/crash_reports.gd"]:
+		for line in FileAccess.get_file_as_string(path).split("\n"):
+			if line.strip_edges().begins_with("#"): continue
+			for value in _tr_span_literals(line):
+				keys[value] = true
+	for path in ["res://scripts/updates/updater.gd", "res://scripts/updates/update_panel.gd"]:
+		for line in FileAccess.get_file_as_string(path).split("\n"):
+			if line.strip_edges().begins_with("#"): continue
+			if line.contains("func show_status"):
+				for lit in _quoted_literals(line):
+					if not str(lit[0]).is_empty(): keys[lit[0]] = true
+			# Only the literals inside the call itself count (state
+			# ids compared on the same line must not), and an
+			# id-shaped word is a state value, never a button key.
+			var call_at := line.find("show_status_key(")
+			if call_at >= 0:
+				var depth := 0
+				var in_string := false
+				var escaped := false
+				var span_end := line.length()
+				for i in range(call_at + 15, line.length()):
+					var ch := line[i]
+					if in_string:
+						if escaped: escaped = false
+						elif ch == "\\": escaped = true
+						elif ch == "\"": in_string = false
+						continue
+					if ch == "\"": in_string = true
+					elif ch == "(":
+						depth += 1
+					elif ch == ")":
+						depth -= 1
+						if depth == 0:
+							span_end = i
+							break
+				for lit in _quoted_literals(line):
+					if int(lit[1]) > call_at and int(lit[2]) <= span_end and not str(lit[0]).is_empty() and not _is_id_word(str(lit[0])):
+						keys[lit[0]] = true
+	for path in ["res://scripts/updates/windows_installer.gd", "res://tools/android-plugin/UpdatePlugin.java"]:
+		for line in FileAccess.get_file_as_string(path).split("\n"):
+			if line.strip_edges().begins_with("//"): continue
+			for lit in _quoted_literals(line):
+				var value := str(lit[0])
+				if value.contains(" "): keys[value] = true
+	var catalog_script = preload("res://scripts/music_catalog.gd")
+	for entry in catalog_script.TRACKS: keys[str(entry["title"])] = true
+	for entry in catalog_script.PLAYLISTS: keys[str(entry["title"])] = true
+	return keys.keys()
+
+
+## Format placeholders of a catalog text ("%s"/"%d", "%%" skipped), in
+## order, for the Czech/English parity check in _locale_checks.
+func _placeholders(text: String) -> Array:
+	var found: Array = []
+	var i := 0
+	while i < text.length():
+		if text[i] == "%" and i + 1 < text.length():
+			var next := text[i + 1]
+			if next in ["s", "d"]: found.append(next)
+			i += 2
+		else:
+			i += 1
+	return found
+
+
+## True when the text carries a Czech diacritic letter (the leftover
+## scan for English mode; deliberate exceptions stay out of scope).
+func _has_czech(text: String) -> bool:
+	for ch in "áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ":
+		if text.contains(ch): return true
+	return false
+
+
 func _translate_disabled_effective(node: Node) -> bool:
 	var cur: Node = node
 	while cur != null:
@@ -885,6 +1322,33 @@ func _translate_disabled_effective(node: Node) -> bool:
 ## Out-of-scope panels keep a Czech boundary in English mode: their
 ## root Control disables native auto-translation (children inherit),
 ## and no native Label/Button text inside is an English catalog value.
+## Step 2 part A in 3D: the HUD texts follow a live language switch
+## while the landscape view is open (run after the first 3D entry).
+func _locale_part_a_3d_checks() -> void:
+	# The 3D HUD texts (tooltips, environment captions, steering tiles,
+	# loading notice) follow a live switch while the view is open.
+	var view_mode = _world.view_mode
+	_check(view_mode != null and view_mode._look_reset.tooltip_text == "Vrátit pohled dopředu" and view_mode._notice_label.text == "Připravuji 3D krajinu…", "3D HUD reset tooltip and loading notice read Czech")
+	_check(view_mode._env_captions[0].text == "Světlo ve scéně" and view_mode._env_captions[1].text == "Roční období", "3D environment captions read Czech")
+	_world.set_language("en")
+	await process_frame
+	_check(view_mode._look_reset.tooltip_text == "Look forward again" and view_mode._notice_label.text == "Preparing the 3D landscape…", "3D HUD reset tooltip and loading notice switch to English")
+	_check(view_mode._chase_button.tooltip_text == "View from behind the vehicle" and view_mode._turn_button.tooltip_text == "Turn the vehicle around" and view_mode._bird_button.tooltip_text == "Bird's-eye view", "3D HUD button tooltips switch to English")
+	_check(view_mode._env_button.tooltip_text == "Weather" and view_mode._env_captions[0].text == "Time of day" and view_mode._env_captions[1].text == "Season", "3D environment button and captions switch to English")
+	_check(view_mode._steer_button.tooltip_text == "Steering mode" and view_mode._steer_buttons["wheel"].tooltip_text == "Wheel" and view_mode._steer_buttons["arrows"].tooltip_text == "Arrows" and view_mode._steer_buttons["tilt"].tooltip_text == "Tilt", "Steering popover texts switch to English")
+	var hud_texts: Array = [view_mode._look_reset.tooltip_text, view_mode._chase_button.tooltip_text, view_mode._env_button.tooltip_text, view_mode._steer_button.tooltip_text, view_mode._notice_label.text]
+	for caption in view_mode._env_captions: hud_texts.append(caption.text)
+	for mode in view_mode._steer_buttons: hud_texts.append(view_mode._steer_buttons[mode].tooltip_text)
+	var czech_left := 0
+	for text in hud_texts:
+		if _has_czech(str(text)): czech_left += 1
+	_check(czech_left == 0, "No Czech text remains in the 3D HUD controls in English (%d left)" % czech_left)
+	_check(view_mode._explorer._compass_letters() == {"N": 0.0, "E": 90.0, "S": 180.0, "W": 270.0}, "Compass letters read English by azimuth (N/E/S/W)")
+	_check(view_mode._sky_date_bar._caption().ends_with("· Today") and not _has_czech(view_mode._sky_date_bar._caption()), "Date bar caption reads English")
+	_world.set_language("cs")
+	await process_frame
+
+
 func _locale_boundary_checks(en_translation: Translation) -> void:
 	var en_values := {}
 	for key in en_translation.get_message_list():
@@ -910,7 +1374,7 @@ func _locale_boundary_checks(en_translation: Translation) -> void:
 			if en_values.has(text_value): english_texts += 1
 		_check(stray_mode == 0, "%s children all inherit the Czech boundary (%d stray)" % [label, stray_mode])
 		_check(english_texts == 0, "%s holds no English catalog text in English mode (%d)" % [label, english_texts])
-	_check(_translate_disabled_effective(toolbar._play_notice) and _translate_disabled_effective(toolbar._save_notice), "Toolbar notices inherit the Czech boundary (Main notices stay Czech until step 2)")
+	_check(_translate_disabled_effective(toolbar._play_notice) and _translate_disabled_effective(toolbar._save_notice), "Toolbar notices inherit the boundary (every text goes through tr() by hand; Main notices translate at their source since step 2)")
 	var atlas = preload("res://scripts/view3d/celestial_atlas_panel.gd").new(null)
 	root.add_child(atlas)
 	await process_frame
@@ -1034,6 +1498,21 @@ func _locale_overflow_checks(locale: String) -> void:
 	root.size = old_size
 	await create_timer(0.25).timeout
 	await process_frame
+
+
+## Minimal pose double for CabPicker.sync (kind/id/color/look only).
+class FakePose:
+	var kind := ""
+	var id := 0
+	var color := Color.WHITE
+	var look := 0
+
+
+func _fake_pose(kind: String, id: int) -> FakePose:
+	var pose := FakePose.new()
+	pose.kind = kind
+	pose.id = id
+	return pose
 
 
 func _way_offer(chosen: int, locked: bool, angles: Array) -> Dictionary:
