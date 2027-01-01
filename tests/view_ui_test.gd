@@ -1,6 +1,7 @@
 extends "res://tests/view_suite_base.gd"
 ## UI, dotykový vstup, kamery a ovládání kabiny.
 
+const BackChecks := preload("res://tests/back_checks.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const WorldView := preload("res://scripts/view3d/world_view.gd")
 const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
@@ -245,6 +246,14 @@ func _run() -> void:
 	_group_begin("_free_drive_bridge_camera_checks")
 	await _free_drive_bridge_camera_checks()
 	_group_end()
+	_group_begin("_back_map_checks")
+	await _back_map_checks()
+	_group_end()
+	_group_begin("_back_3d_checks")
+	await _back_3d_checks()
+	_group_end()
+	await TestSupport.dispose_world(self, _world)
+	_check(quit_on_go_back, "The world gives the engine's Back setting back when it leaves")
 	await _finish()
 
 
@@ -540,14 +549,14 @@ func _menu_new_world_checks() -> void:
 	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	await process_frame
-	_check(not tb.group_menu_open(Action.WORLD) and quit_on_go_back, "Android Back with the settings panel open closes it instead of quitting")
+	_check(not tb.group_menu_open(Action.WORLD) and TestSupport.press_back(_world), "Android Back with the settings panel open closes it instead of quitting")
 	tb.activate(Action.NEW_WORLD)
 	await process_frame
 	await process_frame
 	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	await process_frame
-	_check(not tb.group_menu_open(Action.NEW_WORLD) and quit_on_go_back, "Android Back with the new-world panel open closes it instead of quitting")
+	_check(not tb.group_menu_open(Action.NEW_WORLD) and TestSupport.press_back(_world), "Android Back with the new-world panel open closes it instead of quitting")
 	# Escape while a toolbar button is held cancels the tap: the
 	# release after it must not open the panel.
 	var new_c: Vector2 = tb._buttons[Action.NEW_WORLD].get_global_rect().get_center()
@@ -571,7 +580,7 @@ func _menu_new_world_checks() -> void:
 	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	await process_frame
-	_check(not _world._cinema and quit_on_go_back, "Back leaves cinema instead of quitting")
+	_check(not _world._cinema and TestSupport.press_back(_world), "Back leaves cinema instead of quitting")
 	# Wheel over the open panel scrolls it instead of zooming and closing.
 	var old_size := root.size
 	root.size = Vector2i(320, 300)
@@ -682,6 +691,93 @@ func _menu_new_world_checks() -> void:
 	_check(_world._tracks.size() == 1, "One Undo after the replacement brings the track back")
 	_world._undo_last_track()
 	_world._select_tool(Action.HAND)
+
+
+## Android Back and Escape over the 2D map: one owner, one step per request.
+func _back_map_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._select_tool(Main.Toolbar.Action.HAND)
+	var tb = _world._toolbar
+	var Action = Main.Toolbar.Action
+	_check(not quit_on_go_back, "The engine never leaves the game on Back by itself")
+	var on_map := func(): _world.set_view_mode(0)
+	var rows := BackChecks.common_rows(_world, on_map, "", BackChecks.QUIT)
+	rows.append(["map", on_map, BackChecks.QUIT, BackChecks.QUIT])
+	rows.append(["question", func(): _world._request_world_reset(), "", BackChecks.QUIT])
+	rows.append(["tool menu", func(): tb.activate(Action.ROADS), "", BackChecks.QUIT])
+	rows.append(["cinema", func(): _world._start_cinema(), "", BackChecks.QUIT])
+	await BackChecks.run_table(self, _world, rows, _check, {"download": ["", ""]})
+	await BackChecks.held_press(self, _world, "map", on_map, "", _check)
+	await BackChecks.held_press(self, _world, "settings", func(): tb.activate(Action.WORLD), "", _check)
+	await BackChecks.held_press(self, _world, "parents", func(): tb.activate(Action.WORLD); tb.activate(Action.PARENTS_MENU), "settings", _check)
+	# A key held down repeats; only its first press is a step.
+	tb.activate(Action.WORLD)
+	tb.activate(Action.PARENTS_MENU)
+	var repeated := BackChecks.escape_key()
+	repeated.echo = true
+	root.push_input(repeated, true)
+	_check(tb.parents_page_open(), "A repeated Escape of a held key takes no step")
+	# Escape alone also drops unfinished work; Back leaves it to the game's end.
+	BackChecks.clear(_world)
+	_world._select_tool(Action.TRACK)
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(300, 350))
+	var motion := InputEventMouseMotion.new()
+	motion.position = Vector2(600, 350)
+	motion.relative = Vector2(300, 0)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(motion, true)
+	_check(_world._drawing != null, "A track is being drawn (precondition)")
+	_escape_key()
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(600, 350))
+	_check(_world._drawing == null and not _world._toolbar.reset_pending, "Escape still drops an unfinished track")
+	_world._select_tool(Action.HAND)
+	await process_frame
+
+
+## The same order over the cab, the landscape and Free Drive.
+func _back_3d_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+	_world._traffic.adopt_network()
+	_world._traffic.set_process(false)
+	var car := Main.RoadCar.new()
+	car.world = _world
+	car.road = 0
+	car.offset = 400.0
+	car.direction = 1
+	_world.add_child(car)
+	_world._cars.append(car)
+	_world._traffic.adopt_network()
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	var view: ViewMode = _world.view_mode
+	var car_id: int = car.get_instance_id()
+	var cab := func():
+		if view.mode != ViewMode.CAB or view.subject_id != car_id:
+			view.set_mode(ViewMode.CAB, car_id)
+			await _settle()
+	var landscape := func():
+		if view.mode != ViewMode.LANDSCAPE:
+			view.set_mode(ViewMode.LANDSCAPE)
+			await _settle()
+	var drive := func():
+		await cab.call()
+		_world.request_free_drive_start(car_id)
+	var rows := BackChecks.common_rows(_world, drive, "drive 3d", "3d")
+	rows.append(["landscape", landscape, BackChecks.QUIT, BackChecks.QUIT])
+	rows.append(["cab", cab, BackChecks.QUIT, BackChecks.QUIT])
+	rows.append(["settings in landscape", func(): await landscape.call(); _world._toolbar.activate(Main.Toolbar.Action.WORLD), "3d", BackChecks.QUIT])
+	rows.append(["fleet", func(): await cab.call(); view._toggle_cab_picker(), "3d", BackChecks.QUIT])
+	rows.append(["environment", func(): await cab.call(); view._toggle_env_panel(), "3d", BackChecks.QUIT])
+	rows.append(["drive", drive, "3d", BackChecks.QUIT])
+	rows.append(["paused drive", func(): await drive.call(); _world.set_simulation_paused(true), "3d", BackChecks.QUIT])
+	rows.append(["fleet over drive", func(): await drive.call(); view._toggle_cab_picker(), "drive 3d", "3d"])
+	rows.append(["steering over drive", func(): await drive.call(); view._toggle_steering_popover(), "drive 3d", "3d"])
+	rows.append(["environment over drive", func(): await drive.call(); view._toggle_env_panel(), "drive 3d", "3d"])
+	await BackChecks.run_table(self, _world, rows, _check, {"landscape": ["", ""], "cab": ["", ""], "paused drive": ["3d", "3d"], "download over drive 3d": ["drive 3d", "3d"]})
+	await BackChecks.held_press(self, _world, "landscape", landscape, "3d", _check)
+	await BackChecks.held_press(self, _world, "drive", drive, "3d", _check)
+	await BackChecks.held_press(self, _world, "parents over drive", func(): await drive.call(); _world._toolbar.activate(Main.Toolbar.Action.WORLD); _world._toolbar.activate(Main.Toolbar.Action.PARENTS_MENU), "settings drive 3d", _check)
 
 
 func toolbar_close_all(tb) -> void:
@@ -2559,7 +2655,7 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	await process_frame
-	_check(not view._free_drive_active() and quit_on_go_back, "Back step 3: leaves Free Drive and gives Back back")
+	_check(not view._free_drive_active() and TestSupport.press_back(_world), "Back step 3: leaves Free Drive and gives Back back")
 	_world.request_free_drive_stop(false)
 	# Narrow phones in the ordinary cab: the wheel fits the row, no overlap.
 	for w in [360, 412, 430, 448]:
@@ -3243,10 +3339,10 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_check(_world.is_free_drive_active() and not quit_on_go_back, "Back fixture: Free Drive claims Android Back")
 	view._toggle_cab_picker()
 	await process_frame
-	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	_check(not view._cab_picker.opened and _world.is_free_drive_active(), "Back closes the fleet shelf first and keeps driving")
-	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	await process_frame
 	_check(not _world.is_free_drive_active() and view.mode == ViewMode.CAB, "The next Back exits Free Drive cleanly instead of quitting")
@@ -3256,22 +3352,22 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_check(_world.is_free_drive_active(), "Back fixture re-enters for the Environment case")
 	view._toggle_env_panel()
 	await process_frame
-	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	_check(not view._env_open and _world.is_free_drive_active(), "Back closes the Environment popover first and keeps driving")
-	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	await process_frame
 	_check(not _world.is_free_drive_active(), "The next Back exits Free Drive after Environment")
 	view._wheel_button.pressed.emit()
 	await process_frame
 	await process_frame
-	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	await process_frame
 	_check(not _world.is_free_drive_active() and car.free_drive == false, "Back with no popovers open exits Free Drive directly")
 	await _settle()
-	_check(quit_on_go_back, "Android Back ownership releases after the drive ends")
+	_check(TestSupport.press_back(_world), "Android Back ownership releases after the drive ends")
 	# Dismissing popovers outside Free Drive also releases Back ownership:
 	# the fleet shelf via its x, Escape and an outside tap, and the
 	# Environment popover via an outside tap and via opening the shelf.
@@ -3281,20 +3377,20 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_tap(view._cab_picker._close.get_global_rect().get_center())
 	await process_frame
 	await process_frame
-	_check(not view._cab_picker.opened and quit_on_go_back, "Dismissing the fleet shelf with x releases Back ownership")
+	_check(not view._cab_picker.opened and TestSupport.press_back(_world), "Dismissing the fleet shelf with x releases Back ownership")
 	view._toggle_cab_picker()
 	await process_frame
 	_free_key_event(KEY_ESCAPE, true)
 	_free_key_event(KEY_ESCAPE, false)
 	await process_frame
 	await process_frame
-	_check(not view._cab_picker.opened and quit_on_go_back, "Dismissing the fleet shelf with Escape releases Back ownership")
+	_check(not view._cab_picker.opened and TestSupport.press_back(_world), "Dismissing the fleet shelf with Escape releases Back ownership")
 	view._toggle_cab_picker()
 	await process_frame
 	_tap(Vector2(1200, 650))
 	await process_frame
 	await process_frame
-	_check(not view._cab_picker.opened and quit_on_go_back, "Dismissing the fleet shelf with an outside tap releases Back ownership")
+	_check(not view._cab_picker.opened and TestSupport.press_back(_world), "Dismissing the fleet shelf with an outside tap releases Back ownership")
 	_tap(view._env_button.get_global_rect().get_center())
 	await process_frame
 	await process_frame
@@ -3302,7 +3398,7 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_tap(Vector2(640, 180))
 	await process_frame
 	await process_frame
-	_check(not view._env_open and quit_on_go_back, "Dismissing Environment with an outside tap releases Back ownership")
+	_check(not view._env_open and TestSupport.press_back(_world), "Dismissing Environment with an outside tap releases Back ownership")
 	_tap(view._env_button.get_global_rect().get_center())
 	await process_frame
 	await process_frame
@@ -3312,7 +3408,7 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_tap(view._cab_picker._close.get_global_rect().get_center())
 	await process_frame
 	await process_frame
-	_check(not view._cab_picker.opened and quit_on_go_back, "Closing the shelf after Environment releases Back ownership")
+	_check(not view._cab_picker.opened and TestSupport.press_back(_world), "Closing the shelf after Environment releases Back ownership")
 	# Restore the state the following checks expect (cab on the locomotive).
 	if loco_id != 0: view.set_mode(ViewMode.CAB, loco_id)
 	await _settle()

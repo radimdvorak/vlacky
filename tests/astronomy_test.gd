@@ -1,6 +1,7 @@
 extends "res://tests/view_suite_base.gd"
 ## Astronomie, Planetárium, dalekohled a nebeské hodiny.
 
+const BackChecks := preload("res://tests/back_checks.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const SkyTelescope := preload("res://scripts/view3d/sky_telescope.gd")
 const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
@@ -822,7 +823,7 @@ func _sky_date_bar_checks() -> void:
 	_escape_key()
 	await process_frame
 	await process_frame
-	_check(not explorer.active and quit_on_go_back, "Escape leaves the Planetarium and quit_on_go_back restores")
+	_check(not explorer.active and TestSupport.press_back(_world), "Escape leaves the Planetarium and quit_on_go_back restores")
 	_tap(explorer.entry_rect().get_center())
 	await process_frame
 	await process_frame
@@ -859,7 +860,7 @@ func _sky_date_bar_checks() -> void:
 	_check(not bar.opened and explorer.active and not quit_on_go_back, "Escape closes the card first, Planetarium stays open and keeps Back ownership")
 	_tap(bar.entry_rect().get_center())
 	await process_frame
-	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	_check(not bar.opened and explorer.active and not quit_on_go_back, "Android Back closes the card first, Planetarium stays open and keeps Back ownership")
 	_tap(bar.entry_rect().get_center())
@@ -877,7 +878,7 @@ func _sky_date_bar_checks() -> void:
 	_world.reset_sky_date_today()
 	await process_frame
 	await process_frame
-	_check(quit_on_go_back, "quit_on_go_back restores after Planetarium exit")
+	_check(TestSupport.press_back(_world), "quit_on_go_back restores after Planetarium exit")
 	# Clean snapshot after every gesture above.
 	var snap: Dictionary = view.input_state_snapshot()
 	_check(int(snap.get("sky_date_bar_pointer", -1)) == -2 and not bool(snap.get("sky_date_bar_scrubbing", true)) and not bool(snap.get("sky_date_bar_open", true)), "Input snapshot is clean after the Sky Date gestures")
@@ -2204,20 +2205,19 @@ func _sky_explorer_checks() -> void:
 	_check(state.constellation_lines_mode == "off" and state.constellation_art_mode == "off" and state.constellation_selected == "", "Leaving restores the constellation modes from before entry")
 	# P2 #5: Android Back leaves observation instead of quitting.
 	# Production setup (Main): auto_accept_quit stays false forever;
-	# only quit_on_go_back flips for the explorer session.
+	# quit_on_go_back is off for good, Main decides what Back does.
 	_world.get_tree().auto_accept_quit = false
-	var go_back_before: bool = _world.get_tree().quit_on_go_back
 	_tap(explorer.entry_rect().get_center())
 	await process_frame
 	_check(explorer.active, "Re-entry for the Back-button check")
 	_check(not _world.get_tree().quit_on_go_back, "quit_on_go_back is off while observing")
 	_check(not _world.get_tree().auto_accept_quit, "auto_accept_quit stays false at entry (Main owns it)")
-	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	await process_frame
 	_check(not explorer.active, "Android Back leaves observation instead of quitting")
 	_check(not _world.get_tree().auto_accept_quit, "auto_accept_quit stays false after Back")
-	_check(_world.get_tree().quit_on_go_back == go_back_before, "quit_on_go_back is restored after Back")
+	_check(TestSupport.press_back(_world), "The next Back after observing leaves the game")
 	# P2 #13: the classic sky ends the mode by itself; manual Day does not (Sun up).
 	for i in 60:
 		await process_frame
@@ -2387,10 +2387,10 @@ func _sky_explorer_cab_checks(view: ViewMode) -> void:
 	_drag(11, Vector2(700, 360), Vector2(60, 0))
 	_touch(11, false, Vector2(700, 360))
 	_check(tel._touches.is_empty(), "Telescope finger releases cleanly")
-	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	_check(explorer.active and not tel.active, "Android Back leaves the telescope one level")
-	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	await process_frame
 	_check(not explorer.active and view.mode == ViewMode.CAB and view.subject_id == subject0, "Android Back returns from observing to the cab")
@@ -2451,7 +2451,7 @@ func _sky_explorer_cab_checks(view: ViewMode) -> void:
 	_touch_tap(27, explorer.entry_rect().get_center())
 	await process_frame
 	_check(explorer.active and view._touches.is_empty(), "Held-across-Back entry drops the ViewMode finger")
-	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	await process_frame
 	_check(not explorer.active and view.mode == ViewMode.CAB, "Android Back returns with the finger still down")
@@ -2549,12 +2549,7 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 			break
 	var subject0: int = _world._trains[0].cars[0].get_instance_id()
 	var tool0: int = _world._toolbar.active_tool()
-	# (P2-1) A same-frame re-entry must not lose the original Back
-	# setting: the first exit's deferred restore has not run yet when
-	# the second entry captures, so it may not recapture the cleared
-	# value over the saved one.
-	var quit_before: bool = _world.get_tree().quit_on_go_back
-	_world.get_tree().quit_on_go_back = true
+	# (P2-1) A same-frame re-entry must not leave Back without effect.
 	_check(explorer.enter(), "Back-setting leg enters observing")
 	explorer.exit()
 	explorer.enter()
@@ -2562,8 +2557,23 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	await process_frame
 	await process_frame
 	await process_frame
-	_check(_world.get_tree().quit_on_go_back, "Same-frame re-entry keeps the original quit_on_go_back value")
-	_world.get_tree().quit_on_go_back = quit_before
+	_check(TestSupport.press_back(_world), "After a same-frame re-entry Back still leaves the game")
+	# One Back or Escape is one level of the Planetarium, also without a frame between.
+	var planetarium := func():
+		if view.mode != ViewMode.CAB:
+			view.set_mode(ViewMode.CAB, subject0)
+			await _settle()
+		explorer.refresh_entry()
+		explorer.enter()
+	await BackChecks.run_table(self, _world, [
+		["planetarium", planetarium, "3d", BackChecks.QUIT],
+		["planetarium with the date card", func(): await planetarium.call(); view._sky_date_bar.refresh_entry(); view._sky_date_bar.open(), "planetarium 3d", "3d"],
+		["planetarium with the atlas", func(): await planetarium.call(); view._atlas_panel.open(), "planetarium 3d", "3d"],
+		["telescope", func(): await planetarium.call(); explorer.open_telescope(), "planetarium 3d", "3d"],
+	], _check)
+	if view.mode != ViewMode.CAB:
+		view.set_mode(ViewMode.CAB, subject0)
+		await _settle()
 	# (a) Landscape snapshot/restore, driven directly on ViewMode.
 	view.set_mode(ViewMode.LANDSCAPE)
 	await _settle()
@@ -3243,20 +3253,20 @@ func _telescope_checks() -> void:
 	_check(str(tel.snapshot().get("renderer", "")) == _kind_before and (_kind_before != "shader" or not ((tel._discs["jupiter"] as MeshInstance3D).mesh is SphereMesh)), "Renderer switch back rebuilds the telescope for the shader path")
 	# Back steps exactly one level (Android Back, Esc, back arrow).
 	tel.enter_detail("jupiter")
-	view.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	_check(explorer.active and tel.active and not tel.detail_active, "Android Back in detail returns to the real view, not the landscape")
 	tel.enter_detail("jupiter")
 	var _esc := InputEventKey.new()
 	_esc.keycode = KEY_ESCAPE
 	_esc.physical_keycode = KEY_ESCAPE
 	_esc.pressed = true
-	explorer.handle_input(_esc)
+	root.push_input(_esc, true)
 	_check(tel.active and not tel.detail_active, "Esc in detail returns to the real view")
 	tel.enter_detail("jupiter")
 	_touch_tap(73, tel.back_rect().get_center())
 	await process_frame
 	_check(tel.active and not tel.detail_active, "Back arrow in detail returns to the real view")
-	view.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	_check(explorer.active and not tel.active, "Android Back in the real view returns to observing")
 	_check(not quit_on_go_back, "quit_on_go_back stays off while observing continues")
 	# Every open starts at the default field and detail size.

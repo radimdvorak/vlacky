@@ -332,7 +332,7 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 		check.call(vm._atlas_open() and not vm.is_date_bar_open(), "Opening atlas closes Sky Date")
 
 	# Android Back closes atlas first, does not exit explorer.
-	vm._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	w.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	check.call(not vm._atlas_open() and ex.active, "Android Back closes atlas before exiting explorer")
 	# Escape closes atlas too.
 	vm._atlas_panel.open()

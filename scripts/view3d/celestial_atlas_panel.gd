@@ -534,9 +534,6 @@ func handle(event: InputEvent) -> bool:
 		return false
 	if event.device == InputEvent.DEVICE_ID_EMULATION:
 		return false
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
-		close()
-		return true
 	var pointer := -2
 	var point := Vector2.ZERO
 	var pressed := false

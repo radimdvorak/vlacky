@@ -57,16 +57,12 @@ signal upload_requested(enabled: bool)
 ## 0 = 2D map, 1 = 3D landscape, 2 = cab of the chosen vehicle.
 signal view_requested(mode: int)
 signal reset_confirmed
-## The question about a new world opened or closed.
-signal reset_pending_changed
 signal zoom_requested(value: float)
 signal zoom_reset_requested
 signal cinema_requested
 signal pause_requested
 signal christmas_requested
 signal audio_settings_requested
-## A menu panel or the ☰ parents subpage opened or closed (Android Back ownership).
-signal menu_open_changed
 
 enum Action { NONE = -1, TRACK, TRAIN, STATION, ERASE, UNDO, BLOCKED, HOME, REPAIR, REDO, WAGON, PERSON, SWITCH, CROSSING, TUNNEL, BRIDGE, ANIMAL, EVENING, RESET, CONFIRM_RESET, CANCEL_RESET, PASSENGERS, CAT, DOG, TURTLE, DEER, LANDSCAPE, FOREST, FIELD, MEADOW, ENVIRONMENT, SPRING, SUMMER, AUTUMN, WINTER, DAY, AUTO_APPEARANCE, LIGHT_APPEARANCE, DARK_APPEARANCE, COTTAGE, TOWNHOUSE, FARM, SMALL_STATION, RAIL_TOOLS, STREAM, STREAM_ERASE, ROADS, ROAD, ROAD_ERASE, CAR, MUSIC_ON, MUSIC_OFF, WORLD, GENERATE, UPDATE, HAND, CINEMA, PAUSE, RESUME, BUS, BUS_STOP, WEATHER_CLEAR, RAIN, SNOW, FOG, MUSIC, BATTERY, VIEW, VIEW_MAP, VIEW_LANDSCAPE, VIEW_CAB, DIAGNOSTICS, SHADOWS_3D, PARKING, DEPOT, ROCKS, UPLOAD, VIEW_3D, BUS_TERMINAL, PLAYGROUND, LAMP, GARDEN, FOREST_ROAD, PERFORMANCE_INFO, WALKWAYS, WALKWAY, WALKWAY_ERASE, FUEL, LAKE, BOAT, PIER, POND, SIGNS, SIGN_MAIN, SIGN_STOP, SIGN_ERASE, WATER, PLACES, CHRISTMAS, AUDIO, GRID_AID, MAGNET_AID, SIDEWALK_AID, SNOWMAN, SNOWMAN_CHARACTER, SEASON_AUTO, SEASON_FAST, SEASON_NORMAL, SEASON_SLOW, NIGHT, SKY_MODE, MORNING, DAY_AUTO, SKY_SETTINGS, ENVIRONMENT_NOW, TRAFFIC_LIGHT, TRUCK, WAREHOUSE, VILLAGE, TOWN, WATERSIDE, TRAIN_SIGNAL, LANG_AUTO, LANG_CS, LANG_EN, NEW_WORLD, PARENTS_MENU, MENU_BACK }
 ## Finished settlements of scripts/world_presets/, with the question that comes before the old world is replaced.
@@ -226,11 +222,7 @@ var _shadows_3d := true
 var _performance_info := false
 var _performance_label: Label
 var _upload_enabled := false
-var reset_pending := false:
-	set(value):
-		if value == reset_pending: return
-		reset_pending = value
-		reset_pending_changed.emit()
+var reset_pending := false
 
 var _panel: PanelContainer
 var _buttons: Dictionary = {}
@@ -1287,7 +1279,6 @@ func _set_parents_page(open: bool) -> void:
 	_parents_page.visible = open
 	_settings_scroll.visible = not open
 	if open and _parents_scroll != null: _parents_scroll.scroll_vertical = 0
-	menu_open_changed.emit()
 	set_tool(_tool)
 	_layout()
 
@@ -1300,7 +1291,6 @@ func close_menus() -> void:
 	_set_parents_page(false)
 	if _hand_panel != null: _hand_panel.hide()
 	if _environment_overlay != null: _environment_overlay.hide()
-	menu_open_changed.emit()
 	set_tool(_tool)
 	# Placement depends on what is open (notices, the FPS readout), so
 	# closing menus re-lays out even when it only toggles a panel shut.
@@ -1896,7 +1886,6 @@ func activate(action: int) -> void:
 			# one of the two top-right panels closes the other (above).
 			if action == Action.WORLD: _settings_scroll.scroll_vertical = 0
 			elif action == Action.NEW_WORLD: _new_world_scroll.scroll_vertical = 0
-			menu_open_changed.emit()
 			set_tool(_tool)
 			_layout()
 		return

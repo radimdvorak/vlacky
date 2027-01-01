@@ -1106,9 +1106,6 @@ func handle_input(event: InputEvent) -> bool:
 	# While active the explorer owns the input stream (review
 	# P2 #12): every pointer, touch and key event is consumed here
 	# so nothing leaks into Main, the toolbar or the builders.
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
-		handle_go_back()
-		return true
 	if event is InputEventKey or event is InputEventMouseButton \
 			or event is InputEventMouseMotion or event is InputEventScreenTouch \
 			or event is InputEventScreenDrag or event is InputEventMagnifyGesture \

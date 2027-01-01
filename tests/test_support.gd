@@ -42,6 +42,8 @@ static func fresh_world(tree: SceneTree, previous, object_history := false, mult
 	# Pin the Czech source language: suites assert Czech texts and CI
 	# machines may run with an English or C locale.
 	world.language_choice = "cs"
+	# Back with nothing left to close ends the game; tests count that instead.
+	world.quit_game = func(): world.set_meta("quit_requests", world.get_meta("quit_requests", 0) + 1)
 	world.parent_gate_msec = 0  # Tests tap instantly; the held gesture has its own check.
 	world.record_object_history = object_history
 	world.multiple_stations_enabled = multiple_stations
@@ -52,6 +54,13 @@ static func fresh_world(tree: SceneTree, previous, object_history := false, mult
 	# The game starts in hand mode; scenarios build rails right away.
 	world._select_tool(world.Toolbar.Action.TRACK)
 	return world
+
+
+## One Android Back request, as the engine sends it. True when it asked to end the game.
+static func press_back(world) -> bool:
+	var before: int = world.get_meta("quit_requests", 0)
+	world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	return world.get_meta("quit_requests", 0) > before
 
 
 static func select_station(tree: SceneTree, world, small := false) -> void:

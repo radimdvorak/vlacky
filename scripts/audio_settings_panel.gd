@@ -86,6 +86,13 @@ func close() -> void:
 	closed.emit()
 
 
+## One step of Android Back or Escape: the credits return to the settings first.
+func go_back() -> void:
+	_pressed = ""
+	if _view == CREDITS: _show_main()
+	else: close()
+
+
 func set_dark(dark: bool) -> void:
 	_dark = dark
 	_surface.queue_redraw()
@@ -125,9 +132,7 @@ func _input(event: InputEvent) -> void:
 	if not opened: return
 	if event is InputEventKey:
 		get_viewport().set_input_as_handled()
-		if event.pressed and event.keycode == KEY_ESCAPE:
-			if _view == CREDITS: _show_main()
-			else: close()
+		if event.pressed and not event.echo and event.keycode == KEY_ESCAPE: go_back()
 		return
 	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		get_viewport().set_input_as_handled()

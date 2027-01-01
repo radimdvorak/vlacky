@@ -82,6 +82,11 @@ func close() -> void:
 	closed.emit()
 
 
+## One step of Android Back or Escape.
+func go_back() -> void:
+	close()
+
+
 func set_dark(dark: bool) -> void:
 	_dark = dark
 	if _surface != null: _surface.queue_redraw()
@@ -123,7 +128,7 @@ func _input(event: InputEvent) -> void:
 	if not opened: return
 	if event is InputEventKey:
 		get_viewport().set_input_as_handled()
-		if event.pressed and event.keycode == KEY_ESCAPE: close()
+		if event.pressed and not event.echo and event.keycode == KEY_ESCAPE: go_back()
 		return
 	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		get_viewport().set_input_as_handled()
