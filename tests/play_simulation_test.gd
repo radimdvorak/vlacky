@@ -856,13 +856,15 @@ func _season_check(winter_before: Dictionary = {}) -> Array:
 	for boat in _world._boats:
 		if not is_instance_valid(boat): continue
 		# A carried boat re-reads the season when it is set down; until then its freeze is
-		# legitimately the old one. Every other boat gets the refresh its next frame would
-		# run here: after a history restore the boat's water revision is reset
-		# (Boat.restore_state), so the next refresh recomputes `frozen` from the season —
-		# with zero-length advances no frame ran between the restore and this check, and
-		# the boat still showed the pre-restore freeze (710018).
+		# legitimately the old one. A boat restored by Undo has its water revision reset
+		# (Boat.restore_state sets it to -1), so its next frame recomputes `frozen` from the
+		# season — with zero-length advances no frame ran between the restore and this check,
+		# and the boat still showed the pre-restore freeze (710018). Flag only a boat whose
+		# next refresh would leave it stale: _refresh_water early-returns only when the
+		# stream graph, both revisions and the scene season already match, in which case
+		# `frozen` was set from that same season at the previous refresh.
 		if boat.held: continue
-		boat._refresh_water()
+		if boat._network() != boat._stream_graph or boat._water_revision != _world._streams.revision or boat._scene_frozen != winter or boat._pier_revision != _world.pier_geometry_revision(): continue
 		_checks += 1
 		if boat.frozen != winter: issues.append(_bad("boat_freeze", "A boat does not match the winter freeze of its lake", false))
 	_checks += 1
