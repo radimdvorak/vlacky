@@ -38,6 +38,57 @@ func _escape_construction() -> void:
 			_check(Main.WorldStore.capture(_world) == before and _world._history.size() == depth and _world._drawing == null and not _world._erasing and _world._active_index == -1, "Escape and subsequent release leave geometry, history and input unchanged: " + mode)
 
 
+## Escape must cancel every pending press, not only the ones its
+## condition happened to list: a switch/sign/signal tap, a pressed
+## feature or station, and a signal placement in progress all wait in
+## state set at press time and act at release. Setting each state the
+## way its press does, then Escape and release, must clear it without
+## touching the world or its history.
+func _escape_pending_presses() -> void:
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	var before := Main.WorldStore.capture(_world)
+	var depth := _world._history.size()
+	var feature := Main.RailFeature.new()
+	feature.kind = "cottage"
+	var fuel := Main.FuelStation.new()
+	var station := Main.Station.new()
+	_world._active_index = Main.MOUSE_POINTER
+	_world._press_origin = Vector2(300, 300)
+	_world._pending_switch = feature
+	_world._pending_sign = true
+	_world._pending_signal = {"uid": 424242}
+	_world._pending_signal_erase = true
+	_world._pending_feature = feature
+	_world._pressed_station = station
+	_world._pressed_house = feature
+	_world._pressed_snowman = feature
+	_world._pressed_garden = feature
+	_world._pressed_fuel = fuel
+	_world._pressed_depot = feature
+	var key := InputEventKey.new()
+	key.keycode = KEY_ESCAPE
+	key.pressed = true
+	root.push_input(key, true)
+	_check(_world._pending_switch == null and _world._pending_feature == null and not _world._pending_sign and _world._pending_signal.is_empty() and not _world._pending_signal_erase and _world._pressed_station == null and _world._pressed_house == null and _world._pressed_snowman == null and _world._pressed_garden == null and _world._pressed_fuel == null and _world._pressed_depot == null, "Escape itself clears every pending press state, before any release")
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(300, 300))
+	_check(_world._pending_switch == null and _world._pending_feature == null and not _world._pending_sign and _world._pending_signal.is_empty() and not _world._pending_signal_erase and _world._pressed_station == null and _world._pressed_house == null and _world._pressed_snowman == null and _world._pressed_garden == null and _world._pressed_fuel == null and _world._pressed_depot == null, "Escape clears every pending press state")
+	_check(Main.WorldStore.capture(_world) == before and _world._history.size() == depth and _world._active_index == -1, "Escape on pending presses and the following release leave world, history and input unchanged")
+	# A real press with the signal tool in progress cancels the same way.
+	_world._select_tool(Main.Toolbar.Action.TRAIN_SIGNAL)
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(500, 300))
+	_check(_world._placing_signal, "Signal placement begins on press")
+	var key2 := InputEventKey.new()
+	key2.keycode = KEY_ESCAPE
+	key2.pressed = true
+	root.push_input(key2, true)
+	_check(not _world._placing_signal and _world._signal_preview.is_empty(), "Escape itself stops the signal placement, before any release")
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(500, 300))
+	_check(not _world._placing_signal and _world._signal_preview.is_empty() and _world._active_index == -1, "Escape cancels a signal placement in progress")
+	feature.free()
+	fuel.free()
+	station.free()
+
+
 ## The Chodník tool: a touch tap on a street between footpaths lays a crossing; a second finger cancels it.
 func _tap_crossing_input() -> void:
 	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
@@ -852,6 +903,7 @@ func _run() -> void:
 	_touch(0, false, Vector2(100, 400), true)
 
 	await _escape_construction()
+	await _escape_pending_presses()
 	# Po změně velikosti okna zůstává převod souřadnic sladěný s kamerou.
 	before = _world._camera.position
 	root.size = Vector2i(960, 600)
