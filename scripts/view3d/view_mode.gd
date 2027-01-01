@@ -2543,7 +2543,7 @@ func go_back_step() -> bool:
 	return true
 
 
-## Escape's last step in 3D, back to the map; a paused or still preparing view stays.
+## The last step of Escape and Android Back in 3D, back to the map; a paused or still preparing view stays.
 func leave_to_map() -> bool:
 	if not active() or preparing: return false
 	if not allow_paused_navigation and (world.simulation_paused or not world._resume_pointers.is_empty()): return false

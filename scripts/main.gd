@@ -640,7 +640,7 @@ var _clack := AudioSettings.sfx_player()
 # --- Start, ukládání a snímek -------------------------------------------------
 
 ## Android Back is only ever a notification while the game runs: `_go_back`
-## alone decides what it does, including leaving the game.
+## alone decides what it does, and it never leaves the game.
 func _enter_tree() -> void:
 	_tree_quit_on_go_back = get_tree().quit_on_go_back
 	get_tree().quit_on_go_back = false
@@ -1179,8 +1179,7 @@ func _exit_tree() -> void:
 	_retire_day_prefetch()
 
 
-## The one way out of the game, for the window's close button and the last
-## Android Back alike. Waits for a running autosave and writes the newest state
+## The way out of the game for the window's close button. Waits for a running autosave and writes the newest state
 ## before quitting; a later PAUSED notification only writes the same state again.
 func _close_and_save() -> void:
 	_cancel_interaction()
@@ -7864,12 +7863,16 @@ func _notification(what: int) -> void:
 		if view_mode != null and is_instance_valid(view_mode): view_mode._sync_free_drive_hud()
 
 
-## One Android Back request: exactly one step, or the end of the game when
-## there is nothing left to step out of. The end saves like closing the window:
-## the system need not report the background before it tears the game down.
+## One Android Back request: at most one step, the last one from 3D to the map.
+## It never ends the game: on the bare map it does nothing. The child leaves with
+## the system's Home, and going to the background saves (`_notification`).
 func _go_back() -> void:
-	_cancel_held_press()
-	if not _back_step(): _close_and_save()
+	var cancelled := _cancel_held_press()
+	if _back_step() or cancelled or view_mode == null or not is_instance_valid(view_mode): return
+	if view_mode.leave_to_map() or not in_3d() or view_mode.preparing or not simulation_paused: return
+	# Paused, like a tap on the map button: the first request only resumes.
+	set_simulation_paused(false)
+	_soundscape.unlock()
 
 
 ## The one order shared by Android Back and Escape: modal panel, new-world

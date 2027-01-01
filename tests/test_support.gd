@@ -56,7 +56,8 @@ static func fresh_world(tree: SceneTree, previous, object_history := false, mult
 	return world
 
 
-## One Android Back request, as the engine sends it. True when it asked to end the game.
+## One Android Back request, as the engine sends it. True when it asked to end
+## the game, which it never may.
 static func press_back(world) -> bool:
 	var before: int = world.get_meta("quit_requests", 0)
 	world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)

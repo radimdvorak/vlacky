@@ -823,7 +823,7 @@ func _sky_date_bar_checks() -> void:
 	_escape_key()
 	await process_frame
 	await process_frame
-	_check(not explorer.active and TestSupport.press_back(_world), "Escape leaves the Planetarium and quit_on_go_back restores")
+	_check(not explorer.active and await BackChecks.bare_view_leaves(_world, _settle), "Escape leaves the Planetarium and quit_on_go_back restores")
 	_tap(explorer.entry_rect().get_center())
 	await process_frame
 	await process_frame
@@ -878,7 +878,7 @@ func _sky_date_bar_checks() -> void:
 	_world.reset_sky_date_today()
 	await process_frame
 	await process_frame
-	_check(TestSupport.press_back(_world), "quit_on_go_back restores after Planetarium exit")
+	_check(await BackChecks.bare_view_leaves(_world, _settle), "quit_on_go_back restores after Planetarium exit")
 	# Clean snapshot after every gesture above.
 	var snap: Dictionary = view.input_state_snapshot()
 	_check(int(snap.get("sky_date_bar_pointer", -1)) == -2 and not bool(snap.get("sky_date_bar_scrubbing", true)) and not bool(snap.get("sky_date_bar_open", true)), "Input snapshot is clean after the Sky Date gestures")
@@ -2217,7 +2217,7 @@ func _sky_explorer_checks() -> void:
 	await process_frame
 	_check(not explorer.active, "Android Back leaves observation instead of quitting")
 	_check(not _world.get_tree().auto_accept_quit, "auto_accept_quit stays false after Back")
-	_check(TestSupport.press_back(_world), "The next Back after observing leaves the game")
+	_check(await BackChecks.bare_view_leaves(_world, _settle), "The next Back after observing goes to the map")
 	# P2 #13: the classic sky ends the mode by itself; manual Day does not (Sun up).
 	for i in 60:
 		await process_frame
@@ -2557,7 +2557,7 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	await process_frame
 	await process_frame
 	await process_frame
-	_check(TestSupport.press_back(_world), "After a same-frame re-entry Back still leaves the game")
+	_check(await BackChecks.bare_view_leaves(_world, _settle), "After a same-frame re-entry Back still goes to the map")
 	# One Back or Escape is one level of the Planetarium, also without a frame between.
 	var planetarium := func():
 		if view.mode != ViewMode.CAB:
@@ -2566,7 +2566,7 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 		explorer.refresh_entry()
 		explorer.enter()
 	await BackChecks.run_table(self, _world, [
-		["planetarium", planetarium, "3d", BackChecks.QUIT],
+		["planetarium", planetarium, "3d", ""],
 		["planetarium with the date card", func(): await planetarium.call(); view._sky_date_bar.refresh_entry(); view._sky_date_bar.open(), "planetarium 3d", "3d"],
 		["planetarium with the atlas", func(): await planetarium.call(); view._atlas_panel.open(), "planetarium 3d", "3d"],
 		["telescope", func(): await planetarium.call(); explorer.open_telescope(), "planetarium 3d", "3d"],

@@ -1668,7 +1668,7 @@ func _finished_world_menu() -> void:
 		_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 		_check(not quit_on_go_back and not _world._toolbar.reset_pending and _world._tracks.size() == 1, "Android Back closes the question and keeps the world")
 		await process_frame
-		_check(Support.press_back(_world), "The next Back leaves the game as before")
+		_check(not Support.press_back(_world) and _world._tracks.size() == 1 and not _world._toolbar.reset_pending, "The next Back does nothing on the map")
 		_control_tap(Action.NEW_WORLD, true)
 		await process_frame
 		_control_tap(action, true)

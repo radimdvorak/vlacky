@@ -20,6 +20,7 @@ Nic se nedá pokazit: **Zpět** vrátí každou úpravu a hra nemá body, časov
 ## Pro rodiče
 
 - **Číst není potřeba.** Ve hře nejsou body, prohrávání, reklamy ani nákupy.
+- **Odchod ze hry na tabletu:** tlačítkem nebo gestem Domů, hra se přitom uloží. Systémové Zpět hru neukončí: zavře, co je otevřené, z 3D vrátí na mapu a na mapě nedělá nic.
 - **Ukládá se samo.** Po spuštění vlaky a auta stojí, dokud na ně dítě neťukne.
 - **Nabídka ☰ → řádek Pro rodiče se zámkem** obsahuje nastavení pro dospělé. Tlačítka je nutné chvíli **podržet**, krátké ťuknutí jen připomene, že jsou pro dospělé.
 
