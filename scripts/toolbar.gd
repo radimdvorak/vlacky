@@ -714,7 +714,8 @@ func _layout() -> void:
 						child.columns = mini(child.get_child_count(), 3)
 						child.add_theme_constant_override("h_separation", roundi(picker_gap * scale))
 						child.add_theme_constant_override("v_separation", roundi(picker_gap * scale))
-				var row_height := (44.0 if compact else 52.0) * scale
+				# Whole pixels, as containers round: a page 1 px short would scroll.
+				var row_height := ceilf((44.0 if compact else 52.0) * scale)
 				var row_width := (3.0 * tile_w + 2.0 * picker_gap) * scale
 				_buttons[Action.PARENTS_MENU].custom_minimum_size = Vector2(row_width, row_height)
 				_buttons[Action.MENU_BACK].custom_minimum_size = Vector2(row_width, row_height)
@@ -724,12 +725,15 @@ func _layout() -> void:
 				parents_grid.add_theme_constant_override("h_separation", roundi(picker_gap * scale))
 				parents_grid.add_theme_constant_override("v_separation", roundi(picker_gap * scale))
 				if _parents_page_open:
-					content_height = _buttons[Action.MENU_BACK].custom_minimum_size.y + _world_captions.back().get_combined_minimum_size().y + parents_grid.get_combined_minimum_size().y + picker_gap * scale * 2.0
+					content_height = _buttons[Action.MENU_BACK].custom_minimum_size.y + _world_captions.back().get_combined_minimum_size().y + parents_grid.get_combined_minimum_size().y + _parents_page.get_theme_constant("separation") * 2.0
 				else:
 					content_height = column.get_combined_minimum_size().y
 			# Grows to its page, never beyond the window: then the page scrolls.
 			var menu_height := maxf(0.0, minf(content_height + picker_margin * 2.0 * scale, viewport_size.y - menu_top - 12 * scale))
+			_settle_scrolls(panel, menu_height - picker_margin * 2.0 * scale)
 			panel.size = Vector2(menu_width, menu_height)
+			# A page that really scrolls is wider by its scrollbar; it grows to the left.
+			menu_width = panel.size.x
 			var menu_anchor: Vector2 = anchor_button.get_global_rect().get_center()
 			panel.position = Vector2(clampf(menu_anchor.x - menu_width * 0.5, 12 * scale, viewport_width - menu_width - 12 * scale), menu_top)
 			continue
@@ -803,6 +807,19 @@ func _layout() -> void:
 	_building_picture.size = choice_size
 	_building_picture.position = Vector2((dialog_size.x - choice_size.x) * 0.5, dialog_size.y - choice_size.y - 16 * scale)
 	_music_controls.layout()
+
+
+## A ScrollContainer that was never laid out has no height, so it asks for a scrollbar
+## and its width, and the panel would open too wide. Give it its height first.
+func _settle_scrolls(panel: PanelContainer, inner_height: float) -> void:
+	for scroll: ScrollContainer in panel.find_children("*", "ScrollContainer", true, false):
+		if not scroll.visible: continue
+		var height := inner_height
+		if scroll == _parents_scroll:
+			for other: Control in _parents_page.get_children():
+				if other != scroll: height -= other.get_combined_minimum_size().y + _parents_page.get_theme_constant("separation")
+		scroll.size.y = maxf(0.0, height)
+		scroll.update_minimum_size()
 
 
 ## The longest row of any picker, which sets how narrow its buttons may get.
@@ -1446,6 +1463,11 @@ func show_reset_confirmation(generated := false, preset := "") -> void:
 	var question := "Vytvořit novou krajinu?" if generated else "Začít na prázdné louce?"
 	_reset_lines = [PRESET_QUESTIONS.get(preset, question), "Současný svět nahradí nový.", "Tlačítko Zpět ho může vrátit."]
 	_apply_reset_message()
+	# The button shows the world it will make.
+	var chosen = PRESET_ACTIONS.find_key(preset)
+	if chosen == null: chosen = Action.GENERATE if generated else Action.RESET
+	_buttons[Action.CONFIRM_RESET].icon_action = chosen
+	_buttons[Action.CONFIRM_RESET].queue_redraw()
 	_show_reset_panel(false)
 
 

@@ -16,7 +16,7 @@ func _run() -> void:
 		_roads_and_junctions, _road_crossings, _road_protection, _gardens, _playgrounds, _house_doors, _walkways, _walkway_anchors, _walkway_geometry,
 		_walkway_graph_regressions, _walkway_goal_preference, _walkway_limits, _walkway_cell_walks, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings,
 		_walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips,
-		_transit_journeys, _transit_interchange, _full_transfer_preserves_journey, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _bus_fingerprint_stability, _fingerprint_availability, _session_isolation, _fences_follow_edits, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _pause_holds_figures, _pause_keeps_child_actions, _produce_takers,
+		_transit_journeys, _transit_interchange, _full_transfer_preserves_journey, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _bus_fingerprint_stability, _fingerprint_availability, _session_isolation, _fences_follow_edits, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _pause_holds_figures, _pause_keeps_child_actions, _produce_takers, _automatic_events_keep_history,
 		_platform_to_garden, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions,
 		_crossing_cache_regressions, _building_under_vehicles, _environment_and_appearance, _season_auto_ui, _season_auto_boat, _structures_and_houses, _rotating_houses, _rock_clusters,
 		_tunnel_resize_input, _crate_wishes_checks
@@ -29,6 +29,7 @@ func _run() -> void:
 	if "--transit-only" in OS.get_cmdline_user_args(): scenarios = [_transit_journeys]
 	if "--walkway-crossings-only" in OS.get_cmdline_user_args(): scenarios = [_walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority]
 	if "--pause-only" in OS.get_cmdline_user_args(): scenarios = [_pause_holds_figures, _pause_keeps_child_actions]
+	if "--history-only" in OS.get_cmdline_user_args(): scenarios = [_walking_figures, _produce_takers, _automatic_events_keep_history]
 	if "--fences-only" in OS.get_cmdline_user_args(): scenarios = [_session_isolation, _fences_follow_edits, _yard_entrance_walks]
 	if "--limits-only" in OS.get_cmdline_user_args(): scenarios = [_walkway_limits, _walkway_crossing_budgets]
 	await _run_scenarios(scenarios)
@@ -1998,12 +1999,18 @@ func _walking_figures() -> void:
 	_check(not person.is_moving() and person.play_slot.is_empty(), "The figure waits a little before it sets off")
 	_walk_clock(walks, 4.0)
 	_check(person.is_moving() or not person.play_slot.is_empty(), "With a footpath to the playground the figure sets off by itself")
+	_world._set_weather("rain")
+	_world._undo_last_track()
+	var steps: int = _world._history.size()
+	_check(_world._redo_stack.size() == 1, "Arrival fixture: one action waits for Redo")
 	for i in 200:
 		Support.advance_animations(self, 0.5)
 		if not person.play_slot.is_empty(): break
 	_check(person.get_parent() == park and not person.play_slot.is_empty(), "It walks along the footpath and starts playing")
+	_check(_world._history.size() == steps and _world._redo_stack.size() == 1, "An arrival by itself is no undo step and keeps Redo")
+	_world._set_weather("rain")
 	_world._undo_last_track()
-	_check(person.get_parent() != park or person.play_slot.is_empty(), "Undo takes the arrival back")
+	_check(person.get_parent() == park and not person.play_slot.is_empty() and person.visible and _world._cargo.count(person) == 1, "Undo of the next action leaves the figure playing")
 	await _fresh()
 	_tool(Action.GARDEN)
 	_stroke([Vector2(560, 270)])
@@ -3835,6 +3842,67 @@ func _transit_journeys() -> void:
 	_check(p5.get("action") == "walk_goal", "Multi-hop step 5 walks from train station 1 to the playground")
 
 
+## What the world does by itself is no step of Zpět and keeps Znovu: figures that
+## arrive in a finished world must not trap Undo of the world before it.
+func _automatic_events_keep_history() -> void:
+	for kind in ["village", "town", "waterside"]:
+		await _fresh()
+		_stroke([Vector2(200, 350), Vector2(1100, 350)])
+		var original := Main.HistoryState.capture(_world)
+		_world._walks.set_process(false)
+		_control_tap(Action.NEW_WORLD, true)
+		await process_frame
+		_control_tap(Main.Toolbar.PRESET_ACTIONS.find_key(kind), true)
+		_control_tap(Action.CONFIRM_RESET)
+		for i in 2: await process_frame
+		_check(_world._history.size() == 2, "%s is one undo step" % kind)
+		var finished := Main.HistoryState.capture(_world)
+		_check(_arrivals(3) == 3, "%s: three figures arrive by themselves" % kind)
+		_check(_world._history.size() == 2, "%s: arrivals add no undo step" % kind)
+		_control_tap(Action.UNDO)
+		_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(original), "One Undo after the arrivals brings the world before %s back" % kind)
+		_control_tap(Action.REDO)
+		_check(_world._history.size() == 2 and _same_figures(finished), "Redo returns %s with every figure once" % kind)
+		# The step over an action after the new world: nobody is doubled or lost.
+		_world._set_weather("rain")
+		_world._set_weather("fog")
+		_world._undo_last_track()
+		_arrivals(2)
+		_check(_world._redo_stack.size() == 1 and not _world._toolbar._buttons[Action.REDO].disabled, "%s: arrivals keep Redo" % kind)
+		_world._redo_last_action()
+		_check(_world._weather == "fog" and _same_figures(finished), "%s: Redo after arrivals works and keeps every figure once" % kind)
+	# Every kind of place, also while the child holds an action of its own.
+	await _fresh()
+	_tool(Action.COTTAGE)
+	_stroke([Vector2(300, 400)])
+	var house = _world._features.back()
+	var person = _walker_at(house.door_global() + Vector2(0, 40))
+	_world._walks.set_process(false)
+	var depth: int = _world._history.size()
+	var marker := {"marker": true}
+	_world._action_before = marker
+	_check(_world.request_figure_move(person.get_instance_id(), house.get_instance_id(), "door") and person.inside(), "A figure goes home by itself")
+	_check(_world._history.size() == depth and _world._action_before == marker, "Going home is no undo step and leaves an unfinished action alone")
+	_world._action_before = {}
+
+
+## Lets free figures take a place to play by themselves; returns how many did.
+func _arrivals(count: int) -> int:
+	var arrived := 0
+	for item in _world._cargo.duplicate():
+		if arrived == count: break
+		if item.character_kind.is_empty() or item.inside() or not item.play_slot.is_empty(): continue
+		var spots: Array = _world.play_spots(item).filter(func(spot): return spot.free and spot.slot not in ["door", "pier_entry"])
+		if not spots.is_empty() and _world.request_figure_move(item.get_instance_id(), spots[0].feature, spots[0].slot): arrived += 1
+	return arrived
+
+
+## The figures and crates of a snapshot, each in the world exactly once and in a real place.
+func _same_figures(state: Dictionary) -> bool:
+	var nodes: Array = state.cargo.map(func(record): return record.node)
+	return nodes.size() == _world._cargo.size() and nodes.all(func(item): return _world._cargo.count(item) == 1 and item.visible != item.inside() and item.get_parent() != null)
+
+
 func _produce_takers() -> void:
 	await _fresh()
 	_stroke([Vector2(200, 430), Vector2(1150, 430)])
@@ -3852,6 +3920,11 @@ func _produce_takers() -> void:
 	_world._cargo.append(crate)
 	_world._commit_object_action()
 	_world._action_before = {}
+	# Later actions: one to undo after the crate is gone, one that waits for Redo.
+	_world._set_weather("rain")
+	_world._set_weather("fog")
+	_world._undo_last_track()
+	var steps: int = _world._history.size()
 	var people: Array = station.get_children().filter(func(child): return "character_kind" in child and not child.character_kind.is_empty())
 	_check(not people.is_empty(), "There is somebody on the platform")
 	var plain := Main.Cargo.new()
@@ -3865,9 +3938,13 @@ func _produce_takers() -> void:
 	Support.advance_animations(self, 4.0)
 	_check(not crate.visible and crate not in _world._cargo and _world._cargo.size() == count - 1, "A person on the platform takes the crate of apples")
 	_check(plain.visible and plain in _world._cargo, "An ordinary crate stays where it is")
+	_check(_world._history.size() == steps and _world._redo_stack.size() == 1, "Taking a crate is no undo step and keeps Redo")
 	_world._undo_last_track()
-	_check(crate in _world._cargo and crate.get_parent() == station and crate.visible, "Undo brings the crate of apples back to the platform")
-	_check(_world._cargo.size() >= 1, "Undo still works after a crate was taken")
+	_check(_world._cargo.count(crate) == 1 and crate.get_parent() == station and crate.visible, "Undo of an earlier action brings the crate of apples back to the platform")
+	_world._undo_last_track()
+	_check(crate not in _world._cargo and not crate.visible, "Undo of laying the crate takes it away, it does not stay behind")
+	_world._redo_last_action()
+	_check(_world._cargo.count(crate) == 1 and crate.get_parent() == station and crate.visible, "Redo lays the same crate down once")
 	# A crate on a vehicle or carried by hand is never taken.
 	var carried := Main.Cargo.new()
 	carried.produce = "carrot"

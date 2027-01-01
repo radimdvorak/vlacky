@@ -342,8 +342,8 @@ one put there by hand or loaded with the world gets a goal as well.
   goal or a changed network (`RoadNetwork.serial`).
 - *Getting out:* in the goal's circle through `FigureWalks._set_off`, so the walk and the rest
   follow the existing rules; on a tap (`Main.request_passenger_out`) at `FigureWalks.spot_beside`.
-  A figure that arrives by itself while the child drives makes no undo step
-  (`Main.request_figure_move`), because taking one would end the drive.
+  What the world does by itself (a figure arrives, somebody takes a crate) is never an undo
+  step and keeps Redo (`Main.commit_automatic_change`); a step would also end the drive.
 - *Views:* `WorldState.lift_circle` (with `lift_circle_revision`), `lift_way` and
   `lift_passenger`. `lift_art.gd` holds the circle for 2D (`Main._bay_glow`) and 3D and the arrow
   mesh; `view3d/lift_guide.gd` shows both in 3D, warmed up at the end of a rebuild;
