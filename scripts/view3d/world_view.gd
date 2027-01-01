@@ -2449,6 +2449,9 @@ func _sync_live(delta: float) -> void:
 	Probe.begin("view.gardens")
 	scenery.sync_gardens(scan.gardens)
 	Probe.end()
+	Probe.begin("view.observatories")
+	scenery.sync_observatories(scan.observatories)
+	Probe.end()
 	Probe.begin("view.switches")
 	for junction in source.read_switches():
 		_sync_switch_route(junction)

@@ -2,6 +2,7 @@ extends SceneTree
 ## Stavění přes skutečné události viewportu: lišta, dotyk, umístění a zpět.
 
 const Main := preload("res://scripts/main.gd")
+const WorldView := preload("res://scripts/view3d/world_view.gd")
 const TestSupport := preload("res://tests/test_support.gd")
 const CheckManifest := preload("res://tests/check_manifest.gd")
 const Action := Main.Toolbar.Action
@@ -596,6 +597,98 @@ func _hand_magnet_houses() -> void:
 	_check(_world._features.size() == 2, "Undo restores trashed house")
 
 
+func _observatory() -> void:
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_check(Main.Toolbar.FEATURE_ACTIONS.get(Action.OBSERVATORY) == "observatory", "Observatory action maps to the observatory kind")
+	_world._select_tool(Action.OBSERVATORY)
+	await process_frame
+	var toolbar = _world._toolbar
+	_check(toolbar._buttons[Action.GRID_AID].is_visible_in_tree() and toolbar._buttons[Action.MAGNET_AID].is_visible_in_tree(), "Both Grid and Magnet buttons appear for the observatory tool")
+	# Free placement on the meadow through the ordinary feature path.
+	_world._begin_feature(Vector2(400, 300))
+	_world._update_feature(Vector2(400, 300))
+	var preview = _world._feature_preview
+	_check(preview != null and preview.kind == "observatory" and _world._feature_valid, "Observatory preview is valid on free meadow")
+	_world._finish_feature()
+	var obs: Node2D = _world._features[-1] if not _world._features.is_empty() else null
+	_check(obs != null and obs.kind == "observatory" and _world._feature_preview == null, "Observatory finishes placement like other buildings")
+	if obs == null: return
+	_world._cancel_feature()
+	# Collisions: roads, rails, water, footpaths and other buildings refuse it.
+	_world._roads.replace([PackedVector2Array([Vector2(150, 520), Vector2(1050, 520)])])
+	_world._streams.replace([PackedVector2Array([Vector2(700, 180), Vector2(700, 480)])])
+	_world._walkways.replace([PackedVector2Array([Vector2(150, 640), Vector2(1050, 640)])])
+	var rail := Main.Track.new()
+	rail.add_point(Vector2(150, 180))
+	rail.add_point(Vector2(1050, 180))
+	rail.finalize()
+	_world._track_layer.add_child(rail)
+	_world._tracks.append(rail)
+	var cottage := Main.RailFeature.new()
+	cottage.kind = "cottage"
+	cottage.world = _world
+	cottage.position = Vector2(950, 320)
+	_world.add_child(cottage)
+	_world._features.append(cottage)
+	for spot in [Vector2(400, 520), Vector2(400, 180), Vector2(700, 320), Vector2(400, 640), Vector2(950, 320), Vector2(400, 300)]:
+		var probe := Main.Observatory.new()
+		probe.world = _world
+		probe.position = spot
+		_check(not probe.can_place(), "Observatory placement refused at %s" % str(spot))
+		probe.free()
+	# Move by Hand to a new free spot.
+	_world._select_tool(Action.HAND)
+	_world._begin_feature(obs.position, obs)
+	_world._update_feature(Vector2(420, 360))
+	_world._finish_feature()
+	_check(obs.position.is_equal_approx(Vector2(420, 360)) and _world._features.count(obs) == 1, "Hand moves the observatory")
+	# The dome is live state: it slides, turns only at night and stops on pause.
+	obs.set_dome_open(1.0)
+	obs.step(0.1)
+	_check(obs.dome_open > 0.0 and obs.dome_open < 1.0, "Dome shutter slides slowly toward open")
+	obs.step(2.0)
+	_check(is_equal_approx(obs.dome_open, 1.0), "Dome reaches fully open")
+	var turn_day: float = obs.dome_turn
+	obs.step(30.0)
+	_check(is_equal_approx(obs.dome_turn, turn_day), "Dome does not turn by day")
+	_world._set_day_phase("night")
+	obs.step(10.0)
+	_check(not is_equal_approx(obs.dome_turn, turn_day), "Dome turns very slowly at night")
+	_world._set_day_phase("day")
+	_world.set_simulation_paused(true)
+	var turn_paused: float = obs.dome_turn
+	obs.set_dome_open(0.0)
+	obs.step(5.0)
+	_check(is_equal_approx(obs.dome_open, 1.0) and is_equal_approx(obs.dome_turn, turn_paused), "Pause freezes the dome shutter and turn")
+	_world.set_simulation_paused(false)
+	# Live dome state never enters the 3D rebuild signature.
+	var signature_before: Array = WorldView.signature(_world.world_state.read_geometry(), _world.world_state.read_crossings())
+	obs.set_dome_open(0.0)
+	obs.step(5.0)
+	_world._set_day_phase("night")
+	obs.step(30.0)
+	_world._set_day_phase("day")
+	_check(WorldView.signature(_world.world_state.read_geometry(), _world.world_state.read_crossings()) == signature_before, "Dome opening and turning do not change the 3D rebuild signature")
+	_check(is_equal_approx(obs.dome_open, 0.0), "Dome closes again")
+	# Erase like other buildings: carry it to the trash bin in Hand, then Undo and Redo.
+	_world._select_tool(Action.HAND)
+	_touch(0, true, _screen(obs.position))
+	_touch_drag(0, _screen(Vector2(450, 350)))
+	var trash: Vector2 = _world._toolbar._remove.get_global_rect().get_center()
+	_touch_drag(0, trash)
+	_touch(0, false, trash)
+	_check(not _world._features.has(obs), "Trash bin removes the carried observatory")
+	await _click_tool(Action.UNDO)
+	_check(_world._features.has(obs) and obs.position.is_equal_approx(Vector2(420, 360)), "Undo restores the erased observatory where it stood")
+	await _click_tool(Action.REDO)
+	_check(not _world._features.has(obs), "Redo erases the observatory again")
+	# The toolbar label is translated.
+	TranslationServer.set_locale("en")
+	_check(tr("Hvězdárna") == "Observatory", "Observatory label translates to English")
+	TranslationServer.set_locale("cs")
+	_check(tr("Hvězdárna") == "Hvězdárna", "Observatory label stays Czech in Czech")
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -781,6 +874,7 @@ func _run() -> void:
 	await preload("res://tests/snowman_checks.gd").building(self, _check)
 	await preload("res://tests/snowman_checks.gd").christmas_overlap(self, _check)
 	await _station_tool_feature_guard()
+	await _observatory()
 	await _grid_houses()
 	await _magnet_houses()
 	await _hand_magnet_houses()

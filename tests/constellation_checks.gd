@@ -267,7 +267,7 @@ static func _preference_checks(check: Callable) -> void:
 		"GraphicsSettings [sky] holds the constellation keys")
 	DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(directory)
-	check.call(WorldStore.VERSION == 45, "WorldStore.VERSION stays 45 (device preferences only)")
+	check.call(WorldStore.VERSION == 46, "WorldStore.VERSION stays 46 (device preferences only)")
 
 
 static func _layer_checks(check: Callable, stars) -> void:

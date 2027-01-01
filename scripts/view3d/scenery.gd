@@ -10,6 +10,7 @@ const PlaygroundModel := preload("res://scripts/view3d/playground.gd")
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const Christmas := preload("res://scripts/christmas.gd")
 const GardenModel := preload("res://scripts/view3d/garden.gd")
+const ObservatoryModel := preload("res://scripts/view3d/observatory.gd")
 const SnowmanModels := preload("res://scripts/view3d/snowman_models.gd")
 const Railside := preload("res://scripts/railside.gd")
 const RailsideBuilder := preload("res://scripts/railside_builder.gd")
@@ -95,6 +96,9 @@ var _playground_carousels: Dictionary = {}
 var _garden_groves: Dictionary = {}
 var _garden_carrots: Dictionary = {}
 var _garden_roots: Dictionary = {}
+## Observatories: feature id -> built live nodes (dome, shutter, telescope, inner, glass).
+var _observatories: Dictionary = {}
+var _obs_glass_night: StandardMaterial3D
 
 func extend_bounds(area: Rect2, data) -> Rect2:
 	_refresh_options()
@@ -158,6 +162,7 @@ func build(renderer, data) -> void:
 	_playground_carousels.clear()
 	_garden_groves.clear()
 	_garden_carrots.clear()
+	_observatories.clear()
 	_garden_roots.clear()
 	_tree_layout.begin(data)
 	for lake in data.lakes:
@@ -180,6 +185,7 @@ func build(renderer, data) -> void:
 		elif feature.kind == "bus_terminal": _bus_terminal(feature)
 		elif feature.kind == "playground": _playground(feature)
 		elif feature.kind == "garden": _garden(feature)
+		elif feature.kind == "observatory": _observatory(feature)
 		elif feature.kind == "snowman": _snowman(feature)
 		elif feature.kind == "depot": _depot(feature)
 		elif feature.kind == "parking": _parking(feature)
@@ -1639,6 +1645,45 @@ func sync_depots(depots: Array = []) -> void:
 			if leaf.position != wanted: leaf.position = wanted
 
 
+## Moves every observatory dome to its live state: the dome turn, the shutter
+## sliding off the slit, the telescope showing through the opening and the
+## gentle inner/porthole glow after dark. Never rebuilds the static world.
+func sync_observatories(observatories: Array = []) -> void:
+	if _observatories.is_empty(): return
+	var evening: bool = view.source.evening if view != null and view.source != null else geometry.evening
+	if evening and _obs_glass_night == null:
+		_obs_glass_night = StandardMaterial3D.new()
+		_obs_glass_night.albedo_color = window_night_color()
+		_obs_glass_night.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_obs_glass_night.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var day_glass: Material = view.material(window_day_color()) if view != null else null
+	for entry in (observatories if not observatories.is_empty() else view.source.read_observatories()):
+		var built: Dictionary = _observatories.get(entry.id, {})
+		# A rebuild can free the previous dome while a sync from the lamp bake
+		# is still in flight; drop stale entries instead of touching them.
+		if built.is_empty() or not is_instance_valid(built.get("dome")):
+			_observatories.erase(entry.id)
+			continue
+		var dome: Node3D = built.dome
+		var turn: float = entry.dome_turn
+		if not is_equal_approx(dome.rotation.y, turn): dome.rotation.y = turn
+		var open_amount: float = entry.dome_open
+		var shutter: Node3D = built.shutter
+		var slide: float = open_amount * 0.65
+		if not is_equal_approx(shutter.rotation.y, slide): shutter.rotation.y = slide
+		var telescope: Node3D = built.telescope
+		var shown := open_amount > 0.02
+		if telescope.visible != shown: telescope.visible = shown
+		var glass: MeshInstance3D = built.glass
+		var wanted_glass: Material = _obs_glass_night if evening else day_glass
+		if glass.material_override != wanted_glass: glass.material_override = wanted_glass
+		var inner: MeshInstance3D = built.inner
+		var inner_mat: StandardMaterial3D = inner.material_override
+		var glow := open_amount if evening else 0.0
+		var tint: Color = Color("7c6a58").lerp(window_night_color() * 0.78, glow)
+		if inner_mat.albedo_color != tint: inner_mat.albedo_color = tint
+
+
 func _rocks(feature) -> void:
 	for stone in feature.stones:
 		var position: Vector2 = feature.transform * stone.center
@@ -2079,3 +2124,20 @@ func _warehouse(feature) -> void:
 	if geometry.christmas:
 		var cord := ChristmasModels.garland(Vector3(-48.0 * k, canopy_y + 0.01, -17.0 * k), Vector3(48.0 * k, canopy_y + 0.01, -17.0 * k), 0.04, 9, null, geometry.evening)
 		view.add_christmas_decor(ChristmasModels.wreath(Vector3(0.0, ramp_top + 0.56, door_z - 0.05), 0.11, cord), shell.transform)
+
+
+func _observatory(feature) -> void:
+	var built: Dictionary = ObservatoryModel.build(view, feature, geometry.season, geometry.christmas, geometry.evening)
+	_observatories[feature.id] = built
+	var root: Node3D = built.root
+	if view.fake_shadows and not view.painted_shadows:
+		var origin: Vector2 = feature.transform.origin
+		_blob(Vector2i(floori(origin.x / CELL / 16.0), floori(origin.y / CELL / 16.0)), origin, 1.5, 1.7, -0.004, view.Palette.ground(geometry.season).darkened(0.32))
+	if view.painted_shadows:
+		var points := PackedVector3Array()
+		for part in root.get_children():
+			if not part is MeshInstance3D: continue
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var vertices: PackedVector3Array = part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			for vertex in vertices: points.append(root.transform * part.transform * vertex)
+		house_shadows.append(points)

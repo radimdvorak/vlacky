@@ -222,7 +222,7 @@ static func house_placement_valid(world, node: Node2D, check_walkways := true, p
 		if _obbs_overlap(node_obb, s_obb): return false
 	for feature in world._features:
 		if feature == node or feature == world._feature_original or not feature.is_visible_in_tree(): continue
-		if feature.is_house() or feature.kind in ["garden", "playground"]:
+		if feature.is_house() or feature.kind in ["garden", "playground", "observatory"]:
 			var f_xform: Transform2D = feature.get_global_transform() if feature.is_inside_tree() else feature.transform
 			var f_obb := _rect_obb(f_xform, feature.placement_footprint())
 			if _obbs_overlap(node_obb, f_obb): return false
@@ -597,7 +597,7 @@ static func _obbs_overlap(a: Dictionary, b: Dictionary) -> bool:
 
 ## Where a new object's footpath starts: the door of a house, or the gate of a garden or playground.
 static func entrance_start(feature: Node2D) -> Vector2:
-	if feature.is_house(): return feature.door_global()
+	if feature.is_house() or feature.kind == "observatory": return feature.door_global()
 	return feature.to_global(Vector2(0, GARDEN_GATE_Y if feature.kind == "garden" else PLAYGROUND_GATE_Y))
 
 
@@ -605,7 +605,7 @@ static func entrance_start(feature: Node2D) -> Vector2:
 ## none belongs there. `marker` is the magnet snap of the pose in `preview`. The result is a plain two-point footpath.
 static func entrance_walkway_path(world, preview: Node2D, marker: Dictionary) -> PackedVector2Array:
 	var none := PackedVector2Array()
-	if marker.is_empty() or not (preview.is_house() or preview.kind in ["garden", "playground"]): return none
+	if marker.is_empty() or not (preview.is_house() or preview.kind in ["garden", "playground", "observatory"]): return none
 	var end := Vector2.INF
 	if marker.get("kind") == "walkway":
 		end = marker.anchor
@@ -671,7 +671,7 @@ static func _entrance_clear(world, start: Vector2, end: Vector2) -> bool:
 		# The object being moved still sits at its old place; its new entrance must not be blocked by it.
 		if feature == world._feature_original or not feature.is_visible_in_tree(): continue
 		var rect := Rect2()
-		if feature.is_house() or feature.kind in ["garden", "playground"]: rect = feature.placement_footprint()
+		if feature.is_house() or feature.kind in ["garden", "playground", "observatory"]: rect = feature.placement_footprint()
 		elif feature.kind in FeatureKinds.ROAD_BUILDINGS: rect = feature.BOUNDS
 		else: continue
 		var f_xform: Transform2D = feature.get_global_transform() if feature.is_inside_tree() else feature.transform
@@ -688,7 +688,7 @@ static func _entrance_clear(world, start: Vector2, end: Vector2) -> bool:
 static func own_entrance_paths(world, feature) -> Dictionary:
 	var found := {}
 	if feature == null or not is_instance_valid(feature): return found
-	if not (feature.is_house() or feature.kind in ["garden", "playground"]): return found
+	if not (feature.is_house() or feature.kind in ["garden", "playground", "observatory"]): return found
 	var start := entrance_start(feature)
 	var paths: Array = world._walkways.paths
 	for index in paths.size():

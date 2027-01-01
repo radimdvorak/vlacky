@@ -40,8 +40,9 @@ const Lamp := preload("res://scripts/lamp.gd")
 const LampStroke := preload("res://scripts/lamp_stroke.gd")
 const Snowman := preload("res://scripts/snowman.gd")
 ## Objects that the Hand carries with Grid and Magnet in addition to houses.
-const HAND_AID_KINDS := ["garden", "playground", "lamp", "snowman"]
+const HAND_AID_KINDS := ["garden", "playground", "lamp", "snowman", "observatory"]
 const Garden := preload("res://scripts/garden.gd")
+const Observatory := preload("res://scripts/observatory.gd")
 const Playground := preload("res://scripts/playground.gd")
 const ParkingLot := preload("res://scripts/parking_lot.gd")
 const FuelStation := preload("res://scripts/fuel_station.gd")
@@ -6626,7 +6627,7 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 			if feature.kind == kind and (feature.house_hit(pos) if feature.can_rotate() else (feature.BOUNDS.has_point(feature.to_local(pos)) if kind in ["parking", "fuel", "depot", "bus_terminal", "warehouse", "pier"] else feature.position.distance_to(pos) < _screen_radius(40))):
 				_feature_original = feature
 				break
-	_feature_preview = Pier.new() if kind == "pier" else Garden.new() if kind == "garden" else Lamp.new() if kind == "lamp" else Snowman.new() if kind == "snowman" else Playground.new() if kind == "playground" else RockCluster.new() if kind == "rocks" else (Warehouse.new() if kind == "warehouse" else (BusTerminal.new() if kind == "bus_terminal" else (BusStop.new() if kind == "bus_stop" else (FuelStation.new() if kind == "fuel" else (ParkingLot.new() if kind == "parking" else (Depot.new() if kind == "depot" else RailFeature.new()))))))
+	_feature_preview = Observatory.new() if kind == "observatory" else Pier.new() if kind == "pier" else Garden.new() if kind == "garden" else Lamp.new() if kind == "lamp" else Snowman.new() if kind == "snowman" else Playground.new() if kind == "playground" else RockCluster.new() if kind == "rocks" else (Warehouse.new() if kind == "warehouse" else (BusTerminal.new() if kind == "bus_terminal" else (BusStop.new() if kind == "bus_stop" else (FuelStation.new() if kind == "fuel" else (ParkingLot.new() if kind == "parking" else (Depot.new() if kind == "depot" else RailFeature.new()))))))
 	if kind == "rocks": _feature_preview.variant = _feature_original.variant if _feature_original != null else _features.filter(func(feature): return feature.kind == "rocks").size() % 3
 	if kind == "snowman" and _feature_original != null: _feature_preview.variant = _feature_original.variant
 	_feature_preview.kind = kind
@@ -6675,7 +6676,7 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 ## solved, and only for the poses the magnet solver owns (houses, gardens
 ## and playgrounds). Anything else keeps the release solve.
 func _can_commit_displayed_feature(release_world: Vector2) -> bool:
-	return _aid_feature_magnet and _lamp_stroke == null and _feature_preview != null and release_world == _aid_last_preview_point and (_feature_preview.is_house() or _feature_preview.kind in ["garden", "playground"])
+	return _aid_feature_magnet and _lamp_stroke == null and _feature_preview != null and release_world == _aid_last_preview_point and (_feature_preview.is_house() or _feature_preview.kind in ["garden", "playground", "observatory"])
 
 
 ## Revalidation of the displayed magnet pose, with the same checks the
@@ -6687,7 +6688,7 @@ func _displayed_feature_valid() -> bool:
 	# world changed under it since the preview solve, refuse rather
 	# than commit a strip that no longer belongs there.
 	if not _aid_entrance_walkway.is_empty() and _entrance_for_snap(_aid_magnet_snap) != _aid_entrance_walkway: return false
-	if _feature_preview.kind in ["garden", "playground"]: return BuildingAids.plot_placement_valid(self, _feature_preview)
+	if _feature_preview.kind in ["garden", "playground", "observatory"]: return BuildingAids.plot_placement_valid(self, _feature_preview)
 	return BuildingAids.house_placement_valid(self, _feature_preview, true)
 
 
@@ -6773,7 +6774,7 @@ func _update_feature(pos: Vector2) -> void:
 		if _feature_original != null and _feature_original.kind in ["parking", "fuel"]: _feature_original.pose_cars(_feature_preview.transform)
 	if _feature_preview.kind == "lamp":
 		_feature_valid = _feature_preview.place_near(pos, false, {}, _aid_feature_grid_mode)
-	elif _feature_preview.kind in ["rocks", "playground", "garden"]:
+	elif _feature_preview.kind in ["rocks", "playground", "garden", "observatory"]:
 		# Assisted plots use the exact footprints; free placement keeps its own rules.
 		_feature_valid = BuildingAids.plot_placement_valid(self, _feature_preview) if _aid_feature_grid else _feature_preview.can_place()
 	elif _feature_preview.can_rotate():
@@ -9262,7 +9263,7 @@ func _feature_obstacle_edit(kind: String, creates_water: bool) -> ObstacleEdit:
 	# A rail bridge changes heights and piers, with its own water or without.
 	if kind == "bridge": return ObstacleEdit.GEOMETRY
 	if kind in ["cottage", "townhouse", "farm", "depot", "parking", "fuel", "bus_terminal",
-			"bus_stop", "warehouse", "playground", "garden", "lamp", "snowman", "rocks"]:
+			"bus_stop", "warehouse", "playground", "garden", "observatory", "lamp", "snowman", "rocks"]:
 		return ObstacleEdit.GEOMETRY
 	return ObstacleEdit.NONE
 

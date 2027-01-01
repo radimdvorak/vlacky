@@ -430,6 +430,7 @@ class FeatureScan extends RefCounted:
 	var depots: Array[FeatureData] = []
 	var playgrounds: Array = []
 	var gardens: Array = []
+	var observatories: Array = []
 
 
 func notify_edited() -> void:
@@ -683,6 +684,8 @@ func scan_live_features() -> FeatureScan:
 				scan.playgrounds.append({"id": feature.get_instance_id(), "angle": feature.swing_angle, "carousel": feature.carousel_angle})
 			"garden":
 				scan.gardens.append({"id": feature.get_instance_id(), "growth": feature.growth})
+			"observatory":
+				scan.observatories.append({"id": feature.get_instance_id(), "dome_open": feature.dome_open, "dome_turn": feature.dome_turn})
 	for feature in road_crossings:
 		if is_instance_valid(feature) and feature.kind == "crossing" and not feature.crossing_suppressed:
 			scan.crossings.append(_feature(feature))
@@ -740,6 +743,16 @@ func read_playgrounds() -> Array:
 	for feature in features:
 		if is_instance_valid(feature) and feature.kind == "playground":
 			result.append({"id": feature.get_instance_id(), "angle": feature.swing_angle, "carousel": feature.carousel_angle})
+	return result
+
+
+## The observatories and their live dome state; read live, because an
+## opening dome must not rebuild the 3D world.
+func read_observatories() -> Array:
+	var result: Array = []
+	for feature in features:
+		if is_instance_valid(feature) and feature.kind == "observatory":
+			result.append({"id": feature.get_instance_id(), "dome_open": feature.dome_open, "dome_turn": feature.dome_turn})
 	return result
 
 

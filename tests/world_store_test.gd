@@ -1294,7 +1294,7 @@ func _warehouse_save() -> void:
 	var before_stations: int = before.stations.size()
 	_write_text(path + ".bak", Store.encode(before))
 	var migrated := Store.load_world(path + ".bak")
-	_check(migrated.status == "loaded" and migrated.data.version == 45 and Store.validate(migrated.data), "Rich v44 backup migrates cleanly to v45")
+	_check(migrated.status == "loaded" and migrated.data.version == Store.VERSION and Store.validate(migrated.data), "Rich v44 backup migrates cleanly to the current version")
 	_check(migrated.data.cars.size() == before_cars and migrated.data.features.size() == before_features and migrated.data.cargo.size() == before_cargo and migrated.data.tracks.size() == before_tracks and migrated.data.stations.size() == before_stations, "Rich v44 migration preserves vehicles, features, cargo, tracks, and stations")
 	var warehouse := Main.Warehouse.new()
 	warehouse.world = _world
@@ -1310,7 +1310,7 @@ func _warehouse_save() -> void:
 	if not _check(_world._save_world() == OK, "Save world with warehouse and ramp crates"): return
 	var snapshot: Dictionary = Store.load_world(path).data
 	var wh_index: int = snapshot.features.find(snapshot.features.filter(func(f): return f.kind == "warehouse")[0])
-	_check(snapshot.version == 45 and wh_index >= 0, "Warehouse saves at version 45")
+	_check(snapshot.version == Store.VERSION and wh_index >= 0, "Warehouse saves at the current world version")
 	var wh_crates: Array = snapshot.cargo.filter(func(item): return item.parent == "warehouse")
 	_check(wh_crates.size() == 2 and wh_crates.all(func(item): return int(item.feature) == wh_index), "Warehouse crates save with warehouse parent record")
 	var invalid := snapshot.duplicate(true)
@@ -1335,6 +1335,30 @@ func _warehouse_save() -> void:
 	var loaded_crates: Array = _world._cargo.filter(func(c): return not loaded_wh.is_empty() and c.get_parent() == loaded_wh[0])
 	_check(loaded_wh.size() == 1 and loaded_crates.size() == 2, "Reload restores warehouse and its ramp crates")
 	_check(loaded_crates.any(func(c): return c.produce == "apple") and loaded_crates.any(func(c): return c.produce == "carrot"), "Reload preserves produce on warehouse crates")
+	# The observatory saves like other buildings; its dome state stays live only.
+	var obs := Main.Observatory.new()
+	obs.world = _world
+	obs.position = Vector2(300, 700)
+	obs.dome_open = 1.0
+	obs.dome_turn = 2.0
+	_world.add_child(obs)
+	_world._features.append(obs)
+	if not _check(_world._save_world() == OK, "Save world with observatory"): return
+	var obs_snapshot: Dictionary = Store.load_world(path).data
+	var obs_records: Array = obs_snapshot.features.filter(func(f): return f.kind == "observatory")
+	_check(int(obs_snapshot.version) == 46 and obs_records.size() == 1, "Observatory saves at version 46")
+	_check(obs_records.size() == 1 and not obs_records[0].has("dome_open") and not obs_records[0].has("dome_turn") and not obs_records[0].has("open"), "Live dome state is never saved")
+	var old45 := obs_snapshot.duplicate(true)
+	old45["version"] = 45
+	old45["features"] = old45.features.filter(func(f): return f.kind != "observatory")
+	_write_text(path + ".v45", Store.encode(old45))
+	var old_loaded := Store.load_world(path + ".v45")
+	_check(old_loaded.status == "loaded" and int(old_loaded.data.version) == 46 and Store.validate(old_loaded.data), "A v45 world without observatories migrates cleanly")
+	var v45obs := obs_snapshot.duplicate(true)
+	v45obs["version"] = 45
+	_write_text(path + ".v45obs", Store.encode(v45obs))
+	var v45_loaded := Store.load_world(path + ".v45obs")
+	_check(v45_loaded.status == "loaded" and int(v45_loaded.data.version) == 46 and v45_loaded.data.features.any(func(f): return f.kind == "observatory"), "A v45-shaped file with an observatory upgrades to v46")
 
 
 func _manual_bus_autosave() -> void:
@@ -1443,7 +1467,7 @@ func _service_bay_saves() -> void:
 		_world.finish_save_job()
 		var saved := Store.load_world(path)
 		var crates: Array = saved.data.cargo.filter(func(item): return item.character.is_empty())
-		_check(saved.status == "loaded" and saved.data.version == 45 and crates.size() == 2 and saved.data.cargo.size() == people + 2, "A save during %s holds every crate once" % round_name)
+		_check(saved.status == "loaded" and saved.data.version == Store.VERSION and crates.size() == 2 and saved.data.cargo.size() == people + 2, "A save during %s holds every crate once" % round_name)
 		_check(crates.filter(func(item): return item.parent == "warehouse").size() == (2 if round_name == "load" else 1)
 			and crates.filter(func(item): return item.parent == "warehouse").all(func(item): return ramp.SLOTS.any(func(slot): return slot.distance_to(Vector2(item.position[0], item.position[1])) < 0.1)),
 			"A crate sliding during %s is saved on a ramp place" % round_name)

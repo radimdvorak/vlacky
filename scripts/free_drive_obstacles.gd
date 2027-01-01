@@ -163,6 +163,8 @@ func _feature(feature, layout: TreeLayout, trunk_style: int) -> void:
 				_landmark(layout, frame * point, Garden.TREE_HEIGHT, trunk_style)
 		"parking":
 			_landmark(layout, frame * Vector2(-77, -10), 0.9, trunk_style)
+		"observatory":
+			_round(frame.origin, frame.origin, 34.0, Vector2(0, 1.75))
 		"lamp":
 			_lamp(frame, layout.geometry.season == "winter")
 		"snowman":
