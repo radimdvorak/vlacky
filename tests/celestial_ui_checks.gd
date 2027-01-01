@@ -10,6 +10,7 @@ const CelestialCatalog := preload("res://scripts/astronomy/celestial_catalog.gd"
 const CelestialGuide := preload("res://scripts/view3d/celestial_guide.gd")
 const CelestialMarkers := preload("res://scripts/view3d/celestial_markers.gd")
 const CelestialResolver := preload("res://scripts/astronomy/celestial_resolver.gd")
+const ObservationFinder := preload("res://scripts/astronomy/observation_finder.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 const SkyTelescope := preload("res://scripts/view3d/sky_telescope.gd")
 const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
@@ -860,6 +861,246 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	await runner.process_frame
 	vm._resize()
 	await runner.process_frame
+
+	# Review regression proof: at normal sizes the shelf geometry
+	# is exactly compute_layout's (the narrow branch, the lift cap
+	# and the band park are all inactive: avail >= 300 units), with
+	# no selection and with a planet alike.
+	for sz3 in [Vector2i(1200, 540), Vector2i(1280, 720), Vector2i(800, 1280)]:
+		ex.layout(sz3, 1.0, 12.0)
+		guide.set_target("")
+		vm._atlas_panel.open()
+		vm._atlas_panel.layout(sz3, 1.0)
+		var geo_n: Dictionary = CelestialAtlasPanel.compute_layout(Vector2(sz3), 1.0, vm._atlas_panel._left_limit, vm._atlas_panel._right_limit, false)
+		check.call(vm._atlas_panel.card_rect() == geo_n["card_rect"] and vm._atlas_panel._tile_rects == geo_n["tile_rects"],
+			"No-selection shelf geometry unchanged at %dx%d (avail %.0f)" % [sz3.x, sz3.y, vm._atlas_panel._right_limit - vm._atlas_panel._left_limit])
+		ex.select_target("planet:jupiter", false)
+		vm._atlas_panel.layout(sz3, 1.0)
+		var geo_p: Dictionary = CelestialAtlasPanel.compute_layout(Vector2(sz3), 1.0, vm._atlas_panel._left_limit, vm._atlas_panel._right_limit, true)
+		check.call(vm._atlas_panel.card_rect() == geo_p["card_rect"] and vm._atlas_panel._strip_rect == geo_p["strip_rect"] and vm._atlas_panel._tile_rects == geo_p["tile_rects"],
+			"Planet shelf geometry unchanged at %dx%d" % [sz3.x, sz3.y])
+	# Review regression: at tiny windows the capped narrow lift
+	# must never leave the shelf over the Atlas/Back centres.
+	# Real taps through ViewMode at the game's own computed scale:
+	# Atlas centre closes the shelf with nothing selected; with
+	# the Sun selected (tile tap) the warning stays whole inside
+	# the viewport and Back still closes the shelf.
+	for sz2 in [Vector2i(320, 240), Vector2i(360, 640)]:
+		runner.root.size = sz2
+		vm._resize()
+		await runner.process_frame
+		await runner.process_frame
+		await runner.process_frame
+		state.set_custom_datetime(2026, 3, 15, 22, 0, 0.0, 60)
+		w._day_auto = false
+		w.world_state.set_day_phase("night")
+		w._weather = "clear"
+		w._day_events_key = ""
+		w._apply_environment()
+		if vm.view != null and vm.view.astronomical_sky != null:
+			vm.view.astronomical_sky.snap_to(w.world_state)
+		var entered_r: bool = ex.enter()
+		check.call(entered_r, "Planetarium entry succeeds at %dx%d (tap regression)" % [sz2.x, sz2.y])
+		if not entered_r:
+			continue
+		guide.set_target("")
+		vm._atlas_panel.open()
+		await runner.process_frame
+		await runner.process_frame
+		var atlas_r: Rect2 = ex._rects.get("atlas", Rect2())
+		var back_r2: Rect2 = ex._rects.get("back", Rect2())
+		var card_r: Rect2 = vm._atlas_panel.card_rect()
+		check.call(atlas_r.size.x > 0.0 and not card_r.has_point(atlas_r.get_center()) and not card_r.has_point(back_r2.get_center()),
+			"Shelf centres free with no selection at %dx%d (card %s atlas %s back %s)" % [sz2.x, sz2.y, str(card_r), str(atlas_r), str(back_r2)])
+		vm._input(_touch(21, atlas_r.get_center(), true))
+		vm._input(_touch(21, atlas_r.get_center(), false))
+		await runner.process_frame
+		await runner.process_frame
+		check.call(not vm._atlas_open(), "Tap on Atlas centre closes the shelf at %dx%d with no selection" % [sz2.x, sz2.y])
+		vm._atlas_panel.open()
+		await runner.process_frame
+		await runner.process_frame
+		var sun_tile_r: Rect2 = vm._atlas_panel._tile_rects.get("sun", Rect2())
+		check.call(sun_tile_r.size.x > 0.0, "Sun tile present at %dx%d" % [sz2.x, sz2.y])
+		vm._input(_touch(22, sun_tile_r.get_center(), true))
+		vm._input(_touch(22, sun_tile_r.get_center(), false))
+		await runner.process_frame
+		await runner.process_frame
+		check.call(guide.target_id == "sun", "Tap on the Sun tile selects the Sun at %dx%d" % [sz2.x, sz2.y])
+		var warn_r2: Rect2 = vm._atlas_panel.warning_rect()
+		var vp_r2: Vector2 = vm._atlas_panel._size
+		check.call(warn_r2.size.x > 0.0 and warn_r2.position.x >= -0.5 and warn_r2.position.y >= -0.5 and warn_r2.end.x <= vp_r2.x + 0.5 and warn_r2.end.y <= vp_r2.y + 0.5,
+			"Sun warning whole inside the real viewport at %dx%d (warn %s vp %s)" % [sz2.x, sz2.y, str(warn_r2), str(vp_r2)])
+		vm._input(_touch(23, back_r2.get_center(), true))
+		vm._input(_touch(23, back_r2.get_center(), false))
+		await runner.process_frame
+		await runner.process_frame
+		check.call(not vm._atlas_open() and ex.active, "Tap on Back centre closes the shelf with the Sun selected at %dx%d" % [sz2.x, sz2.y])
+		ex.exit(true)
+	runner.root.size = prev_root_size
+	await runner.process_frame
+	await runner.process_frame
+	vm._resize()
+	await runner.process_frame
+
+	# Step 2 B-fixes (Sol P2/P3): the Sun warning always fits whole
+	# (320x240 included) and the found good-time pill always fits its
+	# longest label, in both languages; compass letters and marker
+	# names are cached per locale and never looked up in icon mode.
+	var prev_planets_b: bool = state.planets_enabled
+	state.planets_enabled = true
+	state.set_custom_datetime(2026, 3, 15, 22, 0, 0.0, 60)
+	w._day_auto = false
+	w.world_state.set_day_phase("night")
+	w._weather = "clear"
+	w._day_events_key = ""
+	w._apply_environment()
+	if vm.view != null and vm.view.astronomical_sky != null:
+		vm.view.astronomical_sky.snap_to(w.world_state)
+	var entered_b := ex.enter()
+	await runner.process_frame
+	await runner.process_frame
+	await runner.process_frame
+	await runner.process_frame
+	check.call(entered_b, "B-fixes block: Planetarium entry succeeds")
+	# A pill target with a prepared state that is not acceptable now
+	# (the pill's own showing condition), picked from the live guide.
+	var pill_target := ""
+	for entry_b in CelestialCatalog.entries():
+		var pid: String = entry_b["id"]
+		if pid == "earth" or pid in ObservationFinder.UNSEARCHABLE_IDS:
+			continue
+		var pstate: Dictionary = guide.state_of(pid)
+		if pstate.is_empty() or ObservationFinder.acceptable_state(pstate) or bool(pstate.get("weather_faint", false)):
+			continue
+		pill_target = pid
+		break
+	check.call(not pill_target.is_empty(), "B-fixes block: a good-time pill target exists in the fixture (%s)" % pill_target)
+	var off_min: int = state.time.hybrid_offset_minutes_at_jd(SkyMath.julian_date(2026, 9, 30, 21, 0, 0.0))
+	var jd_long: float = SkyMath.julian_date(2026, 9, 30, 21, 0, 0.0) - float(off_min) / 1440.0
+	ex.exit(true)
+	# Review P2-1/P3-3: through the explorer's own layout at the
+	# real window sizes, the whole Sun warning lies inside the
+	# viewport (every edge) and clear of the explorer controls and
+	# the strip actions, in both languages — and a live language
+	# switch re-measures it by itself (no manual layout call here).
+	for sz in [Vector2i(320, 240), Vector2i(1200, 540), Vector2i(1280, 720), Vector2i(800, 1280)]:
+		# The explorer's own layout at scale 1 (the harness window
+		# stays large; the real 320x240 window is covered by the
+		# render check). Rects and panel limits all come from here.
+		ex.layout(sz, 1.0, 12.0)
+		ex.select_target("sun", false)
+		vm._atlas_panel.layout(sz, 1.0)
+		vm._atlas_panel.open()
+		await runner.process_frame
+		await runner.process_frame
+		for lang in ["cs", "en", "cs"]:
+			w.set_language(lang)
+			await runner.process_frame
+			await runner.process_frame
+			var panel_r = vm._atlas_panel
+			var warn_r: Rect2 = panel_r.warning_rect()
+			var vp_r := Vector2(sz)
+			var inside_r := warn_r.size.x > 0.0 and warn_r.position.x >= -0.5 and warn_r.position.y >= -0.5 and warn_r.end.x <= vp_r.x + 0.5 and warn_r.end.y <= vp_r.y + 0.5
+			var covered_r := ""
+			for okey in ["back", "atlas", "compass", "constellations", "markers", "telescope"]:
+				var orect_r: Rect2 = ex._rects.get(okey, Rect2())
+				if orect_r.size.x > 0.0 and warn_r.intersects(orect_r):
+					covered_r = okey
+			var act_clear_r := true
+			for arect_r in [panel_r._find_rect, panel_r._telescope_rect, panel_r._good_time_rect, panel_r._eclipse_rect]:
+				if (arect_r as Rect2).size.x > 0.0 and warn_r.intersects(arect_r):
+					act_clear_r = false
+			var font_r = panel_r.get_theme_default_font()
+			var wtext_r := TranslationServer.translate(str(CelestialCatalog.entry("sun").get("warning_cs", "")))
+			var dsize_r := maxi(9, roundi(13.0 * panel_r._scale))
+			while dsize_r > 9 and font_r.get_multiline_string_size(wtext_r, HORIZONTAL_ALIGNMENT_LEFT, warn_r.size.x, dsize_r, -1).y > warn_r.size.y:
+				dsize_r -= 1
+			var drawn_h_r: float = font_r.get_multiline_string_size(wtext_r, HORIZONTAL_ALIGNMENT_LEFT, warn_r.size.x, dsize_r, -1).y if warn_r.size.x > 0.0 else 9999.0
+			check.call(inside_r and covered_r == "" and act_clear_r and drawn_h_r <= warn_r.size.y + 1.0,
+				"Sun warning whole, inside and uncovered (%s %dx%d, warn %s, covered='%s', drawn %.1f at %dpx)" % [lang, sz.x, sz.y, str(warn_r), covered_r, drawn_h_r, dsize_r])
+		vm._atlas_panel.close()
+	# The good-time pill re-measures itself on a live switch (the
+	# finder result is faked once; neither language lays out by hand).
+	ex.layout(Vector2i(1200, 540), 1.0, 12.0)
+	if true:
+		ex.select_target(pill_target, false)
+		guide._finder_target_id = pill_target
+		guide._finder_state = "found"
+		guide._finder_result = {"jd": jd_long}
+		vm._atlas_panel.layout(Vector2i(1200, 540), 1.0)
+		vm._atlas_panel.open()
+		await runner.process_frame
+		await runner.process_frame
+		for lang2 in ["en", "cs"]:
+			w.set_language(lang2)
+			await runner.process_frame
+			await runner.process_frame
+			var panel_p = vm._atlas_panel
+			var label_p: String = panel_p._format_good_time({"jd": jd_long})
+			var expect_p := "30. 9. 21:00" if lang2 == "cs" else "30 Sep 21:00"
+			check.call(label_p == expect_p, "Good-time longest label reads %s after the switch (got %s)" % [expect_p, label_p])
+			var font_p = panel_p.get_theme_default_font()
+			var fsize_p := maxi(10, roundi(14.0 * panel_p._scale))
+			var need_w_p: float = 38.0 * panel_p._scale + font_p.get_string_size(label_p, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fsize_p).x + 16.0 * panel_p._scale
+			check.call(panel_p._good_time_rect.size.x >= need_w_p - 0.5 and panel_p._good_time_rect.end.x <= 1200.5,
+				"Good-time pill fits the longest label after the switch (%s, rect %.1f need %.1f)" % [lang2, panel_p._good_time_rect.size.x, need_w_p])
+		guide._finder_state = "idle"
+		guide._finder_target_id = ""
+		guide._finder_result = {}
+		vm._atlas_panel.close()
+		ex.exit(true)
+	runner.root.size = Vector2i(1280, 720)
+	vm._resize()
+	await runner.process_frame
+	await runner.process_frame
+	await runner.process_frame
+	state.set_custom_datetime(2026, 3, 15, 22, 0, 0.0, 60)
+	w._day_auto = false
+	w.world_state.set_day_phase("night")
+	w._weather = "clear"
+	w._day_events_key = ""
+	w._apply_environment()
+	if vm.view != null and vm.view.astronomical_sky != null:
+		vm.view.astronomical_sky.snap_to(w.world_state)
+	ex.enter()
+	await runner.process_frame
+	await runner.process_frame
+	await runner.process_frame
+	await runner.process_frame
+
+	# Explorer caches: compass letters and marker names per locale.
+	w.set_language("cs")
+	await runner.process_frame
+	await runner.process_frame
+	await runner.process_frame
+	var comp1: Dictionary = ex._compass_letters_cached()
+	var comp2: Dictionary = ex._compass_letters_cached()
+	check.call(comp1 == comp2 and comp1.get("S") == 0.0, "Compass letters cache serves Czech S=0")
+	ex.set_markers_mode("symbols")
+	ex._marker_name_cache.clear()
+	ex._marker_name_locale = TranslationServer.get_locale()
+	ex._overlay.queue_redraw()
+	await runner.process_frame
+	await runner.process_frame
+	check.call(ex._marker_name_cache.is_empty(), "Marker names are not looked up in icon-only mode")
+	ex.set_markers_mode("names")
+	ex._overlay.queue_redraw()
+	await runner.process_frame
+	await runner.process_frame
+	check.call(not ex._marker_name_cache.is_empty(), "Marker names are cached in names mode")
+	w.set_language("en")
+	check.call(ex._marker_name_cache.is_empty(), "Marker name cache is cleared by the language switch")
+	var comp_en: Dictionary = ex._compass_letters_cached()
+	check.call(comp_en.get("N") == 0.0 and comp_en.get("S") == 180.0, "Compass cache rebuilds in English (N=0, S=180)")
+	await runner.process_frame
+	await runner.process_frame
+	ex._marker_name("planet:venus")
+	check.call(ex._marker_name("planet:venus") == "Venus", "Marker names read English after the switch")
+	w.set_language("cs")
+	await runner.process_frame
+	ex.exit(true)
+	state.planets_enabled = prev_planets_b
 
 	# Restore preference.
 	state.celestial_markers_mode = prev_markers

@@ -254,25 +254,47 @@ func camera_changed() -> void:
 	record("zoom")
 
 
-func show_settings() -> void:
-	world._cancel_interaction()
-	world._toolbar.close_menus()
-	var message := "Dobrovolná diagnostika pro dospělé. Technické údaje o chybách se odesílají službě Sentry. Bez obrázků a přiloženého uloženého kolejiště."
-	var primary := "Vypnout" if enabled else "Povolit"
+## The consent panel's texts, translated at display time. The
+## meaning follows PRIVACY.md exactly: voluntary, technical error
+## data to Sentry, no screenshots and no saved layout attached,
+## off by default. What is sent (the Sentry payload) is unchanged.
+## True while the panel shows the failed-save error (a language
+## switch re-translates it, never replaces it with the settings).
+var _save_failed := false
+
+
+func show_settings(refresh := false) -> void:
+	_save_failed = false
+	if not refresh:
+		world._cancel_interaction()
+		world._toolbar.close_menus()
+	var message := tr("Dobrovolná diagnostika pro dospělé. Technické údaje o chybách se odesílají službě Sentry. Bez obrázků a přiloženého uloženého kolejiště.")
+	var primary := tr("Vypnout") if enabled else tr("Povolit")
 	if not valid_dsn(dsn) or sdk == null:
-		message += "\n\nOdesílání v tomto sestavení není připravené."
+		message += "\n\n" + tr("Odesílání v tomto sestavení není připravené.")
 		primary = ""
 	elif not _environment_ready():
-		message += "\n\nV Linuxu se hlášení chyb zapne jen při spuštění přes ./Vlacky.sh; přímé spuštění ./Vlacky.x86_64 hlášení nezapne, aby se neodeslalo celé prostředí vašeho shellu."
-		primary = "Vypnout" if enabled else ""
+		message += "\n\n" + tr("V Linuxu se hlášení chyb zapne jen při spuštění přes ./Vlacky.sh; přímé spuštění ./Vlacky.x86_64 hlášení nezapne, aby se neodeslalo celé prostředí vašeho shellu.")
+		primary = tr("Vypnout") if enabled else ""
 	else:
-		message += "\n\nOdesílání je " + ("zapnuté." if active else "vypnuté.")
-	panel.show_status(message, primary, "Zavřít", "Hlášení chyb")
+		message += "\n\n" + tr("Odesílání je zapnuté." if active else "Odesílání je vypnuté.")
+	panel.show_status(message, primary, tr("Zavřít"), tr("Hlášení chyb"))
+
+
+## Re-reads the open settings panel in the current locale (Main
+## calls this on a live language switch).
+func refresh_texts() -> void:
+	if not panel.opened: return
+	if _save_failed:
+		panel.show_status(tr("Nastavení se nepodařilo uložit. Zkuste to později."), "", tr("Zavřít"), tr("Hlášení chyb"))
+	else:
+		show_settings(true)
 
 
 func _toggle() -> void:
 	if not set_enabled(not enabled):
-		panel.show_status("Nastavení se nepodařilo uložit. Zkuste to později.", "", "Zavřít", "Hlášení chyb")
+		_save_failed = true
+		panel.show_status(tr("Nastavení se nepodařilo uložit. Zkuste to později."), "", tr("Zavřít"), tr("Hlášení chyb"))
 		return
 	show_settings()
 

@@ -2,10 +2,10 @@ extends RefCounted
 ## One table of states for Android Back and Escape, run by the suites that own
 ## the fixtures: `view_ui` (map, menus, panels, cab, Free Drive) and
 ## `astronomy` (Planetarium). Each row stages a state and lists what is open
-## before and after each request; "" is the bare map or 3D view.
+## before and after each request; "" is the bare map, "3d" the bare 3D view.
+## Back never ends the game: on the bare map it does nothing.
 
 const TestSupport := preload("res://tests/test_support.gd")
-const QUIT := "QUIT"
 
 
 static func escape_key() -> InputEventKey:
@@ -62,8 +62,7 @@ static func clear(world) -> void:
 
 ## `rows`: [name, stage Callable, after one Back, after two]. Two Backs come
 ## with no frame between them and must be two steps. Escape walks the same
-## rows: `escapes` overrides its expectations by name, otherwise they equal
-## Back's with QUIT read as "nothing left" (3D then leaves for the map).
+## rows: `escapes` overrides its expectations by name, otherwise they equal Back's.
 static func run_table(tree: SceneTree, world, rows: Array, check: Callable, escapes := {}) -> void:
 	for row in rows:
 		var name: String = row[0]
@@ -75,16 +74,9 @@ static func run_table(tree: SceneTree, world, rows: Array, check: Callable, esca
 			var quits := 0
 			for i in count: quits += int(TestSupport.press_back(world))
 			var expected: String = row[1 + count]
-			var got: String = QUIT if quits > 0 else state_of(world)
-			# Once nothing is left, every further Back asks to leave and changes nothing.
-			var rest := start
-			var wanted_quits := 0
-			for i in count:
-				if row[2 + i] == QUIT: wanted_quits += 1
-				else: rest = row[2 + i]
-			check.call(got == expected and quits == wanted_quits and state_of(world) == rest, "%s: %d Back -> %s (got %s, %d quits, from '%s')" % [name, count, expected, got, quits, start])
+			check.call(state_of(world) == expected and quits == 0, "%s: %d Back -> '%s' (got '%s', %d quits, from '%s')" % [name, count, expected, state_of(world), quits, start])
 			for i in 2: await tree.process_frame
-			check.call(state_of(world) == rest, "%s: nothing more happens in the frames after %d Back (got '%s')" % [name, count, state_of(world)])
+			check.call(state_of(world) == expected, "%s: nothing more happens in the frames after %d Back (got '%s')" % [name, count, state_of(world)])
 		clear(world)
 		await row[1].call()
 		for i in 2: await tree.process_frame
@@ -92,10 +84,23 @@ static func run_table(tree: SceneTree, world, rows: Array, check: Callable, esca
 		var before: int = world.get_meta("quit_requests", 0)
 		for step in 2:
 			tree.root.push_input(escape_key(), true)
-			var want: String = "" if wanted[step] == QUIT else wanted[step]
+			var want: String = wanted[step]
 			check.call(state_of(world) == want, "%s: Escape %d -> '%s' (got '%s')" % [name, step + 1, want, state_of(world)])
 		check.call(world.get_meta("quit_requests", 0) == before, "%s: Escape never leaves the game" % name)
 	clear(world)
+
+
+## With nothing open above it, one Back leaves the 3D view for the map, where
+## the next does nothing. Then returns to the same view for the checks after it.
+static func bare_view_leaves(world, settle: Callable) -> bool:
+	var view = world.view_mode
+	var mode: int = view.mode
+	var subject: int = view.subject_id
+	var left: bool = state_of(world) == "3d" and not TestSupport.press_back(world) and state_of(world) == ""
+	left = not TestSupport.press_back(world) and state_of(world) == "" and left
+	view.set_mode(mode, subject)
+	await settle.call()
+	return left
 
 
 ## The New World button held while Escape (or Back) comes: the request takes

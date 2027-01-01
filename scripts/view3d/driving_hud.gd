@@ -149,7 +149,9 @@ var _exit_hint: Label
 
 
 func _ready() -> void:
-	# Out-of-scope panel (localization step 2): stays Czech in English mode.
+	# No translatable texts here (key hints and the km/h unit read the
+	# same in English; step 2 part A checked every label), so the
+	# boundary simply keeps native translation from touching anything.
 	auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visibility_layer = 2

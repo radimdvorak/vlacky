@@ -7,6 +7,7 @@ extends CanvasLayer
 ## volby světa jdou přes API II-C v Main (`set_day_auto`, `_set_day_phase`,
 ## `_set_season`).
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+const CelestialCatalog := preload("res://scripts/astronomy/celestial_catalog.gd")
 const BODY_TOP := 64.0
 const BODY_FOOT := 76.0
 const CONTENT_HEIGHT := 1452.0
@@ -49,8 +50,9 @@ func _ready() -> void:
 	_surface = Control.new()
 	_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Out-of-scope panel (localization step 2): native texts stay Czech
-	# in English mode; children inherit this boundary.
+	# Every painted text goes through tr() by hand (step 2 part B) and
+	# the 0.5 s redraw loop picks a language switch up at once; native
+	# auto-translation stays off so nothing translates twice.
 	_surface.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	add_child(_surface)
 	_surface.draw.connect(_paint)
@@ -85,6 +87,13 @@ func close() -> void:
 ## One step of Android Back or Escape.
 func go_back() -> void:
 	close()
+
+
+## Re-reads every painted text in the current locale (Main calls
+## this on a live language switch; the redraw loop would catch up
+## within half a second anyway).
+func refresh_texts() -> void:
+	if opened: _surface.queue_redraw()
 
 
 func set_dark(dark: bool) -> void:
@@ -316,8 +325,11 @@ func _activate(target: String) -> void:
 		state.names_enabled = not state.names_enabled
 		_changed()
 	elif target == "voice":
-		state.voice_enabled = not state.voice_enabled
-		_changed()
+		# Spoken names are Czech recordings: in any other effective
+		# language the row stays inert (the saved preference is kept).
+		if TranslationServer.get_locale().begins_with("cs"):
+			state.voice_enabled = not state.voice_enabled
+			_changed()
 	elif target == "day_auto_toggle":
 		if _world.has_method("set_day_auto"): _world.set_day_auto(not _world._day_auto)
 		_surface.queue_redraw()
@@ -432,26 +444,29 @@ func _cycle_moon_style() -> void:
 func _moon_style_label(state) -> String:
 	if state != null and _has_moon_style(state):
 		var style := str(state.get("moon_style"))
-		return "Styl Měsíce: %s (%s)" % [style, str(MOON_STYLE_LABELS.get(style, ""))]
-	return "Styl Měsíce (nedostupný)"
+		return tr("Styl Měsíce: %s (%s)") % [style, tr(str(MOON_STYLE_LABELS.get(style, "")))]
+	return tr("Styl Měsíce (nedostupný)")
 
 
 func _lat_text(value: float) -> String:
-	var word := "j. š." if value < 0.0 else "s. š."
+	var word := tr("j. š.") if value < 0.0 else tr("s. š.")
 	return "%s° %s" % [_degrees(absf(value)), word]
 
 
 func _lon_text(value: float) -> String:
-	var word := "z. d." if value < 0.0 else "v. d."
+	var word := tr("z. d.") if value < 0.0 else tr("v. d.")
 	return "%s° %s" % [_degrees(absf(value)), word]
 
 
 func _degrees(value: float) -> String:
-	return ("%.1f" % value).replace(".", ",")
+	var text := "%.1f" % value
+	return text.replace(".", ",") if TranslationServer.get_locale().begins_with("cs") else text
 
 
 func _custom_text(state) -> String:
-	return "%d. %d. %d %02d:%02d" % [state.custom_day, state.custom_month, state.custom_year, state.custom_hour, state.custom_minute]
+	if TranslationServer.get_locale().begins_with("cs"):
+		return "%d. %d. %d %02d:%02d" % [state.custom_day, state.custom_month, state.custom_year, state.custom_hour, state.custom_minute]
+	return "%d %s %d %02d:%02d" % [state.custom_day, CelestialCatalog.month_name(state.custom_month), state.custom_year, state.custom_hour, state.custom_minute]
 
 
 func _paint() -> void:
@@ -465,77 +480,85 @@ func _paint() -> void:
 	plate.bg_color = surface_color
 	plate.set_corner_radius_all(roundi(18 * _scale))
 	_surface.draw_style_box(plate, _panel)
-	_text("Obloha", _at(24, 14, 360, 40), ink, 24, HORIZONTAL_ALIGNMENT_LEFT)
+	_text(tr("Obloha"), _at(24, 14, 360, 40), ink, 24, HORIZONTAL_ALIGNMENT_LEFT)
 	var state = _state()
 	var bw := _body_rect.size.x / _scale
 	# Status block: date/time, sunrise/sunset, Moon illumination, place.
 	var status: Dictionary = _world.sky_panel_status() if _world != null and _world.has_method("sky_panel_status") else {}
-	_label_in_body("Stav oblohy", _row(0, 0, bw, 24), section_color, 16)
+	_label_in_body(tr("Stav oblohy"), _row(0, 0, bw, 24), section_color, 16)
 	_label_in_body("%s · %s" % [str(status.get("date", "")), str(status.get("time", ""))], _row(0, 26, bw, 22), ink, 17)
-	_label_in_body("Východ Slunce %s · Západ %s" % [str(status.get("sunrise", "—")), str(status.get("sunset", "—"))], _row(0, 48, bw, 22), ink, 17)
-	_label_in_body("Měsíc osvětlený z %d %%" % int(status.get("moon_percent", 0)), _row(0, 70, bw, 22), ink, 17)
+	_label_in_body(tr("Východ Slunce %s · Západ %s") % [str(status.get("sunrise", "—")), str(status.get("sunset", "—"))], _row(0, 48, bw, 22), ink, 17)
+	_label_in_body(tr("Měsíc osvětlený z %d %%") % int(status.get("moon_percent", 0)), _row(0, 70, bw, 22), ink, 17)
 	if state != null:
-		var place_line := _notice if not _notice.is_empty() else "Poloha %s, %s" % [_lat_text(state.latitude_deg), _lon_text(state.longitude_deg)]
+		var place_line := tr(_notice) if not _notice.is_empty() else (tr("Poloha %s, %s") % [_lat_text(state.latitude_deg), _lon_text(state.longitude_deg)])
 		_label_in_body(place_line, _row(0, 92, bw, 22), ink, 17)
-	_label_in_body("Obloha", _row(0, 122, bw, 24), section_color, 16)
-	_button("sky_mode", button_color, ink, surface_color, "Astronomická obloha" if state != null and state.is_astronomical() else "Klasická obloha", state != null and state.is_astronomical(), 17)
-	_label_in_body("Stylizace hvězd", _row(0, 200, bw, 24), section_color, 16)
+	_label_in_body(tr("Obloha"), _row(0, 122, bw, 24), section_color, 16)
+	_button("sky_mode", button_color, ink, surface_color, tr("Astronomická obloha") if state != null and state.is_astronomical() else tr("Klasická obloha"), state != null and state.is_astronomical(), 17)
+	_label_in_body(tr("Stylizace hvězd"), _row(0, 200, bw, 24), section_color, 16)
 	for index in 3:
 		var style: String = ["subtle", "storybook", "vivid"][index]
-		_button("style_%s" % style, button_color, ink, surface_color, ["Jemná", "Malebná", "Výrazná"][index], state != null and state.style_preset == style, 16)
-	_button("twinkle", button_color, ink, surface_color, "Blikání hvězd", state != null and state.twinkle_enabled, 17)
+		_button("style_%s" % style, button_color, ink, surface_color, [tr("Jemná"), tr("Malebná"), tr("Výrazná")][index], state != null and state.style_preset == style, 16)
+	_button("twinkle", button_color, ink, surface_color, tr("Blikání hvězd"), state != null and state.twinkle_enabled, 17)
 	_button("moon_style", button_color, ink, surface_color, _moon_style_label(state), false, 17)
-	_button("milky_way", button_color, ink, surface_color, "Mléčná dráha", state != null and state.milky_way_enabled, 17)
-	_button("planets", button_color, ink, surface_color, "Planety", state != null and state.planets_enabled, 17)
-	_label_in_body("Automatický běh dne", _row(0, 434, bw, 24), section_color, 16)
+	_button("milky_way", button_color, ink, surface_color, tr("Mléčná dráha"), state != null and state.milky_way_enabled, 17)
+	_button("planets", button_color, ink, surface_color, tr("Planety"), state != null and state.planets_enabled, 17)
+	_label_in_body(tr("Automatický běh dne"), _row(0, 434, bw, 24), section_color, 16)
 	var auto_now: bool = bool(_world.get("_day_auto")) if _world != null else false
-	_button("day_auto_toggle", button_color, ink, surface_color, "Automatický běh dne", auto_now, 17)
-	_label_in_body("Délka herního dne", _row(0, 512, bw, 24), section_color, 16)
+	_button("day_auto_toggle", button_color, ink, surface_color, tr("Automatický běh dne"), auto_now, 17)
+	_label_in_body(tr("Délka herního dne"), _row(0, 512, bw, 24), section_color, 16)
 	var minutes_now := int(_world.get("_day_auto_minutes")) if _world != null else 20
 	for index in 4:
 		var minutes: int = [10, 20, 40, 60][index]
-		_button("day_minutes_%d" % minutes, button_color, ink, surface_color, "%d min" % minutes, minutes_now == minutes, 16)
-	_label_in_body("Zdroj času", _row(0, 590, bw, 24), section_color, 16)
+		_button("day_minutes_%d" % minutes, button_color, ink, surface_color, tr("%d min") % minutes, minutes_now == minutes, 16)
+	_label_in_body(tr("Zdroj času"), _row(0, 590, bw, 24), section_color, 16)
 	for index in 4:
 		var mode: String = ["real_date_game_time", "game", "real", "custom"][index]
-		_button("time_%s" % mode, button_color, ink, surface_color, ["Dnešní datum", "Podle období", "Skutečný čas", "Vlastní"][index], state != null and state.time_mode == mode, 16)
+		_button("time_%s" % mode, button_color, ink, surface_color, [tr("Dnešní datum"), tr("Podle období"), tr("Skutečný čas"), tr("Vlastní")][index], state != null and state.time_mode == mode, 16)
 	if state != null:
-		_label_in_body("Vlastní datum a čas: %s" % _custom_text(state), _row(0, 720, bw, 24), ink, 16)
+		_label_in_body(tr("Vlastní datum a čas: %s") % _custom_text(state), _row(0, 720, bw, 24), ink, 16)
 	for index in 4:
-		_button(["custom_day_minus", "custom_day_plus", "custom_month_minus", "custom_month_plus"][index], button_color, ink, surface_color, ["Den −1", "Den +1", "Měsíc −1", "Měsíc +1"][index], false, 15)
-	_button("custom_hour_minus", button_color, ink, surface_color, "Hodina −1", false, 15)
-	_button("custom_hour_plus", button_color, ink, surface_color, "Hodina +1", false, 15)
-	_button("custom_today", button_color, ink, surface_color, "Dnes", false, 16)
-	_button("custom_year_minus", button_color, ink, surface_color, "Rok −1", false, 15)
-	_button("custom_year_plus", button_color, ink, surface_color, "Rok +1", false, 15)
-	_button("seasonal_length", button_color, ink, surface_color, "Sezónní délka dne", state != null and state.seasonal_day_length, 17)
-	_button("sky_pause", button_color, ink, surface_color, "Pauza času oblohy", state != null and state.time_paused, 17)
-	_label_in_body("Zeměpisná poloha", _row(0, 1008, bw, 24), section_color, 16)
+		_button(["custom_day_minus", "custom_day_plus", "custom_month_minus", "custom_month_plus"][index], button_color, ink, surface_color, [tr("Den −1"), tr("Den +1"), tr("Měsíc −1"), tr("Měsíc +1")][index], false, 15)
+	_button("custom_hour_minus", button_color, ink, surface_color, tr("Hodina −1"), false, 15)
+	_button("custom_hour_plus", button_color, ink, surface_color, tr("Hodina +1"), false, 15)
+	_button("custom_today", button_color, ink, surface_color, tr("Dnes"), false, 16)
+	_button("custom_year_minus", button_color, ink, surface_color, tr("Rok −1"), false, 15)
+	_button("custom_year_plus", button_color, ink, surface_color, tr("Rok +1"), false, 15)
+	_button("seasonal_length", button_color, ink, surface_color, tr("Sezónní délka dne"), state != null and state.seasonal_day_length, 17)
+	_button("sky_pause", button_color, ink, surface_color, tr("Pauza času oblohy"), state != null and state.time_paused, 17)
+	_label_in_body(tr("Zeměpisná poloha"), _row(0, 1008, bw, 24), section_color, 16)
 	for key in PRESETS.keys():
 		var place: Array = PRESETS[key]
 		var chosen := state != null and is_equal_approx(state.latitude_deg, float(place[0])) and is_equal_approx(state.longitude_deg, float(place[1]))
-		_button("preset_%s" % key, button_color, ink, surface_color, PRESET_LABELS[key], chosen, 15)
+		_button("preset_%s" % key, button_color, ink, surface_color, tr(PRESET_LABELS[key]), chosen, 15)
 	if state != null:
-		_label_in_body("Šířka", _row(0, 1148, 110, 24), ink, 16)
+		_label_in_body(tr("Šířka"), _row(0, 1148, 110, 24), ink, 16)
 		_label_in_body(_lat_text(state.latitude_deg), _row(120, 1148, bw - 300, 24), ink, 16)
-		_label_in_body("Délka", _row(0, 1200, 110, 24), ink, 16)
+		_label_in_body(tr("Délka"), _row(0, 1200, 110, 24), ink, 16)
 		_label_in_body(_lon_text(state.longitude_deg), _row(120, 1200, bw - 300, 24), ink, 16)
 	_button("lat_minus", button_color, ink, surface_color, "−1°", false, 16)
 	_button("lat_plus", button_color, ink, surface_color, "+1°", false, 16)
 	_button("lon_minus", button_color, ink, surface_color, "−1°", false, 16)
 	_button("lon_plus", button_color, ink, surface_color, "+1°", false, 16)
-	_label_in_body("Období (vývoj)", _row(0, 1242, bw, 24), section_color, 16)
+	_label_in_body(tr("Období (vývoj)"), _row(0, 1242, bw, 24), section_color, 16)
 	var season_now := str(_world.get("_season")) if _world != null else ""
 	for index in 4:
 		var season: String = ["spring", "summer", "autumn", "winter"][index]
-		_button("season_%s" % season, button_color, ink, surface_color, ["Jaro", "Léto", "Podzim", "Zima"][index], season_now == season, 16)
-	_label_in_body("Pozorování oblohy", _row(0, 1320, bw, 24), section_color, 16)
-	_button("compass", button_color, ink, surface_color, "Kompas", state != null and state.compass, 17)
-	_button("names", button_color, ink, surface_color, "Názvy objektů", state != null and state.names_enabled, 17)
-	_button("voice", button_color, ink, surface_color, "Namluvené názvy", state != null and state.voice_enabled, 17)
+		_button("season_%s" % season, button_color, ink, surface_color, [tr("Jaro"), tr("Léto"), tr("Podzim"), tr("Zima")][index], season_now == season, 16)
+	_label_in_body(tr("Pozorování oblohy"), _row(0, 1320, bw, 24), section_color, 16)
+	_button("compass", button_color, ink, surface_color, tr("Kompas"), state != null and state.compass, 17)
+	_button("names", button_color, ink, surface_color, tr("Názvy objektů"), state != null and state.names_enabled, 17)
+	var voice_czech := TranslationServer.get_locale().begins_with("cs")
+	var voice_label := tr("Namluvené názvy") + ("" if voice_czech else tr(" (jen česky)"))
+	if voice_czech:
+		_button("voice", button_color, ink, surface_color, voice_label, state != null and state.voice_enabled, 17)
+	else:
+		# Muted, clearly inert: the plate color with dimmed text, so
+		# the row never looks like a button that works in English.
+		_button("voice", surface_color, section_color, surface_color, voice_label, false, 17)
 	if state != null:
-		_speaker_icon(_targets["voice"], surface_color if state.voice_enabled else ink, state.voice_enabled)
-	_button("close", button_color, ink, surface_color, "Zavřít", false, 18)
+		var voice_on: bool = state.voice_enabled and voice_czech
+		_speaker_icon(_targets["voice"], surface_color if voice_on else (ink if voice_czech else section_color), voice_on)
+	_button("close", button_color, ink, surface_color, tr("Zavřít"), false, 18)
 
 
 func _label_in_body(text: String, rect: Rect2, color: Color, pixels: int) -> void:

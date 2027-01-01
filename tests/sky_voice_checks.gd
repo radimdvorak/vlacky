@@ -62,6 +62,7 @@ static func sky_voice(tree, check: Callable) -> void:
 	_enabled_paths(tree, voice, check)
 	_playback(tree, voice, check)
 	await _async_playback(tree, check)
+	_effective_language(tree, check)
 	_cleanup(tree, voice, check)
 
 
@@ -236,6 +237,38 @@ static func _coverage(check: Callable) -> void:
 				and int(record.get("channels", 0)) == 1
 				and float(record.get("duration_s", 0.0)) > 0.3,
 			"Voice file is mono 22.05 kHz speech: %s" % str(record.get("file", "")))
+
+
+## Step 2 part B: the Czech recordings stay silent unless the
+## effective language is Czech (decided by the resolved locale,
+## "auto" on an English device counts as English), a switch during
+## loading silences the wanted sentence for good, and the saved
+## preference itself is never touched.
+static func _effective_language(tree, check: Callable) -> void:
+	var saved_locale := TranslationServer.get_locale()
+	var voice = SkyVoice.new()
+	tree.root.add_child(voice)
+	voice.load_sync = true
+	voice.voice_enabled = true
+	TranslationServer.set_locale("en")
+	check.call(not voice.play("planet.jupiter"), "English effective language: the voice plays nothing")
+	check.call(voice.player == null and voice._cache.is_empty() and voice._started == 0, "English effective language: nothing is loaded, created or started")
+	check.call(not voice.has_voice("planet.jupiter"), "English effective language: no recording is offered")
+	check.call(voice.voice_enabled, "The voice preference itself is untouched by the language")
+	TranslationServer.set_locale("cs")
+	voice.load_sync = false
+	var waiting: bool = voice.play("moon")
+	check.call(waiting and str(voice.wanted_key()) == "moon", "Czech effective language: a sentence starts loading")
+	TranslationServer.set_locale("en")
+	voice.finish_pending()
+	check.call(voice._started == 0 and not voice.is_playing() and str(voice.wanted_key()) == "", "Switching language during loading silences the sentence for good")
+	TranslationServer.set_locale("cs")
+	check.call(voice.play("moon"), "Switching back to Czech plays again with the preference kept")
+	voice.stop()
+	voice.finish_pending()
+	TranslationServer.set_locale(saved_locale)
+	tree.root.remove_child(voice)
+	voice.free()
 
 
 static func _cleanup(tree, voice, check: Callable) -> void:

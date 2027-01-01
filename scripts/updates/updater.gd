@@ -91,11 +91,11 @@ func check(manual := true, minimum_interval := INTERVAL) -> void:
 		world._cancel_interaction()
 		world._toolbar.close_menus()
 	if not _supported():
-		if manual: panel.show_status("Vydání pro Android a Windows najdete na GitHub Releases.")
+		if manual: _panel_status("Vydání pro Android a Windows najdete na GitHub Releases.")
 		return
 	if not manual and Time.get_ticks_msec() / 1000 - _last_check < minimum_interval: return
 	_last_check = Time.get_ticks_msec() / 1000
-	if manual: panel.show_status("Kontroluji novou verzi…")
+	if manual: _panel_status("Kontroluji novou verzi…")
 	state = "feed"
 	_body.clear()
 	_request(_feed_url())
@@ -129,7 +129,7 @@ func _response(result: int, status: int, _headers: PackedStringArray, bytes: Pac
 		state = "idle"
 		newest = {}
 		available_changed.emit(false)
-		if _manual: panel.show_status("Máte aktuální verzi Vláčků (%s)." % (native.installed_name() if native != null else config.version))
+		if _manual: _panel_status("Máte aktuální verzi Vláčků (%s).", [native.installed_name() if native != null else config.version])
 		return
 	newest = offered
 	state = "available"
@@ -187,15 +187,49 @@ func _finish_save_job() -> void:
 		world.call("finish_save_job")
 
 
+## True only while the panel shows the current offer (set by
+## _offer, cleared by every other status via _panel_status): a
+## live language switch rebuilds an open offer, never a status
+## whose text merely starts alike (a native error message).
+var _offer_shown := false
+
+
+func _panel_status(message_key: String, args: Array = [], primary_key: String = "",
+		close_key: String = "Zavřít", title_key: String = "Aktualizace Vláčků") -> void:
+	_offer_shown = false
+	panel.show_status_key(message_key, args, primary_key, close_key, title_key)
+
+
+## The release notes come from the (Czech) changelog feed; until
+## English release notes exist, the offer simply leaves them out
+## in every non-Czech language (no blank line left behind). The
+## feed format and release tooling are untouched.
+func _czech_effective() -> bool:
+	return TranslationServer.get_locale().begins_with("cs")
+
+
 func _offer() -> void:
-	var notes: String = newest.notes.left(140)
+	_offer_shown = true
+	var notes: String = newest.notes.left(140) if _czech_effective() else ""
 	if native != null:
-		panel.show_status("Nová verze %s · %.1f MB\n%s" % [newest.version, newest.size / 1048576.0, notes], "Stáhnout", "Později")
+		if notes.is_empty() and not _czech_effective():
+			panel.show_status_key("Nová verze %s · %.1f MB", [newest.version, newest.size / 1048576.0], "Stáhnout", "Později")
+		else:
+			panel.show_status_key("Nová verze %s · %.1f MB\n%s", [newest.version, newest.size / 1048576.0, notes], "Stáhnout", "Později")
 	elif newest.has("windows"):
-		var closing := "Instalátor zavře hru. Původní svět zůstává zachovaný." if _save_blocked_reason() != "" else "Instalátor uloží kolejiště a zavře hru."
-		panel.show_status("Nová verze %s · %.1f MB\n%s\n%s" % [newest.version, newest.windows.size / 1048576.0, notes, closing], "Stáhnout", "Později")
+		var offer_key := ""
+		var offer_args: Array = [newest.version, newest.windows.size / 1048576.0]
+		if _czech_effective():
+			offer_key = "Nová verze %s · %.1f MB\n%s\nInstalátor zavře hru. Původní svět zůstává zachovaný." if _save_blocked_reason() != "" else "Nová verze %s · %.1f MB\n%s\nInstalátor uloží kolejiště a zavře hru."
+			offer_args.append(notes)
+		else:
+			offer_key = "Nová verze %s · %.1f MB\nInstalátor zavře hru. Původní svět zůstává zachovaný." if _save_blocked_reason() != "" else "Nová verze %s · %.1f MB\nInstalátor uloží kolejiště a zavře hru."
+		panel.show_status_key(offer_key, offer_args, "Stáhnout", "Později")
 	else:
-		panel.show_status("Nová verze %s\n%s\nInstalátor MSI najdete ve vydání na GitHubu." % [newest.version, notes], "Otevřít vydání", "Později")
+		if _czech_effective():
+			panel.show_status_key("Nová verze %s\n%s\nInstalátor MSI najdete ve vydání na GitHubu.", [newest.version, notes], "Otevřít vydání", "Později")
+		else:
+			panel.show_status_key("Nová verze %s\nInstalátor MSI najdete ve vydání na GitHubu.", [newest.version], "Otevřít vydání", "Později")
 
 
 func _accept() -> void:
@@ -203,11 +237,11 @@ func _accept() -> void:
 		if native == null and not newest.has("windows"):
 			var url := "https://github.com/%s/releases/tag/v%s" % [config.repository, newest.version]
 			if open_release.call(url) == OK: panel.hide_panel()
-			else: panel.show_status("Vydání se nepodařilo otevřít v prohlížeči.", "Zkusit znovu")
+			else: _panel_status("Vydání se nepodařilo otevřít v prohlížeči.", [], "Zkusit znovu")
 			return
 		state = "download"
 		_blocked_confirmed_reason = ""
-		panel.show_status("Stahuji verzi %s… 0 %%" % newest.version, "", "Zrušit")
+		_panel_status("Stahuji verzi %s… 0 %%", [newest.version], "", "Zrušit")
 		if native != null: native.download(newest.url, newest.version, int(newest.version_code), newest.sha256, int(newest.size))
 		else: _windows.download(newest.windows, newest.version)
 	elif state in ["ready", "permission"]:
@@ -222,7 +256,7 @@ func _accept() -> void:
 			# permission round trip (state "permission", same reason).
 			if _blocked_confirmed_reason != blocked:
 				_blocked_confirmed_reason = blocked
-				panel.show_status("Kolejiště teď nejde uložit. Původní svět zůstává zachovaný, ale nové změny se neuloží.\nInstalovat aktualizaci přesto?", "Instalovat", "Později")
+				_panel_status("Kolejiště teď nejde uložit. Původní svět zůstává zachovaný, ale nové změny se neuloží.\nInstalovat aktualizaci přesto?", [], "Instalovat", "Později")
 				return
 		else:
 			# Saving works again (or never was blocked): a confirmation
@@ -233,9 +267,9 @@ func _accept() -> void:
 				# Only the known non-storage results are temporary; every
 				# other failure came from writing the file itself.
 				if save_error in [ERR_BUSY, ERR_UNAVAILABLE, ERR_INVALID_DATA, ERR_FILE_CORRUPT]:
-					panel.show_status("Kolejiště se nepodařilo uložit. Instalace zatím nepokračuje.", "Zkusit znovu")
+					_panel_status("Kolejiště se nepodařilo uložit. Instalace zatím nepokračuje.", [], "Zkusit znovu")
 				else:
-					panel.show_status("Kolejiště se nepodařilo uložit. Před instalací zkuste uvolnit místo a uložení zopakovat.", "Zkusit znovu")
+					_panel_status("Kolejiště se nepodařilo uložit. Před instalací zkuste uvolnit místo a uložení zopakovat.", [], "Zkusit znovu")
 				return
 		if native == null:
 			world.set_simulation_paused(true)
@@ -244,33 +278,33 @@ func _accept() -> void:
 				close_after_install.call()
 			else:
 				_blocked_confirmed_reason = ""
-				if state == "ready": panel.show_status("Instalátor se nepodařilo spustit. Zkuste to znovu.", "Instalovat", "Později")
+				if state == "ready": _panel_status("Instalátor se nepodařilo spustit. Zkuste to znovu.", [], "Instalovat", "Později")
 			return
 		if not native.can_install():
 			state = "permission"
-			panel.show_status("Povolte instalace pro Vláčky. Po návratu do hry klepněte na Instalovat.", "Instalovat")
+			_panel_status("Povolte instalace pro Vláčky. Po návratu do hry klepněte na Instalovat.", [], "Instalovat")
 			native.allow_installs()
 			return
 		state = "install"
-		panel.show_status("Původní svět zůstává zachovaný. Dokončete instalaci v dialogu Androidu." if blocked != "" else "Kolejiště je uložené. Dokončete instalaci v dialogu Androidu.")
+		_panel_status("Původní svět zůstává zachovaný. Dokončete instalaci v dialogu Androidu." if blocked != "" else "Kolejiště je uložené. Dokončete instalaci v dialogu Androidu.")
 		native.install()
 
 
 func _native_event(event: String, message: String) -> void:
 	# Godot calls plugin signals on its rendering thread; no UI from a worker.
-	if event == "progress" and state == "download": panel.show_status("Stahuji aktualizaci… %s %%" % message, "", "Zrušit")
+	if event == "progress" and state == "download": _panel_status("Stahuji aktualizaci… %s %%", [message], "", "Zrušit")
 	elif event == "ready" and state == "download":
 		state = "ready"
 		# A ready message may promise that installation saves the world
 		# (the Windows installer does); never show that while blocked.
-		var shown := "Aktualizace je připravena k instalaci. Kolejiště teď nejde uložit; původní svět zůstává zachovaný." if _save_blocked_reason() != "" else message
-		panel.show_status(shown, "Instalovat", "Později")
+		var shown_key := "Aktualizace je připravena k instalaci. Kolejiště teď nejde uložit; původní svět zůstává zachovaný." if _save_blocked_reason() != "" else _native_message_key(message, "ready")
+		_panel_status(shown_key, [], "Instalovat", "Později")
 	elif event == "permission":
 		state = "permission"
-		panel.show_status(message, "Instalovat")
+		_panel_status(_native_message_key(message, "permission"), [], "Instalovat")
 	elif event in ["error", "cancelled"]:
 		state = "available" if not newest.is_empty() else "idle"
-		if panel.opened: panel.show_status(message, "Stáhnout" if state == "available" else "")
+		if panel.opened: _panel_status(_native_message_key(message, event), [], "Stáhnout" if state == "available" else "")
 
 
 func _dismiss() -> void:
@@ -286,10 +320,36 @@ func _dismiss() -> void:
 	panel.hide_panel()
 
 
-func _fail(message: String) -> void:
+## Re-reads the open status panel in the current locale (Main
+## calls this on a live language switch). The native message is a
+## Czech source key: known plugin/installer sentences translate,
+## anything else (a percent string, an unknown wording) passes
+## through tr() unchanged. Event ids and state codes never change.
+## An empty native message falls back to a fitting sentence for
+## its own event (the ready text is only for "ready").
+func _native_message_key(message: String, event: String) -> String:
+	if not message.is_empty(): return message
+	match event:
+		"permission": return "Povolte instalace pro Vláčky a vraťte se do hry."
+		"cancelled": return "Stahování bylo zrušeno."
+		"error": return "Aktualizaci se nepodařilo stáhnout nebo ověřit. Zkuste to později."
+	return "Aktualizace je připravena k instalaci."
+
+
+func refresh_texts() -> void:
+	# An open offer rebuilds whole (the release notes appear or
+	# disappear with the language); every other status only
+	# re-reads its text in the panel.
+	if panel != null and panel.opened and state == "available" and not newest.is_empty() and _offer_shown:
+		_offer()
+	elif panel != null and panel.has_method("refresh_texts"):
+		panel.call("refresh_texts")
+
+
+func _fail(message_key: String) -> void:
 	state = "available" if not newest.is_empty() else "idle"
 	_body.clear()
-	if _manual: panel.show_status(message, "Stáhnout" if state == "available" else "")
+	if _manual: _panel_status(message_key, [], "Stáhnout" if state == "available" else "")
 
 
 func show_updates() -> void:
@@ -302,8 +362,8 @@ func show_updates() -> void:
 		# "permission" keeps its confirmation: returning from the
 		# Android settings round trip must not warn a second time.
 		_blocked_confirmed_reason = ""
-		panel.show_status("Aktualizace je připravena k instalaci.", "Instalovat", "Později")
-	elif state == "permission": panel.show_status("Aktualizace je připravena k instalaci.", "Instalovat", "Později")
+		_panel_status("Aktualizace je připravena k instalaci.", [], "Instalovat", "Později")
+	elif state == "permission": _panel_status("Aktualizace je připravena k instalaci.", [], "Instalovat", "Později")
 	else: check(true)
 
 

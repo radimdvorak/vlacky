@@ -342,8 +342,34 @@ func _sync_layout() -> void:
 	_warning_rect = Rect2()
 	if has_sel:
 		var w_entry := CelestialCatalog.entry(target_id)
-		if not str(w_entry.get("warning_cs", "")).is_empty():
-			_warn_row_h = 30.0 * _scale
+		var has_warning := not str(w_entry.get("warning_cs", "")).is_empty()
+		if has_warning or _show_good_time_control(target_id):
+			# The strip first widens to the available width: at tiny
+			# heights the tile grid shrinks the card, and neither the
+			# warning text nor the good-time pill may follow it down.
+			var want_w := minf(_size.x - 20.0 * _scale, maxf(_strip_rect.size.x, 260.0 * _scale))
+			if want_w > _strip_rect.size.x:
+				var dw := want_w - _strip_rect.size.x
+				_strip_rect.position.x -= dw * 0.5
+				_strip_rect.size.x += dw
+				_card_rect.position.x -= dw * 0.5
+				_card_rect.size.x += dw
+				_row_rect.position.x -= dw * 0.5
+				_row_rect.size.x += dw
+				for wkey in _tile_rects:
+					var wtr0: Rect2 = _tile_rects[wkey]
+					wtr0.position.x -= dw * 0.5
+					_tile_rects[wkey] = wtr0
+		if has_warning:
+			# The warning row grows to the full wrapped text (never a
+			# fixed two lines): measure it at the strip's own width
+			# and font, then lift the whole card clear of the bottom
+			# edge if the growth needs the room.
+			var wfont := get_theme_default_font()
+			var wsize := maxi(9, roundi(13.0 * _scale))
+			var warn_w := _strip_rect.size.x - 20.0 * _scale
+			var need_h := wfont.get_multiline_string_size(tr(str(w_entry.get("warning_cs", ""))), HORIZONTAL_ALIGNMENT_LEFT, warn_w, wsize, -1).y
+			_warn_row_h = need_h + 6.0 * _scale
 			_strip_rect.size.y += _warn_row_h
 			_card_rect.size.y += _warn_row_h
 			_row_rect.position.y += _warn_row_h
@@ -351,6 +377,17 @@ func _sync_layout() -> void:
 				var wtr: Rect2 = _tile_rects[wkey]
 				wtr.position.y += _warn_row_h
 				_tile_rects[wkey] = wtr
+			if _size.y > 0.0:
+				var overflow := _card_rect.end.y - (_size.y - 12.0 * _scale)
+				if overflow > 0.0:
+					var lift := Vector2(0.0, -minf(overflow, maxf(0.0, _card_rect.position.y - 8.0 * _scale)))
+					_card_rect.position += lift
+					_strip_rect.position += lift
+					_row_rect.position += lift
+					for wkey in _tile_rects:
+						var wtr2: Rect2 = _tile_rects[wkey]
+						wtr2.position += lift
+						_tile_rects[wkey] = wtr2
 	# Narrow portrait phones: the full-width fallback above would
 	# park the bottom-anchored card right over the bottom-left
 	# thumb zone (and the shelf would eat Back's press). Lift the
@@ -362,7 +399,7 @@ func _sync_layout() -> void:
 		var zone_top := back.position.y if atlas_btn.size.x <= 0.0 else minf(back.position.y, atlas_btn.position.y)
 		var zone := Rect2(back.position.x, zone_top, back.size.x, back.end.y - zone_top)
 		if back.size.x > 0.0 and _card_rect.intersects(zone.grow(6.0 * _scale)):
-			var dy := _card_rect.end.y - (zone_top - 6.0 * _scale)
+			var dy := minf(_card_rect.end.y - (zone_top - 6.0 * _scale), maxf(0.0, _card_rect.position.y - 8.0 * _scale))
 			if dy > 0.0:
 				var lift := Vector2(0, -dy)
 				_card_rect.position += lift
@@ -373,6 +410,116 @@ func _sync_layout() -> void:
 					var tr: Rect2 = _tile_rects[key]
 					tr.position += lift
 					_tile_rects[key] = tr
+	# Review regression: the capped lift above can still leave the
+	# shelf over the Atlas/Back centres at tiny heights (nothing
+	# selected, or a planet without a warning). Park the card in
+	# the free band between the thumb columns then, tiles refit to
+	# the band, so both centres stay free and tappable.
+	if _warn_row_h == 0.0 and _explorer != null:
+		var back_c: Rect2 = _explorer._rects.get("back", Rect2())
+		var atlas_c: Rect2 = _explorer._rects.get("atlas", Rect2())
+		var centre_covered := (back_c.size.x > 0.0 and _card_rect.has_point(back_c.get_center())) or (atlas_c.size.x > 0.0 and _card_rect.has_point(atlas_c.get_center()))
+		if centre_covered:
+			var left_end_c := 0.0
+			var right_start_c := _size.x
+			for lkey_c in ["back", "atlas"]:
+				var lrect_c: Rect2 = _explorer._rects.get(lkey_c, Rect2())
+				if lrect_c.size.x > 0.0: left_end_c = maxf(left_end_c, lrect_c.end.x)
+			for rkey_c in ["compass", "constellations", "markers", "telescope"]:
+				var rrect_c: Rect2 = _explorer._rects.get(rkey_c, Rect2())
+				if rrect_c.size.x > 0.0: right_start_c = minf(right_start_c, rrect_c.position.x)
+			var band_w_c := right_start_c - left_end_c
+			if band_w_c > 80.0 * _scale:
+				var strip_w_c := band_w_c - 20.0 * _scale
+				var rows_c: Array = geo.get("rows", [])
+				var max_cnt_c := 1
+				for row_ids_c in rows_c: max_cnt_c = maxi(max_cnt_c, (row_ids_c as Array).size())
+				var tsize_c := float(geo.get("tile_size", 0.0))
+				if not rows_c.is_empty():
+					var by_h_c := (_size.y - 36.0 * _scale - (_strip_rect.size.y + 8.0 * _scale if has_sel else 0.0) - 4.0 * _scale * float(rows_c.size() - 1)) / float(rows_c.size())
+					var by_w_c := (strip_w_c - 4.0 * _scale * float(maxi(max_cnt_c - 1, 0))) / float(max_cnt_c)
+					tsize_c = minf(tsize_c, minf(by_h_c, by_w_c))
+				tsize_c = maxf(tsize_c, 0.0)
+				var row_h_c := float(rows_c.size()) * tsize_c + 4.0 * _scale * float(maxi(rows_c.size() - 1, 0))
+				var strip_h_c := _strip_rect.size.y if has_sel else 0.0
+				_card_rect = Rect2(left_end_c, 8.0 * _scale, band_w_c, 20.0 * _scale + (strip_h_c + 8.0 * _scale if has_sel else 0.0) + row_h_c)
+				if has_sel:
+					_strip_rect = Rect2(left_end_c + 10.0 * _scale, 18.0 * _scale, strip_w_c, strip_h_c)
+					_row_rect = Rect2(left_end_c + 10.0 * _scale, _strip_rect.end.y + 8.0 * _scale, strip_w_c, row_h_c)
+				else:
+					_strip_rect = Rect2()
+					_row_rect = Rect2(left_end_c + 10.0 * _scale, 18.0 * _scale, strip_w_c, row_h_c)
+				_tile_rects = {}
+				var ty_c := _row_rect.position.y
+				for row_ids_c2 in rows_c:
+					var cnt_c := (row_ids_c2 as Array).size()
+					var rw_c := float(cnt_c) * tsize_c + 4.0 * _scale * float(maxi(cnt_c - 1, 0))
+					var tx_c := _row_rect.position.x + (_row_rect.size.x - rw_c) * 0.5
+					for oid_c in row_ids_c2:
+						_tile_rects[str(oid_c)] = Rect2(tx_c, ty_c, tsize_c, tsize_c)
+						tx_c += tsize_c + 4.0 * _scale
+					ty_c += tsize_c + 4.0 * _scale
+	if _warn_row_h > 0.0:
+		# Emergency fit (review P2-1): if the grown card still
+		# cannot sit whole inside the viewport clear of the
+		# explorer's thumb columns, the warning wins: tiles
+		# shrink first, then the strip top, and the card parks
+		# in the free band between the left and right columns.
+		# The narrow-portrait lift below must never push the
+		# warning off the top of the viewport.
+		var warn_rect_now := Rect2(_strip_rect.position.x + 10.0 * _scale,
+			_strip_rect.end.y - _warn_row_h + 3.0 * _scale,
+			_strip_rect.size.x - 20.0 * _scale, _warn_row_h - 6.0 * _scale)
+		# Only Back/Atlas covering the warning counts: the
+		# right-hand column buttons may sit under the shelf
+		# (the explorer hides covered controls while it is open).
+		var obscured_e := false
+		if _explorer != null:
+			for okey in ["back", "atlas"]:
+				var orect: Rect2 = _explorer._rects.get(okey, Rect2())
+				if orect.size.x > 0.0 and warn_rect_now.intersects(orect):
+					obscured_e = true
+		var fits_e := _card_rect.position.y >= 8.0 * _scale - 0.5 and _card_rect.end.y <= _size.y - 8.0 * _scale + 0.5
+		if not fits_e or obscured_e:
+			var left_end_e := 0.0
+			var right_start_e := _size.x
+			if _explorer != null:
+				for lkey in ["back", "atlas"]:
+					var lrect: Rect2 = _explorer._rects.get(lkey, Rect2())
+					if lrect.size.x > 0.0: left_end_e = maxf(left_end_e, lrect.end.x)
+				for rkey in ["compass", "constellations", "markers", "telescope"]:
+					var rrect: Rect2 = _explorer._rects.get(rkey, Rect2())
+					if rrect.size.x > 0.0: right_start_e = minf(right_start_e, rrect.position.x)
+			var band_w_e := right_start_e - left_end_e
+			var strip_w_e := band_w_e - 20.0 * _scale
+			if band_w_e > 80.0 * _scale and strip_w_e > 60.0 * _scale:
+				var wsize_e := maxi(10, roundi(11.0 * _scale))
+				var need_h_e := get_theme_default_font().get_multiline_string_size(tr(str(CelestialCatalog.entry(target_id).get("warning_cs", ""))), HORIZONTAL_ALIGNMENT_LEFT, strip_w_e - 20.0 * _scale, wsize_e, -1).y
+				var warn_row_e := need_h_e + 6.0 * _scale
+				var budget_e := _size.y - 16.0 * _scale
+				var strip_top_e := _strip_rect.size.y - _warn_row_h
+				var fixed_e := 28.0 * _scale + strip_top_e + warn_row_e
+				var row_h_e := minf(_row_rect.size.y, maxf(0.0, budget_e - fixed_e))
+				if fixed_e + row_h_e > budget_e:
+					strip_top_e = clampf(budget_e - (28.0 * _scale + warn_row_e) - 24.0 * _scale, 56.0 * _scale, strip_top_e)
+					row_h_e = maxf(0.0, budget_e - (28.0 * _scale + strip_top_e + warn_row_e))
+				_card_rect = Rect2(left_end_e, 8.0 * _scale, band_w_e, 20.0 * _scale + strip_top_e + 8.0 * _scale + warn_row_e + row_h_e)
+				_strip_rect = Rect2(left_end_e + 10.0 * _scale, 18.0 * _scale, strip_w_e, strip_top_e + warn_row_e)
+				_row_rect = Rect2(left_end_e + 10.0 * _scale, _strip_rect.end.y + 8.0 * _scale, strip_w_e, row_h_e)
+				_warn_row_h = warn_row_e
+				_tile_rects = {}
+				var rows_e: Array = geo.get("rows", [])
+				if not rows_e.is_empty() and row_h_e > 0.0:
+					var tsize_e := maxf(0.0, (row_h_e - 4.0 * _scale * float(rows_e.size() - 1)) / float(rows_e.size()))
+					var ty_e := _row_rect.position.y
+					for row_ids_e in rows_e:
+						var cnt_e := (row_ids_e as Array).size()
+						var rw_e := float(cnt_e) * tsize_e + 4.0 * _scale * float(maxi(cnt_e - 1, 0))
+						var tx_e := _row_rect.position.x + (_row_rect.size.x - rw_e) * 0.5
+						for oid_e in row_ids_e:
+							_tile_rects[str(oid_e)] = Rect2(tx_e, ty_e, tsize_e, tsize_e)
+							tx_e += tsize_e + 4.0 * _scale
+						ty_e += tsize_e + 4.0 * _scale
 	_two_rows = bool(geo["two_rows"])
 	if _warn_row_h > 0.0:
 		_warning_rect = Rect2(_strip_rect.position.x + 10.0 * _scale,
@@ -502,7 +649,13 @@ func _show_good_time_control(target_id: String) -> bool:
 
 func _good_time_width(target_id: String, btn_h: float) -> float:
 	if _guide != null and _guide.finder_target_id() == target_id and _guide.finder_state() == "found":
-		return maxf(btn_h * 2.1, 128.0 * _scale)
+		# As wide as the found label needs (icon + text + padding, in
+		# the draw's own font), so the time is never cut off.
+		var label := _format_good_time(_guide.finder_result())
+		var font := get_theme_default_font()
+		var fsize := maxi(10, roundi(14.0 * _scale))
+		var text_w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fsize).x
+		return maxf(btn_h * 2.1, 38.0 * _scale + text_w + 16.0 * _scale)
 	return btn_h
 
 
@@ -761,8 +914,8 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 	var title_size := maxi(16, roundi(clampf(sh * 0.23, 19.0 * s, 26.0 * s)))
 	var fact_size := maxi(11, roundi(clampf(sh * 0.155, 13.0 * s, 17.0 * s)))
 	var title := CelestialCatalog.display_name(target_id)
-	var fact := str(entry.get("fact_cs", ""))
-	var warning := str(entry.get("warning_cs", ""))
+	var fact := tr(str(entry.get("fact_cs", "")))
+	var warning := tr(str(entry.get("warning_cs", "")))
 	var has_warning := not warning.is_empty()
 	if has_warning and sh < 108.0 * s:
 		title_size = maxi(15, roundi(20.0 * s))
@@ -792,14 +945,15 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 		draw_multiline_string(font, Vector2(left_x, y_fact + font.get_ascent(fact_size)), fact,
 			HORIZONTAL_ALIGNMENT_LEFT, text_w, fact_size, 2, Color(ink, 0.90))
 	if has_warning and _warning_rect.size.x > 0.0:
-		# Own full-width row (review P2-1): wraps across the strip,
-		# capped at two lines, font shrinks to the row height -
-		# it can no longer run into the action buttons.
+		# Own full-width row (review P2-1): wraps across the strip at
+		# as many lines as the sentence needs (the row height was
+		# measured for exactly this), font shrinks only as a last
+		# resort - the full text is always shown.
 		var w_size := maxi(9, roundi(13.0 * s))
-		while w_size > 9 and font.get_multiline_string_size(warning, HORIZONTAL_ALIGNMENT_LEFT, _warning_rect.size.x, w_size, 2).y > _warning_rect.size.y:
+		while w_size > 9 and font.get_multiline_string_size(warning, HORIZONTAL_ALIGNMENT_LEFT, _warning_rect.size.x, w_size, -1).y > _warning_rect.size.y:
 			w_size -= 1
 		draw_multiline_string(font, Vector2(_warning_rect.position.x, _warning_rect.position.y + font.get_ascent(w_size)), warning,
-			HORIZONTAL_ALIGNMENT_LEFT, _warning_rect.size.x, w_size, 2, WARN_INK_DARK)
+			HORIZONTAL_ALIGNMENT_LEFT, _warning_rect.size.x, w_size, -1, WARN_INK_DARK)
 
 	var btn_fill := Color(0.08, 0.12, 0.19, 0.84)
 	if _find_rect.size.x > 0.0:
@@ -949,6 +1103,10 @@ func _draw_good_time_btn(target_id: String, fill: Color, border: Color, ink: Col
 		var fsize := maxi(10, roundi(14.0 * s))
 		var tx := icon_c.x + 16.0 * s
 		var tw := maxf(20.0 * s, _good_time_rect.end.x - tx - 8.0 * s)
+		# The pill is measured for this label; the font only shrinks
+		# if the strip itself is too narrow to hold it whole.
+		while fsize > 9 and font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fsize).x > tw:
+			fsize -= 1
 		draw_string(font, Vector2(tx, _good_time_rect.get_center().y + font.get_ascent(fsize) * 0.36),
 			label, HORIZONTAL_ALIGNMENT_CENTER, tw, fsize, ink)
 		return
@@ -1006,5 +1164,18 @@ func _format_good_time(res: Dictionary) -> String:
 			var res_day := int(floorf(jd + float(off_min) / 1440.0 + 0.5))
 			var now_day := int(floorf(now_jd + float(now_off) / 1440.0 + 0.5))
 			day_off = res_day - now_day
-	var date_lbl := "dnes" if day_off == 0 else ("zítra" if day_off == 1 else "%d. %d." % [int(fields["day"]), int(fields["month"])])
+	var date_lbl := tr("dnes") if day_off == 0 else (tr("zítra") if day_off == 1 else ("%d. %d." % [int(fields["day"]), int(fields["month"])] if TranslationServer.get_locale().begins_with("cs") else "%d %s" % [int(fields["day"]), CelestialCatalog.month_short_name(int(fields["month"]))]))
 	return "%s %02d:%02d" % [date_lbl, int(fields["hour"]), int(fields["minute"])]
+
+
+## Re-reads every drawn text in the current locale (the explorer
+## calls this on a live language switch, open panel included).
+## Re-runs the layout in the current locale (Main calls this on
+## a live language switch): the warning row and the good-time
+## pill are measured again, so e.g. the Czech pill label and its
+## English one each get their own width.
+func refresh_texts() -> void:
+	if _size.x > 0.0 and _size.y > 0.0:
+		_sync_layout()
+	else:
+		queue_redraw()

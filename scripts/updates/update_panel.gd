@@ -24,8 +24,9 @@ func _ready() -> void:
 	_root = Control.new()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Out-of-scope panel (localization step 2; also the crash-report
-	# panel's surface): native texts stay Czech in English mode.
+	# Texts arrive translated through tr() (step 2 part C); native
+	# auto-translation stays off so nothing translates twice (also
+	# the crash-report panel's surface).
 	_root.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	add_child(_root)
 	var shade := ColorRect.new()
@@ -56,7 +57,23 @@ func _ready() -> void:
 	_layout()
 
 
+## Current texts by their Czech source keys (the updater's and
+## crash panel's messages): translated at display time and re-read
+## on a language switch while the panel is open. The legacy string
+## setter clears them: a directly set text is never re-translated.
+var _message_key := ""
+var _message_args: Array = []
+var _primary_key := ""
+var _close_key := ""
+var _title_key := ""
+
+
 func show_status(message: String, primary := "", close := "Zavřít", title := "Aktualizace Vláčků") -> void:
+	_message_key = ""
+	_message_args = []
+	_primary_key = ""
+	_close_key = ""
+	_title_key = ""
 	var was_open := opened
 	opened = true
 	_root.show()
@@ -68,6 +85,45 @@ func show_status(message: String, primary := "", close := "Zavřít", title := "
 	_close.text = close
 	_layout()
 	if not was_open: shown.emit()
+
+
+## A status by its Czech source keys (see _message_key): the
+## template is translated first, then formatted with args.
+func show_status_key(message_key: String, args: Array = [], primary_key: String = "",
+		close_key: String = "Zavřít", title_key: String = "Aktualizace Vláčků") -> void:
+	_message_key = message_key
+	_message_args = args
+	_primary_key = primary_key
+	_close_key = close_key
+	_title_key = title_key
+	var was_open := opened
+	opened = true
+	_root.show()
+	_title.text = tr(_title_key)
+	_close.text = tr(_close_key)
+	_apply_status()
+	_layout()
+	if not was_open: shown.emit()
+
+
+func _apply_status() -> void:
+	var message := tr(_message_key)
+	if not _message_args.is_empty(): message = message % _message_args
+	_message.text = message
+	_primary.text = tr(_primary_key) if not _primary_key.is_empty() else ""
+	_primary.disabled = _primary_key.is_empty()
+	_primary.visible = not _primary_key.is_empty()
+
+
+## Re-reads the shown texts in the current locale (Main calls this
+## on a live language switch, open panel included); visibility and
+## layout stay as they are.
+func refresh_texts() -> void:
+	if _message_key.is_empty(): return
+	_title.text = tr(_title_key)
+	_close.text = tr(_close_key)
+	_apply_status()
+	_layout()
 
 
 func hide_panel() -> void:

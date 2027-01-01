@@ -84,7 +84,7 @@ Silnice,Silnice,Roads
 Doprava,Doprava,Traffic
 Hlavní silnice,Hlavní silnice,Main road
 STOP,STOP,STOP
-Semafor,Semafor,Lights
+Semafor,Semafor,Traffic lights
 Návěstidlo,Návěstidlo,Signal
 Lesní cesta,Lesní cesta,Forest road
 Chodníky,Chodníky,Paths
@@ -154,3 +154,387 @@ Bus stop,Zastávka,Bus stop
 Sidewalk,Chodník,Sidewalk
 Zpět do nastavení,Zpět do nastavení,Back to settings
 Pro rodiče · podržet tlačítko déle,Pro rodiče · podržet tlačítko déle,For parents · hold the button longer
+"Uložené kolejiště se nepodařilo načíst.
+Původní svět zůstává zachovaný, nové změny se zatím neukládají.","Uložené kolejiště se nepodařilo načíst.
+Původní svět zůstává zachovaný, nové změny se zatím neukládají.","The saved layout could not be loaded.
+Your original world is kept; new changes are not saved yet."
+"Import kolejiště se nezdařil.
+Záloha zůstává zachovaná; nový svět se zatím neukládá.","Import kolejiště se nezdařil.
+Záloha zůstává zachovaná; nový svět se zatím neukládá.","Importing the layout failed.
+The backup is kept; the new world is not saved yet."
+"Kolejiště se teď nepodařilo uložit.
+Nové změny zatím nejsou uložené.","Kolejiště se teď nepodařilo uložit.
+Nové změny zatím nejsou uložené.","The layout could not be saved just now.
+New changes are not saved yet."
+Na tomto jezeře už pluje jiná loďka.,Na tomto jezeře už pluje jiná loďka.,Another boat is already sailing on this lake.
+Pomocníčci pomáhají,Pomocníčci pomáhají,The helpers are helping
+Pomocníčci odpočívají,Pomocníčci odpočívají,The helpers are resting
+Auto přenes zpátky na silnici.,Auto přenes zpátky na silnici.,Put the car back on the road.
+Silnice musí vést kolem tůňky.,Silnice musí vést kolem tůňky.,The road must lead around the pond.
+Silnici blokuje červeně označená překážka.,Silnici blokuje červeně označená překážka.,A red-marked obstacle is blocking the road.
+"Silnice potřebuje širší oblouk nebo volné místo mimo stavby, tunely a souběžné koleje.","Silnice potřebuje širší oblouk nebo volné místo mimo stavby, tunely a souběžné koleje.","The road needs a wider bend or free space away from buildings, tunnels and parallel tracks."
+Značku dej na křižovatku – ťukni na světlé kolečko.,Značku dej na křižovatku – ťukni na světlé kolečko.,Put the sign at a junction – tap the bright circle.
+Na mostě tu pro značku není místo.,Na mostě tu pro značku není místo.,There is no room for a sign on the bridge here.
+Semafor dej na tříramennou nebo čtyřramennou křižovatku.,Semafor dej na tříramennou nebo čtyřramennou křižovatku.,Put the traffic lights at a three-way or four-way junction.
+Na křižovatku s více než čtyřmi rameny semafor nepatří.,Na křižovatku s více než čtyřmi rameny semafor nepatří.,Traffic lights do not belong at a junction with more than four roads.
+Na mostě tu pro semafor není místo.,Na mostě tu pro semafor není místo.,There is no room for traffic lights on the bridge here.
+Silnice v této křižovatce jsou příliš blízko u sebe pro semafor.,Silnice v této křižovatce jsou příliš blízko u sebe pro semafor.,The roads at this junction are too close together for traffic lights.
+Na téhle křižovatce už semafor je.,Na téhle křižovatce už semafor je.,There are already traffic lights at this junction.
+V krajině už je nejvyšší počet semaforů.,V krajině už je nejvyšší počet semaforů.,There are already as many traffic lights as possible.
+"Návěstidlo dej těsně vedle koleje – na tu stranu, odkud vlak přijíždí.","Návěstidlo dej těsně vedle koleje – na tu stranu, odkud vlak přijíždí.",Put the signal right beside the track – on the side the train comes from.
+V krajině už je nejvyšší počet návěstidel.,V krajině už je nejvyšší počet návěstidel.,There are already as many signals as possible.
+Návěstidlo nepatří těsně k výhybce.,Návěstidlo nepatří těsně k výhybce.,A signal does not belong right next to a switch.
+V tunelu návěstidlo nepatří.,V tunelu návěstidlo nepatří.,A signal does not belong in a tunnel.
+Návěstidlo nepatří těsně k přejezdu.,Návěstidlo nepatří těsně k přejezdu.,A signal does not belong right next to a level crossing.
+Návěstidlo nestojí na silnici.,Návěstidlo nestojí na silnici.,A signal cannot stand on a road.
+Tady stojí stavba – návěstidlo patří vedle koleje.,Tady stojí stavba – návěstidlo patří vedle koleje.,There is a building here – a signal belongs beside the track.
+Návěstidlo nestojí ve vodě.,Návěstidlo nestojí ve vodě.,A signal cannot stand in water.
+Tady už návěstidlo je.,Tady už návěstidlo je.,There is already a signal here.
+V krajině už je 32 aut.,V krajině už je 32 aut.,There are already 32 cars in this landscape.
+Auto polož na volný úsek silnice mimo křižovatku a přejezd.,Auto polož na volný úsek silnice mimo křižovatku a přejezd.,Put the car on a free stretch of road away from junctions and level crossings.
+Pod mostem ani u lávky tůňka není.,Pod mostem ani u lávky tůňka není.,A pond won't fit under a bridge or next to a footbridge.
+Přejezd potřebuje místo za nájezdem na most.,Přejezd potřebuje místo za nájezdem na most.,A level crossing needs room behind the bridge ramp.
+"Pod nízkým mostem by se loďka nevešla. Počkej, až odpluje.","Pod nízkým mostem by se loďka nevešla. Počkej, až odpluje.",The boat would not fit under the low bridge. Wait for it to sail away.
+Na tomto jezeře už jedna loďka pluje.,Na tomto jezeře už jedna loďka pluje.,A boat is already sailing on this lake.
+Tady už jiná loďka stojí.,Tady už jiná loďka stojí.,Another boat is already here.
+"Loďka plave jen po vodě, dost daleko od břehu.","Loďka plave jen po vodě, dost daleko od břehu.","A boat sails only on water, well away from the bank."
+Ve světě může být nejvýše %d tůněk.,Ve světě může být nejvýše %d tůněk.,There can be at most %d ponds in this world.
+Tůňku polož na potok.,Tůňku polož na potok.,Put the pond on a stream.
+Tůňka potřebuje víc místa od konce potoka.,Tůňka potřebuje víc místa od konce potoka.,A pond needs more room from the end of the stream.
+Tůňka nepatří k rozvětvení ani k ústí do jezera.,Tůňka nepatří k rozvětvení ani k ústí do jezera.,A pond does not belong at a fork or at a lake inlet.
+Vedle je už jiná tůňka.,Vedle je už jiná tůňka.,There is already another pond nearby.
+"Tůňku polož na potok, ne k jezeru.","Tůňku polož na potok, ne k jezeru.","Put the pond on a stream, not by a lake."
+Tady je stavba; tůňka potřebuje volnou vodu.,Tady je stavba; tůňka potřebuje volnou vodu.,There is a building here; a pond needs free water.
+Tůňku tady nejde položit.,Tůňku tady nejde položit.,A pond cannot be placed here.
+"Loďku polož na jezírko, dost daleko od břehu.","Loďku polož na jezírko, dost daleko od břehu.","Put the boat on a lake, well away from the bank."
+Na světě může být nejvýše %d loďek.,Na světě může být nejvýše %d loďek.,There can be at most %d boats in this world.
+Přes plot zahrady nebo hřiště chodník nevede. Obejdi ho ke brance.,Přes plot zahrady nebo hřiště chodník nevede. Obejdi ho ke brance.,No path leads across a garden or playground fence. Go around to the little gate.
+Přes hluboké jezero chodník nevede. Přejdi po břehu nebo po molu.,Přes hluboké jezero chodník nevede. Přejdi po břehu nebo po molu.,No path leads across a deep lake. Walk along the bank or the pier.
+Chodníků je v krajině už dost.,Chodníků je v krajině už dost.,There are already enough paths in this landscape.
+"Potok potřebuje volné místo mimo stanici, domek a tunel; případně je příliš dlouhý.","Potok potřebuje volné místo mimo stanici, domek a tunel; případně je příliš dlouhý.","A stream needs free space away from stations, houses and tunnels; it may also be too long."
+Jezírko potřebuje volné místo mimo stavby a tunely.,Jezírko potřebuje volné místo mimo stavby a tunely.,A lake needs free space away from buildings and tunnels.
+Zkus menší jezírko nebo uber trochu vody jinde.,Zkus menší jezírko nebo uber trochu vody jinde.,Try a smaller lake or remove some water elsewhere.
+"Jezírko vznikne, až se břeh uzavře a uvnitř se objeví voda.","Jezírko vznikne, až se břeh uzavře a uvnitř se objeví voda.",A lake forms once the bank closes and water appears inside.
+Nakresli prstem břeh a vrať se k začátku.,Nakresli prstem břeh a vrať se k začátku.,Draw the bank with your finger and return to the start.
+"Voda by zvedla most moc blízko stanice, depa nebo přejezdu.","Voda by zvedla most moc blízko stanice, depa nebo přejezdu.","Water would raise the bridge too close to a station, depot or level crossing."
+"Stanice potřebuje rovnou kolej, ne nájezd na most.","Stanice potřebuje rovnou kolej, ne nájezd na most.","A station needs a straight track, not a bridge ramp."
+"Depo potřebuje rovnou kolej, ne nájezd na most.","Depo potřebuje rovnou kolej, ne nájezd na most.","A depot needs a straight track, not a bridge ramp."
+Nastavení stínů se nepodařilo uložit. Zkuste to znovu.,Nastavení stínů se nepodařilo uložit. Zkuste to znovu.,The shadow settings could not be saved. Please try again.
+Nastavení pomůcek se nepodařilo uložit. Zkuste to znovu.,Nastavení pomůcek se nepodařilo uložit. Zkuste to znovu.,The aid settings could not be saved. Please try again.
+Posílání světů zatím není v této verzi hry nastavené.,Posílání světů zatím není v této verzi hry nastavené.,World sharing is not set up in this version yet.
+Posílání světů je zapnuté.,Posílání světů je zapnuté.,World sharing is on.
+Posílání světů je vypnuté.,Posílání světů je vypnuté.,World sharing is off.
+"Nový svět se nepovedlo postavit. Tvůj svět zůstal, jak byl.","Nový svět se nepovedlo postavit. Tvůj svět zůstal, jak byl.",The new world could not be built. Your world stayed as it was.
+"Koleje mohou silnici křížit, potřebují ale vlastní trasu.","Koleje mohou silnici křížit, potřebují ale vlastní trasu.","Tracks may cross a road, but they need their own route."
+Polož vláček na koleje.,Polož vláček na koleje.,Put the little train on the tracks.
+Ve světě může být nejvýše 5 vláčků.,Ve světě může být nejvýše 5 vláčků.,There can be at most 5 little trains in this world.
+Na jednu kolej lze přidat nejvýše 3 vlaky.,Na jednu kolej lze přidat nejvýše 3 vlaky.,At most 3 trains can be added to one track.
+Tady není místo pro celou soupravu.,Tady není místo pro celou soupravu.,There is no room for the whole train here.
+Velmi pomalu,Velmi pomalu,Very slow
+Velmi rychle,Velmi rychle,Very fast
+Velmi pomalu – nejpomaleji,Velmi pomalu – nejpomaleji,Very slow – the slowest
+Velmi rychle – nejrychleji,Velmi rychle – nejrychleji,Very fast – the fastest
+Jede sám,Jede sám,Drives by itself
+Čeká na ťuknutí,Čeká na ťuknutí,Waiting for a tap
+Nakresli na mapě silnici a zkus to znovu.,Nakresli na mapě silnici a zkus to znovu.,Draw a road on the map and try again.
+Návrat se nepovedl. Zkus to později nebo se vrať za volant.,Návrat se nepovedl. Zkus to později nebo se vrať za volant.,Returning did not work. Try again later or come back to the wheel.
+Vrátit pohled dopředu,Vrátit pohled dopředu,Look forward again
+Otočit vozidlo,Otočit vozidlo,Turn the vehicle around
+Pomaleji,Pomaleji,Slower
+Rychleji,Rychleji,Faster
+Volant – jezdit sám,Volant – jezdit sám,Wheel – drive by yourself
+Ptačí pohled,Ptačí pohled,Bird's-eye view
+Sledovat zblízka,Sledovat zblízka,Watch up close
+Připravuji 3D krajinu…,Připravuji 3D krajinu…,Preparing the 3D landscape…
+Pohled z loďky,Pohled z loďky,View from the boat
+Pohled zpoza loďky,Pohled zpoza loďky,View from behind the boat
+Pohled postavičky,Pohled postavičky,The figure's view
+Pohled za postavičkou,Pohled za postavičkou,View from behind the figure
+Pohled z kabiny,Pohled z kabiny,View from the cab
+Pohled zpoza vozidla,Pohled zpoza vozidla,View from behind the vehicle
+Režim řízení,Režim řízení,Steering mode
+Asistent řízení,Asistent řízení,Driving assistant
+Volant,Volant,Wheel
+Šipky,Šipky,Arrows
+Naklánění,Naklánění,Tilt
+Postavička,Postavička,Little figure
+Lokomotiva,Lokomotiva,Locomotive
+Plachetnice,Plachetnice,Sailboat
+"Vybrat, koho sledovat","Vybrat, koho sledovat",Choose who to follow
+Zavřít výběr,Zavřít výběr,Close
+Rozjet vybrané vozidlo,Rozjet vybrané vozidlo,Set the selected vehicle going
+Zastavit vybrané vozidlo,Zastavit vybrané vozidlo,Stop the selected vehicle
+Srna,Srna,Deer
+Leden,Leden,January
+Únor,Únor,February
+Březen,Březen,March
+Duben,Duben,April
+Květen,Květen,May
+Červen,Červen,June
+Červenec,Červenec,July
+Srpen,Srpen,August
+Září,Září,September
+Říjen,Říjen,October
+Listopad,Listopad,November
+Prosinec,Prosinec,December
+Slunce,Slunce,Sun
+Měsíc,Měsíc,Moon
+Merkur,Merkur,Mercury
+Venuše,Venuše,Venus
+Mars,Mars,Mars
+Jupiter,Jupiter,Jupiter
+Saturn,Saturn,Saturn
+Uran,Uran,Uranus
+Neptun,Neptun,Neptune
+Země,Země,Earth
+Plejády,Plejády,Pleiades
+Polárka,Polárka,Polaris
+Sirius,Sirius,Sirius
+Vega,Vega,Vega
+Arktur,Arktur,Arcturus
+Kapela,Kapela,Capella
+Rigel,Rigel,Rigel
+Betelgeuze,Betelgeuze,Betelgeuse
+Prokyon,Prokyon,Procyon
+Aldebaran,Aldebaran,Aldebaran
+Altair,Altair,Altair
+Deneb,Deneb,Deneb
+Regulus,Regulus,Regulus
+Spika,Spika,Spica
+Antares,Antares,Antares
+Kastor,Kastor,Castor
+Pollux,Pollux,Pollux
+Naše nejbližší hvězda.,Naše nejbližší hvězda.,Our nearest star.
+Do Slunce se nikdy nedívej dalekohledem bez správného slunečního filtru.,Do Slunce se nikdy nedívej dalekohledem bez správného slunečního filtru.,Never look at the Sun through a telescope or binoculars without a proper solar filter on the front.
+První planeta od Slunce.,První planeta od Slunce.,The first planet from the Sun.
+Nejteplejší planeta sluneční soustavy.,Nejteplejší planeta sluneční soustavy.,The hottest planet in the solar system.
+Tady žijeme. Náš domov.,Tady žijeme. Náš domov.,We live here. Our home.
+Říkáme mu červená planeta.,Říkáme mu červená planeta.,We call it the red planet.
+Největší planeta sluneční soustavy.,Největší planeta sluneční soustavy.,The largest planet in the solar system.
+Šestá planeta od Slunce. Má nádherné prstence.,Šestá planeta od Slunce. Má nádherné prstence.,The sixth planet from the Sun. It has beautiful rings.
+Otáčí se téměř na boku.,Otáčí se téměř na boku.,It spins almost on its side.
+Nejvzdálenější planeta od Slunce.,Nejvzdálenější planeta od Slunce.,The farthest planet from the Sun.
+Obíhá kolem Země.,Obíhá kolem Země.,It orbits the Earth.
+Pomáhá nám najít sever.,Pomáhá nám najít sever.,It helps us find north.
+"Skupinka hvězd, kterým říkáme také Kuřátka.","Skupinka hvězd, kterým říkáme také Kuřátka.","A group of stars, also called the Seven Sisters."
+Stav oblohy,Stav oblohy,Sky status
+Východ Slunce %s · Západ %s,Východ Slunce %s · Západ %s,Sunrise %s · Sunset %s
+Měsíc osvětlený z %d %%,Měsíc osvětlený z %d %%,Moon %d%% lit
+"Poloha %s, %s","Poloha %s, %s","Location %s, %s"
+Styl Měsíce není v této verzi k dispozici.,Styl Měsíce není v této verzi k dispozici.,The Moon style is not available in this version.
+Styl Měsíce: %s (%s),Styl Měsíce: %s (%s),Moon style: %s (%s)
+Styl Měsíce (nedostupný),Styl Měsíce (nedostupný),Moon style (unavailable)
+realistická,realistická,realistic
+stylizovaná,stylizovaná,stylised
+výrazná,výrazná,vivid
+Astronomická obloha,Astronomická obloha,Astronomical sky
+Klasická obloha,Klasická obloha,Classic sky
+Stylizace hvězd,Stylizace hvězd,Star style
+Jemná,Jemná,Gentle
+Malebná,Malebná,Picturesque
+Výrazná,Výrazná,Vivid
+Blikání hvězd,Blikání hvězd,Twinkling stars
+Mléčná dráha,Mléčná dráha,Milky Way
+Planety,Planety,Planets
+Automatický běh dne,Automatický běh dne,Automatic day cycle
+Délka herního dne,Délka herního dne,Game day length
+%d min,%d min,%d min
+Zdroj času,Zdroj času,Time source
+Dnešní datum,Dnešní datum,Today's date
+Podle období,Podle období,By season
+Skutečný čas,Skutečný čas,Real time
+Vlastní,Vlastní,Custom
+Vlastní datum a čas: %s,Vlastní datum a čas: %s,Custom date and time: %s
+Den −1,Den −1,Day −1
+Den +1,Den +1,Day +1
+Měsíc −1,Měsíc −1,Month −1
+Měsíc +1,Měsíc +1,Month +1
+Hodina −1,Hodina −1,Hour −1
+Hodina +1,Hodina +1,Hour +1
+Dnes,Dnes,Today
+Rok −1,Rok −1,Year −1
+Rok +1,Rok +1,Year +1
+Sezónní délka dne,Sezónní délka dne,Seasonal day length
+Pauza času oblohy,Pauza času oblohy,Pause sky time
+Zeměpisná poloha,Zeměpisná poloha,Location
+Šířka,Šířka,Latitude
+Délka,Délka,Longitude
+Období (vývoj),Období (vývoj),Season (development)
+Pozorování oblohy,Pozorování oblohy,Stargazing
+Kompas,Kompas,Compass
+Názvy objektů,Názvy objektů,Object names
+Namluvené názvy,Namluvené názvy,Spoken names
+ (jen česky), (jen česky), (Czech only)
+Zavřít,Zavřít,Close
+Střední Evropa,Střední Evropa,Central Europe
+Rovník,Rovník,Equator
+Severní Norsko,Severní Norsko,Northern Norway
+Jižní polokoule,Jižní polokoule,Southern hemisphere
+j. š.,j. š.,S
+s. š.,s. š.,N
+z. d.,z. d.,W
+v. d.,v. d.,E
+ · Dnes, · Dnes, · Today
+dnes,dnes,today
+zítra,zítra,tomorrow
+Sever (kompas),S,N
+Východ (kompas),V,E
+Jih (kompas),J,S
+Západ (kompas),Z,W
+ · 3D %d %%, · 3D %d %%, · 3D %d%%
+%d %%,%d %%,%d%%
+Leden (krátce),led,Jan
+Únor (krátce),úno,Feb
+Březen (krátce),bře,Mar
+Duben (krátce),dub,Apr
+Květen (krátce),kvě,May
+Červen (krátce),čvn,Jun
+Červenec (krátce),čvc,Jul
+Srpen (krátce),srp,Aug
+Září (krátce),zář,Sep
+Říjen (krátce),říj,Oct
+Listopad (krátce),lis,Nov
+Prosinec (krátce),pro,Dec
+Zapnuto,Zapnuto,On
+Vypnuto,Vypnuto,Off
+Hlasitost hudby,Hlasitost hudby,Music volume
+Herní zvuky,Herní zvuky,Game sounds
+Zvuky jízdy,Zvuky jízdy,Driving sounds
+Zvuky okolí,Zvuky okolí,Ambient sounds
+Seznam skladeb,Seznam skladeb,Track list
+Hudba a licence,Hudba a licence,Music and licences
+"Původní skladby hry (8): projekt Vláčky, licence MIT z repozitáře.","Původní skladby hry (8): projekt Vláčky, licence MIT z repozitáře.","The game's original tracks (8): the Vláčky project, MIT licence from the repository."
+Autor: %s · licence %s,Autor: %s · licence %s,Author: %s · licence %s
+Licence: %s,Licence: %s,Licence: %s
+Zdroj: %s,Zdroj: %s,Source: %s
+Upraveno: převod do Ogg Vorbis a sjednocená hlasitost.,Upraveno: převod do Ogg Vorbis a sjednocená hlasitost.,Edited: converted to Ogg Vorbis with uniform volume.
+CC0 1.0: dílo je volné a uvedení autora se nevyžaduje.,CC0 1.0: dílo je volné a uvedení autora se nevyžaduje.,CC0 1.0: the work is free to use and no credit is required.
+"CC BY 4.0: uveďte autora, název, odkaz na licenci a že dílo bylo upraveno.","CC BY 4.0: uveďte autora, název, odkaz na licenci a že dílo bylo upraveno.","CC BY 4.0: give the author, the title, a link to the licence and note that the work was edited."
+Další,Další,Next
+Ztišit,Ztišit,Mute
+Celoroční,Celoroční,All year
+Advent / Vánoce,Advent / Vánoce,Christmas
+Malá cesta,Malá cesta,Little Journey
+Slunečná odbočka,Slunečná odbočka,Sunny Branch
+Nástupištní valčík,Nástupištní valčík,Platform Waltz
+Výletní expres,Výletní expres,Picnic Express
+Večerní světla,Večerní světla,Evening Lights
+Sněhové zvonky,Sněhové zvonky,Snow Bells
+Jarní ráno,Jarní ráno,Spring Morning
+Zlaté listí,Zlaté listí,Golden Leaves
+První světlo,První světlo,First Light Particles
+Sněžná procházka,Sněžná procházka,Snow Theme (Through the Snow)
+Zimní zvonkohra,Zimní zvonkohra,Winter Chimes
+Citlivý klavír,Citlivý klavír,Emotional Piano
+Čas sněhu,Čas sněhu,It's Snowtime
+Rolničky (klidně),Rolničky (klidně),Jingle Bells (Calm)
+Veselé vánoční chvíle,Veselé vánoční chvíle,Cheerful Christmas Time
+Večerní harfa,Večerní harfa,Evening Fall (Harp)
+Tichá noc,Tichá noc,Silent Night
+Půlnoční koleda,Půlnoční koleda,It Came Upon a Midnight Clear
+Ó svatá noci,Ó svatá noci,Oh Holy Night
+Přejeme veselé Vánoce,Přejeme veselé Vánoce,We Wish You a Merry Christmas
+"Ó, vánoční stromečku","Ó, vánoční stromečku","Oh, Christmas Tree"
+Ozdobme síně,Ozdobme síně,Deck the Halls
+Třešňový květ,Třešňový květ,Cherry Blossom
+Ráno na louce,Ráno na louce,Morning
+Kapky na řece,Kapky na řece,Water Droplets on the River
+Pastýřská píseň,Pastýřská píseň,Ranz des Vaches
+Les a stromy,Les a stromy,The Forest and the Trees
+Někde svítí slunce,Někde svítí slunce,Somewhere Sunny
+Slunečnicové pole,Slunečnicové pole,Sunflower Field
+Modré nebe,Modré nebe,"Red Hair, Blue Sky"
+Den na pláži,Den na pláži,Beach Party
+Podzimní večer,Podzimní večer,Autumn Evening
+Pohádka u ohně,Pohádka u ohně,Midnight Tale
+Ve větru,Ve větru,Windswept
+Podzimní den,Podzimní den,Autumn Day
+Čistý vzduch,Čistý vzduch,Clear Air
+Lehká myšlenka,Lehká myšlenka,Light Thought
+Den na venkově,Den na venkově,Another Day in the Country Side
+Velká vesnice,Velká vesnice,The Grand Village
+Pro zahřátí,Pro zahřátí,Heartwarming
+Medvídkův valčík,Medvídkův valčík,Teddy Bear Waltz
+Aktualizace Vláčků,Aktualizace Vláčků,Vláčky update
+Stáhnout,Stáhnout,Download
+Později,Později,Later
+Instalovat,Instalovat,Install
+Zkusit znovu,Zkusit znovu,Try again
+Otevřít vydání,Otevřít vydání,Open release
+Vydání pro Android a Windows najdete na GitHub Releases.,Vydání pro Android a Windows najdete na GitHub Releases.,You can find the Android and Windows builds on GitHub Releases.
+Kontroluji novou verzi…,Kontroluji novou verzi…,Checking for a new version…
+Kontrola aktualizací se nezdařila. Hra může pokračovat bez připojení.,Kontrola aktualizací se nezdařila. Hra může pokračovat bez připojení.,The update check failed. The game can continue without a connection.
+Aktualizace zatím není dostupná. Zkuste to později.,Aktualizace zatím není dostupná. Zkuste to později.,The update is not available yet. Please try again later.
+Informace o aktualizaci se nepodařilo ověřit. Původní hra zůstává zachovaná.,Informace o aktualizaci se nepodařilo ověřit. Původní hra zůstává zachovaná.,The update information could not be verified. Your original game is kept.
+Máte aktuální verzi Vláčků (%s).,Máte aktuální verzi Vláčků (%s).,You have the latest version of Vláčky (%s).
+"Nová verze %s · %.1f MB
+%s","Nová verze %s · %.1f MB
+%s","New version %s · %.1f MB
+%s"
+Stahuji verzi %s… 0 %%,Stahuji verzi %s… 0 %%,Downloading version %s… 0%%
+Stahuji aktualizaci… %s %%,Stahuji aktualizaci… %s %%,Downloading update… %s%%
+"Kolejiště teď nejde uložit. Původní svět zůstává zachovaný, ale nové změny se neuloží.
+Instalovat aktualizaci přesto?","Kolejiště teď nejde uložit. Původní svět zůstává zachovaný, ale nové změny se neuloží.
+Instalovat aktualizaci přesto?","The layout cannot be saved right now. Your original world is kept, but new changes will not be saved.
+Install the update anyway?"
+Kolejiště se nepodařilo uložit. Instalace zatím nepokračuje.,Kolejiště se nepodařilo uložit. Instalace zatím nepokračuje.,The layout could not be saved. Installation is not continuing yet.
+Kolejiště se nepodařilo uložit. Před instalací zkuste uvolnit místo a uložení zopakovat.,Kolejiště se nepodařilo uložit. Před instalací zkuste uvolnit místo a uložení zopakovat.,The layout could not be saved. Please free up some space and try saving again before installing.
+Instalátor se nepodařilo spustit. Zkuste to znovu.,Instalátor se nepodařilo spustit. Zkuste to znovu.,The installer could not be started. Please try again.
+Povolte instalace pro Vláčky. Po návratu do hry klepněte na Instalovat.,Povolte instalace pro Vláčky. Po návratu do hry klepněte na Instalovat.,"Allow installs for Vláčky. When you return to the game, tap Install."
+Původní svět zůstává zachovaný. Dokončete instalaci v dialogu Androidu.,Původní svět zůstává zachovaný. Dokončete instalaci v dialogu Androidu.,Your original world is kept. Finish the installation in the Android dialog.
+Kolejiště je uložené. Dokončete instalaci v dialogu Androidu.,Kolejiště je uložené. Dokončete instalaci v dialogu Androidu.,The layout is saved. Finish the installation in the Android dialog.
+Vydání se nepodařilo otevřít v prohlížeči.,Vydání se nepodařilo otevřít v prohlížeči.,The release could not be opened in the browser.
+Aktualizace je připravena k instalaci. Kolejiště teď nejde uložit; původní svět zůstává zachovaný.,Aktualizace je připravena k instalaci. Kolejiště teď nejde uložit; původní svět zůstává zachovaný.,The update is ready to install. The layout cannot be saved right now; your original world is kept.
+Aktualizace je připravena k instalaci.,Aktualizace je připravena k instalaci.,The update is ready to install.
+Pro aktualizaci se nepodařilo připravit místo na disku.,Pro aktualizaci se nepodařilo připravit místo na disku.,There was no room on disk for the update.
+Aktualizaci se nepodařilo stáhnout. Zkuste to znovu.,Aktualizaci se nepodařilo stáhnout. Zkuste to znovu.,The update could not be downloaded. Please try again.
+Stažený instalátor se nepodařilo ověřit. Zkuste stažení znovu.,Stažený instalátor se nepodařilo ověřit. Zkuste stažení znovu.,The downloaded installer could not be verified. Please download it again.
+Instalátor se nepodařilo uložit. Zkontrolujte volné místo.,Instalátor se nepodařilo uložit. Zkontrolujte volné místo.,The installer could not be saved. Please check the free space.
+Aktualizace je připravena. Instalace uloží kolejiště a zavře hru.,Aktualizace je připravena. Instalace uloží kolejiště a zavře hru.,The update is ready. Installation will save the layout and close the game.
+Připravený instalátor se změnil nebo chybí. Stáhněte aktualizaci znovu.,Připravený instalátor se změnil nebo chybí. Stáhněte aktualizaci znovu.,The prepared installer changed or is missing. Please download the update again.
+Stahování bylo zrušeno.,Stahování bylo zrušeno.,The download was cancelled.
+Aktualizaci se nepodařilo stáhnout nebo ověřit. Zkuste to později.,Aktualizaci se nepodařilo stáhnout nebo ověřit. Zkuste to později.,The update could not be downloaded or verified. Please try again later.
+Povolte instalace pro Vláčky a vraťte se do hry.,Povolte instalace pro Vláčky a vraťte se do hry.,Allow installs for Vláčky and return to the game.
+Aktualizaci nelze nainstalovat. Původní hra i kolejiště zůstávají zachované.,Aktualizaci nelze nainstalovat. Původní hra i kolejiště zůstávají zachované.,The update cannot be installed. Your original game and layout are kept.
+Dobrovolná diagnostika pro dospělé. Technické údaje o chybách se odesílají službě Sentry. Bez obrázků a přiloženého uloženého kolejiště.,Dobrovolná diagnostika pro dospělé. Technické údaje o chybách se odesílají službě Sentry. Bez obrázků a přiloženého uloženého kolejiště.,Voluntary diagnostics for grown-ups. Technical error data is sent to Sentry. No screenshots and no saved layout attached.
+Odesílání v tomto sestavení není připravené.,Odesílání v tomto sestavení není připravené.,Sending is not set up in this build.
+"V Linuxu se hlášení chyb zapne jen při spuštění přes ./Vlacky.sh; přímé spuštění ./Vlacky.x86_64 hlášení nezapne, aby se neodeslalo celé prostředí vašeho shellu.","V Linuxu se hlášení chyb zapne jen při spuštění přes ./Vlacky.sh; přímé spuštění ./Vlacky.x86_64 hlášení nezapne, aby se neodeslalo celé prostředí vašeho shellu.","On Linux, crash reporting only turns on when you start the game through ./Vlacky.sh; starting ./Vlacky.x86_64 directly will not turn it on, so your whole shell environment is not sent."
+Odesílání je zapnuté.,Odesílání je zapnuté.,Sending is on.
+Odesílání je vypnuté.,Odesílání je vypnuté.,Sending is off.
+Nastavení se nepodařilo uložit. Zkuste to později.,Nastavení se nepodařilo uložit. Zkuste to později.,The setting could not be saved. Please try again later.
+Povolit,Povolit,Allow
+"Nová verze %s · %.1f MB
+%s
+Instalátor zavře hru. Původní svět zůstává zachovaný.","Nová verze %s · %.1f MB
+%s
+Instalátor zavře hru. Původní svět zůstává zachovaný.","New version %s · %.1f MB
+%s
+The installer will close the game. Your original world is kept."
+"Nová verze %s · %.1f MB
+%s
+Instalátor uloží kolejiště a zavře hru.","Nová verze %s · %.1f MB
+%s
+Instalátor uloží kolejiště a zavře hru.","New version %s · %.1f MB
+%s
+The installer will save the layout and close the game."
+"Nová verze %s
+%s
+Instalátor MSI najdete ve vydání na GitHubu.","Nová verze %s
+%s
+Instalátor MSI najdete ve vydání na GitHubu.","New version %s
+%s
+You can find the MSI installer in the GitHub release."
+Back,Zpět,Back
+Nová verze %s · %.1f MB,Nová verze %s · %.1f MB,New version %s · %.1f MB
+"Nová verze %s · %.1f MB
+Instalátor zavře hru. Původní svět zůstává zachovaný.","Nová verze %s · %.1f MB
+Instalátor zavře hru. Původní svět zůstává zachovaný.","New version %s · %.1f MB
+The installer will close the game. Your original world is kept."
+"Nová verze %s · %.1f MB
+Instalátor uloží kolejiště a zavře hru.","Nová verze %s · %.1f MB
+Instalátor uloží kolejiště a zavře hru.","New version %s · %.1f MB
+The installer will save the layout and close the game."
+"Nová verze %s
+Instalátor MSI najdete ve vydání na GitHubu.","Nová verze %s
+Instalátor MSI najdete ve vydání na GitHubu.","New version %s
+You can find the MSI installer in the GitHub release."
