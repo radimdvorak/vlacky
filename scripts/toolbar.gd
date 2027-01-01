@@ -466,7 +466,7 @@ func _ready() -> void:
 	_play_notice_timer = Timer.new()
 	_play_notice_timer.one_shot = true
 	_play_notice_timer.wait_time = 3.0
-	_play_notice_timer.timeout.connect(_play_notice.hide)
+	_play_notice_timer.timeout.connect(_expire_play_notice)
 	add_child(_play_notice_timer)
 	_remove = preload("res://scripts/remove_target.gd").new()
 	root.add_child(_remove)
@@ -1490,9 +1490,12 @@ func _show_reset_panel(building: bool) -> void:
 	_building_picture.visible = building
 	for action in [Action.CANCEL_RESET, Action.CONFIRM_RESET]: _buttons[action].visible = not building
 	reset_pending = true
-	# The confirmation always stays on top: a running notice hides,
-	# and the dialog rises above anything else in the toolbar root.
+	# The confirmation always stays on top: a running notice hides
+	# for good (its key is forgotten with it), and the dialog rises
+	# above anything else in the toolbar root.
 	_play_notice.hide()
+	_play_notice_key = ""
+	_play_notice_args = []
 	_play_notice_timer.stop()
 	_ui_root.move_child(_reset_overlay, _ui_root.get_child_count() - 1)
 	if _building_picture.get_parent() == _ui_root: _ui_root.move_child(_building_picture, _ui_root.get_child_count() - 1)
@@ -1778,6 +1781,14 @@ func _play_notice_text() -> String:
 	return text % _play_notice_args if not _play_notice_args.is_empty() else text
 
 
+## The notice's three seconds are up: hide it and forget its key, so a
+## later language refresh cannot bring it back.
+func _expire_play_notice() -> void:
+	_play_notice_key = ""
+	_play_notice_args = []
+	_play_notice.hide()
+
+
 func _apply_play_notice(message: String) -> void:
 	_play_notice.text = message
 	_play_notice.visible = not message.is_empty()
@@ -1880,8 +1891,11 @@ func refresh_texts() -> void:
 		_environment_labels[i].text = tr(_environment_label_keys[i])
 	_apply_reset_message()
 	_refresh_tooltips()
-	if not _play_notice_key.is_empty(): _apply_play_notice(_play_notice_text())
-	if not _save_notice_key.is_empty(): _save_notice.text = tr(_save_notice_key)
+	# Notices that are on screen only re-read their text: visibility
+	# and the play notice's deadline stay exactly as they were (a
+	# hidden notice has forgotten its key; see _expire_play_notice).
+	if not _play_notice_key.is_empty() and _play_notice.visible: _play_notice.text = _play_notice_text()
+	if not _save_notice_key.is_empty() and _save_notice.visible: _save_notice.text = tr(_save_notice_key)
 	for button in _buttons.values(): button.queue_redraw()
 	_layout()
 

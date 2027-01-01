@@ -427,41 +427,10 @@ func _locale_checks() -> void:
 		if _placeholders(cs_translation.get_message(key)) != _placeholders(en_translation.get_message(key)):
 			placeholder_mismatch += 1
 	_check(placeholder_mismatch == 0, "Every UI catalog entry keeps the same format placeholders in Czech and English (%d mismatched)" % placeholder_mismatch)
+	var part_a_keys := _part_a_source_keys()
+	_check(part_a_keys.size() >= 100, "The derived part A source keys were actually read from the scripts (%d found)" % part_a_keys.size())
 	var part_a_missing := 0
-	for source in ["Uložené kolejiště se nepodařilo načíst.\nPůvodní svět zůstává zachovaný, nové změny se zatím neukládají.", "Import kolejiště se nezdařil.\nZáloha zůstává zachovaná; nový svět se zatím neukládá.", "Kolejiště se teď nepodařilo uložit.\nNové změny zatím nejsou uložené.",
-		"Na tomto jezeře už pluje jiná loďka.", "Pomocníčci pomáhají", "Pomocníčci odpočívají",
-		"Auto přenes zpátky na silnici.", "Silnice musí vést kolem tůňky.", "Silnici blokuje červeně označená překážka.",
-		"Silnice potřebuje širší oblouk nebo volné místo mimo stavby, tunely a souběžné koleje.", "Značku dej na křižovatku – ťukni na světlé kolečko.", "Na mostě tu pro značku není místo.",
-		"Semafor dej na tříramennou nebo čtyřramennou křižovatku.", "Na křižovatku s více než čtyřmi rameny semafor nepatří.", "Na mostě tu pro semafor není místo.",
-		"Silnice v této křižovatce jsou příliš blízko u sebe pro semafor.", "Na téhle křižovatce už semafor je.", "V krajině už je nejvyšší počet semaforů.",
-		"Návěstidlo dej těsně vedle koleje – na tu stranu, odkud vlak přijíždí.", "V krajině už je nejvyšší počet návěstidel.", "Návěstidlo nepatří těsně k výhybce.",
-		"V tunelu návěstidlo nepatří.", "Návěstidlo nepatří těsně k přejezdu.", "Návěstidlo nestojí na silnici.",
-		"Tady stojí stavba – návěstidlo patří vedle koleje.", "Návěstidlo nestojí ve vodě.", "Tady už návěstidlo je.",
-		"V krajině už je 32 aut.", "Auto polož na volný úsek silnice mimo křižovatku a přejezd.", "Pod mostem ani u lávky tůňka není.",
-		"Přejezd potřebuje místo za nájezdem na most.", "Pod nízkým mostem by se loďka nevešla. Počkej, až odpluje.", "Na tomto jezeře už jedna loďka pluje.",
-		"Tady už jiná loďka stojí.", "Loďka plave jen po vodě, dost daleko od břehu.", "Ve světě může být nejvýše %d tůněk.",
-		"Tůňku polož na potok.", "Tůňka potřebuje víc místa od konce potoka.", "Tůňka nepatří k rozvětvení ani k ústí do jezera.",
-		"Vedle je už jiná tůňka.", "Tůňku polož na potok, ne k jezeru.", "Tady je stavba; tůňka potřebuje volnou vodu.",
-		"Tůňku tady nejde položit.", "Loďku polož na jezírko, dost daleko od břehu.", "Na světě může být nejvýše %d loďek.",
-		"Přes plot zahrady nebo hřiště chodník nevede. Obejdi ho ke brance.", "Přes hluboké jezero chodník nevede. Přejdi po břehu nebo po molu.", "Chodníků je v krajině už dost.",
-		"Potok potřebuje volné místo mimo stanici, domek a tunel; případně je příliš dlouhý.", "Jezírko potřebuje volné místo mimo stavby a tunely.", "Zkus menší jezírko nebo uber trochu vody jinde.",
-		"Jezírko vznikne, až se břeh uzavře a uvnitř se objeví voda.", "Nakresli prstem břeh a vrať se k začátku.", "Voda by zvedla most moc blízko stanice, depa nebo přejezdu.",
-		"Stanice potřebuje rovnou kolej, ne nájezd na most.", "Depo potřebuje rovnou kolej, ne nájezd na most.", "Nastavení stínů se nepodařilo uložit. Zkuste to znovu.",
-		"Nastavení pomůcek se nepodařilo uložit. Zkuste to znovu.", "Posílání světů zatím není v této verzi hry nastavené.", "Posílání světů je zapnuté.",
-		"Posílání světů je vypnuté.", "Nový svět se nepovedlo postavit. Tvůj svět zůstal, jak byl.", "Koleje mohou silnici křížit, potřebují ale vlastní trasu.",
-		"Polož vláček na koleje.", "Ve světě může být nejvýše 5 vláčků.", "Na jednu kolej lze přidat nejvýše 3 vlaky.",
-		"Tady není místo pro celou soupravu.", "Velmi pomalu", "Velmi rychle",
-		"Velmi pomalu – nejpomaleji", "Velmi rychle – nejrychleji", "Jede sám",
-		"Čeká na ťuknutí", "Nakresli na mapě silnici a zkus to znovu.", "Návrat se nepovedl. Zkus to později nebo se vrať za volant.",
-		"Vrátit pohled dopředu", "Otočit vozidlo", "Pomaleji",
-		"Rychleji", "Volant – jezdit sám", "Ptačí pohled",
-		"Sledovat zblízka", "Připravuji 3D krajinu…", "Pohled z loďky",
-		"Pohled zpoza loďky", "Pohled postavičky", "Pohled za postavičkou",
-		"Pohled z kabiny", "Pohled zpoza vozidla", "Režim řízení",
-		"Asistent řízení", "Volant", "Šipky",
-		"Naklánění", "Postavička", "Lokomotiva",
-		"Plachetnice", "Vybrat, koho sledovat", "Zavřít výběr",
-		"Rozjet vybrané vozidlo", "Zastavit vybrané vozidlo"]:
+	for source in part_a_keys:
 		if en_translation.get_message(source).is_empty(): part_a_missing += 1
 	_check(part_a_missing == 0, "Every step-2 part A notice and HUD text has an English catalog entry (%d missing)" % part_a_missing)
 	# A visible play notice follows a live switch (Czech key + format
@@ -490,18 +459,50 @@ func _locale_checks() -> void:
 	toolbar.set_save_notice_key("")
 	_world.set_language("cs")
 	await process_frame
+	# A refresh may only re-read the label text: a visible notice keeps
+	# its deadline, and a hidden one (expired, or behind the new-world
+	# confirmation) stays hidden across a switch.
+	toolbar.show_play_notice_key("Na tomto jezeře už pluje jiná loďka.")
+	await create_timer(1.0).timeout
+	var deadline_left: float = toolbar._play_notice_timer.time_left
+	_world.set_language("en")
+	await process_frame
+	_check(toolbar._play_notice.visible and toolbar._play_notice.text == "Another boat is already sailing on this lake." and toolbar._play_notice_timer.time_left < 2.5 and toolbar._play_notice_timer.time_left > deadline_left - 0.5, "Switching language re-reads a visible notice without restarting its deadline")
+	toolbar._play_notice_timer.timeout.emit()
+	await process_frame
+	_check(not toolbar._play_notice.visible, "The notice hides when its timer expires (precondition)")
+	_world.set_language("cs")
+	await process_frame
+	_check(not toolbar._play_notice.visible, "An expired notice stays hidden across a language switch")
+	toolbar.show_play_notice_key("Na tomto jezeře už pluje jiná loďka.")
+	toolbar.show_reset_confirmation(false, "village")
+	await process_frame
+	_check(not toolbar._play_notice.visible, "The new-world confirmation hides the notice (precondition)")
+	_world.set_language("en")
+	await process_frame
+	_check(not toolbar._play_notice.visible, "A confirmation-hidden notice stays hidden across a language switch")
+	toolbar.cancel_reset()
+	_world.set_language("cs")
+	await process_frame
+	_check(not toolbar._play_notice.visible, "The hidden notice does not return after the confirmation closes")
 	# The cab picker re-reads its texts on a switch, open panel included:
 	# a standalone picker gets the same refresh_texts() ViewMode calls.
 	var cab_picker = preload("res://scripts/view3d/cab_picker.gd").new()
 	root.add_child(cab_picker)
 	await process_frame
-	cab_picker.sync([_fake_pose("car", 101), _fake_pose("cat", 102)], 101, false)
+	var cab_kinds := [["car", 101], ["bus", 102], ["truck", 103], ["locomotive", 104], ["boat", 105], ["person", 106], ["cat", 107], ["dog", 108], ["turtle", 109], ["deer", 110], ["rabbit", 111], ["snowman", 112]]
+	cab_picker.sync(cab_kinds.map(func(entry): return _fake_pose(entry[0], entry[1])), 101, false)
 	await process_frame
-	_check(cab_picker._title.text == "Vybrat, koho sledovat" and cab_picker._buttons[101].tooltip_text == "Auto" and cab_picker._buttons[102].tooltip_text == "Kočka", "Cab picker title and entry names read Czech")
+	_check(cab_picker._title.text == "Vybrat, koho sledovat" and cab_picker._buttons[101].tooltip_text == "Auto" and cab_picker._buttons[107].tooltip_text == "Kočka", "Cab picker title and entry names read Czech")
+	var cab_missing := 0
+	for entry in cab_kinds:
+		var cs_tip: String = cab_picker._buttons[entry[1]].tooltip_text
+		if en_translation.get_message(cs_tip).is_empty(): cab_missing += 1
+	_check(cab_missing == 0, "Every cab picker entry name (figures and vehicles, derived from the picker itself) has an English catalog entry (%d missing)" % cab_missing)
 	_world.set_language("en")
 	await process_frame
 	cab_picker.refresh_texts()
-	_check(cab_picker._title.text == "Choose who to follow" and cab_picker._buttons[101].tooltip_text == "Car" and cab_picker._buttons[102].tooltip_text == "Cat", "Cab picker title and entry names switch to English (the car keeps its own word)")
+	_check(cab_picker._title.text == "Choose who to follow" and cab_picker._buttons[101].tooltip_text == "Car" and cab_picker._buttons[107].tooltip_text == "Cat" and cab_picker._buttons[110].tooltip_text == "Deer" and cab_picker._buttons[104].tooltip_text == "Locomotive" and cab_picker._buttons[105].tooltip_text == "Sailboat" and cab_picker._buttons[106].tooltip_text == "Little figure", "Cab picker title and entry names switch to English (the car keeps its own word)")
 	_check(not _has_czech(cab_picker._title.text) and not _has_czech(cab_picker._selector.tooltip_text) and not _has_czech(cab_picker._close.tooltip_text), "No Czech text remains in the cab picker chrome in English")
 	cab_picker.queue_free()
 	await process_frame
@@ -919,6 +920,93 @@ func toolbar_close_all(tb) -> void:
 
 ## Whether native auto-translation is off for this control: walk up to
 ## the nearest ancestor (or self) that pins a mode.
+## All quoted literals of one line as [value, start, end], unescaped.
+func _quoted_literals(line: String) -> Array:
+	var found: Array = []
+	var re := RegEx.new()
+	re.compile("\"((?:[^\"\\\\]|\\\\.)*)\"")
+	for m in re.search_all(line):
+		var raw := m.get_string(1)
+		var value := raw.replace("\\n", "\n").replace("\\\"", "\"").replace("\\\\", "\\")
+		found.append([value, m.get_start(), m.get_end()])
+	return found
+
+
+## A literal glued to a `+` on either side is a fragment (a speed
+## suffix), not a catalog key of its own.
+func _is_fragment(line: String, start: int, end: int) -> bool:
+	var before := line.substr(0, start).rstrip(" \t")
+	if before.ends_with("+") or before.ends_with("(+"): return true
+	return line.substr(end).lstrip(" \t").begins_with("+")
+
+
+## True for a bare snake_case identifier word ("missing", "reason"):
+## on a call line those are dictionary ids, never display texts. (A
+## real display key of that shape would be missed here — the message
+## dictionaries and the behavioral checks do not go through this
+## filter, and part B/C derivation must keep that in mind.)
+func _is_id_word(text: String) -> bool:
+	if text.is_empty() or text[0] < "a" or text[0] > "z": return false
+	for ch in text:
+		if not ((ch >= "a" and ch <= "z") or ch == "_"): return false
+	return true
+
+
+## Step-2 source keys derived from the real scripts (never a second
+## hand-written list): the *_NOTICE constants, the message dictionaries
+## (their values, single-line ones included), the notice assignments
+## and the literal arguments of tr() / show_play_notice_key() /
+## set_save_notice_key() / _toy_button() in main.gd and view_mode.gd,
+## plus Train.SPEED_NAMES with the two composed end keys.
+## The cab picker's names are derived behaviorally in _locale_checks
+## (its sync tooltips for every kind), not here.
+func _part_a_source_keys() -> Array:
+	var keys := {}
+	var suffixes: Array = []
+	for path in ["res://scripts/main.gd", "res://scripts/view3d/view_mode.gd"]:
+		var in_dict := false
+		for line in FileAccess.get_file_as_string(path).split("\n"):
+			var stripped := line.strip_edges()
+			if stripped.begins_with("#"): continue
+			if in_dict:
+				for lit in _quoted_literals(line):
+					if line.substr(0, int(lit[1])).rstrip(" \t").ends_with(":") and not str(lit[0]).is_empty():
+						keys[lit[0]] = true
+				if stripped == "}": in_dict = false
+				continue
+			if line.contains("var notices := {") or line.contains("var messages := {"):
+				if line.find("}", line.find("{")) >= 0:
+					for lit in _quoted_literals(line):
+						if line.substr(0, int(lit[1])).rstrip(" \t").ends_with(":") and not str(lit[0]).is_empty():
+							keys[lit[0]] = true
+				else:
+					in_dict = true
+				continue
+			if line.contains("tile_keys") and line.contains(":= {"):
+				for lit in _quoted_literals(line):
+					if line.substr(0, int(lit[1])).rstrip(" \t").ends_with(":") and not str(lit[0]).is_empty():
+						keys[lit[0]] = true
+			var is_call := line.contains("show_play_notice_key(") or line.contains("set_save_notice_key(") or line.contains("tr(\"") or line.contains("notice = \"") or line.contains("_env_row(") or line.contains("_toy_button(") or (line.contains("_NOTICE") and line.contains(":="))
+			if not is_call: continue
+			for lit in _quoted_literals(line):
+				if str(lit[0]).is_empty(): continue
+				if line.contains("SPEED_NAMES"):
+					suffixes.append(lit[0])
+				elif not _is_fragment(line, int(lit[1]), int(lit[2])) and not _is_id_word(str(lit[0])):
+					keys[lit[0]] = true
+	# Steering tiles: the [icon, "Volant"] entries in view_mode.gd.
+	for line in FileAccess.get_file_as_string("res://scripts/view3d/view_mode.gd").split("\n"):
+		if line.contains("Icons.") and line.contains(":= {"):
+			for lit in _quoted_literals(line):
+				if line.substr(0, int(lit[1])).rstrip(" \t").ends_with(","):
+					keys[lit[0]] = true
+	for speed_name in Train.SPEED_NAMES: keys[speed_name] = true
+	if suffixes.size() >= 2:
+		keys[str(Train.SPEED_NAMES[0]) + str(suffixes[0])] = true
+		keys[str(Train.SPEED_NAMES[Train.SPEED_NAMES.size() - 1]) + str(suffixes[suffixes.size() - 1])] = true
+	return keys.keys()
+
+
 ## Format placeholders of a catalog text ("%s"/"%d", "%%" skipped), in
 ## order, for the Czech/English parity check in _locale_checks.
 func _placeholders(text: String) -> Array:

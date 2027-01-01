@@ -175,7 +175,7 @@ Silnici blokuje červeně označená překážka.,Silnici blokuje červeně ozna
 "Silnice potřebuje širší oblouk nebo volné místo mimo stavby, tunely a souběžné koleje.","Silnice potřebuje širší oblouk nebo volné místo mimo stavby, tunely a souběžné koleje.","The road needs a wider bend or free space away from buildings, tunnels and parallel tracks."
 Značku dej na křižovatku – ťukni na světlé kolečko.,Značku dej na křižovatku – ťukni na světlé kolečko.,Put the sign at a junction – tap the bright circle.
 Na mostě tu pro značku není místo.,Na mostě tu pro značku není místo.,There is no room for a sign on the bridge here.
-Semafor dej na tříramennou nebo čtyřramennou křižovatku.,Semafor dej na tříramennou nebo čtyřramennou křižovatku.,Put the traffic lights at a junction with three or four roads.
+Semafor dej na tříramennou nebo čtyřramennou křižovatku.,Semafor dej na tříramennou nebo čtyřramennou křižovatku.,Put the traffic lights at a three-way or four-way junction.
 Na křižovatku s více než čtyřmi rameny semafor nepatří.,Na křižovatku s více než čtyřmi rameny semafor nepatří.,Traffic lights do not belong at a junction with more than four roads.
 Na mostě tu pro semafor není místo.,Na mostě tu pro semafor není místo.,There is no room for traffic lights on the bridge here.
 Silnice v této křižovatce jsou příliš blízko u sebe pro semafor.,Silnice v této křižovatce jsou příliš blízko u sebe pro semafor.,The roads at this junction are too close together for traffic lights.
@@ -192,7 +192,7 @@ Návěstidlo nestojí ve vodě.,Návěstidlo nestojí ve vodě.,A signal cannot 
 Tady už návěstidlo je.,Tady už návěstidlo je.,There is already a signal here.
 V krajině už je 32 aut.,V krajině už je 32 aut.,There are already 32 cars in this landscape.
 Auto polož na volný úsek silnice mimo křižovatku a přejezd.,Auto polož na volný úsek silnice mimo křižovatku a přejezd.,Put the car on a free stretch of road away from junctions and level crossings.
-Pod mostem ani u lávky tůňka není.,Pod mostem ani u lávky tůňka není.,There is no pond under a bridge or by a footbridge.
+Pod mostem ani u lávky tůňka není.,Pod mostem ani u lávky tůňka není.,A pond won't fit under a bridge or next to a footbridge.
 Přejezd potřebuje místo za nájezdem na most.,Přejezd potřebuje místo za nájezdem na most.,A level crossing needs room behind the bridge ramp.
 "Pod nízkým mostem by se loďka nevešla. Počkej, až odpluje.","Pod nízkým mostem by se loďka nevešla. Počkej, až odpluje.",The boat would not fit under the low bridge. Wait for it to sail away.
 Na tomto jezeře už jedna loďka pluje.,Na tomto jezeře už jedna loďka pluje.,A boat is already sailing on this lake.
@@ -264,3 +264,4 @@ Plachetnice,Plachetnice,Sailboat
 Zavřít výběr,Zavřít výběr,Close
 Rozjet vybrané vozidlo,Rozjet vybrané vozidlo,Set the selected vehicle going
 Zastavit vybrané vozidlo,Zastavit vybrané vozidlo,Stop the selected vehicle
+Srna,Srna,Deer
