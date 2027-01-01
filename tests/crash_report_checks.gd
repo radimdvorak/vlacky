@@ -72,6 +72,78 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	check.call(not fake.is_enabled() and fake.closed == 2, "Freeing the reporting node shuts down SDK callbacks before the node disappears")
 	var saved = JSON.parse_string(FileAccess.get_file_as_string(directory.path_join("lifecycle-consent.json")))
 	check.call(saved.enabled, "Closing the game preserves the user's reporting consent")
+	# Linux clean-environment gate: a direct launch must never initialize.
+	var gated := Reports.new()
+	gated.world = world
+	world.add_child(gated)
+	gated.sdk = fake
+	gated.dsn = "https://public@o123.ingest.de.sentry.io/42"
+	gated.consent_path = directory.path_join("gated-consent.json")
+	gated.clean_env_required = true
+	gated.env_hook_enabled = true
+	gated.env_hook_marker = ""
+	gated.env_hook_names = ["HOME", "PATH", "DISPLAY", "GH_TOKEN"]
+	check.call(gated.set_enabled(true) and not gated.active and fake.initialized == 2, "Unmarked dirty environment never initializes crash collection on Linux")
+	gated.env_hook_marker = "1"
+	check.call(not gated._environment_ready(), "Marker alone is not enough when unlisted variables are present")
+	gated.env_hook_names = ["HOME", "PATH", "DISPLAY"]
+	gated.env_hook_marker = ""
+	check.call(not gated._environment_ready(), "Clean names without the launcher marker never initialize on Linux")
+	gated.enabled = false
+	gated.show_settings()
+	check.call("./Vlacky.sh" in gated.panel._message.text and not gated.panel._primary.visible, "Settings explain the ./Vlacky.sh launch and hide enabling from a direct launch")
+	gated.enabled = true
+	gated.show_settings()
+	check.call(gated.panel._primary.visible and gated.panel._primary.text == "Vypnout", "Settings still offer revoking stored consent from a direct launch")
+	gated.env_hook_names = ["HOME", "PATH", "DISPLAY", "VLACKY_CLEAN_ENV"]
+	gated.env_hook_marker = "1"
+	gated.start()
+	check.call(gated.active and fake.initialized == 3, "Marked clean environment initializes crash collection on Linux")
+	check.call(gated.set_enabled(false) and not gated.active, "Revoking consent stops the gated reporting node")
+	gated.queue_free()
+	await tree.process_frame
+	DirAccess.remove_absolute(directory.path_join("gated-consent.json"))
+	# Environ byte parser: real NUL-delimited blocks, fail-closed shapes.
+	# (String.chr(0) is U+FFFD in Godot, so blocks are built byte-wise.)
+	var env_bytes := func(parts: Array, trailing := true) -> PackedByteArray:
+		var out := PackedByteArray()
+		for part in parts:
+			out.append_array(str(part).to_utf8_buffer())
+			out.append(0)
+		if not trailing and not out.is_empty(): out.resize(out.size() - 1)
+		return out
+	var parsed = Reports._parse_environ_bytes(env_bytes.call(["HOME=/h", "PATH=/bin", "VLACKY_CLEAN_ENV=1"]))
+	check.call(parsed == ["HOME", "PATH", "VLACKY_CLEAN_ENV"], "Environ parser reads NUL-delimited names including trailing NUL")
+	parsed = Reports._parse_environ_bytes(env_bytes.call(["PATH=/bin", "HOME=/h"], false))
+	check.call(parsed == ["PATH", "HOME"], "Environ parser reads a final record without trailing NUL")
+	parsed = Reports._parse_environ_bytes(env_bytes.call(["PATH=/a=b", "HOME=/h=x"]))
+	check.call(parsed == ["PATH", "HOME"], "Environ parser splits values at the first equals sign only")
+	check.call(Reports._parse_environ_bytes(env_bytes.call(["HOME=/h", "BROKEN", "PATH=/bin"])) == null, "Environ parser rejects an entry without equals sign")
+	check.call(Reports._parse_environ_bytes(env_bytes.call(["=value"])) == null, "Environ parser rejects an empty variable name")
+	check.call(Reports._parse_environ_bytes(PackedByteArray()) == null, "Environ parser rejects an empty buffer")
+	check.call(Reports._parse_environ_bytes(PackedByteArray([0, 0])) == null, "Environ parser rejects a NUL-only buffer")
+	var raw_value := "HOME=".to_utf8_buffer()
+	raw_value.append_array(PackedByteArray([255, 254, 0]))
+	raw_value.append_array("PATH=/bin".to_utf8_buffer())
+	check.call(Reports._parse_environ_bytes(raw_value) == ["HOME", "PATH"], "Environ parser ignores non-UTF-8 bytes in values")
+	var raw_name := PackedByteArray([255])
+	raw_name.append_array("=x".to_utf8_buffer())
+	check.call(Reports._parse_environ_bytes(raw_name) == null, "Environ parser rejects a non-ASCII variable name")
+	if OS.get_name() == "Linux":
+		var real_node := Reports.new()
+		real_node.world = world
+		world.add_child(real_node)
+		var real_names = real_node._process_env_names()
+		check.call(real_names != null and not real_names.is_empty() and "PATH" in real_names, "Real /proc/self/environ parses on Linux")
+		var has_unlisted := false
+		if real_names != null:
+			for env_name in real_names:
+				if not env_name in Reports.CLEAN_ENV_ALLOWLIST: has_unlisted = true
+		check.call(has_unlisted, "Test runner environment carries unlisted variables")
+		real_node.clean_env_required = true
+		check.call(not real_node._environment_ready(), "Real uncleaned process environment never passes the gate")
+		real_node.queue_free()
+		await tree.process_frame
 	DirAccess.remove_absolute(directory.path_join("lifecycle-consent.json"))
 	DirAccess.remove_absolute(directory.path_join("consent.json"))
 	DirAccess.remove_absolute(directory)

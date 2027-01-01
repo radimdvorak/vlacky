@@ -4,6 +4,30 @@ extends Node
 const ReportPanel := preload("res://scripts/updates/update_panel.gd")
 const CONFIG := "res://diagnostics/sentry.json"
 const MAX_ACTIONS := 24
+const CLEAN_ENV_VAR := "VLACKY_CLEAN_ENV"
+# Environment variables a Linux process may carry before crash reporting
+# may initialize. Keep identical to the allowlist in
+# tools/linux-launcher.sh (an offline parity test compares both lists),
+# plus CLEAN_ENV_VAR, which only the launcher sets. A native minidump
+# contains the process environment, so on Linux the SDK initializes
+# only when the game was started through ./Vlacky.sh: the marker is
+# present and every variable in /proc/self/environ is allowlisted.
+# A direct ./Vlacky.x86_64 launch keeps crash reporting inactive.
+const CLEAN_ENV_ALLOWLIST := [
+	"HOME", "PATH", "TMPDIR",
+	"DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY",
+	"XDG_RUNTIME_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
+	"XDG_STATE_HOME", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XDG_DATA_DIRS",
+	"DBUS_SESSION_BUS_ADDRESS",
+	"PULSE_SERVER", "PULSE_RUNTIME_PATH",
+	"PIPEWIRE_RUNTIME_DIR", "PIPEWIRE_REMOTE", "ALSA_CONFIG_PATH",
+	"LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "LC_NUMERIC", "LC_TIME", "TZ",
+	"LIBGL_ALWAYS_SOFTWARE", "DRI_PRIME",
+	"__GLX_VENDOR_LIBRARY_NAME", "__NV_PRIME_RENDER_OFFLOAD",
+	"MESA_LOADER_DRIVER_OVERRIDE", "MESA_GL_VERSION_OVERRIDE", "GALLIUM_DRIVER",
+	"LD_LIBRARY_PATH",
+	CLEAN_ENV_VAR,
+]
 var world: Node2D
 var sdk: Object
 var consent_path := "user://crash-report-consent.json"
@@ -16,6 +40,14 @@ var generation_seed := -1
 var generation_preset := ""
 var _timer: Timer
 var _last_camera_sample := -1000
+# Exported Linux builds must come through the clean-environment launcher;
+# the editor (tests, desktop development) defaults to off.
+var clean_env_required := OS.get_name() == "Linux" and not OS.has_feature("editor")
+# Test hooks: when enabled, _environment_ready() uses these instead of
+# the real marker/environment, so checks never depend on the host env.
+var env_hook_enabled := false
+var env_hook_marker := ""
+var env_hook_names: Array = []
 
 
 func _ready() -> void:
@@ -76,8 +108,73 @@ func set_enabled(value: bool) -> bool:
 	return true
 
 
+func _clean_env_marker() -> String:
+	return env_hook_marker if env_hook_enabled else OS.get_environment(CLEAN_ENV_VAR)
+
+
+static func _parse_environ_bytes(raw: PackedByteArray):
+	# Variable names from a NUL-delimited environ block, or null when
+	# malformed or empty (callers fail closed). Records are split on
+	# byte 0 and only the name slice before the first "=" (byte 61) of
+	# each record is decoded; a non-ASCII name byte refuses the record
+	# without touching the UTF-8 decoder, so non-UTF-8 bytes in values
+	# can neither break parsing nor raise engine errors.
+	var names: Array = []
+	var start := 0
+	for i in raw.size() + 1:
+		if i == raw.size() or raw[i] == 0:
+			if i > start:
+				var eq := -1
+				for j in range(start, i):
+					if raw[j] == 61:
+						eq = j
+						break
+				if eq <= start: return null
+				for j in range(start, eq):
+					if raw[j] >= 128: return null
+				var name := raw.slice(start, eq).get_string_from_utf8()
+				if name.is_empty(): return null
+				names.append(name)
+			start = i + 1
+	return names if not names.is_empty() else null
+
+
+func _process_env_names():
+	# Variable names in the initial process environment (/proc/self/environ
+	# holds the execve block, so later setenv() calls do not change it),
+	# or null when unreadable or malformed: callers fail closed.
+	if env_hook_enabled: return env_hook_names.duplicate()
+	var file := FileAccess.open("/proc/self/environ", FileAccess.READ)
+	if file == null: return null
+	# procfs files report size 0, so get_length() is useless here: read
+	# chunks until EOF (with a sane cap; an environ block is bounded by
+	# ARG_MAX) and parse the raw bytes.
+	var raw := PackedByteArray()
+	while not file.eof_reached():
+		var chunk := file.get_buffer(4096)
+		if chunk.is_empty(): break
+		raw.append_array(chunk)
+		if raw.size() > 1048576:
+			file.close()
+			return null
+	file.close()
+	return _parse_environ_bytes(raw)
+
+
+func _environment_ready() -> bool:
+	if not clean_env_required: return true
+	if _clean_env_marker() != "1": return false
+	var names = _process_env_names()
+	if names == null: return false
+	if not CLEAN_ENV_VAR in names: return false
+	for name in names:
+		if not name in CLEAN_ENV_ALLOWLIST: return false
+	return true
+
+
 func start() -> void:
 	if active or not enabled or not valid_dsn(dsn) or sdk == null: return
+	if not _environment_ready(): return
 	sdk.init(_configure)
 	active = sdk.is_enabled()
 	if not active: return
@@ -165,6 +262,9 @@ func show_settings() -> void:
 	if not valid_dsn(dsn) or sdk == null:
 		message += "\n\nOdesílání v tomto sestavení není připravené."
 		primary = ""
+	elif not _environment_ready():
+		message += "\n\nV Linuxu se hlášení chyb zapne jen při spuštění přes ./Vlacky.sh; přímé spuštění ./Vlacky.x86_64 hlášení nezapne, aby se neodeslalo celé prostředí vašeho shellu."
+		primary = "Vypnout" if enabled else ""
 	else:
 		message += "\n\nOdesílání je " + ("zapnuté." if active else "vypnuté.")
 	panel.show_status(message, primary, "Zavřít", "Hlášení chyb")
