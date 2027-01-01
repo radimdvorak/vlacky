@@ -756,11 +756,38 @@ func _verify_replay_formats() -> void:
 	_expect(_replay_format(JSON.parse_string('{"schema": 1, "format": 2, "steps": []}')) == 2, "A format 2 building replay reads as format 2")
 	var refused: Array = ['{"schema": 1, "format": 3, "steps": []}', '{"schema": 1, "format": 1.5, "steps": []}', '{"schema": 1, "format": "2", "steps": []}', '{"schema": 2, "steps": []}', '{"schema": 1}']
 	_expect(refused.all(func(text): return _replay_format(JSON.parse_string(text)) == -1), "Unknown building replay formats and schemas are refused")
-	var op := {"points": [[600, 350]], "tool": "cottage", "input": "mouse", "zoom": 1.0, "cancel": "focus"}
+	# Format 2's return, driven by hand here (the `_gesture` path asserts the same inside every
+	# focus-cancelled operation of a run): press a cottage placement, lose focus, and check the
+	# cleanup at once — before any frame or tween could tidy a survivor up — then the release,
+	# the return, and two complete taps on the same spot: the first resumes and applies
+	# nothing, the second places the cottage exactly once. (Where the focus-out does not pause
+	# — Windows — the first tap already applies, exactly once.)
+	var op := {"points": [[950, 450]], "tool": "cottage", "input": "mouse", "zoom": 1.0, "cancel": "focus"}
 	await Support.select_tool(self, _world, Main.Toolbar.Action.COTTAGE)
 	_frame(op)
-	await _gesture(op)
-	_expect(OS.get_name() == "Windows" or not _world.simulation_paused, "format 2: the tap after a focus-lost cancel resumes the game")
+	_pointer(Vector2(950, 450), true, false)
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	var leftovers: Dictionary = _world.input_state_snapshot()
+	_expect(leftovers.active_index == -1 and leftovers.touches.is_empty() and leftovers.resume_pointers.is_empty(), "format 2: the focus-lost cancel leaves no pointer behind, checked before any frame")
+	_pointer(Vector2(950, 450), false, false)
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	var paused_on_return: bool = _world.simulation_paused
+	var cottages_before: int = _world._features.filter(func(f): return f.kind == "cottage").size()
+	var history_before: int = _world._history.size()
+	_pointer(Vector2(950, 450), true, false)
+	_pointer(Vector2(950, 450), false, false)
+	Support.settle_animations(self)
+	await process_frame
+	if paused_on_return:
+		_expect(not _world.simulation_paused, "format 2: the first tap after the return resumes the game")
+		_expect(_world._features.filter(func(f): return f.kind == "cottage").size() == cottages_before and _world._history.size() == history_before, "format 2: the resume tap applies no map action")
+		_pointer(Vector2(950, 450), true, false)
+		_pointer(Vector2(950, 450), false, false)
+		Support.settle_animations(self)
+		await process_frame
+		_expect(_world._features.filter(func(f): return f.kind == "cottage").size() == cottages_before + 1 and _world._history.size() == history_before + 1, "format 2: the next tap applies its map action exactly once")
+	else:
+		_expect(_world._features.filter(func(f): return f.kind == "cottage").size() == cottages_before + 1 and _world._history.size() == history_before + 1, "format 2: without a pause the tap after the return applies exactly once")
 	_format = 1
 	await Support.select_tool(self, _world, Main.Toolbar.Action.COTTAGE)
 	_frame(op)
