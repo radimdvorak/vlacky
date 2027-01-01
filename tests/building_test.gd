@@ -1572,6 +1572,16 @@ func _toolbar_layout() -> void:
 			main_rects.append(rect)
 			_check(bar.encloses(rect) and playable.encloses(rect), "Main button %d fits the bar at %s" % [action, window])
 		_check(_no_overlaps(main_rects), "Main buttons do not overlap at %s" % [window])
+		# Top row groups keep the original gaps: [2D, 3D, home] wide
+		# [pause] wide [music, new world, ☰] — small within a group,
+		# wide between groups, never evened out.
+		var top_rects: Array[Rect2] = []
+		for top_action in [Action.VIEW_MAP, Action.VIEW_3D, Action.HOME, Action.PAUSE, Action.MUSIC, Action.NEW_WORLD, Action.WORLD]: top_rects.append(toolbar._buttons[top_action].get_global_rect())
+		var top_gaps: Array = []
+		for i in top_rects.size() - 1: top_gaps.append(top_rects[i + 1].position.x - top_rects[i].end.x)
+		var small_gaps := [top_gaps[0], top_gaps[1], top_gaps[4], top_gaps[5]]
+		var wide_gaps := [top_gaps[2], top_gaps[3]]
+		_check(small_gaps.all(func(gap): return is_equal_approx(gap, small_gaps[0])) and wide_gaps.all(func(gap): return is_equal_approx(gap, wide_gaps[0])) and wide_gaps[0] > small_gaps[0] + 0.5 * toolbar._ui_scale and _no_overlaps(top_rects) and top_rects.all(func(rect): return playable.encloses(rect)), "Top row keeps small within-group and larger between-group gaps at %s (%s)" % [window, top_gaps])
 		# One row keeps the gaps and the transport plate; a narrow window wraps the buttons into two even rows.
 		var single_row: bool = window.x >= 1000
 		_check(toolbar._transport_band == single_row and toolbar._tool_spacers.size() == 3, "Transport plate and three gaps appear only in a single row at %s" % [window])
@@ -1597,6 +1607,21 @@ func _toolbar_layout() -> void:
 			TestSupport.tap_button(self, _world, group)
 			await process_frame
 			_check(not toolbar.picker_open(), "Tapping the group button closes picker %d at %s" % [group, window])
+
+
+	# At 320x360 the row still fits on screen: both gaps shrink together
+	# (the wide gap staying wider) before the buttons themselves shrink.
+	root.size = Vector2i(320, 360)
+	await process_frame
+	await process_frame
+	var tiny_rects: Array[Rect2] = []
+	for top_action in [Action.VIEW_MAP, Action.VIEW_3D, Action.HOME, Action.PAUSE, Action.MUSIC, Action.NEW_WORLD, Action.WORLD]: tiny_rects.append(toolbar._buttons[top_action].get_global_rect())
+	var tiny_gaps: Array = []
+	for i in tiny_rects.size() - 1: tiny_gaps.append(tiny_rects[i + 1].position.x - tiny_rects[i].end.x)
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(tiny_rects[0].merge(tiny_rects.back())) and _no_overlaps(tiny_rects) and tiny_gaps[2] > tiny_gaps[0] and tiny_gaps[3] > tiny_gaps[4], "Top row fits 320x360 with the wide gap still wider than the small one (%s)" % [tiny_gaps])
+	_check(not toolbar._zoom_control.get_global_rect().intersects(tiny_rects[0]) and not toolbar._christmas_button.get_global_rect().intersects(tiny_rects[0]) if toolbar._christmas_button.is_visible_in_tree() else _no_overlaps(tiny_rects), "Top row does not overlap the zoom control at 320x360")
+	root.size = Vector2i(1280, 720)
+	await process_frame
 
 
 ## The Semafor tool sits in the Doprava row between STOP and the eraser;

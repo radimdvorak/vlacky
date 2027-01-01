@@ -4,7 +4,8 @@ Přehled změn podle vydaných verzí pro Android, Windows a Linux. Nové polož
 
 ## [Nevydáno]
 
-- Hra umí anglicky: nahoře v nabídce ☰ v sekci Jazyk / Language zvolíš Auto (podle zařízení), Čeština nebo English a spodní lišta, hlavní nabídky, prostředí i potvrzování nového světa se přepnou hned, bez restartu. Volba se pamatuje na zařízení. Podrobné panely (Zvuk, Obloha a další) zatím zůstávají česky.
+- Přehlednější hlavní nabídka: nový svět má vlastní tlačítko hned vlevo od ☰ (krajina s domkem a zeleným plusem) a otevírá jen pět obrázků světů, Prázdná louka má místo šipek obrázek louky. V nabídce ☰ zůstala nastavení – vzhled ovládání, jazyk a vzhled a výkon; pro dospělé je tam široký řádek se zámkem, který krátkým ťuknutím otevře stránku Zvuk, Aktualizace, Hlášení chyb, Posílání a Obloha (i Obloha se teď drží déle). Nový svět se dál potvrzuje a jde vrátit.
+- Hra umí anglicky: v nabídce ☰ v sekci Jazyk / Language zvolíš Auto (podle zařízení, zeměkoule), Čeština s českou vlajkou nebo English s britskou vlajkou a spodní lišta, hlavní nabídky, prostředí i potvrzování nového světa se přepnou hned, bez restartu. Volba se pamatuje na zařízení. Podrobné panely (Zvuk, Obloha a další) zatím zůstávají česky.
 
 ## [0.58.3] – 2027-01-01
 

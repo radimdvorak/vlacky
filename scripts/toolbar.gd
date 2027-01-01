@@ -65,8 +65,10 @@ signal cinema_requested
 signal pause_requested
 signal christmas_requested
 signal audio_settings_requested
+## A menu panel or the ☰ parents subpage opened or closed (Android Back ownership).
+signal menu_open_changed
 
-enum Action { NONE = -1, TRACK, TRAIN, STATION, ERASE, UNDO, BLOCKED, HOME, REPAIR, REDO, WAGON, PERSON, SWITCH, CROSSING, TUNNEL, BRIDGE, ANIMAL, EVENING, RESET, CONFIRM_RESET, CANCEL_RESET, PASSENGERS, CAT, DOG, TURTLE, DEER, LANDSCAPE, FOREST, FIELD, MEADOW, ENVIRONMENT, SPRING, SUMMER, AUTUMN, WINTER, DAY, AUTO_APPEARANCE, LIGHT_APPEARANCE, DARK_APPEARANCE, COTTAGE, TOWNHOUSE, FARM, SMALL_STATION, RAIL_TOOLS, STREAM, STREAM_ERASE, ROADS, ROAD, ROAD_ERASE, CAR, MUSIC_ON, MUSIC_OFF, WORLD, GENERATE, UPDATE, HAND, CINEMA, PAUSE, RESUME, BUS, BUS_STOP, WEATHER_CLEAR, RAIN, SNOW, FOG, MUSIC, BATTERY, VIEW, VIEW_MAP, VIEW_LANDSCAPE, VIEW_CAB, DIAGNOSTICS, SHADOWS_3D, PARKING, DEPOT, ROCKS, UPLOAD, VIEW_3D, BUS_TERMINAL, PLAYGROUND, LAMP, GARDEN, FOREST_ROAD, PERFORMANCE_INFO, WALKWAYS, WALKWAY, WALKWAY_ERASE, FUEL, LAKE, BOAT, PIER, POND, SIGNS, SIGN_MAIN, SIGN_STOP, SIGN_ERASE, WATER, PLACES, CHRISTMAS, AUDIO, GRID_AID, MAGNET_AID, SIDEWALK_AID, SNOWMAN, SNOWMAN_CHARACTER, SEASON_AUTO, SEASON_FAST, SEASON_NORMAL, SEASON_SLOW, NIGHT, SKY_MODE, MORNING, DAY_AUTO, SKY_SETTINGS, ENVIRONMENT_NOW, TRAFFIC_LIGHT, TRUCK, WAREHOUSE, VILLAGE, TOWN, WATERSIDE, TRAIN_SIGNAL, LANG_AUTO, LANG_CS, LANG_EN }
+enum Action { NONE = -1, TRACK, TRAIN, STATION, ERASE, UNDO, BLOCKED, HOME, REPAIR, REDO, WAGON, PERSON, SWITCH, CROSSING, TUNNEL, BRIDGE, ANIMAL, EVENING, RESET, CONFIRM_RESET, CANCEL_RESET, PASSENGERS, CAT, DOG, TURTLE, DEER, LANDSCAPE, FOREST, FIELD, MEADOW, ENVIRONMENT, SPRING, SUMMER, AUTUMN, WINTER, DAY, AUTO_APPEARANCE, LIGHT_APPEARANCE, DARK_APPEARANCE, COTTAGE, TOWNHOUSE, FARM, SMALL_STATION, RAIL_TOOLS, STREAM, STREAM_ERASE, ROADS, ROAD, ROAD_ERASE, CAR, MUSIC_ON, MUSIC_OFF, WORLD, GENERATE, UPDATE, HAND, CINEMA, PAUSE, RESUME, BUS, BUS_STOP, WEATHER_CLEAR, RAIN, SNOW, FOG, MUSIC, BATTERY, VIEW, VIEW_MAP, VIEW_LANDSCAPE, VIEW_CAB, DIAGNOSTICS, SHADOWS_3D, PARKING, DEPOT, ROCKS, UPLOAD, VIEW_3D, BUS_TERMINAL, PLAYGROUND, LAMP, GARDEN, FOREST_ROAD, PERFORMANCE_INFO, WALKWAYS, WALKWAY, WALKWAY_ERASE, FUEL, LAKE, BOAT, PIER, POND, SIGNS, SIGN_MAIN, SIGN_STOP, SIGN_ERASE, WATER, PLACES, CHRISTMAS, AUDIO, GRID_AID, MAGNET_AID, SIDEWALK_AID, SNOWMAN, SNOWMAN_CHARACTER, SEASON_AUTO, SEASON_FAST, SEASON_NORMAL, SEASON_SLOW, NIGHT, SKY_MODE, MORNING, DAY_AUTO, SKY_SETTINGS, ENVIRONMENT_NOW, TRAFFIC_LIGHT, TRUCK, WAREHOUSE, VILLAGE, TOWN, WATERSIDE, TRAIN_SIGNAL, LANG_AUTO, LANG_CS, LANG_EN, NEW_WORLD, PARENTS_MENU, MENU_BACK }
 ## Finished settlements of scripts/world_presets/, with the question that comes before the old world is replaced.
 const PRESET_ACTIONS := {Action.VILLAGE: "village", Action.TOWN: "town", Action.WATERSIDE: "waterside"}
 const PRESET_QUESTIONS := {"village": "Postavit novou vesničku?", "town": "Postavit nové městečko?", "waterside": "Postavit nový svět u vody?"}
@@ -104,21 +106,32 @@ const GROUP_ROWS := {
 }
 ## Pevná ikona skupiny na hlavní liště; nemění se podle posledního nástroje.
 const GROUP_ICONS := {Action.RAIL_TOOLS: Action.TRAIN, Action.ROADS: Action.ROAD, Action.SIGNS: Action.SIGNS, Action.WATER: Action.BOAT, Action.WALKWAYS: Action.WALKWAY, Action.PASSENGERS: Action.PERSON, Action.PLACES: Action.COTTAGE, Action.LANDSCAPE: Action.FOREST}
-## The hamburger menu in labelled rows: building a world, how it looks, the parent's things.
+## The hamburger menu's settings, shown inline in labelled rows. World
+## choices live in their own panel behind the new-world button; the
+## parents' actions live on the ☰ panel's subpage behind the padlock row.
 const WORLD_SECTIONS := [
-	# Language first with a fixed bilingual caption (never translated):
-	# a parent who cannot read the current language must find the switch
-	# at the top. The neighbours here (new world) are not hold-gated.
-	["Jazyk / Language", [Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN]],
-	["Nový svět", [Action.RESET, Action.GENERATE, Action.VILLAGE, Action.TOWN, Action.WATERSIDE]],
 	["Vzhled ovládání", [Action.AUTO_APPEARANCE, Action.LIGHT_APPEARANCE, Action.DARK_APPEARANCE]],
+	# Fixed bilingual caption (never translated): a parent who cannot
+	# read the current language must still find the switch at a glance.
+	["Jazyk / Language", [Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN]],
 	["Vzhled a výkon", [Action.SHADOWS_3D, Action.BATTERY, Action.PERFORMANCE_INFO]],
-	# II-F: Obloha sits in the parents' row (it wraps 3+2 like the row did
-	# at four buttons), so the menu keeps its exact height in 2D and 3D.
-	["Pro rodiče", [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS]],
 ]
+## The five finished worlds behind the new-world button, and nothing else.
+const NEW_WORLD_ACTIONS := [Action.RESET, Action.GENERATE, Action.VILLAGE, Action.TOWN, Action.WATERSIDE]
+## The parents' subpage tiles. Every one persists a device preference or
+## leaves the game world, so every one is hold-gated like the others.
+const PARENTS_ACTIONS := [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS]
 ## Held for a moment (an adult's gesture) before they react.
-const PARENT_ACTIONS := [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action.UPLOAD]
+const PARENT_ACTIONS := PARENTS_ACTIONS
+## Language choices in one table (choice, own name, flag key): a third
+## language later turns the row into "Auto + chosen language + list"
+## without rewriting the menu.
+const LANGUAGES := [
+	{"choice": "auto", "name": "Auto", "flag": "globe"},
+	{"choice": "cs", "name": "Čeština", "flag": "cz"},
+	{"choice": "en", "name": "English", "flag": "gb"},
+]
+const LANGUAGE_ACTIONS := {Action.LANG_AUTO: "auto", Action.LANG_CS: "cs", Action.LANG_EN: "en"}
 const HAND_MENU_ACTIONS := {Action.CINEMA: "cinema"}
 ## Quick buttons in the top row: the 2D map and the last used 3D view.
 const VIEW_QUICK := [Action.VIEW_MAP, Action.VIEW_3D]
@@ -135,7 +148,7 @@ const ICON_ACTIONS := {
  Action.TRACK: Icons.TRACK,
  Action.CROSSING: Icons.CROSSING, Action.TUNNEL: Icons.TUNNEL, Action.BRIDGE: Icons.BRIDGE, Action.SWITCH: Icons.SWITCH,
  Action.REPAIR: Icons.REPAIR, Action.UNDO: Icons.UNDO, Action.REDO: Icons.REDO,
- Action.HOME: Icons.HOME, Action.RESET: Icons.RESET, Action.WORLD: Icons.MENU, Action.UPDATE: Icons.DOWNLOAD, Action.AUDIO: Icons.MUSIC,Action.BATTERY: Icons.BATTERY, Action.DIAGNOSTICS: Icons.TABLET, Action.UPLOAD: Icons.UPLOAD, Action.SHADOWS_3D: Icons.VIEW_LANDSCAPE, Action.PERFORMANCE_INFO: Icons.TABLET, Action.VIEW_MAP: Icons.VIEW_MAP, Action.VIEW_3D: Icons.VIEW_LANDSCAPE, Action.VIEW_LANDSCAPE: Icons.VIEW_LANDSCAPE, Action.VIEW_CAB: Icons.VIEW_CAB, Action.CONFIRM_RESET: Icons.RESET, Action.CANCEL_RESET: Icons.CLOSE,
+ Action.HOME: Icons.HOME, Action.WORLD: Icons.MENU, Action.UPDATE: Icons.DOWNLOAD, Action.AUDIO: Icons.MUSIC,Action.BATTERY: Icons.BATTERY, Action.DIAGNOSTICS: Icons.TABLET, Action.UPLOAD: Icons.UPLOAD, Action.SHADOWS_3D: Icons.VIEW_LANDSCAPE, Action.PERFORMANCE_INFO: Icons.TABLET, Action.VIEW_MAP: Icons.VIEW_MAP, Action.VIEW_3D: Icons.VIEW_LANDSCAPE, Action.VIEW_LANDSCAPE: Icons.VIEW_LANDSCAPE, Action.VIEW_CAB: Icons.VIEW_CAB, Action.CANCEL_RESET: Icons.CLOSE,
  Action.ENVIRONMENT: Icons.SUN, Action.SUMMER: Icons.SUN, Action.DAY: Icons.SUN, Action.LIGHT_APPEARANCE: Icons.SUN, Action.SEASON_AUTO: Icons.SEASON_AUTO,
  Action.EVENING: Icons.ENVIRONMENT, Action.NIGHT: Icons.MOON, Action.SKY_MODE: Icons.STAR, Action.SKY_SETTINGS: Icons.STAR, Action.DARK_APPEARANCE: Icons.MOON, Action.AUTO_APPEARANCE: Icons.AUTO,
 	Action.BOAT: Icons.BOAT,
@@ -159,6 +172,7 @@ var _music_enabled := true
 static func group_keys() -> Array:
 	var keys: Array = GROUP_ROWS.keys()
 	keys.append(Action.WORLD)
+	keys.append(Action.NEW_WORLD)
 	return keys
 
 
@@ -166,6 +180,11 @@ static func group_options(group: int) -> Array:
 	var options: Array = []
 	if group == Action.WORLD:
 		for section in WORLD_SECTIONS: options.append_array(section[1])
+		options.append(Action.PARENTS_MENU)
+		options.append(Action.MENU_BACK)
+		options.append_array(PARENTS_ACTIONS)
+	elif group == Action.NEW_WORLD:
+		options.append_array(NEW_WORLD_ACTIONS)
 	elif GROUP_ROWS.has(group):
 		for row in GROUP_ROWS[group]: options.append_array(row)
 	return options
@@ -227,6 +246,22 @@ var _sound: Node
 var _simulation_paused := false
 var _hand_flash: Tween
 var _reset: ToolButton
+var _new_world: ToolButton
+## The ☰ panel's two pages and its scroll viewports; the parents page
+## carries its back row outside the scroll so it always stays visible.
+var _settings_scroll: ScrollContainer
+var _parents_page: VBoxContainer
+var _parents_scroll: ScrollContainer
+var _new_world_scroll: ScrollContainer
+var _parents_page_open := false
+## Tile button -> the scroll viewport that clips it (hit-testing guard).
+var _scroll_of_action: Dictionary = {}
+## Source caption per entry of _world_captions, in the same order.
+var _world_caption_keys: Array[String] = []
+## Top-row metrics of the current layout, in logical pixels.
+var _top_small_gap := 6.0
+var _top_wide_gap := 24.0
+var _top_button_size := 60.0
 var _save_notice: Label
 var _play_notice: Label
 var _play_notice_timer: Timer
@@ -262,7 +297,7 @@ var _christmas_active := false
 var _christmas_rest := Vector2.ZERO
 var _christmas_flight: Tween
 ## The option each picker shows as selected: the last one chosen in its group.
-var _group_last := {Action.RAIL_TOOLS: Action.TRACK, Action.ROADS: Action.ROAD, Action.SIGNS: Action.SIGN_MAIN, Action.WATER: Action.STREAM, Action.WALKWAYS: Action.WALKWAY, Action.PASSENGERS: Action.PERSON, Action.PLACES: Action.COTTAGE, Action.LANDSCAPE: Action.FOREST, Action.WORLD: Action.RESET}
+var _group_last := {Action.RAIL_TOOLS: Action.TRACK, Action.ROADS: Action.ROAD, Action.SIGNS: Action.SIGN_MAIN, Action.WATER: Action.STREAM, Action.WALKWAYS: Action.WALKWAY, Action.PASSENGERS: Action.PERSON, Action.PLACES: Action.COTTAGE, Action.LANDSCAPE: Action.FOREST, Action.WORLD: Action.RESET, Action.NEW_WORLD: Action.NONE}
 
 
 func _ready() -> void:
@@ -321,6 +356,15 @@ func _ready() -> void:
 	root.add_child(_reset)
 	_reset.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_buttons[Action.WORLD] = _reset
+	_new_world = ToolButton.new()
+	_new_world.action = Action.NEW_WORLD
+	_new_world.icon_only = true
+	_new_world.tooltip_text = tr("Nový svět")
+	_new_world.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_new_world.focus_mode = Control.FOCUS_NONE
+	root.add_child(_new_world)
+	_new_world.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_buttons[Action.NEW_WORLD] = _new_world
 	for quick in VIEW_QUICK:
 		var button := ToolButton.new()
 		button.action = quick
@@ -412,7 +456,10 @@ func _ready() -> void:
 	_zoom_control.zoom_requested.connect(func(value: float): zoom_requested.emit(value))
 	_zoom_control.reset_requested.connect(func(): zoom_reset_requested.emit())
 	_zoom_control.visibility_changed.connect(_layout_aids)
-	for group in group_keys(): _group_panels[group] = _build_world_panel(root) if group == Action.WORLD else _build_picker(root, GROUP_ROWS[group])
+	for group in group_keys():
+		if group == Action.WORLD: _group_panels[group] = _build_world_panel(root)
+		elif group == Action.NEW_WORLD: _group_panels[group] = _build_new_world_panel(root)
+		else: _group_panels[group] = _build_picker(root, GROUP_ROWS[group])
 	_hand_panel = _build_picker(root, [HAND_MENU_ACTIONS.keys()])
 	_build_environment_menu(root)
 	_build_reset_confirmation(root)
@@ -513,6 +560,32 @@ func _layout() -> void:
 	# Picker rows stay whole; only on a very narrow window do their buttons narrow to fit.
 	var row_count := widest_picker_row()
 	var option_width := minf(button_size.x, (available - 24.0 - picker_margin * 2.0 - (row_count - 1) * picker_gap) / row_count)
+	# Top row groups (left to right): [2D, 3D, home] wide [pause] wide
+	# [music, new world, ☰], with the original small and wide gaps. Only
+	# when the row cannot fit at full size do both gaps shrink together
+	# (the wide gap stays twice the small one, never equal), and only
+	# below that do the buttons themselves shrink, so every button
+	# stays on screen with a usable target at the smallest window.
+	var top_base := 48.0 if compact else 60.0
+	var top_small := 6.0
+	var top_wide := 12.0 if compact else 24.0
+	var row_space := available - 12.0 - ((top_base + 8.0) if _christmas_offered else 0.0)
+	if 7.0 * top_base + 4.0 * top_small + 2.0 * top_wide > row_space:
+		var gap_total := row_space - 7.0 * top_base
+		if gap_total >= 16.0:
+			top_small = floorf(gap_total / 8.0)
+			top_wide = top_small * 2.0
+		else:
+			top_small = 3.0
+			top_wide = 6.0
+			top_base = floorf((row_space - (4.0 * top_small + 2.0 * top_wide)) / 7.0)
+			if top_base < 32.0:
+				top_base = 32.0
+				top_small = 2.0
+				top_wide = 4.0
+	_top_button_size = top_base
+	_top_small_gap = top_small
+	_top_wide_gap = top_wide
 	_surface.set_corner_radius_all(roundi(20 * scale))
 	_surface.set_content_margin_all(8.0 * scale)
 	_grid.add_theme_constant_override("h_separation", roundi(tool_gap * scale))
@@ -528,18 +601,20 @@ func _layout() -> void:
 		if _environment_action(action): target = Vector2(48, 44) if env_compact else Vector2(68, 80)
 		# "Teď" spans the whole environment panel width (five tiles + gaps).
 		if action == Action.ENVIRONMENT_NOW: target = Vector2(264, 44) if env_compact else Vector2(364, 52)
-		if APPEARANCE_ACTIONS.has(action) or PRESET_ACTIONS.has(action) or action in [Action.RESET, Action.GENERATE, Action.UPDATE, Action.AUDIO, Action.BATTERY, Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS, Action.CONFIRM_RESET, Action.CANCEL_RESET]:
+		if APPEARANCE_ACTIONS.has(action) or PRESET_ACTIONS.has(action) or action in [Action.RESET, Action.GENERATE, Action.UPDATE, Action.AUDIO, Action.BATTERY, Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS, Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN, Action.CONFIRM_RESET, Action.CANCEL_RESET]:
 			target.x = 92.0 if compact else 136.0
-		if button.icon_only: target = Vector2.ONE * (48 if compact else 60)
-		if compact and (APPEARANCE_ACTIONS.has(action) or PRESET_ACTIONS.has(action) or action in [Action.RESET, Action.GENERATE, Action.UPDATE, Action.AUDIO, Action.BATTERY, Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS]): target.y = 44  # Four rows still fit a phone.
+		if button.icon_only: target = Vector2.ONE * top_base
+		if compact and (APPEARANCE_ACTIONS.has(action) or PRESET_ACTIONS.has(action) or action in [Action.RESET, Action.GENERATE, Action.UPDATE, Action.AUDIO, Action.BATTERY, Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS, Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN]): target.y = 44  # Four rows still fit a phone.
 		if button.custom_minimum_size != target * scale:
 			button.custom_minimum_size = target * scale
 		button.queue_redraw()
-	# Groups from the right: menu and music | pause | home, 3D and 2D (the view).
+	# Groups from the right: [☰, new world, music] wide [pause] wide
+	# [home, 3D, 2D (the view)] — the original small and wide gaps; the
+	# bottom bar below keeps its own group gap untouched.
 	var group_gap := 12.0 if compact else 24.0
 	var right := -12.0 * scale
-	var gaps_before := {_music: 6.0, _pause: group_gap, _home: group_gap, _view_3d: 6.0, _view_map: 6.0}
-	for button in [_reset, _music, _pause, _home, _view_3d, _view_map]:
+	var gaps_before := {_new_world: top_small, _music: top_small, _pause: top_wide, _home: top_wide, _view_3d: top_small, _view_map: top_small}
+	for button in [_reset, _new_world, _music, _pause, _home, _view_3d, _view_map]:
 		if gaps_before.has(button): right -= gaps_before[button] * scale
 		button.offset_right = right
 		button.offset_left = right - button.custom_minimum_size.x
@@ -599,29 +674,48 @@ func _layout() -> void:
 	for group in _group_panels:
 		var panel: PanelContainer = _group_panels[group]
 		panel.get_theme_stylebox("panel").set_content_margin_all(picker_margin * scale)
-		if group == Action.WORLD:
-			var scroll: ScrollContainer = panel.get_child(0)
-			var column: VBoxContainer = scroll.get_child(0)
-			column.add_theme_constant_override("separation", roundi(picker_gap * scale))
-			var widest := 3
-			for child in column.get_children():
-				if child is Label: child.add_theme_font_size_override("font_size", roundi((13 if compact else 15) * scale))
-				elif child is HBoxContainer:
-					for item in child.get_children():
-						if item is Label:
-							var base_size := (12 if compact else 14) if item == _version_label else (13 if compact else 15)
-							item.add_theme_font_size_override("font_size", roundi(base_size * scale))
-				elif child is GridContainer:
-					child.columns = mini(child.get_child_count(), widest)
-					child.add_theme_constant_override("h_separation", roundi(picker_gap * scale))
-					child.add_theme_constant_override("v_separation", roundi(picker_gap * scale))
-			var world_width := (widest * (92 if compact else 136) + (widest - 1) * picker_gap + picker_margin * 2) * scale
-			var world_top: float = _reset.get_global_rect().end.y + 4 * scale
-			# Grows to its sections, never beyond the window: then the sections scroll.
-			var world_height := maxf(0.0, minf(column.get_combined_minimum_size().y + picker_margin * 2 * scale, viewport_size.y - world_top - 12 * scale))
-			panel.size = Vector2(world_width, world_height)
-			var world_anchor: Vector2 = _buttons[group].get_global_rect().get_center()
-			panel.position = Vector2(clampf(world_anchor.x - world_width * 0.5, 12 * scale, viewport_width - world_width - 12 * scale), world_top)
+		if group == Action.WORLD or group == Action.NEW_WORLD:
+			var tile_w := 92.0 if compact else 136.0
+			var menu_width := (3.0 * tile_w + 2.0 * picker_gap + picker_margin * 2.0) * scale
+			var anchor_button: ToolButton = _new_world if group == Action.NEW_WORLD else _reset
+			var menu_top: float = anchor_button.get_global_rect().end.y + 4 * scale
+			var content_height := 0.0
+			if group == Action.NEW_WORLD:
+				var new_grid: GridContainer = _new_world_scroll.get_child(0)
+				new_grid.columns = mini(new_grid.get_child_count(), 3)
+				new_grid.add_theme_constant_override("h_separation", roundi(picker_gap * scale))
+				new_grid.add_theme_constant_override("v_separation", roundi(picker_gap * scale))
+				content_height = new_grid.get_combined_minimum_size().y
+			else:
+				for caption in _world_captions:
+					caption.add_theme_font_size_override("font_size", roundi((13 if compact else 15) * scale))
+				if _version_label != null:
+					_version_label.add_theme_font_size_override("font_size", roundi((12 if compact else 14) * scale))
+				var column: VBoxContainer = _settings_scroll.get_child(0)
+				column.add_theme_constant_override("separation", roundi(picker_gap * scale))
+				for child in column.get_children():
+					if child is GridContainer:
+						child.columns = mini(child.get_child_count(), 3)
+						child.add_theme_constant_override("h_separation", roundi(picker_gap * scale))
+						child.add_theme_constant_override("v_separation", roundi(picker_gap * scale))
+				var row_height := (44.0 if compact else 52.0) * scale
+				var row_width := (3.0 * tile_w + 2.0 * picker_gap) * scale
+				_buttons[Action.PARENTS_MENU].custom_minimum_size = Vector2(row_width, row_height)
+				_buttons[Action.MENU_BACK].custom_minimum_size = Vector2(row_width, row_height)
+				_parents_page.add_theme_constant_override("separation", roundi(picker_gap * scale))
+				var parents_grid: GridContainer = _parents_scroll.get_child(0)
+				parents_grid.columns = mini(parents_grid.get_child_count(), 3)
+				parents_grid.add_theme_constant_override("h_separation", roundi(picker_gap * scale))
+				parents_grid.add_theme_constant_override("v_separation", roundi(picker_gap * scale))
+				if _parents_page_open:
+					content_height = _buttons[Action.MENU_BACK].custom_minimum_size.y + _world_captions.back().get_combined_minimum_size().y + parents_grid.get_combined_minimum_size().y + picker_gap * scale * 2.0
+				else:
+					content_height = column.get_combined_minimum_size().y
+			# Grows to its page, never beyond the window: then the page scrolls.
+			var menu_height := maxf(0.0, minf(content_height + picker_margin * 2.0 * scale, viewport_size.y - menu_top - 12 * scale))
+			panel.size = Vector2(menu_width, menu_height)
+			var menu_anchor: Vector2 = anchor_button.get_global_rect().get_center()
+			panel.position = Vector2(clampf(menu_anchor.x - menu_width * 0.5, 12 * scale, viewport_width - menu_width - 12 * scale), menu_top)
 			continue
 		var picker_size := _fit_picker(panel, GROUP_ROWS[group], picker_margin * scale, picker_gap * scale)
 		var group_anchor: Vector2 = _buttons[group].get_global_rect().get_center()
@@ -760,11 +854,11 @@ func connect_action_visibility(action: int, callback: Callable) -> void:
 
 
 func top_button_rects() -> Array[Rect2]:
-	return [_pause.get_global_rect(), _home.get_global_rect(), _reset.get_global_rect()]
+	return [_pause.get_global_rect(), _home.get_global_rect(), _reset.get_global_rect(), _new_world.get_global_rect()]
 
 
 func avoid_rects() -> Array[Rect2]:
-	var rects: Array[Rect2] = [_panel.get_global_rect(), _home.get_global_rect(), _reset.get_global_rect(), _pause.get_global_rect(), _music.get_global_rect()]
+	var rects: Array[Rect2] = [_panel.get_global_rect(), _home.get_global_rect(), _reset.get_global_rect(), _new_world.get_global_rect(), _pause.get_global_rect(), _music.get_global_rect()]
 	if _zoom_control.visible: rects.append(_zoom_control.get_global_rect())
 	return rects
 
@@ -805,20 +899,51 @@ func _contains(screen_pos: Vector2, with_aids: bool) -> bool:
 	if environment_menu_open(): return _environment_panel.get_global_rect().has_point(screen_pos) or _buttons[Action.ENVIRONMENT].get_global_rect().has_point(screen_pos)
 	for panel in _group_panels.values():
 		if panel.is_visible_in_tree() and panel.get_global_rect().has_point(screen_pos): return true
-	return (with_aids and _aid_panel.is_visible_in_tree() and _aid_panel.get_global_rect().has_point(screen_pos)) or reset_pending or (_panel.visible and _panel.get_global_rect().has_point(screen_pos)) or _reset.get_global_rect().has_point(screen_pos) or _view_map.get_global_rect().has_point(screen_pos) or _view_3d.get_global_rect().has_point(screen_pos) or _home.get_global_rect().has_point(screen_pos) or _pause.get_global_rect().has_point(screen_pos) or _music.get_global_rect().has_point(screen_pos) or _music_controls.contains(screen_pos) or _zoom_control.contains(screen_pos) or (_christmas_button.is_visible_in_tree() and _christmas_button.get_global_rect().has_point(screen_pos)) or (hand_menu_open() and _hand_panel.get_global_rect().has_point(screen_pos))
+	return (with_aids and _aid_panel.is_visible_in_tree() and _aid_panel.get_global_rect().has_point(screen_pos)) or reset_pending or (_panel.visible and _panel.get_global_rect().has_point(screen_pos)) or _reset.get_global_rect().has_point(screen_pos) or _new_world.get_global_rect().has_point(screen_pos) or _view_map.get_global_rect().has_point(screen_pos) or _view_3d.get_global_rect().has_point(screen_pos) or _home.get_global_rect().has_point(screen_pos) or _pause.get_global_rect().has_point(screen_pos) or _music.get_global_rect().has_point(screen_pos) or _music_controls.contains(screen_pos) or _zoom_control.contains(screen_pos) or (_christmas_button.is_visible_in_tree() and _christmas_button.get_global_rect().has_point(screen_pos)) or (hand_menu_open() and _hand_panel.get_global_rect().has_point(screen_pos))
 
 
-## Only the world menu holds sections that scroll (its ScrollContainer takes no touch of its own).
+## Only the two top-right menus hold pages that scroll (their
+## ScrollContainers take no touch of their own).
 func scrolls_at(screen_pos: Vector2) -> bool:
-	var panel: PanelContainer = _group_panels.get(Action.WORLD)
-	return panel != null and panel.is_visible_in_tree() and panel.get_global_rect().has_point(screen_pos)
+	for group in [Action.WORLD, Action.NEW_WORLD]:
+		var panel: PanelContainer = _group_panels.get(group)
+		if panel != null and panel.is_visible_in_tree() and panel.get_global_rect().has_point(screen_pos): return true
+	return false
+
+
+## The scroll viewport of the page currently shown, or null when neither
+## top-right menu is open.
+func active_menu_scroll() -> ScrollContainer:
+	if group_menu_open(Action.NEW_WORLD): return _new_world_scroll
+	if group_menu_open(Action.WORLD): return _parents_scroll if _parents_page_open else _settings_scroll
+	return null
+
+
+func parents_page_open() -> bool:
+	return _parents_page_open and group_menu_open(Action.WORLD)
 
 
 func scroll_menu_by(delta_y: float) -> void:
-	var panel: PanelContainer = _group_panels.get(Action.WORLD)
-	if panel == null or not panel.is_visible_in_tree(): return
-	var scroll: ScrollContainer = panel.get_child(0)
+	var scroll := active_menu_scroll()
+	if scroll == null: return
 	scroll.scroll_vertical = clampi(scroll.scroll_vertical + roundi(delta_y), 0, maxi(0, roundi(scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page)))
+
+
+## Mouse wheel over an open menu panel scrolls that page (or does
+## nothing when it fits) instead of zooming the map and closing it.
+## Returns whether the wheel was over an open panel.
+func wheel_scroll_at(screen_pos: Vector2, delta_y: float) -> bool:
+	if not scrolls_at(screen_pos): return false
+	scroll_menu_by(delta_y)
+	return true
+
+
+## A tile clipped by its scroll viewport cannot be hit outside it, even
+## though its full rect extends past the visible edge.
+func _point_reaches_action(action: int, screen_pos: Vector2) -> bool:
+	var scroll: ScrollContainer = _scroll_of_action.get(action)
+	if scroll == null or not scroll.is_visible_in_tree(): return true
+	return scroll.get_global_rect().has_point(screen_pos)
 
 
 func action_at(screen_pos: Vector2) -> int:
@@ -830,12 +955,13 @@ func action_at(screen_pos: Vector2) -> int:
 	for group in group_keys():
 		if group_menu_open(group) and _group_panels[group].get_global_rect().has_point(screen_pos):
 			for action in group_options(group):
-				if _buttons[action].is_visible_in_tree() and _buttons[action].get_global_rect().has_point(screen_pos): return action
+				if _buttons[action].is_visible_in_tree() and _buttons[action].get_global_rect().has_point(screen_pos) and _point_reaches_action(action, screen_pos): return action
 			return Action.BLOCKED
 	for action in _buttons:
 		if reset_pending and action not in [Action.CONFIRM_RESET, Action.CANCEL_RESET]: continue
 		if environment_menu_open() and not _environment_action(action) and action != Action.ENVIRONMENT: continue
 		if environment_menu_open() and action == Action.ENVIRONMENT and _environment_panel.get_global_rect().has_point(screen_pos): continue
+		if not _point_reaches_action(action, screen_pos): continue
 		var button: Button = _buttons[action]
 		if button.is_visible_in_tree() and button.get_global_rect().has_point(screen_pos):
 			return Action.BLOCKED if button.disabled else action
@@ -929,19 +1055,55 @@ func set_tool(tool: int) -> void:
 			elif option == Action.LANG_AUTO: _buttons[option].selected = _language_choice == "auto"
 			elif option == Action.LANG_CS: _buttons[option].selected = _language_choice == "cs"
 			elif option == Action.LANG_EN: _buttons[option].selected = _language_choice == "en"
-			else: _buttons[option].selected = group != Action.WORLD and option == _group_last[group]
+			elif option == Action.PARENTS_MENU: _buttons[option].selected = _parents_page_open
+			else: _buttons[option].selected = group not in [Action.WORLD, Action.NEW_WORLD] and option == _group_last.get(group, Action.NONE)
 			_buttons[option].queue_redraw()
 
 
+## The new-world panel: exactly the five world pictures, in their own
+## scroll viewport behind the new-world button.
+func _build_new_world_panel(root: Control) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", _surface.duplicate())
+	root.add_child(panel)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	_new_world_scroll = scroll
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	scroll.add_child(grid)
+	for action in NEW_WORLD_ACTIONS:
+		var button := ToolButton.new()
+		button.action = action
+		button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		button.focus_mode = Control.FOCUS_NONE
+		grid.add_child(button)
+		_buttons[action] = button
+		_scroll_of_action[action] = scroll
+	panel.hide()
+	return panel
+
+
+## The ☰ panel: settings inline on its first page, and the parents'
+## actions on a subpage behind the padlock row. The subpage's back row
+## sits outside its scroll, so it stays visible at every window size.
 func _build_world_panel(root: Control) -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_theme_stylebox_override("panel", _surface.duplicate())
 	root.add_child(panel)
-	# The menu grows to its sections, but a short window scrolls them (the parental section comes last).
+	var outer := VBoxContainer.new()
+	outer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(outer)
+	# The menu grows to its sections, but a short window scrolls them.
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer.add_child(scroll)
+	_settings_scroll = scroll
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -951,6 +1113,7 @@ func _build_world_panel(root: Control) -> PanelContainer:
 		var caption := Label.new()
 		caption.text = _section_caption_text(section[0])
 		_world_captions.append(caption)
+		_world_caption_keys.append(section[0])
 		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		caption.add_theme_color_override("font_color", Color("7f9276"))
 		if i == 0:
@@ -979,6 +1142,54 @@ func _build_world_panel(root: Control) -> PanelContainer:
 			button.focus_mode = Control.FOCUS_NONE
 			row.add_child(button)
 			_buttons[action] = button
+			_scroll_of_action[action] = scroll
+	# The padlock door to the parents' subpage: a full-width row under the
+	# settings, opened by a short tap. The actions behind it stay held.
+	var parents_row := ToolButton.new()
+	parents_row.action = Action.PARENTS_MENU
+	parents_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parents_row.focus_mode = Control.FOCUS_NONE
+	parents_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_child(parents_row)
+	_buttons[Action.PARENTS_MENU] = parents_row
+	_scroll_of_action[Action.PARENTS_MENU] = scroll
+	# Parents subpage: back row fixed on top, then the scrolling tiles.
+	_parents_page = VBoxContainer.new()
+	_parents_page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_parents_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer.add_child(_parents_page)
+	var back_row := ToolButton.new()
+	back_row.action = Action.MENU_BACK
+	back_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	back_row.focus_mode = Control.FOCUS_NONE
+	back_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_parents_page.add_child(back_row)
+	_buttons[Action.MENU_BACK] = back_row
+	var parents_caption := Label.new()
+	parents_caption.text = tr("Pro rodiče · podržet tlačítko déle")
+	_world_captions.append(parents_caption)
+	_world_caption_keys.append("Pro rodiče · podržet tlačítko déle")
+	parents_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parents_caption.add_theme_color_override("font_color", Color("7f9276"))
+	_parents_page.add_child(parents_caption)
+	var parents_scroll := ScrollContainer.new()
+	parents_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	parents_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_parents_page.add_child(parents_scroll)
+	_parents_scroll = parents_scroll
+	var parents_grid := GridContainer.new()
+	parents_grid.columns = 3
+	parents_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parents_scroll.add_child(parents_grid)
+	for action in PARENTS_ACTIONS:
+		var button := ToolButton.new()
+		button.action = action
+		button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		button.focus_mode = Control.FOCUS_NONE
+		parents_grid.add_child(button)
+		_buttons[action] = button
+		_scroll_of_action[action] = parents_scroll
+	_parents_page.hide()
 	panel.hide()
 	return panel
 
@@ -1024,13 +1235,29 @@ func group_menu_open(group: int) -> bool:
 	return _group_panels.has(group) and _group_panels[group].is_visible_in_tree()
 
 
+## Switches the ☰ panel between its settings page and the parents
+## subpage. Entering the subpage starts it scrolled to the top so the
+## visible back row and first tiles are always in reach.
+func _set_parents_page(open: bool) -> void:
+	if _parents_page == null or _parents_page_open == open: return
+	_parents_page_open = open
+	_parents_page.visible = open
+	_settings_scroll.visible = not open
+	if open and _parents_scroll != null: _parents_scroll.scroll_vertical = 0
+	menu_open_changed.emit()
+	set_tool(_tool)
+	_layout()
+
+
 func close_menus() -> void:
 	if _buttons.has(Action.ENVIRONMENT_NOW):
 		_buttons[Action.ENVIRONMENT_NOW].set_process(false)
 	if _music_controls != null: _music_controls.dismiss()
 	for panel in _group_panels.values(): panel.hide()
+	_set_parents_page(false)
 	if _hand_panel != null: _hand_panel.hide()
 	if _environment_overlay != null: _environment_overlay.hide()
+	menu_open_changed.emit()
 	set_tool(_tool)
 
 
@@ -1457,8 +1684,10 @@ func set_save_notice(message: String) -> void:
 func set_update_available(value: bool) -> void:
 	_reset.update_available = value
 	_buttons[Action.UPDATE].update_available = value
+	if _buttons.has(Action.PARENTS_MENU): _buttons[Action.PARENTS_MENU].update_available = value
 	_reset.queue_redraw()
 	_buttons[Action.UPDATE].queue_redraw()
+	if _buttons.has(Action.PARENTS_MENU): _buttons[Action.PARENTS_MENU].queue_redraw()
 
 
 func set_held(action: int) -> void:
@@ -1502,6 +1731,7 @@ func _apply_reset_message() -> void:
 func _refresh_tooltips() -> void:
 	if _buttons.has(Action.HOME): _buttons[Action.HOME].tooltip_text = tr("Ke kolejišti")
 	if _buttons.has(Action.WORLD): _buttons[Action.WORLD].tooltip_text = tr("Nabídka hry")
+	if _buttons.has(Action.NEW_WORLD): _buttons[Action.NEW_WORLD].tooltip_text = tr("Nový svět")
 	if _buttons.has(Action.VIEW_MAP): _buttons[Action.VIEW_MAP].tooltip_text = tr("Mapa 2D")
 	if _buttons.has(Action.VIEW_3D): _buttons[Action.VIEW_3D].tooltip_text = tr("Krajina 3D")
 	if _buttons.has(Action.PAUSE): _buttons[Action.PAUSE].tooltip_text = tr("Pokračovat v jízdě") if _simulation_paused else tr("Pozastavit provoz")
@@ -1521,7 +1751,7 @@ func _refresh_tooltips() -> void:
 ## tool, open menus and the world untouched (only layout is re-fitted).
 func refresh_texts() -> void:
 	for i in _world_captions.size():
-		_world_captions[i].text = _section_caption_text(WORLD_SECTIONS[i][0])
+		_world_captions[i].text = _section_caption_text(_world_caption_keys[i])
 	_refresh_version_label()
 	for i in _environment_labels.size():
 		_environment_labels[i].text = tr(_environment_label_keys[i])
@@ -1586,12 +1816,22 @@ func activate(action: int) -> void:
 		if not was_open:
 			_zoom_control.dismiss()
 			_group_panels[action].show()
-			if action == Action.WORLD:
-				# Every opening starts at the top, so the language row
-				# is never left scrolled off screen after a reopen.
-				(_group_panels[action].get_child(0) as ScrollContainer).scroll_vertical = 0
+			# Every opening starts at the top, so the first rows are
+			# never left scrolled off screen after a reopen. Opening
+			# one of the two top-right panels closes the other (above).
+			if action == Action.WORLD: _settings_scroll.scroll_vertical = 0
+			elif action == Action.NEW_WORLD: _new_world_scroll.scroll_vertical = 0
+			menu_open_changed.emit()
 			set_tool(_tool)
 			_layout()
+		return
+	if action == Action.PARENTS_MENU:
+		# The padlock row opens by a short tap; the actions behind it
+		# keep their hold. The menu stays open on the subpage.
+		_set_parents_page(true)
+		return
+	if action == Action.MENU_BACK:
+		_set_parents_page(false)
 		return
 	if action == Action.ENVIRONMENT:
 		var was_environment := environment_menu_open()
@@ -1818,7 +2058,7 @@ class ToolButton extends Button:
 
 
 	## Czech source label per action; also the tr() key (see display_label).
-	const LABELS := {Action.GRID_AID: "Grid", Action.MAGNET_AID: "Magnet", Action.SIDEWALK_AID: "Chodník", Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.SNOWMAN_CHARACTER: "Sněhošlápek", Action.EVENING: "Večer", Action.NIGHT: "Noc", Action.SKY_MODE: "Obloha", Action.MORNING: "Ráno", Action.DAY_AUTO: "Auto", Action.SKY_SETTINGS: "Obloha", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.VILLAGE: "Vesnička", Action.TOWN: "Městečko", Action.WATERSIDE: "U vody", Action.UPDATE: "Aktualizace", Action.AUDIO: "Zvuk", Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.WAREHOUSE: "Sklad", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.SNOWMAN: "Sněhulák", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.SEASON_AUTO: "Auto", Action.SEASON_FAST: "Rychle", Action.SEASON_NORMAL: "Normálně", Action.SEASON_SLOW: "Pomalu", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.TRAFFIC_LIGHT: "Semafor", Action.TRAIN_SIGNAL: "Návěstidlo", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.TRUCK: "Náklaďák", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka", Action.CHRISTMAS: "Vánoce", Action.LANG_AUTO: "Auto", Action.LANG_CS: "Čeština", Action.LANG_EN: "English"}
+	const LABELS := {Action.GRID_AID: "Grid", Action.MAGNET_AID: "Magnet", Action.SIDEWALK_AID: "Chodník", Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.SNOWMAN_CHARACTER: "Sněhošlápek", Action.EVENING: "Večer", Action.NIGHT: "Noc", Action.SKY_MODE: "Obloha", Action.MORNING: "Ráno", Action.DAY_AUTO: "Auto", Action.SKY_SETTINGS: "Obloha", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.VILLAGE: "Vesnička", Action.TOWN: "Městečko", Action.WATERSIDE: "U vody", Action.UPDATE: "Aktualizace", Action.AUDIO: "Zvuk", Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.WAREHOUSE: "Sklad", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.SNOWMAN: "Sněhulák", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.SEASON_AUTO: "Auto", Action.SEASON_FAST: "Rychle", Action.SEASON_NORMAL: "Normálně", Action.SEASON_SLOW: "Pomalu", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.TRAFFIC_LIGHT: "Semafor", Action.TRAIN_SIGNAL: "Návěstidlo", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.TRUCK: "Náklaďák", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka", Action.CHRISTMAS: "Vánoce", Action.LANG_AUTO: "Auto", Action.LANG_CS: "Čeština", Action.LANG_EN: "English", Action.NEW_WORLD: "Nový svět", Action.PARENTS_MENU: "Pro rodiče", Action.MENU_BACK: "Zpět do nastavení"}
 
 
 	## The visible label in the current locale. The language names stay
@@ -1850,6 +2090,25 @@ class ToolButton extends Button:
 		return mini(font_size, floori(font_size * (size.x - 8 * ui_scale) / maxf(1.0, text_width)))
 
 
+	## Full-width navigation rows of the ☰ panel: the padlock door to the
+	## parents' subpage (with the update dot while an update waits) and
+	## the subpage's back row. Drawn in logical coordinates under the
+	## caller's ui_scale transform, like the "Teď" content.
+	func _draw_nav_row_content(bounds: Vector2, ink: Color) -> void:
+		var cy := bounds.y * 0.5
+		if action == Action.PARENTS_MENU:
+			Icons.draw_padlock_icon(self, Vector2(28.0, cy), 12.0, ink)
+			var chevron := PackedVector2Array([Vector2(bounds.x - 30.0, cy - 7.0), Vector2(bounds.x - 20.0, cy), Vector2(bounds.x - 30.0, cy + 7.0)])
+			draw_polyline(chevron, ink, 2.6, true)
+		else:
+			var chevron := PackedVector2Array([Vector2(30.0, cy - 7.0), Vector2(20.0, cy), Vector2(30.0, cy + 7.0)])
+			draw_polyline(chevron, ink, 2.6, true)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var font_size := roundi(16.0 * ui_scale)
+		draw_string(ThemeDB.fallback_font, Vector2(52.0 * ui_scale, (cy + 5.5) * ui_scale), display_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
+		if update_available: draw_circle(Vector2(size.x - 12.0 * ui_scale, 12.0 * ui_scale), 5.0 * ui_scale, Color("d38646"))
+
+
 	func _draw() -> void:
 		# Vlastní ikony a velké cíle; popisky pomáhají i při prvním zkoušení na PC.
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * ui_scale)
@@ -1871,7 +2130,10 @@ class ToolButton extends Button:
 			else:
 				plate.bg_color = Color("3c4d49") if dark else Color("e8dec0")
 		if held:
-			plate.bg_color = plate.bg_color.darkened(0.08)
+			# Visible pressed feedback while a press (or a parent hold) is down.
+			plate.bg_color = plate.bg_color.darkened(0.16)
+			plate.set_border_width_all(2)
+			plate.border_color = Color("a4c58a") if dark else Color("608450")
 		if selected:
 			plate.set_border_width_all(2)
 			plate.border_color = Color("a4c58a") if dark else Color("608450")
@@ -1887,6 +2149,9 @@ class ToolButton extends Button:
 			_draw_now_content(bounds)
 			return
 		var ink := Color("dce5d2") if dark else Color("4d6343")
+		if action in [Action.PARENTS_MENU, Action.MENU_BACK]:
+			_draw_nav_row_content(bounds, ink)
+			return
 		if disabled:
 			ink.a = 0.35
 		var center := Vector2(bounds.x * 0.5, 28)
@@ -2038,7 +2303,7 @@ class ToolButton extends Button:
 						draw_circle(Vector2(bar_x, center.y + 16.0 - bar_height), 3.5, ink)
 				Action.CHRISTMAS:
 					ChristmasArt.draw_button_icon(self, center, selected, dark)
-				Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN:
+				Action.LANG_AUTO:
 					# Globe in the menu prototype's style (stroke circle,
 					# meridian ellipse and equator line in the ink colour).
 					var globe_r := 20.0
@@ -2049,6 +2314,19 @@ class ToolButton extends Button:
 						meridian.append(center + Vector2(cos(ang) * globe_r * 0.4, sin(ang) * globe_r))
 					draw_polyline(meridian, ink, 2.0, true)
 					draw_line(center + Vector2(-globe_r, 0), center + Vector2(globe_r, 0), ink, 2.0, true)
+				Action.LANG_CS:
+					# The Czech flag keeps its real colours in both
+					# appearances, with a thin outline over the plate.
+					Icons.draw_czech_flag(self, Rect2(center - Vector2(19, 12.5), Vector2(38, 25)), ink)
+				Action.LANG_EN:
+					Icons.draw_british_flag(self, Rect2(center - Vector2(19, 12.5), Vector2(38, 25)), ink)
+				Action.NEW_WORLD:
+					# A landscape with a house and a green plus badge:
+					# a new place to build, not a view switch.
+					Icons.draw_new_world_icon(self, center, 19.0, ink, dark)
+				Action.RESET, Action.CONFIRM_RESET:
+					# An empty meadow: grass, flowers and a small sun.
+					Icons.draw_meadow_icon(self, center, 19.0, ink, dark)
 				Action.ROCKS:
 					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.48)
 					RockArt.draw_stones(self, RockArt.stones(0), false)
@@ -2080,6 +2358,8 @@ class ToolButton extends Button:
 				Action.WATERSIDE:
 					_draw_small_house(center + Vector2(-12, 5), Vector2(20, 13), Color("c9705a"))
 					draw_colored_polygon(PackedVector2Array([center + Vector2(8, -20), center + Vector2(8, 2), center + Vector2(24, 2)]), Color("f4f1e6"))
+					# The pale sail needs an ink outline to survive the light tile.
+					draw_polyline(PackedVector2Array([center + Vector2(8, -20), center + Vector2(8, 2), center + Vector2(24, 2), center + Vector2(8, -20)]), ink, 1.8, true)
 					draw_colored_polygon(PackedVector2Array([center + Vector2(1, 4), center + Vector2(26, 4), center + Vector2(20, 11), center + Vector2(6, 11)]), Color("b0794f"))
 					for y in [13, 19]:
 						var wave := PackedVector2Array()

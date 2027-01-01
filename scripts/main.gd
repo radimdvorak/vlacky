@@ -877,6 +877,7 @@ func _ready() -> void:
 	_toolbar.preset_requested.connect(func(kind): _request_world_reset(true, kind))
 	_toolbar.reset_confirmed.connect(_replace_world)
 	_toolbar.reset_pending_changed.connect(_sync_back_button, CONNECT_DEFERRED)
+	_toolbar.menu_open_changed.connect(_sync_back_button, CONNECT_DEFERRED)
 	_toolbar.zoom_requested.connect(_zoom_from_control)
 	_toolbar.zoom_reset_requested.connect(func(): _zoom_from_control(1.0))
 	_toolbar.cinema_requested.connect(_start_cinema)
@@ -1343,6 +1344,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if (event is InputEventMouseButton or event is InputEventScreenTouch) and event.pressed: _soundscape.unlock()
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and _toolbar.parents_page_open():
+		# Escape leaves the parents subpage for the settings page first;
+		# a second Escape then closes the menu through the generic path.
+		_toolbar.activate(Toolbar.Action.MENU_BACK)
+		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and (_toolbar.picker_open() or _drawing != null or _erasing or _painting or _streaming or _walking_draw or _road_drawing or _pressed_car != null or _dragged_car != null or _placing_car or _placing_train or _placing_person or _pressed_train != null or _dragged_train != null or _dragged_cargo != null or _wagon_drag != null or _feature_preview != null or _station_preview != null or _vehicle_controls.available() or is_instance_valid(_house_rotation.house) or _pressed_boat != null or _dragged_boat != null or _placing_boat or _placing_pond or _pending_switch != null or _pending_sign or not _pending_signal.is_empty() or _pending_feature != null or _placing_signal or _pressed_station != null or _pressed_house != null or _pressed_snowman != null or _pressed_garden != null or _pressed_fuel != null or _pressed_depot != null):
 		_cancel_interaction()
 		_house_rotation.clear_selection()
@@ -1352,6 +1358,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _toolbar.reset_pending and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		_cancel_interaction()
 		_toolbar.cancel_reset()
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and not event.shift_pressed and _toolbar.wheel_scroll_at(event.position, (-72.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 72.0) * event.factor):
+		# Wheel over an open menu panel scrolls the page in 2D and 3D
+		# alike, instead of zooming the map and closing the menu.
+		get_viewport().set_input_as_handled()
 		return
 	if in_3d() and _blocks_3d_pointer(event):
 		if event is InputEventScreenTouch:
@@ -7814,6 +7825,9 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _toolbar != null and _toolbar.reset_pending:
 		_cancel_interaction()
 		_toolbar.cancel_reset()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _toolbar != null and _toolbar.parents_page_open():
+		# Back from the parents subpage returns to the settings page.
+		_toolbar.activate(Toolbar.Action.MENU_BACK)
 	if what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 		_in_background = false
 		_window_focused = true
@@ -7861,12 +7875,15 @@ func _replace_world() -> void:
 	_reset_world(generated, preset)
 
 
-## While the question is open, Android Back closes it instead of the game. Always called deferred: the engine
-## asks whether to quit only after everybody has heard about the press, and the view of the landscape gives
-## the button back the same way when the question closes it.
+## While the new-world question or the parents subpage is open, Android
+## Back belongs to it instead of the game. Always called deferred: the
+## engine asks whether to quit only after everybody has heard about
+## the press, and the view of the landscape gives the button back the
+## same way when the question closes it.
 func _sync_back_button() -> void:
-	if _toolbar.reset_pending == _back_held: return
-	_back_held = _toolbar.reset_pending
+	var held: bool = _toolbar != null and (_toolbar.reset_pending or _toolbar.parents_page_open())
+	if held == _back_held: return
+	_back_held = held
 	if _back_held: _back_quits = get_tree().quit_on_go_back
 	get_tree().quit_on_go_back = not _back_held and _back_quits
 

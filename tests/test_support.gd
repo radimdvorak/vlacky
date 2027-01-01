@@ -74,28 +74,39 @@ static func button_center(world, action: int) -> Vector2:
 	return button.get_global_rect().get_center()
 
 
-## Scrolls the open world menu until the button's centre lies inside
-## the ScrollContainer viewport and the toolbar itself resolves that
-## point to the requested action; errors (failing the suite) instead of
-## tapping blindly when it cannot be revealed. Shared by select_tool
-## here and by the play suites' _reveal_world_button.
+## Scrolls the open top-right menu until the button's centre lies
+## inside its scroll viewport and the toolbar itself resolves that
+## point to the requested action; errors (failing the suite) and
+## returns false instead of tapping blindly when it cannot be
+## revealed — callers must respect the false result. World pictures
+## live behind the new-world button; parents' actions behind the ☰
+## padlock row, so revealing one navigates there first. Shared by
+## select_tool here and by the play suites' _reveal_world_button.
 static func reveal_world_button(tree: SceneTree, world, action: int) -> bool:
 	var toolbar = world._toolbar
-	if not toolbar.group_menu_open(world.Toolbar.Action.WORLD): return true
-	var scroll: ScrollContainer = toolbar._group_panels[world.Toolbar.Action.WORLD].get_child(0)
+	var group: int = world.Toolbar.Action.NEW_WORLD if action in world.Toolbar.NEW_WORLD_ACTIONS else world.Toolbar.Action.WORLD
+	if not toolbar.group_menu_open(group): return true
+	if group == world.Toolbar.Action.WORLD and (action in world.Toolbar.PARENTS_ACTIONS or action == world.Toolbar.Action.MENU_BACK) and not toolbar.parents_page_open():
+		toolbar.activate(world.Toolbar.Action.PARENTS_MENU)
+		await tree.process_frame
+		await tree.process_frame
+	var scroll: ScrollContainer = toolbar.active_menu_scroll()
 	var target: Button = toolbar._buttons[action]
-	for attempt in 4:
+	if scroll == null:
+		push_error("Menu button %d cannot be revealed: no menu page is showing" % action)
+		return false
+	for attempt in 6:
 		await tree.process_frame
 		var point := target.get_global_rect().get_center()
-		if scroll.get_global_rect().has_point(point) and toolbar.action_at(point) == action: return true
+		if toolbar.action_at(point) == action and (scroll.get_global_rect().has_point(point) or action == world.Toolbar.Action.MENU_BACK): return true
 		var delta := point.y - scroll.get_global_rect().get_center().y
 		if absf(delta) < 1.0: break
 		toolbar.scroll_menu_by(delta)
 	await tree.process_frame
 	var final_point := target.get_global_rect().get_center()
-	var revealed: bool = scroll.get_global_rect().has_point(final_point) and toolbar.action_at(final_point) == action
+	var revealed: bool = toolbar.action_at(final_point) == action and (scroll.get_global_rect().has_point(final_point) or action == world.Toolbar.Action.MENU_BACK)
 	if not revealed:
-		push_error("World menu button %d cannot be revealed inside the scroll viewport (point %s, action_at %d)" % [action, final_point, toolbar.action_at(final_point)])
+		push_error("Menu button %d cannot be revealed inside the scroll viewport (point %s, action_at %d)" % [action, final_point, toolbar.action_at(final_point)])
 	return revealed
 
 
@@ -104,10 +115,11 @@ static func select_tool(tree: SceneTree, world, action: int, touch := false) -> 
 	if group != -1 and not world._toolbar.group_menu_open(group):
 		tap_button(tree, world, group, touch)
 		await tree.process_frame
-	if group == world.Toolbar.Action.WORLD and world._toolbar.group_menu_open(group):
-		# On short windows the lower sections sit below the fold; scroll
+	if (group == world.Toolbar.Action.WORLD or group == world.Toolbar.Action.NEW_WORLD) and world._toolbar.group_menu_open(group):
+		# On short windows the lower rows sit below the fold; scroll
 		# like a finger would so the tap lands on the visible button.
-		await reveal_world_button(tree, world, action)
+		# A button that cannot be revealed is never tapped blindly.
+		if not await reveal_world_button(tree, world, action): return
 	tap_button(tree, world, action, touch)
 	if world.Toolbar.group_keys().has(action):
 		await tree.process_frame

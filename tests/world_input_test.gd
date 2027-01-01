@@ -164,7 +164,7 @@ func _public_contracts_checks() -> void:
 	_world._walkways.replace([PackedVector2Array([Vector2(100, 100), Vector2(300, 100)])])
 	_check(is_equal_approx(_world._walkways.path_length(0), 200.0) and is_equal_approx(_world._walkways.path_length(99), 0.0), "Walkways.path_length returns path length and 0 for out-of-range ids")
 	var tb: Main.Toolbar = _world._toolbar
-	_check(tb.ui_scale() > 0.0 and tb.panel_rect().has_area() and tb.home_rect().has_area() and tb.avoid_rects().size() >= 5 and tb.top_button_rects().size() == 3, "Toolbar exposes public layout queries")
+	_check(tb.ui_scale() > 0.0 and tb.panel_rect().has_area() and tb.home_rect().has_area() and tb.avoid_rects().size() >= 5 and tb.top_button_rects().size() == 4, "Toolbar exposes public layout queries")
 	_check(tb.zoom_control() != null and tb.music_controls() != null and not tb.remove_hot(), "Toolbar exposes control handles and remove state")
 	var station := Main.Station.new()
 	_world.add_child(station)
