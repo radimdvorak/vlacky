@@ -777,17 +777,7 @@ func _layout() -> void:
 	plate.content_margin_right = 8 * _ui_scale
 	plate.content_margin_top = 3 * _ui_scale
 	plate.content_margin_bottom = 3 * _ui_scale
-	# On narrow windows the top row reaches the left edge, so the FPS
-	# readout drops below it instead of covering the map button.
-	var fps_pos := Vector2(12 * scale + christmas_gap, 8 * scale)
-	var fps_drops := _performance_label.size.x > 0.0 and _view_map.get_global_rect().position.x < fps_pos.x + _performance_label.size.x + 8 * scale
-	if fps_drops:
-		fps_pos.y = (12.0 + _top_button_size + 4.0) * scale
-	_performance_label.position = fps_pos
-	# Where it drops below the top row, an open panel would cover it:
-	# hide it for as long as the panel is open at that width.
-	var fps_panel_open := group_menu_open(Action.WORLD) or group_menu_open(Action.NEW_WORLD)
-	_performance_label.visible = _performance_info and not _performance_label.text.is_empty() and not (fps_drops and fps_panel_open)
+	_place_performance_label()
 	_play_notice.offset_left = 12 * _ui_scale
 	_play_notice.offset_right = -12 * _ui_scale
 	_play_notice.offset_top = -height - 92 * _ui_scale
@@ -1660,14 +1650,30 @@ func set_battery_saver(enabled: bool) -> void:
 func set_performance_info(enabled: bool) -> void:
 	_performance_info = enabled
 	_buttons[Action.PERFORMANCE_INFO].tooltip_text = tr("Skrýt FPS") if enabled else tr("Ukázat FPS")
-	if _performance_label != null: _performance_label.visible = enabled and not _performance_label.text.is_empty()
+	_place_performance_label()
 	set_tool(_tool)
 
 
 func set_performance_text(text: String) -> void:
 	if _performance_label == null: return
 	_performance_label.text = text
-	_performance_label.visible = _performance_info and not text.is_empty()
+	_place_performance_label()
+
+
+## On narrow windows the top row reaches the left edge, so the FPS readout
+## drops below it instead of covering the map button. An open top-right panel
+## would cover it there, so it hides until the panel closes. The one place that
+## shows the readout: new text arrives twice a second, also under an open panel.
+func _place_performance_label() -> void:
+	if _performance_label == null: return
+	var spot := Vector2(12 * _ui_scale, 8 * _ui_scale)
+	if _christmas_offered: spot.x += _christmas_button.custom_minimum_size.x + 8 * _ui_scale
+	var width := maxf(_performance_label.size.x, _performance_label.get_combined_minimum_size().x)
+	var drops := _view_map.get_global_rect().position.x < spot.x + width + 8 * _ui_scale
+	if drops: spot.y = (12.0 + _top_button_size + 4.0) * _ui_scale
+	_performance_label.position = spot
+	var covered := drops and (group_menu_open(Action.WORLD) or group_menu_open(Action.NEW_WORLD))
+	_performance_label.visible = _performance_info and not _performance_label.text.is_empty() and not covered
 
 
 func set_shadows_3d(enabled: bool) -> void:

@@ -1654,6 +1654,8 @@ func _toolbar_layout() -> void:
 	toolbar.activate(Action.WORLD)
 	await process_frame
 	_check(not toolbar._performance_label.visible, "FPS readout hides while a panel is open at 320x360")
+	toolbar.set_performance_text("61 FPS")
+	_check(not toolbar._performance_label.visible, "Fresh FPS text does not show the readout again under an open panel")
 	toolbar.close_menus()
 	await process_frame
 	_check(toolbar._performance_label.visible, "FPS readout returns under the top row after the panel closes")
