@@ -104,4 +104,4 @@ Whether music is on, the volumes of music and game sounds and the chosen song li
 - Deleting the game also deletes the saved world and settings on the device.
 - Sent worlds and crash reports hold nothing by which we would link them to a specific person (the Linux report content described above can be an exception). If you want them deleted, write through an [issue on GitHub](https://github.com/radimdvorak/vlacky/issues) (without personal data) with the approximate date and game version; we will delete the data sent from that period.
 
-Changes to this policy will be stated in the [release notes](CHANGELOG.md).
+Changes to this policy will be stated in the [release notes](CHANGELOG.en.md).

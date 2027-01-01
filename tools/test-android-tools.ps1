@@ -15,12 +15,20 @@ foreach ($version in @('1.0', '1.02.3', '0.0.1', '../1.0.0', '1.1000.0')) {
 }
 $sample = "# Novinky`r`n`r`n## [Nevydáno]`r`n`r`n## [0.1.1] – 2026-11-08`r`n`r`nShrnutí.`r`n- Bod`r`n`r`n## [0.1.0] – 2026-11-07`r`n`r`nStarší."
 Assert-Tool ((Get-ChangelogSection $sample '0.1.1') -eq "Shrnutí.`n- Bod" -and -not (Get-ChangelogSection $sample 'Nevydáno') -and -not (Get-ChangelogSection $sample '0.2.0')) 'Changelog section parsing failed.'
-$projectChangelog = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'CHANGELOG.md'))
-foreach ($released in ([regex]::Matches($projectChangelog, '(?m)^## \[(\d+\.\d+\.\d+)\]') | ForEach-Object { $_.Groups[1].Value })) {
-    $section = Get-ChangelogSection $projectChangelog $released
-    $summary = ($section -split "`n")[0]
-    Assert-Tool ($section.Length -le 2000 -and $summary.Length -gt 0 -and $summary.Length -le 140) "CHANGELOG.md $released needs a summary up to 140 characters and at most 2000 characters."
+$sampleEn = "# What's new`r`n`r`n## [Unreleased]`r`n`r`n## [0.1.1] – 2026-11-08`r`n`r`nSummary.`r`n- Item`r`n"
+Assert-Tool ((Get-ChangelogSection $sampleEn '0.1.1') -eq "Summary.`n- Item" -and -not (Get-ChangelogSection $sampleEn 'Unreleased') -and (Get-ChangelogSection ($sampleEn -replace 'Unreleased\]', "Unreleased]`r`n- Rest") 'Unreleased') -eq '- Rest') 'English changelog section parsing failed.'
+# Both changelogs hold the same versions with the same dates; tools/test_vlacky_android.py checks more.
+$headings = @{}
+foreach ($name in @('CHANGELOG.md', 'CHANGELOG.en.md')) {
+    $projectChangelog = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) $name))
+    $headings[$name] = @([regex]::Matches($projectChangelog, '(?m)^## \[\d+\.\d+\.\d+\][^\r\n]*') | ForEach-Object { $_.Value.TrimEnd() }) -join "`n"
+    foreach ($released in ([regex]::Matches($projectChangelog, '(?m)^## \[(\d+\.\d+\.\d+)\]') | ForEach-Object { $_.Groups[1].Value })) {
+        $section = Get-ChangelogSection $projectChangelog $released
+        $summary = ($section -split "`n")[0]
+        Assert-Tool ($section.Length -le 2000 -and $summary.Length -gt 0 -and $summary.Length -le 140) "$name $released needs a summary up to 140 characters and at most 2000 characters."
+    }
 }
+Assert-Tool ($headings['CHANGELOG.md'] -and $headings['CHANGELOG.md'] -ceq $headings['CHANGELOG.en.md']) 'CHANGELOG.md and CHANGELOG.en.md must have the same versions and dates in the same order.'
 $parseErrors = @()
 foreach ($file in (Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1')) {
     $tokens = $null

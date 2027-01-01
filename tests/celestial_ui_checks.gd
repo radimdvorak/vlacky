@@ -985,12 +985,12 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	# the strip actions, in both languages — and a live language
 	# switch re-measures it by itself (no manual layout call here).
 	for sz in [Vector2i(320, 240), Vector2i(1200, 540), Vector2i(1280, 720), Vector2i(800, 1280)]:
-		# The explorer's own layout at scale 1 (the harness window
-		# stays large; the real 320x240 window is covered by the
-		# render check). Rects and panel limits all come from here.
-		ex.layout(sz, 1.0, 12.0)
+		# The real window: ViewMode lays out by it again on its own
+		# whenever the camera comes to rest, so a size passed only to
+		# layout() would be lost at a random frame.
+		runner.root.size = sz
+		vm._resize()
 		ex.select_target("sun", false)
-		vm._atlas_panel.layout(sz, 1.0)
 		vm._atlas_panel.open()
 		await runner.process_frame
 		await runner.process_frame
@@ -1000,7 +1000,7 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 			await runner.process_frame
 			var panel_r = vm._atlas_panel
 			var warn_r: Rect2 = panel_r.warning_rect()
-			var vp_r := Vector2(sz)
+			var vp_r: Vector2 = panel_r._size
 			var inside_r := warn_r.size.x > 0.0 and warn_r.position.x >= -0.5 and warn_r.position.y >= -0.5 and warn_r.end.x <= vp_r.x + 0.5 and warn_r.end.y <= vp_r.y + 0.5
 			var covered_r := ""
 			for okey in ["back", "atlas", "compass", "constellations", "markers", "telescope"]:
@@ -1022,13 +1022,13 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 		vm._atlas_panel.close()
 	# The good-time pill re-measures itself on a live switch (the
 	# finder result is faked once; neither language lays out by hand).
-	ex.layout(Vector2i(1200, 540), 1.0, 12.0)
+	runner.root.size = Vector2i(1200, 540)
+	vm._resize()
 	if true:
 		ex.select_target(pill_target, false)
 		guide._finder_target_id = pill_target
 		guide._finder_state = "found"
 		guide._finder_result = {"jd": jd_long}
-		vm._atlas_panel.layout(Vector2i(1200, 540), 1.0)
 		vm._atlas_panel.open()
 		await runner.process_frame
 		await runner.process_frame
@@ -1043,7 +1043,7 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 			var font_p = panel_p.get_theme_default_font()
 			var fsize_p := maxi(10, roundi(14.0 * panel_p._scale))
 			var need_w_p: float = 38.0 * panel_p._scale + font_p.get_string_size(label_p, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fsize_p).x + 16.0 * panel_p._scale
-			check.call(panel_p._good_time_rect.size.x >= need_w_p - 0.5 and panel_p._good_time_rect.end.x <= 1200.5,
+			check.call(panel_p._good_time_rect.size.x >= need_w_p - 0.5 and panel_p._good_time_rect.end.x <= panel_p._size.x + 0.5,
 				"Good-time pill fits the longest label after the switch (%s, rect %.1f need %.1f)" % [lang2, panel_p._good_time_rect.size.x, need_w_p])
 		guide._finder_state = "idle"
 		guide._finder_target_id = ""

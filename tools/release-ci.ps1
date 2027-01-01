@@ -40,11 +40,9 @@ function Get-RepositoryInfo {
     return $info
 }
 
-function Get-Notes {
-    if ($Rehearsal) { return "Zkouška vydání $Version" }
-    $notes = Assert-ReleaseChangelog ([IO.File]::ReadAllText((Join-Path $projectRoot 'CHANGELOG.md'))) $Version
-    if ($notes.Length -gt 2000) { throw 'Poznámky mohou mít nejvýše 2000 znaků.' }
-    return $notes
+function Get-Notes([switch]$English) {
+    if ($Rehearsal) { return $(if ($English) { "Release rehearsal $Version" } else { "Zkouška vydání $Version" }) }
+    return Get-ReleaseNotes $projectRoot $Version -English:$English
 }
 
 function Get-ArtifactNames {
@@ -64,6 +62,7 @@ if ($Step -eq 'Check') {
     if (-not $Rehearsal) {
         if ($env:GITHUB_ACTIONS -and $env:GITHUB_REF -cne 'refs/heads/main') { throw 'Vydávat lze jen z větve main.' }
         $null = Get-Notes
+        $null = Get-Notes -English
         Assert-NewerThanReleases $repository $code
     }
     Write-Output "Verze $Version (kód $code) prošla kontrolou."
@@ -109,7 +108,9 @@ function Assert-SignedReleaseSet([string]$Directory) {
         Write-ReleaseChecksums $expected $artifacts
         if ([IO.File]::ReadAllText($expected) -cne [IO.File]::ReadAllText($checksums)) { throw 'SHA256SUMS.txt neodpovídá souborům vydání.' }
     } finally { if (Test-Path -LiteralPath $expected) { Remove-Item -LiteralPath $expected } }
-    return @{ Files = $artifacts + $checksums; Notes = $feed.notes; Commit = $commit }
+    Assert-FeedNotes $feed 'notes' 'české'
+    Assert-FeedNotes $feed 'notes_en' 'anglické'
+    return @{ Files = $artifacts + $checksums; Notes = $feed.notes; NotesEn = $feed.notes_en; Commit = $commit }
 }
 
 function Assert-WriteToken {
@@ -133,8 +134,10 @@ if ($Step -eq 'PublishDraft') {
     $work = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-draft-' + [guid]::NewGuid().ToString('N'))
     Invoke-Checked 'gh' @('release','download',"v$Version",'--repo',$repository,'--dir',$work) -Step 'Download draft'
     $set = Assert-SignedReleaseSet $work
+    $body = Get-ReleaseBody $set.Notes $set.NotesEn $set.Commit -WithLinux
+    Assert-DraftBody $draft $body
     # Checked again just before publishing: nothing may have changed while downloading.
-    Publish-VerifiedRelease $repository $Version $set.Files -Identity (Get-DraftIdentity $draft)
+    Publish-VerifiedRelease $repository $Version $set.Files $body -Identity (Get-DraftIdentity $draft)
     Write-Summary "Vláčky ${Version}: draft ověřen a zveřejněn (commit $($set.Commit))"
     return
 }
@@ -156,6 +159,7 @@ if ($Step -eq 'Sign') {
         Remove-Item -LiteralPath "Env:\$name"
     }
     $notes = Get-Notes
+    $notesEn = Get-Notes -English
 
     $java = Join-Path $(if ($env:JAVA_HOME_17_X64) { $env:JAVA_HOME_17_X64 } else { $env:JAVA_HOME }) 'bin\java.exe'
     if (-not (Test-Path -LiteralPath $java)) { throw 'Chybí JDK (JAVA_HOME_17_X64 nebo JAVA_HOME).' }
@@ -209,7 +213,7 @@ if ($Step -eq 'Sign') {
         Copy-Item -LiteralPath $builtMsi -Destination $msi
         Copy-Item -LiteralPath $builtLinux -Destination $linux
         $feedPath = Join-Path $OutputDirectory 'latest.json'
-        Write-UpdateFeed $feedPath $Version $repository $config.package $apk $msi $zip $linux $SourceCommit $notes
+        Write-UpdateFeed $feedPath $Version $repository $config.package $apk $msi $zip $linux $SourceCommit $notes $notesEn
         Write-FeedSignature $feedPath $feedKey $PublicKey
     } finally {
         $secrets.Clear()
@@ -231,6 +235,6 @@ try { Assert-NewerThanReleases $repository $code }
 catch { throw "$($_.Exception.Message) Zbyl-li draft v$Version z dřívějšího běhu, dokončete ho akcí publish-draft, nebo ho smažte." }
 $work = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-publish-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
-Publish-GitHubRelease -Repository $repository -Version $Version -WorkDirectory $work -Artifacts $set.Files -Notes $set.Notes -Commit $SourceCommit -DraftOnly:(-not $Publish)
+Publish-GitHubRelease -Repository $repository -Version $Version -WorkDirectory $work -Artifacts $set.Files -Notes $set.Notes -NotesEn $set.NotesEn -Commit $SourceCommit -DraftOnly:(-not $Publish)
 $state = if ($Publish) { 'zveřejněno' } else { 'draft (zveřejněte ho akcí publish-draft)' }
 Write-Summary "Vláčky ${Version}: $state"

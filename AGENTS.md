@@ -15,7 +15,7 @@ Before the given action, you must read the topic guide:
 | Work on Linux, WSL or a server | [docs/dev/linux-wsl.md](docs/dev/linux-wsl.md) |
 | Tests, `TestSupport`, simulations | [docs/dev/testing.md](docs/dev/testing.md) |
 | Measuring on tablet or phone (Family Link, Tailscale) | [docs/dev/android-perf.md](docs/dev/android-perf.md) |
-| New visual object, `CHANGELOG.md`, release, cleanup | [docs/dev/release-and-hygiene.md](docs/dev/release-and-hygiene.md) |
+| New visual object, `CHANGELOG.md` / `CHANGELOG.en.md`, release, cleanup | [docs/dev/release-and-hygiene.md](docs/dev/release-and-hygiene.md) |
 | Older studies and benchmarks | [work/INDEX.md](work/INDEX.md) |
 
 ## Operating system
@@ -43,7 +43,7 @@ A calm children's game (inspired by Pok Pok): free building and discovery with n
 - At the start, on an important finding, a change of approach or a blocker: 1–2 sentences. An investigation's conclusion with `file:line`; do not copy dumps, code or logs into chat.
 - A helper agent posts status only on an important finding, a change of approach or a blocker. Final report: result, files, branch and commit SHA (for work without changes, the verified revision), tests and measurements, open risks and unverified items.
 - The lead summarizes reports; the user does not get the same report from every agent. At the end of a reply, briefly state the result, verification and open risk. Do not conceal failures or verification that was not performed.
-- **Language (permanent standard):** agent-to-agent communication (briefs, delegation, statuses, handoff and review reports) and developer documentation are in English; game texts, user documentation, `CHANGELOG.md`, the lead's communication with the user and final reports to the user are in Czech; `README.md`, `PRIVACY.md` and the player guide are bilingual Czech/English. Details: [work/ai-workflow.md](work/ai-workflow.md) §3.7 “Language”.
+- **Language (permanent standard):** agent-to-agent communication (briefs, delegation, statuses, handoff and review reports) and developer documentation are in English; game texts, user documentation, `CHANGELOG.md` (English counterpart `CHANGELOG.en.md`), the lead's communication with the user and final reports to the user are in Czech; `README.md`, `PRIVACY.md` and the player guide are bilingual Czech/English. Details: [work/ai-workflow.md](work/ai-workflow.md) §3.7 “Language”.
 
 ## Delegation and isolation
 
@@ -55,7 +55,7 @@ A calm children's game (inspired by Pok Pok): free building and discovery with n
 ## Documentation
 
 - `README.md` (bilingual Czech/English): introduction, installation, saving, development commands; no history or test counts. `docs/hrani.md` (Czech): controls and game elements, without “doplněk” (addendum) paragraphs; `docs/how-to-play.md`: its shorter English counterpart, updated in the same change.
-- `PRIVACY.md` (Czech and English): on every change to data sent or to network features. `PLAN.md`: only upcoming things, remove a finished item. `CHANGELOG.md`: see below.
+- `PRIVACY.md` (Czech and English): on every change to data sent or to network features. `PLAN.md`: only upcoming things, remove a finished item. `CHANGELOG.md` and `CHANGELOG.en.md`: see below.
 - `ARCHITECTURE.md`: on a change of subsystem boundaries, entry points or `world_store.VERSION`, in the same commit.
 - Maintenance of AI instructions: see [work/ai-workflow.md](work/ai-workflow.md) §4 (history + consolidation, metrics for both roles in `work/maintenance-viii.md`).
 
@@ -87,5 +87,5 @@ For a new building, plant or vehicle, state the status of the four seasons (wint
 
 ## News and releases
 
-- Record a change the player will notice in `CHANGELOG.md`, section `## [Nevydáno]`: briefly, in Czech, from the player's point of view.
+- Record a change the player will notice in both changelogs in the same change: `CHANGELOG.md`, section `## [Nevydáno]`, in Czech, and `CHANGELOG.en.md`, section `## [Unreleased]`, in English (the same bullets in the same order); briefly, from the player's point of view.
 - Start a release `x.y.z` only on the user's explicit instruction, **primarily via GitHub Actions** (workflow `release.yml`; the user approves the deployment). The local `tools/release.ps1` is only a backup. Procedure and limits (140 / 2000 characters): [docs/dev/release-and-hygiene.md](docs/dev/release-and-hygiene.md).

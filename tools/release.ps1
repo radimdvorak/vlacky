@@ -1,10 +1,12 @@
 ﻿[CmdletBinding()]
 param(
-    [Parameter(Mandatory)][string]$Version, [string]$NotesFile,
+    [Parameter(Mandatory)][string]$Version, [string]$NotesFile, [string]$NotesFileEn,
     [switch]$Publish, [switch]$Install, [switch]$AndroidOnly,
     [string]$Godot=$env:GODOT_CONSOLE, [string]$Jdk, [string]$Sdk, [string]$Device,
     [string]$OutputDirectory=(Join-Path ([IO.Path]::GetTempPath()) ('vlacky-releases-' + [guid]::NewGuid().ToString('N')))
 )
+# The notes come from CHANGELOG.md and CHANGELOG.en.md; -NotesFile (Czech) and -NotesFileEn (English)
+# replace the text of one language each. Publishing requires both finished changelogs in any case.
 . "$PSScriptRoot\android-common.ps1"
 . "$PSScriptRoot\release-common.ps1"
 $releaseWatch = [Diagnostics.Stopwatch]::StartNew()
@@ -22,11 +24,20 @@ try {
     $repo = $config.repository
     if ($repo -ne 'radimdvorak/vlacky-releases') { throw 'Neočekávaný cílový repozitář vydání.' }
     if ($Publish -and (& git -C $projectRoot status --porcelain)) { throw 'Publikovat lze pouze čistý commit. Nejprve změny ověřte a commitněte.' }
-    $changelog = [IO.File]::ReadAllText((Join-Path $projectRoot 'CHANGELOG.md'))
-    $changelogNotes = Get-ChangelogSection $changelog $Version
-    if ($Publish) { $changelogNotes = Assert-ReleaseChangelog $changelog $Version }
-    $notes = if ($NotesFile) { [IO.File]::ReadAllText([IO.Path]::GetFullPath($NotesFile)) } elseif ($changelogNotes) { $changelogNotes } else { "Vláčky $Version" }
-    if ($notes.Length -gt 2000) { throw 'Poznámky mohou mít nejvýše 2000 znaků.' }
+    if ($Publish) {
+        $notes = Get-ReleaseNotes $projectRoot $Version
+        $notesEn = Get-ReleaseNotes $projectRoot $Version -English
+    } else {
+        # A local build may be made before the changelogs are finished.
+        $notes = Get-ChangelogSection ([IO.File]::ReadAllText((Join-Path $projectRoot 'CHANGELOG.md'))) $Version
+        if (-not $notes) { $notes = "Vláčky $Version" }
+        $englishChangelog = Join-Path $projectRoot 'CHANGELOG.en.md'
+        $notesEn = if (Test-Path -LiteralPath $englishChangelog -PathType Leaf) { Get-ChangelogSection ([IO.File]::ReadAllText($englishChangelog)) $Version } else { '' }
+    }
+    if ($NotesFile) { $notes = Read-ReleaseNotesFile $NotesFile }
+    if ($NotesFileEn) { $notesEn = Read-ReleaseNotesFile $NotesFileEn }
+    Assert-ReleaseNotes $notes 'České poznámky'
+    if ($notesEn -or $Publish -or $NotesFileEn) { Assert-ReleaseNotes $notesEn 'Anglické poznámky' }
     if ($Publish) {
         $repositoryInfo = & gh repo view $repo --json nameWithOwner,isPrivate,viewerPermission
         if ($LASTEXITCODE) { throw 'Cílový repozitář neexistuje nebo není přístupný.' }
@@ -109,7 +120,7 @@ try {
     $apk = Join-Path $directory $apkName
     Invoke-TimedStep 'Android build' { & "$PSScriptRoot\android.ps1" -Release -Version $Version -Godot $Godot -Jdk $Jdk -Sdk $Sdk -Output $apk }
     $feedPath = Join-Path $directory 'latest.json'
-    Write-UpdateFeed $feedPath $Version $repo $config.package $apk "$windowsMsi" "$windowsZip" '' $sourceCommit $notes
+    Write-UpdateFeed $feedPath $Version $repo $config.package $apk "$windowsMsi" "$windowsZip" '' $sourceCommit $notes $notesEn
     Write-FeedSignature $feedPath (Join-Path (Get-SigningDirectory) 'feed.private.pem') "$projectRoot\updates\release_public.pem"
     $commit = $sourceCommit
     Write-Utf8 (Join-Path $directory 'source-commit.txt') $commit
@@ -121,7 +132,7 @@ try {
     if (-not $AndroidOnly) { Write-Output 'Poznámka: toto místní vydání má sedm souborů bez Linux tar.gz; osm souborů včetně Linuxu vzniká jen ve workflow GitHub Actions.' }
     if ($Publish) {
         if ((& git -C $projectRoot status --porcelain) -or (& git -C $projectRoot rev-parse HEAD).Trim() -ne $sourceCommit) { throw 'Zdrojový commit se během sestavení změnil; publikování se zastavilo.' }
-        Publish-GitHubRelease -Repository $repo -Version $Version -WorkDirectory $directory -Artifacts $artifacts -Notes $notes -Commit $commit -AndroidOnly:$AndroidOnly -BeforePublish {
+        Publish-GitHubRelease -Repository $repo -Version $Version -WorkDirectory $directory -Artifacts $artifacts -Notes $notes -NotesEn $notesEn -Commit $commit -AndroidOnly:$AndroidOnly -BeforePublish {
             if ((& git -C $projectRoot status --porcelain) -or (& git -C $projectRoot rev-parse HEAD).Trim() -ne $sourceCommit) { throw 'Zdrojový commit se během nahrávání změnil; vydání zůstává jako draft.' }
         }
     }

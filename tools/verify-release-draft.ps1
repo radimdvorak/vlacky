@@ -306,12 +306,16 @@ function Invoke-ReleaseVerification {
 
     $latestObj = $null
     $latestNotes = ''
+    $latestNotesEn = ''
+    $hasNotesEn = $false
     $latestSourceCommit = ''
     $effectiveAssets = $expectedAssets
     if ($downloadOk -and $fileTexts.ContainsKey('latest.json')) {
         try { $latestObj = $fileTexts['latest.json'] | ConvertFrom-Json } catch { }
         if ($null -ne $latestObj) {
             $latestNotes = [string](Get-ReleaseVerifyProp $latestObj 'notes')
+            $hasNotesEn = $null -ne $latestObj.PSObject.Properties['notes_en']
+            $latestNotesEn = [string](Get-ReleaseVerifyProp $latestObj 'notes_en')
             $latestSourceCommit = [string](Get-ReleaseVerifyProp $latestObj 'source_commit')
             $effectiveAssets = @(Get-ReleaseVerifyExpectedAssetsForManifest $Version (Test-ReleaseVerifyLinuxTarPresent $latestObj))
         }
@@ -336,10 +340,14 @@ function Invoke-ReleaseVerification {
     $candidateCommit = if ($sourceCommitText.Trim() -match '^[0-9a-f]{40}$') { $sourceCommitText.Trim() } elseif ($bodyCommit) { $bodyCommit } else { '' }
 
     $changelogText = Read-ProjectFile 'CHANGELOG.md' $candidateCommit
+    $changelogEnText = Read-ProjectFile 'CHANGELOG.en.md' $candidateCommit
+    # Only a published release whose source commit has no CHANGELOG.en.md may lack the English notes.
+    $legacyNotes = [bool]$AllowPublished -and -not $isDraft -and $null -eq $changelogEnText -and -not $hasNotesEn
+    $hasWindows = @($actualAssets | Where-Object { $_ -like '*-windows-x64.msi' -or $_ -like '*-windows-x64.zip' }).Count -gt 0
     if ($null -eq $changelogText) {
         $script:VerifyChecks['release-notes'] = New-ReleaseVerifyCheck 'release-notes' 'UNVERIFIED' "CHANGELOG.md not readable at source commit '$candidateCommit' (git show; no working-copy fallback)"
     } else {
-        $notesResult = Test-ReleaseVerifyNotes -Changelog $changelogText -Version $Version -Body $bodyText -LatestNotes $latestNotes -HasLinuxTar (Test-ReleaseVerifyLinuxTarPresent $latestObj)
+        $notesResult = Test-ReleaseVerifyNotes -Changelog $changelogText -ChangelogEn $changelogEnText -Version $Version -Body $bodyText -LatestNotes $latestNotes -LatestNotesEn $latestNotesEn -Legacy:$legacyNotes -HasWindows $hasWindows -HasLinuxTar (Test-ReleaseVerifyLinuxTarPresent $latestObj)
         $script:VerifyChecks['release-notes'] = $notesResult.Check
     }
     if (-not $downloadOk) {
@@ -371,7 +379,9 @@ function Invoke-ReleaseVerification {
             $section = Get-ReleaseVerifyChangelogNotes $changelogText $Version
             if ($null -ne $section) { $notesForManifest = $section }
         }
-        $script:VerifyChecks['latest-manifest'] = Test-ReleaseVerifyLatestManifest -LatestJsonText $fileTexts['latest.json'] -Version $Version -Repository $Repository -Package $ExpectedPackage -SourceCommit $manifestSource -Notes $notesForManifest -FileInfo $fileInfo
+        $notesEnForManifest = ''
+        if ($null -ne $changelogEnText) { $notesEnForManifest = [string](Get-ReleaseVerifyChangelogNotes $changelogEnText $Version) }
+        $script:VerifyChecks['latest-manifest'] = Test-ReleaseVerifyLatestManifest -LatestJsonText $fileTexts['latest.json'] -Version $Version -Repository $Repository -Package $ExpectedPackage -SourceCommit $manifestSource -Notes $notesForManifest -NotesEn $notesEnForManifest -FileInfo $fileInfo
         if ($null -eq $changelogText -and $script:VerifyChecks['latest-manifest'].Status -eq 'PASS') {
             $script:VerifyChecks['latest-manifest'] = New-ReleaseVerifyCheck 'latest-manifest' 'UNVERIFIED' 'notes not compared: CHANGELOG.md not readable at the source commit'
         }

@@ -179,7 +179,7 @@ function Get-ReleaseCode([string]$Version) {
     return $code
 }
 
-# Body of one "## [Heading]" section of CHANGELOG.md, without the heading; empty when missing.
+# Body of one "## [Heading]" section of CHANGELOG.md or CHANGELOG.en.md, without the heading; empty when missing.
 function Get-ChangelogSection([string]$Text, [string]$Heading) {
     $lines = $Text -split "`r?`n"
     $body = $null

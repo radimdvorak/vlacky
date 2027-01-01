@@ -1,6 +1,6 @@
 ﻿[CmdletBinding()]
 param(
-    [Parameter(Mandatory)][string]$Version, [string]$NotesFile,
+    [Parameter(Mandatory)][string]$Version, [string]$NotesFile, [string]$NotesFileEn,
     [switch]$Publish, [switch]$Install,
     [string]$Godot=$env:GODOT_CONSOLE, [string]$Jdk, [string]$Sdk, [string]$Device,
     [string]$OutputDirectory=(Join-Path ([IO.Path]::GetTempPath()) ('vlacky-releases-' + [guid]::NewGuid().ToString('N')))

@@ -19,6 +19,63 @@ class FakeAndroid extends RefCounted:
 	func cancel_download() -> void: cancels += 1
 
 
+class BlockedWorld extends Node:
+	func save_blocked_reason() -> String: return "unreadable"
+
+
+## Release notes per language: the optional "notes_en" in the signed
+## feed, and all offer variants under a live language switch.
+static func _notes_language_checks(tree: SceneTree, world, updater, offered: Dictionary, key: CryptoKey, pem: String, check: Callable) -> void:
+	var english := offered.duplicate()
+	english.notes_en = "New landscape and fixes."
+	var bytes := JSON.stringify(english).to_utf8_buffer()
+	check.call(Updater.verified_release(bytes, _sign(bytes, key), pem, updater.config).get("notes_en") == english.notes_en, "Signed feed keeps its English notes")
+	english.notes_en = "x".repeat(2000)
+	bytes = JSON.stringify(english).to_utf8_buffer()
+	check.call(Updater.verified_release(bytes, _sign(bytes, key), pem, updater.config).get("notes_en") == english.notes_en, "English notes of exactly 2000 characters are kept")
+	for broken in [null, 5, true, ["x"], {"x": "y"}, "x".repeat(2001)]:
+		english.notes_en = broken
+		bytes = JSON.stringify(english).to_utf8_buffer()
+		var accepted := Updater.verified_release(bytes, _sign(bytes, key), pem, updater.config)
+		check.call(accepted.get("notes") == offered.notes and not accepted.has("notes_en"), "Broken English notes are ignored and never block the update (%s)" % str(broken).left(12))
+	var previous: Dictionary = updater.newest
+	var previous_native = updater.native
+	var previous_world = updater.world
+	var blocked := BlockedWorld.new()
+	var windows := {"size": 2097152}
+	# Each variant: label, native build, MSI in the feed, blocked saving,
+	# Czech head and tail, English head and tail around the notes line.
+	for variant in [
+		["Android", true, false, false, "Nová verze 0.2.0 · 11.8 MB", "", "New version 0.2.0 · 11.8 MB", ""],
+		["Windows", false, true, false, "Nová verze 0.2.0 · 2.0 MB", "\nInstalátor uloží kolejiště a zavře hru.", "New version 0.2.0 · 2.0 MB", "\nThe installer will save the layout and close the game."],
+		["Blocked Windows", false, true, true, "Nová verze 0.2.0 · 2.0 MB", "\nInstalátor zavře hru. Původní svět zůstává zachovaný.", "New version 0.2.0 · 2.0 MB", "\nThe installer will close the game. Your original world is kept."],
+		["GitHub page", false, false, false, "Nová verze 0.2.0", "\nInstalátor MSI najdete ve vydání na GitHubu.", "New version 0.2.0", "\nYou can find the MSI installer in the GitHub release."],
+	]:
+		updater.native = previous_native if variant[1] else null
+		updater.world = blocked if variant[3] else previous_world
+		for notes in ["New landscape and fixes.", "e".repeat(150), "", " \n ", null]:
+			var feed := offered.duplicate()
+			feed.notes = "č".repeat(150)
+			if variant[2]: feed.windows = windows
+			if notes != null: feed.notes_en = notes
+			updater.newest = feed
+			var czech: String = variant[4] + "\n" + "č".repeat(140) + variant[5]
+			var shown := str(notes).left(140) if notes != null and not str(notes).strip_edges().is_empty() else ""
+			var expected: String = variant[6] + ("" if shown.is_empty() else "\n" + shown) + variant[7]
+			var label := "%s offer, English notes '%s'" % [variant[0], str(notes).left(8).c_escape()]
+			updater._offer()
+			check.call(updater.panel._message.text == czech, "%s: Czech shows the Czech notes (got %s)" % [label, updater.panel._message.text])
+			for language in ["en", "cs", "en", "cs"]:
+				world.set_language(language)
+				await tree.process_frame
+				check.call(updater.panel._message.text == (czech if language == "cs" else expected), "%s: live switch to %s (got %s)" % [label, language, updater.panel._message.text])
+			updater._dismiss()
+	updater.world = previous_world
+	updater.native = previous_native
+	updater.newest = previous
+	blocked.free()
+
+
 static func run(tree: SceneTree, world, check: Callable) -> void:
 	var updater = world._updater
 	var key := Crypto.new().generate_rsa(2048)
@@ -143,8 +200,9 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	check.call(requested.size() == requests_before + 1 and updater.state == "available" and not updater.panel.opened, "A later return retries quietly and preserves an existing update when offline")
 	updater.world = world
 	updater._automatic_timer.stop()
-	# Review P2-2: the (Czech) release notes stay out of the English
-	# offer, in both directions of a live switch, no blank line left.
+	await _notes_language_checks(tree, world, updater, offered, key, pem, check)
+	# A feed without English notes: the Czech ones stay out of the
+	# English offer, in both directions of a live switch, no blank line.
 	updater._offer()
 	check.call(updater.panel.opened and updater.panel._message.text.contains("Nová krajina a opravy."), "Czech offer shows the release notes")
 	world.set_language("en")
@@ -232,7 +290,8 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	check.call(not Updater.verified_release(linux_bytes, _sign(linux_bytes, key), pem, updater.config).is_empty(), "Signed feed with linux_tar is accepted; older builds ignore the extra key")
 	# A longest-notes feed with linux_tar stays far below the 65536-byte wire limit.
 	var longest := with_linux.duplicate(true)
-	longest.notes = "x".repeat(2000)
+	longest.notes = "ž".repeat(2000)
+	longest.notes_en = "x".repeat(2000)
 	var longest_bytes := JSON.stringify(longest).to_utf8_buffer()
 	check.call(longest_bytes.size() < 65536 and not Updater.verified_release(longest_bytes, _sign(longest_bytes, key), pem, updater.config).is_empty(), "Longest-notes feed with linux_tar stays under the 65536-byte limit")
 	desktop_body = JSON.stringify(desktop).to_utf8_buffer()

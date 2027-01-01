@@ -91,31 +91,74 @@ function Get-ReleaseVerifyChangelogNotes {
     return ($body -join "`n").Trim()
 }
 
-function Test-ReleaseVerifyNotes {
-    param([string]$Changelog, [string]$Version, [string]$Body, [string]$LatestNotes = '', [bool]$HasLinuxTar = $false)
-    $issues = [Collections.Generic.List[string]]::new()
-    $notes = $null
-    if ([string]::IsNullOrEmpty($Changelog)) {
-        $issues.Add('CHANGELOG.md unavailable')
+# Download lines of the release body, as written by Get-ReleaseBody in release-common.ps1. Releases
+# made before CHANGELOG.en.md existed (-Legacy) have only the Czech ones, with the Linux binary itself.
+function Get-ReleaseVerifyDownloads {
+    param([switch]$English, [switch]$Legacy)
+    if ($English) {
+        $android = "`n`nAndroid: download the APK."
+        $windows = ' Windows x64: run the MSI installer; the ZIP is a portable version.'
+        $linux = "`nLinux x86_64: experimental archive; extract it and run ``./Vlacky.sh``, updates are manual."
     } else {
-        $notes = Get-ReleaseVerifyChangelogNotes $Changelog $Version
-        if ([string]::IsNullOrEmpty($notes)) { $issues.Add("CHANGELOG.md has no non-empty section ## [$Version]") }
+        $program = if ($Legacy) { './Vlacky.x86_64' } else { './Vlacky.sh' }
+        $android = "`n`nAndroid: stáhněte APK."
+        $windows = ' Windows x64: spusťte instalátor MSI; ZIP slouží jako přenosná varianta.'
+        $linux = "`nLinux x86_64: experimentální archiv; rozbalte a spusťte ``$program``, aktualizuje se ručně."
     }
-    $summaryLength = 0
-    $sectionLength = 0
-    $bodyCommit = ''
-    if ($null -ne $notes -and $notes.Length -gt 0) {
-        $sectionLength = $notes.Length
-        if ($notes.Length -gt 2000) { $issues.Add("CHANGELOG section has $($notes.Length) chars (limit 2000)") }
-        $firstParagraph = (($notes -split "\r?\n\s*\r?\n")[0]).Trim()
-        $summaryLength = $firstParagraph.Length
-        if ($summaryLength -gt 140) { $issues.Add("CHANGELOG summary paragraph has $summaryLength chars (limit 140)") }
+    return [pscustomobject]@{ Android = $android; Windows = $android + $windows; WindowsLinux = $android + $windows + $linux }
+}
+
+# One version section of one changelog, with the 140/2000 limits; problems go to $Issues.
+function Get-ReleaseVerifySection {
+    param([string]$Changelog, [string]$Version, [string]$File, $Issues)
+    $notes = ''
+    if ([string]::IsNullOrEmpty($Changelog)) {
+        $Issues.Add("$File unavailable")
+    } else {
+        $notes = [string](Get-ReleaseVerifyChangelogNotes $Changelog $Version)
+        if (-not $notes) { $Issues.Add("$File has no non-empty section ## [$Version]") }
     }
-    if ($PSBoundParameters.ContainsKey('LatestNotes') -and $null -ne $LatestNotes -and $LatestNotes -ne '') {
-        if ($null -ne $notes -and ($LatestNotes.Trim() -cne $notes)) {
-            $issues.Add('latest.json notes differ from CHANGELOG section')
+    $summary = (($notes -split "\r?\n\s*\r?\n")[0]).Trim()
+    if ($notes.Length -gt 2000) { $Issues.Add("$File section has $($notes.Length) chars (limit 2000)") }
+    if ($summary.Length -gt 140) { $Issues.Add("$File summary paragraph has $($summary.Length) chars (limit 140)") }
+    return [pscustomobject]@{ Notes = $notes; SectionLength = $notes.Length; SummaryLength = $summary.Length }
+}
+
+# One language part of the body: notes of the changelog section followed by its download lines.
+# $Kind is the only accepted form of the lines, given by the files of the release.
+function Test-ReleaseVerifyBodyPart {
+    param([string]$Text, [string]$Notes, $Downloads, [ValidateSet('WindowsLinux', 'Windows', 'Android')][string]$Kind, [string]$File, [string]$Label, $Issues)
+    $found = ''
+    foreach ($candidate in @('WindowsLinux', 'Windows', 'Android')) {
+        if ($Text.EndsWith($Downloads.$candidate, [StringComparison]::Ordinal)) { $found = $candidate; break }
+    }
+    if (-not $found) {
+        $Issues.Add("$Label lacks the expected download footer")
+    } else {
+        $Text = $Text.Substring(0, $Text.Length - $Downloads.$found.Length)
+        if ($found -ne $Kind) {
+            if ($Kind -eq 'WindowsLinux') { $Issues.Add("$Label lacks the Linux download sentence required for the eight-file set") }
+            elseif ($found -eq 'WindowsLinux') { $Issues.Add("$Label has the Linux download sentence but the manifest has no linux_tar (seven-file set)") }
+            elseif ($Kind -eq 'Windows') { $Issues.Add("$Label lacks the Windows download sentence although the release has Windows files") }
+            else { $Issues.Add("$Label has the Windows download sentence but the release has no Windows files") }
         }
     }
+    if ($Notes -and $Text.Trim() -cne $Notes) { $Issues.Add("$Label notes differ from $File section") }
+}
+
+# -Legacy: a release published before English notes existed (Czech-only body and manifest). The
+# caller decides that; a draft is never legacy. -HasLinuxTar comes from the manifest, -HasWindows
+# from the files of the release; together they decide the download lines of both languages.
+function Test-ReleaseVerifyNotes {
+    param([string]$Changelog, [string]$ChangelogEn, [string]$Version, [string]$Body, [string]$LatestNotes = '', [string]$LatestNotesEn = '', [bool]$HasLinuxTar = $false, [bool]$HasWindows = $true, [switch]$Legacy)
+    $kind = if ($HasLinuxTar) { 'WindowsLinux' } elseif ($HasWindows) { 'Windows' } else { 'Android' }
+    $issues = [Collections.Generic.List[string]]::new()
+    $czech = Get-ReleaseVerifySection $Changelog $Version 'CHANGELOG.md' $issues
+    $english = $null
+    if (-not $Legacy) { $english = Get-ReleaseVerifySection $ChangelogEn $Version 'CHANGELOG.en.md' $issues }
+    $bodyCommit = ''
+    if ($LatestNotes -and $czech.Notes -and $LatestNotes.Trim() -cne $czech.Notes) { $issues.Add('latest.json notes differ from CHANGELOG.md section') }
+    if (-not $Legacy -and $LatestNotesEn -and $english.Notes -and $LatestNotesEn.Trim() -cne $english.Notes) { $issues.Add('latest.json notes_en differ from CHANGELOG.en.md section') }
     if ([string]::IsNullOrEmpty($Body)) {
         $issues.Add('release body is empty')
     } else {
@@ -125,48 +168,35 @@ function Test-ReleaseVerifyNotes {
             $issues.Add("release body lacks 'Source commit: <40 hex>' footer")
         } else {
             $bodyCommit = $footer.Groups[2].Value
-            $beforeFooter = $footer.Groups[1].Value
-            $downloadsWindows = "`n`nAndroid: stáhněte APK. Windows x64: spusťte instalátor MSI; ZIP slouží jako přenosná varianta."
-            $downloadsLinux = "`nLinux x86_64: experimentální archiv; rozbalte a spusťte ``./Vlacky.x86_64``, aktualizuje se ručně."
-            $downloadsAndroid = "`n`nAndroid: stáhněte APK."
-            # The download footer must match the manifest-selected set: the Linux sentence is
-            # required exactly when the manifest has linux_tar (eight files), never otherwise.
-            if ($HasLinuxTar) {
-                if ($beforeFooter.EndsWith($downloadsWindows + $downloadsLinux, [StringComparison]::Ordinal)) {
-                    $beforeFooter = $beforeFooter.Substring(0, $beforeFooter.Length - $downloadsWindows.Length - $downloadsLinux.Length)
-                } elseif ($beforeFooter.EndsWith($downloadsWindows, [StringComparison]::Ordinal) -or $beforeFooter.EndsWith($downloadsAndroid, [StringComparison]::Ordinal)) {
-                    $issues.Add('release body lacks the Linux download sentence required for the eight-file set')
+            $czechText = $footer.Groups[1].Value
+            $englishText = $null
+            if (-not $Legacy) {
+                $heading = "`n`n## English`n`n"
+                $at = $czechText.IndexOf($heading, [StringComparison]::Ordinal)
+                if ($at -lt 0) {
+                    $issues.Add("release body lacks the '## English' part")
                 } else {
-                    $issues.Add('release body lacks the expected download footer')
-                }
-            } else {
-                if ($beforeFooter.EndsWith($downloadsWindows + $downloadsLinux, [StringComparison]::Ordinal)) {
-                    $issues.Add('release body has the Linux download sentence but the manifest has no linux_tar (seven-file set)')
-                } elseif ($beforeFooter.EndsWith($downloadsWindows, [StringComparison]::Ordinal)) {
-                    $beforeFooter = $beforeFooter.Substring(0, $beforeFooter.Length - $downloadsWindows.Length)
-                } elseif ($beforeFooter.EndsWith($downloadsAndroid, [StringComparison]::Ordinal)) {
-                    $beforeFooter = $beforeFooter.Substring(0, $beforeFooter.Length - $downloadsAndroid.Length)
-                } else {
-                    $issues.Add('release body lacks the expected download footer')
+                    $englishText = $czechText.Substring($at + $heading.Length)
+                    $czechText = $czechText.Substring(0, $at)
                 }
             }
-            if ($null -ne $notes -and $notes.Length -gt 0) {
-                if ($beforeFooter.Trim() -cne $notes) {
-                    $issues.Add('release body notes differ from CHANGELOG section')
-                }
+            Test-ReleaseVerifyBodyPart $czechText $czech.Notes (Get-ReleaseVerifyDownloads -Legacy:$Legacy) $kind 'CHANGELOG.md' 'release body' $issues
+            if ($null -ne $englishText) {
+                Test-ReleaseVerifyBodyPart $englishText $english.Notes (Get-ReleaseVerifyDownloads -English) $kind 'CHANGELOG.en.md' 'English part of the release body' $issues
             }
         }
     }
     $status = if ($issues.Count -gt 0) { 'FAIL' } else { 'PASS' }
     $detail = if ($issues.Count -gt 0) { $issues -join '; ' } else {
-        "body matches CHANGELOG section ($sectionLength chars, summary $summaryLength chars); Source commit footer $bodyCommit"
+        $englishDetail = if ($Legacy) { 'Czech only: released before English notes existed' } else { "CHANGELOG.en.md section ($($english.SectionLength) chars, summary $($english.SummaryLength) chars)" }
+        "body matches CHANGELOG.md section ($($czech.SectionLength) chars, summary $($czech.SummaryLength) chars); $englishDetail; Source commit footer $bodyCommit"
     }
     return [pscustomobject]@{
         Check = New-ReleaseVerifyCheck 'release-notes' $status $detail
-        Notes = $notes
+        Notes = $czech.Notes
         SourceCommit = $bodyCommit
-        SummaryLength = $summaryLength
-        SectionLength = $sectionLength
+        SummaryLength = $czech.SummaryLength
+        SectionLength = $czech.SectionLength
     }
 }
 
@@ -262,8 +292,16 @@ function Test-ReleaseVerifyChecksums {
     return New-ReleaseVerifyCheck 'checksums' $status $detail
 }
 
+# A real JSON string, as the game requires. Tested in place: returning the value (as in
+# Get-ReleaseVerifyProp) would unwrap the array ["text"] to a string.
+function Test-ReleaseVerifyStringProp {
+    param($Object, [string]$Name)
+    $property = $Object.PSObject.Properties[$Name]
+    return ($null -ne $property -and $property.Value -is [string])
+}
+
 function Test-ReleaseVerifyLatestManifest {
-    param([string]$LatestJsonText, [string]$Version, [string]$Repository, [string]$Package, [string]$SourceCommit, [string]$Notes, $FileInfo)
+    param([string]$LatestJsonText, [string]$Version, [string]$Repository, [string]$Package, [string]$SourceCommit, [string]$Notes, [string]$NotesEn, $FileInfo)
     if ([string]::IsNullOrWhiteSpace($LatestJsonText)) { return New-ReleaseVerifyCheck 'latest-manifest' 'FAIL' 'latest.json is missing or empty' }
     try { $feed = $LatestJsonText | ConvertFrom-Json } catch { return New-ReleaseVerifyCheck 'latest-manifest' 'FAIL' ("latest.json is invalid JSON: " + $_.Exception.Message) }
     $issues = [Collections.Generic.List[string]]::new()
@@ -273,8 +311,11 @@ function Test-ReleaseVerifyLatestManifest {
     if ([string](Get-ReleaseVerifyProp $feed 'version_code') -cne [string]$code) { $issues.Add("version_code is '$(Get-ReleaseVerifyProp $feed 'version_code')', expected '$code'") }
     if ([string](Get-ReleaseVerifyProp $feed 'package') -cne $Package) { $issues.Add("package is '$(Get-ReleaseVerifyProp $feed 'package')', expected '$Package'") }
     if ([string](Get-ReleaseVerifyProp $feed 'source_commit') -cne $SourceCommit) { $issues.Add("source_commit is '$(Get-ReleaseVerifyProp $feed 'source_commit')', expected '$SourceCommit'") }
-    if ($null -ne $Notes -and $Notes -ne '' -and ([string](Get-ReleaseVerifyProp $feed 'notes')).Trim() -cne $Notes.Trim()) {
-        $issues.Add('notes differ from CHANGELOG section')
+    if (-not (Test-ReleaseVerifyStringProp $feed 'notes')) { $issues.Add('notes is missing or not a string') }
+    elseif ($Notes -and $feed.notes.Trim() -cne $Notes.Trim()) { $issues.Add('notes differ from CHANGELOG.md section') }
+    if ($NotesEn -or $null -ne $feed.PSObject.Properties['notes_en']) {
+        if (-not (Test-ReleaseVerifyStringProp $feed 'notes_en')) { $issues.Add('notes_en is missing or not a string') }
+        elseif ($NotesEn -and $feed.notes_en.Trim() -cne $NotesEn.Trim()) { $issues.Add('notes_en differ from CHANGELOG.en.md section') }
     }
     $entries = @(
         @{ Name = "Vlacky-$Version.apk"; Data = $feed; Label = 'APK' },

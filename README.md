@@ -158,7 +158,7 @@ Android APK, Windows MSI a ZIP, experimentální Linux tar.gz, podepsané inform
 
 Vydává se primárně z GitHubu workflow [Vydání](.github/workflows/release.yml). Spouští se ručně z `main` a podpisové klíče použije až po schválení nasazení. Nastavení a postup popisuje [work/release-actions.md](work/release-actions.md).
 
-1. V [CHANGELOG.md](CHANGELOG.md) přesuň novinky z **Nevydáno** pod `## [x.y.z] – datum`.
+1. V [CHANGELOG.md](CHANGELOG.md) přesuň novinky z **Nevydáno** pod `## [x.y.z] – datum` a stejně tak v [CHANGELOG.en.md](CHANGELOG.en.md) z **Unreleased**.
 2. Pročisti `README.md` a `PLAN.md` podle [AGENTS.md](AGENTS.md), commitni a pushni do `main`.
 3. Spusť vydání a v běhu schval **Review deployments** → `release`:
 
@@ -214,7 +214,7 @@ Kód, grafika a původní hudba jsou pod licencí [MIT](LICENSE). Převzaté skl
 
 **A calm game for children: build your own little world and watch it come alive.** In *Vláčky* ("Little Trains") you draw tracks, roads and streams with a finger, set trains, cars and boats going, and in the evening look up at the real stars above your landscape. No scores, no losing, no time pressure, no tasks. For Android tablets and Windows PCs; free and ad-free. The game texts are in Czech, but most controls are pictures and the [English guide](docs/how-to-play.md) explains the labels.
 
-**[Download for Android and Windows](https://github.com/radimdvorak/vlacky-releases/releases/latest)** · [How to play](docs/how-to-play.md) · [News (in Czech)](CHANGELOG.md) · [Privacy](PRIVACY.md#english) · [Contributing](CONTRIBUTING.md#english) · [MIT License](LICENSE)
+**[Download for Android and Windows](https://github.com/radimdvorak/vlacky-releases/releases/latest)** · [How to play](docs/how-to-play.md) · [News](CHANGELOG.en.md) · [Privacy](PRIVACY.md#english) · [Contributing](CONTRIBUTING.md#english) · [MIT License](LICENSE)
 
 ![The 2D map: a village inside a railway loop, traffic lights, a garden, a playground and a lake with a sailing boat](docs/images/map-2d.png)
 
@@ -368,7 +368,7 @@ The Android APK, the Windows MSI and ZIP, the experimental Linux tar.gz, the sig
 
 A release is made primarily on GitHub with the workflow [Vydání](.github/workflows/release.yml) (Release). It is started manually from `main`, and it uses the signing keys only after the deployment has been approved. The setup and procedure are described in [work/release-actions.md](work/release-actions.md).
 
-1. In [CHANGELOG.md](CHANGELOG.md), move the news from **Nevydáno** (Unreleased) under `## [x.y.z] – date`.
+1. In [CHANGELOG.md](CHANGELOG.md), move the news from **Nevydáno** (Unreleased) under `## [x.y.z] – date`, and do the same in [CHANGELOG.en.md](CHANGELOG.en.md) from **Unreleased**.
 2. Tidy `README.md` and `PLAN.md` according to [AGENTS.md](AGENTS.md), commit and push to `main`.
 3. Start the release and approve **Review deployments** → `release` in the run:
 

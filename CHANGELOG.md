@@ -1,5 +1,7 @@
 # Novinky
 
+[English](CHANGELOG.en.md)
+
 Přehled změn podle vydaných verzí pro Android, Windows a Linux. Nové položky přibývají do části **Nevydáno**; při vydání se přesunou pod číslo verze. První odstavec verze je krátké shrnutí, které hra ukáže v nabídce aktualizace (nejvýše 140 znaků). Celá část verze tvoří poznámky vydání na GitHubu a smí mít nejvýše 2000 znaků.
 
 ## [Nevydáno]
@@ -231,7 +233,7 @@ Prozkoumej skutečnou noční oblohu, objevuj obrázky souhvězdí a pozoruj Mě
 - Malý kompas ukazuje světové strany a ťuknutím na sever najde Polárku.
 - Dalekohled ukáže Měsíc s krátery, Jupiter s jeho čtyřmi měsíci, Saturn s prstenci, Venuši i třpytivé Plejády. Ťuknutím na planetu se otevře její velký obrázek. Na Slunce se dalekohled nikdy nepodívá, okulár se před ním zavře.
 - Rodiče mohou v ☰ → Pro rodiče → Obloha zapnout malé názvy objektů a namluvené české názvy („To je Lev.“). Obojí je ve výchozím stavu vypnuté. Tamtéž jde vypnout kompas.
-- Opraveno ťuknutí na sněhuláka postaveného u vánočního: teď se nakloní a dá se odnést.
+- Opraveno ťuknutí na sněhuláka postaveného hned vedle vánočního sněhuláka: teď se nakloní a dá se odnést.
 - Postavičky už nestojí na sobě a nezaseknou se u dveří domu.
 - Auta a autobusy se už nezaseknou u křižovatky s krátkou odbočkou.
 
