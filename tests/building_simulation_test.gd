@@ -272,7 +272,7 @@ func _check_preview(op: Dictionary, snap: Dictionary, before: Dictionary, added:
 				detail = "Placement preview was valid but %d objects were added" % new_features.size()
 			else:
 				var dist: float = new_features[0].position.distance_to(snap.feature_position)
-				if dist >= 0.5: detail = "Placement preview at %s but the object was placed at %s (%.1f px away)" % [snap.feature_position, new_features[0].position, dist]
+				if not (dist < 0.5): detail = "Placement preview at %s but the object was placed at %s (%.1f px away)" % [snap.feature_position, new_features[0].position, dist]
 		elif not new_features.is_empty():
 			detail = "Placement preview was refused but %d objects were added" % new_features.size()
 		if not detail.is_empty():
