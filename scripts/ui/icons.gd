@@ -481,19 +481,24 @@ static func draw_czech_flag(canvas: CanvasItem, rect: Rect2, outline: Color) -> 
 	canvas.draw_rect(rect, outline, false, 1.6, true)
 
 
+## Both diagonals of a flag as stripes cut off at its edge.
+static func flag_diagonals(rect: Rect2, width: float) -> Array[PackedVector2Array]:
+	var frame := PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
+	var stripes: Array[PackedVector2Array] = []
+	for i in 2:
+		var side := (frame[i + 2] - frame[i]).normalized().orthogonal() * width * 0.5
+		var stripe := PackedVector2Array([frame[i] + side, frame[i + 2] + side, frame[i + 2] - side, frame[i] - side])
+		stripes.append_array(Geometry2D.intersect_polygons(stripe, frame))
+	return stripes
+
+
 ## British flag (Union Jack, simplified for tile size): blue field,
 ## white and red saltires, then the white and red cross of St George.
 ## Real colours in both appearances, thin outline like the Czech flag.
 static func draw_british_flag(canvas: CanvasItem, rect: Rect2, outline: Color) -> void:
-	var tl := rect.position
-	var tr := rect.position + Vector2(rect.size.x, 0)
-	var bl := rect.position + Vector2(0, rect.size.y)
-	var br := rect.end
 	canvas.draw_rect(rect, Color("012169"))
-	canvas.draw_line(tl, br, Color("ffffff"), rect.size.y * 0.34, true)
-	canvas.draw_line(tr, bl, Color("ffffff"), rect.size.y * 0.34, true)
-	canvas.draw_line(tl, br, Color("c8102e"), rect.size.y * 0.16, true)
-	canvas.draw_line(tr, bl, Color("c8102e"), rect.size.y * 0.16, true)
+	for stripe in [[Color("ffffff"), 0.34], [Color("c8102e"), 0.16]]:
+		for diagonal in flag_diagonals(rect, rect.size.y * stripe[1]): canvas.draw_colored_polygon(diagonal, stripe[0])
 	canvas.draw_rect(Rect2(rect.position.x + rect.size.x * 0.38, rect.position.y, rect.size.x * 0.24, rect.size.y), Color("ffffff"))
 	canvas.draw_rect(Rect2(rect.position.x, rect.position.y + rect.size.y * 0.32, rect.size.x, rect.size.y * 0.36), Color("ffffff"))
 	canvas.draw_rect(Rect2(rect.position.x + rect.size.x * 0.435, rect.position.y, rect.size.x * 0.13, rect.size.y), Color("c8102e"))

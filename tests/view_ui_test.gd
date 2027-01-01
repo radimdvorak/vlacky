@@ -246,6 +246,9 @@ func _run() -> void:
 	_group_begin("_free_drive_bridge_camera_checks")
 	await _free_drive_bridge_camera_checks()
 	_group_end()
+	_group_begin("_top_right_panel_checks")
+	await _top_right_panel_checks()
+	_group_end()
 	_group_begin("_back_map_checks")
 	await _back_map_checks()
 	_group_end()
@@ -694,6 +697,46 @@ func _menu_new_world_checks() -> void:
 
 
 ## Android Back and Escape over the 2D map: one owner, one step per request.
+## The top-right panels end under the ☰ button from their first frame, also when
+## a short window makes them scroll; the question shows the world it asks about.
+func _top_right_panel_checks() -> void:
+	var Action = Main.Toolbar.Action
+	var window: Vector2i = root.size
+	for size in [Vector2i(1280, 800), Vector2i(1200, 540), Vector2i(640, 320), Vector2i(800, 1280)]:
+		for group in [Action.WORLD, Action.NEW_WORLD]:
+			# A new world every time: only the very first opening was wrong.
+			_world = await TestSupport.fresh_world(self, _world)
+			root.size = size
+			var tb = _world._toolbar
+			for i in 2: await process_frame
+			tb.activate(group)
+			var panel: PanelContainer = tb._group_panels[group]
+			var edge: float = tb._buttons[Action.WORLD].get_global_rect().end.x
+			var first := panel.get_global_rect()
+			for i in 3: await process_frame
+			tb._layout()
+			var settled := panel.get_global_rect()
+			_check(absf(root.get_visible_rect().size.aspect() - Vector2(size).aspect()) < 0.01, "Panel fixture: the window has the shape of %s" % size)
+			_check(absf(first.end.x - edge) < 0.6, "%s: panel %d opens in line with ☰ (%.1f, ☰ %.1f)" % [size, group, first.end.x, edge])
+			_check(first.is_equal_approx(settled), "%s: panel %d keeps its first place and size (%s, %s)" % [size, group, first, settled])
+			if group == Action.WORLD:
+				tb.activate(Action.PARENTS_MENU)
+				await process_frame
+				_check(absf(panel.get_global_rect().end.x - edge) < 0.6, "%s: the parents' page ends in line with ☰ (%.1f)" % [size, panel.get_global_rect().end.x])
+	root.size = window
+	_world = await TestSupport.fresh_world(self, _world)
+	var tb = _world._toolbar
+	var confirm = tb._buttons[Action.CONFIRM_RESET]
+	var label: String = confirm.display_label()
+	for action in [Action.VILLAGE, Action.TOWN, Action.WATERSIDE, Action.GENERATE, Action.RESET]:
+		tb.activate(action)
+		_check(tb.reset_pending and confirm.icon_action == action and confirm.display_label() == label and label == "Nový svět", "The confirmation shows the picture of world %d under its own label (%s)" % [action, confirm.display_label()])
+		tb.cancel_reset()
+	var flag := Rect2(3, 5, 38, 25)
+	var stripes: Array = Main.Toolbar.Icons.flag_diagonals(flag, 8.5)
+	_check(stripes.size() == 2 and stripes.all(func(stripe): return Array(stripe).all(func(point): return flag.grow(0.01).has_point(point))), "The diagonals of the British flag end at its edge")
+
+
 func _back_map_checks() -> void:
 	_world = await TestSupport.fresh_world(self, _world)
 	_world._select_tool(Main.Toolbar.Action.HAND)

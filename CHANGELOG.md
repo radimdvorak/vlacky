@@ -8,6 +8,7 @@ Přehled změn podle vydaných verzí pro Android, Windows a Linux. Nové polož
 - Hra umí anglicky: v nabídce ☰ v sekci Jazyk / Language zvolíš Auto (podle zařízení, zeměkoule), Čeština s českou vlajkou nebo English s britskou vlajkou a spodní lišta, hlavní nabídky, prostředí i potvrzování nového světa se přepnou hned, bez restartu. Volba se pamatuje na zařízení. Podrobné panely (Zvuk, Obloha a další) zatím zůstávají česky.
 - Tlačítko Zpět na tabletu a klávesa Escape dělají vždy právě jeden krok: zavřou otevřené okno nebo nabídku, pak kino, planetárium nebo řízení. Zpět hru uloží a ukončí, až když už není co zavřít, a stahování aktualizace omylem nezruší. Tlačítko podržené při stisku Escape se po puštění neprovede.
 - Zpět po novém světě vrátí předchozí svět hned na první ťuknutí. Postavičky, které samy dojdou na hřiště, do zahrady nebo domů, a ten, kdo si vezme bednu s úrodou, už nepřidávají vlastní krok Zpět a nemažou Znovu.
+- Otázka na nový svět ukazuje na tlačítku obrázek právě vybraného světa, nabídky vpravo nahoře se otevírají zarovnané s tlačítkem ☰ a britská vlajka má čisté okraje.
 
 ## [0.58.3] – 2027-01-01
 
