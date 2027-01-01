@@ -1586,6 +1586,10 @@ func activate(action: int) -> void:
 		if not was_open:
 			_zoom_control.dismiss()
 			_group_panels[action].show()
+			if action == Action.WORLD:
+				# Every opening starts at the top, so the language row
+				# is never left scrolled off screen after a reopen.
+				(_group_panels[action].get_child(0) as ScrollContainer).scroll_vertical = 0
 			set_tool(_tool)
 			_layout()
 		return

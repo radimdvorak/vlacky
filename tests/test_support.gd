@@ -74,6 +74,31 @@ static func button_center(world, action: int) -> Vector2:
 	return button.get_global_rect().get_center()
 
 
+## Scrolls the open world menu until the button's centre lies inside
+## the ScrollContainer viewport and the toolbar itself resolves that
+## point to the requested action; errors (failing the suite) instead of
+## tapping blindly when it cannot be revealed. Shared by select_tool
+## here and by the play suites' _reveal_world_button.
+static func reveal_world_button(tree: SceneTree, world, action: int) -> bool:
+	var toolbar = world._toolbar
+	if not toolbar.group_menu_open(world.Toolbar.Action.WORLD): return true
+	var scroll: ScrollContainer = toolbar._group_panels[world.Toolbar.Action.WORLD].get_child(0)
+	var target: Button = toolbar._buttons[action]
+	for attempt in 4:
+		await tree.process_frame
+		var point := target.get_global_rect().get_center()
+		if scroll.get_global_rect().has_point(point) and toolbar.action_at(point) == action: return true
+		var delta := point.y - scroll.get_global_rect().get_center().y
+		if absf(delta) < 1.0: break
+		toolbar.scroll_menu_by(delta)
+	await tree.process_frame
+	var final_point := target.get_global_rect().get_center()
+	var revealed: bool = scroll.get_global_rect().has_point(final_point) and toolbar.action_at(final_point) == action
+	if not revealed:
+		push_error("World menu button %d cannot be revealed inside the scroll viewport (point %s, action_at %d)" % [action, final_point, toolbar.action_at(final_point)])
+	return revealed
+
+
 static func select_tool(tree: SceneTree, world, action: int, touch := false) -> void:
 	var group := group_of_action(world, action)
 	if group != -1 and not world._toolbar.group_menu_open(group):
@@ -82,14 +107,7 @@ static func select_tool(tree: SceneTree, world, action: int, touch := false) -> 
 	if group == world.Toolbar.Action.WORLD and world._toolbar.group_menu_open(group):
 		# On short windows the lower sections sit below the fold; scroll
 		# like a finger would so the tap lands on the visible button.
-		var panel: PanelContainer = world._toolbar._group_panels[group]
-		var target: Button = world._toolbar._buttons[action]
-		for attempt in 3:
-			if panel.get_global_rect().encloses(target.get_global_rect()): break
-			var delta := target.get_global_rect().get_center().y - panel.get_global_rect().get_center().y
-			if absf(delta) < 1.0: break
-			world._toolbar.scroll_menu_by(delta)
-			await tree.process_frame
+		await reveal_world_button(tree, world, action)
 	tap_button(tree, world, action, touch)
 	if world.Toolbar.group_keys().has(action):
 		await tree.process_frame

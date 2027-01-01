@@ -6369,8 +6369,11 @@ func _set_language(choice: String, save: bool) -> void:
 		if LanguageSettings.save_choice(language_settings_path, _language_choice) != OK:
 			push_warning("Language preference could not be saved: %s" % language_settings_path)
 			# Tell the parent here, not only in the log: the choice they
-			# just made holds only until the game is closed.
+			# just made holds only until the game is closed. Close the
+			# menus first, or the open menu covers the notice on short
+			# windows.
 			if is_instance_valid(_toolbar):
+				_toolbar.close_menus()
 				_toolbar.show_play_notice(tr("Jazyk se nepodařilo uložit; platí jen do zavření hry."))
 	if is_instance_valid(_toolbar):
 		_toolbar.set_language_choice(_language_choice)

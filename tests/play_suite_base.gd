@@ -116,20 +116,11 @@ func _touch_world(index: int, pressed: bool, point: Vector2) -> void:
 	root.push_input(event, true)
 
 
-## Scrolls the open world menu until the button is inside its viewport
-## (the lower sections sit below the fold on short windows; a finger
-## would scroll them into reach before tapping).
+## Scrolls the open world menu until the button is inside its scroll
+## viewport (shared helper in TestSupport, which also asserts the tap
+## point resolves to the action before any tap happens).
 func _reveal_world_button(action: int) -> void:
-	var toolbar = _world._toolbar
-	if not toolbar.group_menu_open(Action.WORLD): return
-	var panel: PanelContainer = toolbar._group_panels[Action.WORLD]
-	var target: Button = toolbar._buttons[action]
-	for attempt in 3:
-		if panel.get_global_rect().encloses(target.get_global_rect()): break
-		var delta := target.get_global_rect().get_center().y - panel.get_global_rect().get_center().y
-		if absf(delta) < 1.0: break
-		toolbar.scroll_menu_by(delta)
-		await process_frame
+	await Support.reveal_world_button(self, _world, action)
 
 
 func _control_tap(action: int, touch := false) -> void:

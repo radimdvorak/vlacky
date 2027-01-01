@@ -277,10 +277,20 @@ func _locale_checks() -> void:
 	var saved_language_path: String = _world.language_settings_path
 	_world.language_settings_path = OS.get_temp_dir().path_join("vlacky-language-missing-%d/language.cfg" % OS.get_process_id())
 	_world.persistence_enabled = true
-	_world.set_language("en")
-	_check(toolbar._play_notice.visible and toolbar._play_notice.text == "Language could not be saved; it applies only until the game is closed.", "A failed language save shows the parent the until-closing notice in the current language")
+	root.size = Vector2i(320, 360)
+	await create_timer(0.25).timeout
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	await TestSupport.reveal_world_button(self, _world, Action.LANG_EN)
+	TestSupport.tap_button(self, _world, Action.LANG_EN, true)
+	await process_frame
+	_check(not toolbar.group_menu_open(Action.WORLD), "A failed language save closes the open menu so its notice is not hidden behind it on a short window")
+	_check(toolbar._play_notice.visible and toolbar._play_notice.text == "Language could not be saved; it applies only until the game is closed.", "A failed language save shows the parent the until-closing notice in the current language (real tap on English)")
+	_check(_world._language == "en", "The unsaved choice still applies for this run")
 	_world.persistence_enabled = false
 	_world.language_settings_path = saved_language_path
+	root.size = Vector2i(1280, 720)
+	await create_timer(0.25).timeout
 	_world.set_language("cs")
 	await process_frame
 	var cs_translation: Translation = load("res://translations/ui.cs.translation")
@@ -391,6 +401,22 @@ func _locale_checks() -> void:
 	_check(_world._language == "cs" and toolbar._buttons[Action.HAND].display_label() == "Ruka", "Switching back restores the Czech source labels")
 	_check(toolbar._buttons[Action.LANG_CS].selected and not toolbar._buttons[Action.LANG_EN].selected, "The Czech choice shows selected after switching back")
 	_check(_world._tracks.size() == tracks_before and _world._trains.size() == trains_before and not _world._save_dirty, "The world is untouched by the language switches")
+	toolbar.close_menus()
+	await process_frame
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	toolbar.scroll_menu_by(300.0)
+	await process_frame
+	var world_scroll: ScrollContainer = toolbar._group_panels[Action.WORLD].get_child(0)
+	_check(world_scroll.scroll_vertical > 0, "The world menu can be scrolled away from the top (precondition)")
+	toolbar.close_menus()
+	await process_frame
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	_check(world_scroll.scroll_vertical == 0, "Reopening the menu resets its scroll to the top")
+	_check(world_scroll.get_global_rect().has_point(toolbar._buttons[Action.LANG_EN].get_global_rect().get_center()), "The language row is on screen after reopening the menu")
+	toolbar.close_menus()
+	await process_frame
 	_world.set_language("en")
 	await process_frame
 	toolbar.show_reset_confirmation(false, "village")

@@ -29,13 +29,13 @@ Nothing can go wrong: **Zpět** (Undo) takes back any edit, and there are no poi
 | --- | --- |
 | **Zvuk** (Sound) | Volume of the music and of the game sounds, driving sounds and nature sounds on or off, choice of playlist, music licences |
 | **Aktualizace** (Updates) | Shows the version, checks for a new one and installs it after you confirm |
-| **Hlášení chyb** (Error reporting) | Sends technical crash reports; **off** by default |
+| **Hlášení chyb** (Error reports) | Sends technical crash reports; **off** by default |
 | **Posílání** (World sharing) | Sends the old world, encrypted, to the author when a new world is started; **off** by default |
 | **Obloha** (Sky) | Time source, location, length of the game day, look of the sky, object names and spoken names |
 
 - **The internet** is used only to check for updates, and for the two optional services above if you turn them on. Details are in [PRIVACY.md](../PRIVACY.md#english).
 - **Vzhled a výkon** (Look and performance) in the ☰ menu is open to everyone. **Šetřit baterii** (Save battery) keeps the game at 30 frames per second, **3D stíny** (3D shadows) turns shadows on or off, and **FPS** shows the frame rate.
-- **Nový svět** (New world) in the ☰ menu offers **Prázdná louka** (Empty meadow), **Náhodná krajina** (Random landscape) and three finished worlds. **Vesnička** (Village) comes in two shapes — a ring street with a farm, or a village green with a winding lane — both with a railway loop, a station, a depot and a forest track. **Městečko** (Town) also comes in two shapes — a grid of four blocks, or a longer town of five — both with traffic lights, a warehouse with a siding behind it, a depot, two stations and a bus terminal. **U vody** (Waterside) has a river with a chain of pools running into a lake, bridges, a promenade, piers and a sailing boat. Each is built from a random seed, so it looks a little different every time, and everything in it can be rebuilt like in any world. The game asks for confirmation, and Undo brings the old world back.
+- **Nový svět** (New world) in the ☰ menu offers **Prázdná louka** (Empty meadow), **Náhodná krajina** (Random world) and three finished worlds. **Vesnička** (Village) comes in two shapes — a ring street with a farm, or a village green with a winding lane — both with a railway loop, a station, a depot and a forest track. **Městečko** (Town) also comes in two shapes — a grid of four blocks, or a longer town of five — both with traffic lights, a warehouse with a siding behind it, a depot, two stations and a bus terminal. **U vody** (Waterside) has a river with a chain of pools running into a lake, bridges, a promenade, piers and a sailing boat. Each is built from a random seed, so it looks a little different every time, and everything in it can be rebuilt like in any world. The game asks for confirmation, and Undo brings the old world back.
 - **Pause** stops traffic and music. The first tap anywhere only resumes the game. On a tablet the game also pauses when it goes to the background.
 
 ## Controls
@@ -183,4 +183,4 @@ The note at the top opens the name of the song, the volume, mute and the next so
 | Voda | Water | Guma | Eraser |
 | Chodníky | Paths | Teď | Now |
 | Cestující | People | Pro rodiče | For parents |
-|  |  | Jazyk / Language | Language (sekce nahoře v ☰: Auto / Čeština / English) |
+|  |  | Jazyk / Language | Language (section at the top of ☰: Auto / Čeština / English) |
