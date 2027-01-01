@@ -489,15 +489,32 @@ func _gesture(op: Dictionary) -> Dictionary:
 	else: _pointer(points[-1], false, touch)
 	if op.cancel == "focus" and not _legacy():
 		# Format 2 models the player returning to the app; format 1 recordings replay the original
-		# behaviour above (the focus-out and the release only). The player returns: focus comes
-		# back, and the first tap resumes the paused simulation (the pause-resume path in Main
-		# swallows that tap on purpose). Without this modelling the next operation's first tap is
-		# eaten the same way and its aid or tool selection silently does nothing
-		# (aid_unreachable/aid_state after every focus cancel). On Windows the focus-out does not
-		# pause, so no resume tap is sent there.
+		# behaviour above (the focus-out and the release only). First prove the cancellation left
+		# no gesture or pending state behind, so the return cannot hide a survivor: after the
+		# focus-out reset and the release above, no pointer may be active, held or resuming.
+		var leftovers: Dictionary = _world.input_state_snapshot()
+		_gesture_expect(leftovers.active_index == -1 and leftovers.touches.is_empty() and leftovers.resume_pointers.is_empty(), "focus_cancel_leftovers", "the focus-lost cancel left input state behind: %s" % [leftovers])
 		_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
 		if _world.simulation_paused:
-			Support.tap_button(self, _world, Main.Toolbar.Action.PAUSE, touch)
+			# The returning player's first tap lands on the map: the pause-resume path in Main
+			# swallows it and unpauses, so it must resume the game and apply no map action.
+			# Without this modelling the next operation's first tap is eaten the same way and
+			# its aid or tool selection silently does nothing (aid_unreachable/aid_state after
+			# every focus cancel). On Windows the focus-out does not pause, so no resume tap is
+			# sent there.
+			var before_resume: Dictionary = _state().stable
+			_pointer_screen(Vector2(640, 360), true, touch)
+			_pointer_screen(Vector2(640, 360), false, touch)
+			Support.settle_animations(self)
+			await process_frame
+			_gesture_expect(not _world.simulation_paused, "focus_resume_failed", "the tap after returning to the app did not resume the game")
+			_gesture_expect(_same(_state().stable, before_resume), "focus_resume_acted", "the resume tap changed the constructed world")
+			# And the next tap is a real tap again: a press begins an interaction. The probe is
+			# cancelled before its release, so it builds nothing itself.
+			_pointer_screen(Vector2(640, 360), true, touch)
+			_gesture_expect(_world.input_state_snapshot().active_index != -1, "focus_next_tap_ignored", "the tap after the resume tap began no interaction")
+			_world._cancel_interaction()
+			_pointer_screen(Vector2(640, 360), false, touch)
 			Support.settle_animations(self)
 			await process_frame
 	return snap
@@ -654,6 +671,15 @@ func _expect(ok: bool, detail: String) -> void:
 	if not ok:
 		_failures += 1
 		print("SELF-TEST FAILED: ", detail)
+
+
+## An assertion inside a gesture (the focus-lost return), counted like every other check and
+## reported as a finding with a code, not as a self-test failure.
+func _gesture_expect(ok: bool, code: String, detail: String) -> void:
+	_checks += 1
+	if not ok:
+		_failures += 1
+		print("FINDING ", JSON.stringify({"code": code, "detail": detail}))
 
 
 func _has_code(issues: Array, code: String) -> bool:
