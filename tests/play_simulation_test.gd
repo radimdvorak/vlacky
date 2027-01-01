@@ -1165,8 +1165,10 @@ func _living_counts() -> Array:
 	return [_world._trains.size(), _world._cars.size(), _world._boats.size(), figures, _world._features.size(), _world._stations.size()]
 
 
-## `animated` keeps the swing of a playground: digest version 2 includes it, while the comparisons of an operation
-## (changed, undo and redo) do not, since a swing keeps moving between actions and is not constructed geometry.
+## `animated` keeps the swing and carousel of a playground: digest version 2 includes them, while the comparisons
+## of an operation (changed, undo and redo) do not, since both keep moving between actions (a figure on a seat sets
+## the carousel turning) and neither is constructed geometry. A history snapshot restores the angle and speed it
+## captured at the stroke, so an undo followed by a redo rewinds the carousel to that moment, like the swing.
 func _geometry(animated := false) -> Dictionary:
 	var data: Dictionary = Main.WorldStore.capture(_world)
 	for key in DYNAMIC_KEYS: data.erase(key)
@@ -1174,7 +1176,9 @@ func _geometry(animated := false) -> Dictionary:
 	# tapping a switch is live play. Neither is constructed geometry.
 	for feature in data.features:
 		feature.erase("growth")
-		if not animated: feature.erase("swing")
+		if not animated:
+			feature.erase("swing")
+			feature.erase("carousel")
 	for junction in data.switches: junction.erase("selected")
 	return data
 
