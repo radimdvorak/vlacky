@@ -1,5 +1,7 @@
 # Novinky
 
+[English](CHANGELOG.en.md)
+
 Přehled změn podle vydaných verzí pro Android, Windows a Linux. Nové položky přibývají do části **Nevydáno**; při vydání se přesunou pod číslo verze. První odstavec verze je krátké shrnutí, které hra ukáže v nabídce aktualizace (nejvýše 140 znaků). Celá část verze tvoří poznámky vydání na GitHubu a smí mít nejvýše 2000 znaků.
 
 ## [Nevydáno]
