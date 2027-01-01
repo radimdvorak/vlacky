@@ -73,7 +73,8 @@ The `publish-draft` action builds nothing and does not need the signing keys, on
 - the draft has exactly eight release files,
 - the signature of `latest.json` matches `updates/release_public.pem` on `main`,
 - the APK, MSI, ZIP, Linux tar.gz and `source-commit.txt` match the signed manifest, and `SHA256SUMS.txt` matches exactly these files,
-- the draft did not change during verification: immediately before publishing, every file has the same name–ID pair, and the SHA-256 values reported by GitHub for them match the downloaded and verified files.
+- `notes` and `notes_en` in the signed manifest are texts within the 140/2000 limits, and the text of the draft on GitHub is exactly the one built from them and the source commit (only line ends and whitespace at the end may differ); so do not edit the text of a draft,
+- the draft did not change during verification: immediately before publishing, the text is compared again, every file has the same name–ID pair, and the SHA-256 values reported by GitHub for them match the downloaded and verified files.
 
 Manual publishing on GitHub checks none of this, and for an old forgotten draft it could return *latest* to an older version.
 

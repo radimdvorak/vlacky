@@ -34,8 +34,8 @@ try {
         $englishChangelog = Join-Path $projectRoot 'CHANGELOG.en.md'
         $notesEn = if (Test-Path -LiteralPath $englishChangelog -PathType Leaf) { Get-ChangelogSection ([IO.File]::ReadAllText($englishChangelog)) $Version } else { '' }
     }
-    if ($NotesFile) { $notes = [IO.File]::ReadAllText([IO.Path]::GetFullPath($NotesFile)).Trim() }
-    if ($NotesFileEn) { $notesEn = [IO.File]::ReadAllText([IO.Path]::GetFullPath($NotesFileEn)).Trim() }
+    if ($NotesFile) { $notes = Read-ReleaseNotesFile $NotesFile }
+    if ($NotesFileEn) { $notesEn = Read-ReleaseNotesFile $NotesFileEn }
     Assert-ReleaseNotes $notes 'České poznámky'
     if ($notesEn -or $Publish -or $NotesFileEn) { Assert-ReleaseNotes $notesEn 'Anglické poznámky' }
     if ($Publish) {

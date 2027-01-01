@@ -125,32 +125,33 @@ function Get-ReleaseVerifySection {
 }
 
 # One language part of the body: notes of the changelog section followed by its download lines.
-# The lines must match the manifest-selected set: the Linux sentence is required exactly when the
-# manifest has linux_tar (eight files), never otherwise. Returns which lines were found.
+# $Kind is the only accepted form of the lines, given by the files of the release.
 function Test-ReleaseVerifyBodyPart {
-    param([string]$Text, [string]$Notes, $Downloads, [bool]$HasLinuxTar, [string]$File, [string]$Label, $Issues)
+    param([string]$Text, [string]$Notes, $Downloads, [ValidateSet('WindowsLinux', 'Windows', 'Android')][string]$Kind, [string]$File, [string]$Label, $Issues)
     $found = ''
-    foreach ($kind in @('WindowsLinux', 'Windows', 'Android')) {
-        if ($Text.EndsWith($Downloads.$kind, [StringComparison]::Ordinal)) { $found = $kind; break }
+    foreach ($candidate in @('WindowsLinux', 'Windows', 'Android')) {
+        if ($Text.EndsWith($Downloads.$candidate, [StringComparison]::Ordinal)) { $found = $candidate; break }
     }
     if (-not $found) {
         $Issues.Add("$Label lacks the expected download footer")
     } else {
         $Text = $Text.Substring(0, $Text.Length - $Downloads.$found.Length)
-        if ($HasLinuxTar -and $found -ne 'WindowsLinux') {
-            $Issues.Add("$Label lacks the Linux download sentence required for the eight-file set")
-        } elseif (-not $HasLinuxTar -and $found -eq 'WindowsLinux') {
-            $Issues.Add("$Label has the Linux download sentence but the manifest has no linux_tar (seven-file set)")
+        if ($found -ne $Kind) {
+            if ($Kind -eq 'WindowsLinux') { $Issues.Add("$Label lacks the Linux download sentence required for the eight-file set") }
+            elseif ($found -eq 'WindowsLinux') { $Issues.Add("$Label has the Linux download sentence but the manifest has no linux_tar (seven-file set)") }
+            elseif ($Kind -eq 'Windows') { $Issues.Add("$Label lacks the Windows download sentence although the release has Windows files") }
+            else { $Issues.Add("$Label has the Windows download sentence but the release has no Windows files") }
         }
     }
     if ($Notes -and $Text.Trim() -cne $Notes) { $Issues.Add("$Label notes differ from $File section") }
-    return $found
 }
 
 # -Legacy: a release published before English notes existed (Czech-only body and manifest). The
-# caller decides that; a draft is never legacy.
+# caller decides that; a draft is never legacy. -HasLinuxTar comes from the manifest, -HasWindows
+# from the files of the release; together they decide the download lines of both languages.
 function Test-ReleaseVerifyNotes {
-    param([string]$Changelog, [string]$ChangelogEn, [string]$Version, [string]$Body, [string]$LatestNotes = '', [string]$LatestNotesEn = '', [bool]$HasLinuxTar = $false, [switch]$Legacy)
+    param([string]$Changelog, [string]$ChangelogEn, [string]$Version, [string]$Body, [string]$LatestNotes = '', [string]$LatestNotesEn = '', [bool]$HasLinuxTar = $false, [bool]$HasWindows = $true, [switch]$Legacy)
+    $kind = if ($HasLinuxTar) { 'WindowsLinux' } elseif ($HasWindows) { 'Windows' } else { 'Android' }
     $issues = [Collections.Generic.List[string]]::new()
     $czech = Get-ReleaseVerifySection $Changelog $Version 'CHANGELOG.md' $issues
     $english = $null
@@ -179,10 +180,9 @@ function Test-ReleaseVerifyNotes {
                     $czechText = $czechText.Substring(0, $at)
                 }
             }
-            $czechKind = Test-ReleaseVerifyBodyPart $czechText $czech.Notes (Get-ReleaseVerifyDownloads -Legacy:$Legacy) $HasLinuxTar 'CHANGELOG.md' 'release body' $issues
+            Test-ReleaseVerifyBodyPart $czechText $czech.Notes (Get-ReleaseVerifyDownloads -Legacy:$Legacy) $kind 'CHANGELOG.md' 'release body' $issues
             if ($null -ne $englishText) {
-                $englishKind = Test-ReleaseVerifyBodyPart $englishText $english.Notes (Get-ReleaseVerifyDownloads -English) $HasLinuxTar 'CHANGELOG.en.md' 'English part of the release body' $issues
-                if ($czechKind -and $englishKind -and $czechKind -ne $englishKind) { $issues.Add('Czech and English download lines describe different files') }
+                Test-ReleaseVerifyBodyPart $englishText $english.Notes (Get-ReleaseVerifyDownloads -English) $kind 'CHANGELOG.en.md' 'English part of the release body' $issues
             }
         }
     }
@@ -292,6 +292,14 @@ function Test-ReleaseVerifyChecksums {
     return New-ReleaseVerifyCheck 'checksums' $status $detail
 }
 
+# A real JSON string, as the game requires. Tested in place: returning the value (as in
+# Get-ReleaseVerifyProp) would unwrap the array ["text"] to a string.
+function Test-ReleaseVerifyStringProp {
+    param($Object, [string]$Name)
+    $property = $Object.PSObject.Properties[$Name]
+    return ($null -ne $property -and $property.Value -is [string])
+}
+
 function Test-ReleaseVerifyLatestManifest {
     param([string]$LatestJsonText, [string]$Version, [string]$Repository, [string]$Package, [string]$SourceCommit, [string]$Notes, [string]$NotesEn, $FileInfo)
     if ([string]::IsNullOrWhiteSpace($LatestJsonText)) { return New-ReleaseVerifyCheck 'latest-manifest' 'FAIL' 'latest.json is missing or empty' }
@@ -303,13 +311,11 @@ function Test-ReleaseVerifyLatestManifest {
     if ([string](Get-ReleaseVerifyProp $feed 'version_code') -cne [string]$code) { $issues.Add("version_code is '$(Get-ReleaseVerifyProp $feed 'version_code')', expected '$code'") }
     if ([string](Get-ReleaseVerifyProp $feed 'package') -cne $Package) { $issues.Add("package is '$(Get-ReleaseVerifyProp $feed 'package')', expected '$Package'") }
     if ([string](Get-ReleaseVerifyProp $feed 'source_commit') -cne $SourceCommit) { $issues.Add("source_commit is '$(Get-ReleaseVerifyProp $feed 'source_commit')', expected '$SourceCommit'") }
-    if ($null -ne $Notes -and $Notes -ne '' -and ([string](Get-ReleaseVerifyProp $feed 'notes')).Trim() -cne $Notes.Trim()) {
-        $issues.Add('notes differ from CHANGELOG.md section')
-    }
-    if ($NotesEn) {
-        $feedNotesEn = Get-ReleaseVerifyProp $feed 'notes_en'
-        if ($feedNotesEn -isnot [string]) { $issues.Add('notes_en is missing or not a string') }
-        elseif ($feedNotesEn.Trim() -cne $NotesEn.Trim()) { $issues.Add('notes_en differ from CHANGELOG.en.md section') }
+    if (-not (Test-ReleaseVerifyStringProp $feed 'notes')) { $issues.Add('notes is missing or not a string') }
+    elseif ($Notes -and $feed.notes.Trim() -cne $Notes.Trim()) { $issues.Add('notes differ from CHANGELOG.md section') }
+    if ($NotesEn -or $null -ne $feed.PSObject.Properties['notes_en']) {
+        if (-not (Test-ReleaseVerifyStringProp $feed 'notes_en')) { $issues.Add('notes_en is missing or not a string') }
+        elseif ($NotesEn -and $feed.notes_en.Trim() -cne $NotesEn.Trim()) { $issues.Add('notes_en differ from CHANGELOG.en.md section') }
     }
     $entries = @(
         @{ Name = "Vlacky-$Version.apk"; Data = $feed; Label = 'APK' },

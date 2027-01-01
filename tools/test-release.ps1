@@ -50,7 +50,9 @@ function global:gh {
                     if (-not $asset.fixed -and (Test-Path -LiteralPath $file)) { $asset.digest = 'sha256:' + (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() }
                 }
             }
-            $json = '[' + (ConvertTo-Json -InputObject @($state.Releases) -Depth 5 -Compress) + ']'
+            # Only base64 keeps Czech text intact through the console code page of Windows PowerShell.
+            if ($args -notcontains '.[] | @base64') { throw 'releases must be read as base64' }
+            $json = @($state.Releases | ForEach-Object { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $_ -Depth 5 -Compress))) })
             # Changes made after the n-th listing was answered.
             $state.Lists++
             if ($state.AfterList -and $state.AfterList[$state.Lists]) { & $state.AfterList[$state.Lists] }
@@ -61,7 +63,11 @@ function global:gh {
     switch ($args[1]) {
         'create' {
             $state.Body = [IO.File]::ReadAllText($args[[array]::IndexOf($args, '--notes-file') + 1])
-            $state.Releases += New-FakeRelease $args[2] $true @() 50
+            $created = New-FakeRelease $args[2] $true @() 50
+            # GitHub may return the text with other line ends and without the last one.
+            $created.body = $state.Body -replace "`n", "`r`n"
+            if ($state.OnCreate) { & $state.OnCreate $created }
+            $state.Releases += $created
         }
         'upload' {
             $names = foreach ($file in $args[5..($args.Count - 1)]) { Copy-Item -LiteralPath $file -Destination $state.Store; [IO.Path]::GetFileName($file) }
@@ -88,12 +94,12 @@ function Reset-FakeGitHub {
     $state.Push = $true
     foreach ($flag in @('Corrupt', 'HidePublished')) { $state[$flag] = $false }
     foreach ($counter in @('Lists', 'ListsBeforePatch')) { $state[$counter] = 0 }
-    foreach ($hook in @('OnDownload', 'BeforePatch', 'AfterPatch', 'AfterList')) { $state[$hook] = $null }
+    foreach ($hook in @('OnDownload', 'BeforePatch', 'AfterPatch', 'AfterList', 'OnCreate')) { $state[$hook] = $null }
     Get-ChildItem -LiteralPath $state.Store | Remove-Item
 }
 function global:New-FakeRelease([string]$Tag, [bool]$Draft, [string[]]$Assets = @(), [int]$Id = 1) {
     $number = 100
-    return @{ id = $Id; tag_name = $Tag; draft = $Draft; prerelease = $false; assets = @($Assets | ForEach-Object { @{ id = ($number++); name = $_; digest = $null; fixed = $false } }) }
+    return @{ id = $Id; tag_name = $Tag; draft = $Draft; prerelease = $false; body = ''; assets = @($Assets | ForEach-Object { @{ id = ($number++); name = $_; digest = $null; fixed = $false } }) }
 }
 Reset-FakeGitHub
 
@@ -130,10 +136,15 @@ try {
     Write-Utf8 "$notesRoot\CHANGELOG.en.md" $changelogEn
     Assert-Release ((Get-ReleaseNotes $notesRoot '0.1.1' -English) -eq "Summary.`n`n- News.") 'English notes must be read from CHANGELOG.en.md.'
 
+    # A notes file saved on Windows gives the same text as the changelog (LF, no BOM, trimmed).
+    [IO.File]::WriteAllText("$notesRoot\notes.txt", "Shrnutí.`r`n`r`n- Bod.`r- Druhý.`r`n", [Text.UTF8Encoding]::new($true))
+    $fromFile = Read-ReleaseNotesFile "$notesRoot\notes.txt"
+    Assert-Release ($fromFile -ceq "Shrnutí.`n`n- Bod.`n- Druhý." -and $fromFile.IndexOf("`r") -lt 0) 'CRLF of a notes file must not reach the signed manifest.'
+
     # The body written here must be exactly what the draft verifier expects.
     foreach ($case in @(@{ Linux = $true; Android = $false }, @{ Linux = $false; Android = $false }, @{ Linux = $false; Android = $true })) {
         $body = Get-ReleaseBody 'Shrnutí.' "Summary.`n`n- News." ('a' * 40) -WithLinux:$case.Linux -AndroidOnly:$case.Android
-        $verified = Test-ReleaseVerifyNotes -Changelog $changelog -ChangelogEn $changelogEn -Version '0.1.1' -Body $body -LatestNotes 'Shrnutí.' -LatestNotesEn "Summary.`n`n- News." -HasLinuxTar $case.Linux
+        $verified = Test-ReleaseVerifyNotes -Changelog $changelog -ChangelogEn $changelogEn -Version '0.1.1' -Body $body -LatestNotes 'Shrnutí.' -LatestNotesEn "Summary.`n`n- News." -HasLinuxTar $case.Linux -HasWindows (-not $case.Android)
         Assert-Release ($verified.Check.Status -eq 'PASS' -and $body -notmatch '/Vlacky\.x86_64') "The release body must pass the verifier: $($verified.Check.Detail)"
     }
 
@@ -219,12 +230,30 @@ try {
     $fakeGitHub.Push = $false
     Assert-Rejected { Invoke-TestPublish } '*nemá zápis*' 'A read-only token must be refused.'
 
+    # GitHub keeping another text than the one sent: neither a verified draft nor a release.
+    foreach ($publish in @($false, $true)) {
+        Reset-FakeGitHub
+        $fakeGitHub.OnCreate = { param($created) $created.body = $created.body.Replace('Notes.', 'Other.') }
+        Assert-Rejected { Invoke-TestPublish -Publish:$publish } 'Text draftu na GitHubu neodpovídá*' 'A changed body of the new draft must be refused.'
+        Assert-Release ($fakeGitHub.Patches.Count -eq 0) 'A draft with another body stays a draft.'
+    }
+
     # Finishing an existing draft: the store holds what GitHub would serve.
+    $draftBody = Get-ReleaseBody 'Poznámky.' 'Notes.' $commit -WithLinux
     function Set-Draft([string]$Source = $set) {
         Reset-FakeGitHub
         Copy-Item -Path "$Source\*" -Destination $fakeGitHub.Store
         $fakeGitHub.Releases = @((New-FakeRelease 'v1.2.2' $false), (New-FakeRelease "v$release" $true (Get-SetNames $release) 2))
+        $fakeGitHub.Releases[1].body = $draftBody
         $fakeGitHub.Latest = 'v1.2.2'
+    }
+    # Signs the manifest of the draft again with one changed field.
+    function Set-DraftFeed([string]$Name, $Value) {
+        $feedObj = [IO.File]::ReadAllText("$($fakeGitHub.Store)\latest.json") | ConvertFrom-Json
+        $feedObj.$Name = $Value
+        Write-Utf8 "$($fakeGitHub.Store)\latest.json" (ConvertTo-Json -InputObject $feedObj -Depth 6)
+        Write-FeedSignature "$($fakeGitHub.Store)\latest.json" "$root\good.pem" $publicKey | Out-Null
+        Update-Checksums $fakeGitHub.Store $release
     }
     function Invoke-TestDraft([string]$Key = $publicKey) {
         & "$PSScriptRoot\release-ci.ps1" -Step PublishDraft -Version $release -Rehearsal -PublicKey $Key
@@ -242,6 +271,62 @@ try {
     $fakeGitHub.Releases += New-FakeRelease 'v9.0.0' $true @() 3
     Invoke-TestDraft
     Assert-Release ($fakeGitHub.Patches.Count -eq 1) 'A higher unpublished draft does not block publishing.'
+
+    # A draft made by our own build passes, also with other line ends and whitespace at the end.
+    Reset-FakeGitHub
+    Invoke-TestPublish
+    Invoke-TestDraft
+    Assert-Release ($fakeGitHub.Patches.Count -eq 1 -and $fakeGitHub.Releases[0].body.Contains("`r`n")) 'A draft made by the publishing step must pass publish-draft.'
+    Set-Draft
+    $fakeGitHub.Releases[1].body = ($draftBody -replace "`n", "`r`n") + "`r`n `r`n"
+    Invoke-TestDraft
+    Assert-Release ($fakeGitHub.Patches.Count -eq 1) 'Line ends and trailing whitespace changed by GitHub must pass.'
+
+    # The text of the draft must be the signed one.
+    $englishAt = $draftBody.IndexOf("`n`n## English")
+    $footerAt = $draftBody.IndexOf("`n`nSource commit:")
+    foreach ($case in @(
+        @{ Why = 'English part missing'; Body = $draftBody.Remove($englishAt, $footerAt - $englishAt) },
+        @{ Why = 'English edited'; Body = $draftBody.Replace('Notes.', 'Notes!') },
+        @{ Why = 'Czech edited'; Body = $draftBody.Replace('Poznámky.', 'Poznamky.') },
+        @{ Why = 'invisible character added'; Body = $draftBody.Replace('Notes.', 'No' + [char]0x00AD + 'tes.') },
+        @{ Why = 'download line edited'; Body = $draftBody.Replace('run the MSI installer', 'run the installer') },
+        @{ Why = 'other source commit'; Body = $draftBody.Replace($commit, ('b' * 40)) },
+        @{ Why = 'text added at the end'; Body = $draftBody + "`n`nMore" })) {
+        Assert-Release ($case.Body.Length -gt 0 -and -not [string]::Equals($case.Body, $draftBody, [StringComparison]::Ordinal)) "The fixture must differ: $($case.Why)."
+        Set-Draft
+        $fakeGitHub.Releases[1].body = $case.Body
+        Assert-DraftRefused 'Text draftu na GitHubu neodpovídá*' "A draft body with $($case.Why)."
+        Assert-Release ($fakeGitHub.Lists -eq 2) 'A wrong body is refused before the last checks.'
+    }
+    foreach ($empty in @('', " `r`n", $null)) {
+        Set-Draft
+        $fakeGitHub.Releases[1].body = $empty
+        Assert-DraftRefused 'Draft nemá na GitHubu žádný text*' 'An empty draft body.'
+    }
+    # Edited during the download and during the final version check.
+    Set-Draft
+    $fakeGitHub.OnDownload = { $global:fakeGitHub.Releases[1].body = 'Jiný text' }
+    Assert-DraftRefused 'Text draftu na GitHubu neodpovídá*' 'A body edited during the download.'
+    Set-Draft
+    $fakeGitHub.AfterList = @{ 3 = { $global:fakeGitHub.Releases[1].body = 'Jiný text' } }
+    Assert-DraftRefused 'Text draftu na GitHubu neodpovídá*' 'A body edited after the last version check.'
+
+    # Signed notes: real strings within the limits, in both languages.
+    foreach ($name in @('notes', 'notes_en')) {
+        foreach ($case in @(
+            @{ Value = ('x' * 141) + "`n`n- y"; Pattern = "latest.json ($name): *140 znaků (má 141)*" },
+            @{ Value = "x`n`n" + ('y' * 1998); Pattern = "latest.json ($name): *2000 znaků (mají 2001)*" },
+            @{ Value = @('Notes.'); Pattern = "Podepsaný manifest nemá *($name)*" },
+            @{ Value = 5; Pattern = "Podepsaný manifest nemá *($name)*" },
+            @{ Value = $null; Pattern = "Podepsaný manifest nemá *($name)*" },
+            @{ Value = " `n"; Pattern = "Podepsaný manifest nemá *($name)*" })) {
+            Set-Draft
+            Set-DraftFeed $name $case.Value
+            if ($case.Value -is [array]) { Assert-Release ([IO.File]::ReadAllText("$($fakeGitHub.Store)\latest.json") -match "`"$name`":\s*\[") 'The fixture must hold a JSON array.' }
+            Assert-DraftRefused $case.Pattern "A signed manifest with wrong $name."
+        }
+    }
 
     foreach ($published in @('v1.2.4', 'v2.0.0')) {
         Set-Draft
