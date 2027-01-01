@@ -159,6 +159,17 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	world.set_language("cs")
 	await tree.process_frame
 	updater._dismiss()
+	# Review P3-2: a native error whose text starts like an offer
+	# survives a language switch (the flag, not the prefix, decides).
+	updater._offer()
+	updater._native_event("error", "Nová verze je tu (chyba stahování).")
+	check.call(updater.panel.opened and updater.panel._message.text == "Nová verze je tu (chyba stahování).", "Native error text shows as-is")
+	world.set_language("en")
+	await tree.process_frame
+	check.call(updater.panel._message.text == "Nová verze je tu (chyba stahování).", "A Nová-verze native error survives the switch (not rebuilt as the offer, got %s)" % updater.panel._message.text)
+	world.set_language("cs")
+	await tree.process_frame
+	updater._dismiss()
 	var old := offered.duplicate()
 	old.version = "0.1.0"
 	old.version_code = 1000

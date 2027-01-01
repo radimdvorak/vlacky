@@ -410,6 +410,55 @@ func _sync_layout() -> void:
 					var tr: Rect2 = _tile_rects[key]
 					tr.position += lift
 					_tile_rects[key] = tr
+	# Review regression: the capped lift above can still leave the
+	# shelf over the Atlas/Back centres at tiny heights (nothing
+	# selected, or a planet without a warning). Park the card in
+	# the free band between the thumb columns then, tiles refit to
+	# the band, so both centres stay free and tappable.
+	if _warn_row_h == 0.0 and _explorer != null:
+		var back_c: Rect2 = _explorer._rects.get("back", Rect2())
+		var atlas_c: Rect2 = _explorer._rects.get("atlas", Rect2())
+		var centre_covered := (back_c.size.x > 0.0 and _card_rect.has_point(back_c.get_center())) or (atlas_c.size.x > 0.0 and _card_rect.has_point(atlas_c.get_center()))
+		if centre_covered:
+			var left_end_c := 0.0
+			var right_start_c := _size.x
+			for lkey_c in ["back", "atlas"]:
+				var lrect_c: Rect2 = _explorer._rects.get(lkey_c, Rect2())
+				if lrect_c.size.x > 0.0: left_end_c = maxf(left_end_c, lrect_c.end.x)
+			for rkey_c in ["compass", "constellations", "markers", "telescope"]:
+				var rrect_c: Rect2 = _explorer._rects.get(rkey_c, Rect2())
+				if rrect_c.size.x > 0.0: right_start_c = minf(right_start_c, rrect_c.position.x)
+			var band_w_c := right_start_c - left_end_c
+			if band_w_c > 80.0 * _scale:
+				var strip_w_c := band_w_c - 20.0 * _scale
+				var rows_c: Array = geo.get("rows", [])
+				var max_cnt_c := 1
+				for row_ids_c in rows_c: max_cnt_c = maxi(max_cnt_c, (row_ids_c as Array).size())
+				var tsize_c := float(geo.get("tile_size", 0.0))
+				if not rows_c.is_empty():
+					var by_h_c := (_size.y - 36.0 * _scale - (_strip_rect.size.y + 8.0 * _scale if has_sel else 0.0) - 4.0 * _scale * float(rows_c.size() - 1)) / float(rows_c.size())
+					var by_w_c := (strip_w_c - 4.0 * _scale * float(maxi(max_cnt_c - 1, 0))) / float(max_cnt_c)
+					tsize_c = minf(tsize_c, minf(by_h_c, by_w_c))
+				tsize_c = maxf(tsize_c, 0.0)
+				var row_h_c := float(rows_c.size()) * tsize_c + 4.0 * _scale * float(maxi(rows_c.size() - 1, 0))
+				var strip_h_c := _strip_rect.size.y if has_sel else 0.0
+				_card_rect = Rect2(left_end_c, 8.0 * _scale, band_w_c, 20.0 * _scale + (strip_h_c + 8.0 * _scale if has_sel else 0.0) + row_h_c)
+				if has_sel:
+					_strip_rect = Rect2(left_end_c + 10.0 * _scale, 18.0 * _scale, strip_w_c, strip_h_c)
+					_row_rect = Rect2(left_end_c + 10.0 * _scale, _strip_rect.end.y + 8.0 * _scale, strip_w_c, row_h_c)
+				else:
+					_strip_rect = Rect2()
+					_row_rect = Rect2(left_end_c + 10.0 * _scale, 18.0 * _scale, strip_w_c, row_h_c)
+				_tile_rects = {}
+				var ty_c := _row_rect.position.y
+				for row_ids_c2 in rows_c:
+					var cnt_c := (row_ids_c2 as Array).size()
+					var rw_c := float(cnt_c) * tsize_c + 4.0 * _scale * float(maxi(cnt_c - 1, 0))
+					var tx_c := _row_rect.position.x + (_row_rect.size.x - rw_c) * 0.5
+					for oid_c in row_ids_c2:
+						_tile_rects[str(oid_c)] = Rect2(tx_c, ty_c, tsize_c, tsize_c)
+						tx_c += tsize_c + 4.0 * _scale
+					ty_c += tsize_c + 4.0 * _scale
 	if _warn_row_h > 0.0:
 		# Emergency fit (review P2-1): if the grown card still
 		# cannot sit whole inside the viewport clear of the

@@ -862,6 +862,87 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	vm._resize()
 	await runner.process_frame
 
+	# Review regression proof: at normal sizes the shelf geometry
+	# is exactly compute_layout's (the narrow branch, the lift cap
+	# and the band park are all inactive: avail >= 300 units), with
+	# no selection and with a planet alike.
+	for sz3 in [Vector2i(1200, 540), Vector2i(1280, 720), Vector2i(800, 1280)]:
+		ex.layout(sz3, 1.0, 12.0)
+		guide.set_target("")
+		vm._atlas_panel.open()
+		vm._atlas_panel.layout(sz3, 1.0)
+		var geo_n: Dictionary = CelestialAtlasPanel.compute_layout(Vector2(sz3), 1.0, vm._atlas_panel._left_limit, vm._atlas_panel._right_limit, false)
+		check.call(vm._atlas_panel.card_rect() == geo_n["card_rect"] and vm._atlas_panel._tile_rects == geo_n["tile_rects"],
+			"No-selection shelf geometry unchanged at %dx%d (avail %.0f)" % [sz3.x, sz3.y, vm._atlas_panel._right_limit - vm._atlas_panel._left_limit])
+		ex.select_target("planet:jupiter", false)
+		vm._atlas_panel.layout(sz3, 1.0)
+		var geo_p: Dictionary = CelestialAtlasPanel.compute_layout(Vector2(sz3), 1.0, vm._atlas_panel._left_limit, vm._atlas_panel._right_limit, true)
+		check.call(vm._atlas_panel.card_rect() == geo_p["card_rect"] and vm._atlas_panel._strip_rect == geo_p["strip_rect"] and vm._atlas_panel._tile_rects == geo_p["tile_rects"],
+			"Planet shelf geometry unchanged at %dx%d" % [sz3.x, sz3.y])
+	# Review regression: at tiny windows the capped narrow lift
+	# must never leave the shelf over the Atlas/Back centres.
+	# Real taps through ViewMode at the game's own computed scale:
+	# Atlas centre closes the shelf with nothing selected; with
+	# the Sun selected (tile tap) the warning stays whole inside
+	# the viewport and Back still closes the shelf.
+	for sz2 in [Vector2i(320, 240), Vector2i(360, 640)]:
+		runner.root.size = sz2
+		vm._resize()
+		await runner.process_frame
+		await runner.process_frame
+		await runner.process_frame
+		state.set_custom_datetime(2026, 3, 15, 22, 0, 0.0, 60)
+		w._day_auto = false
+		w.world_state.set_day_phase("night")
+		w._weather = "clear"
+		w._day_events_key = ""
+		w._apply_environment()
+		if vm.view != null and vm.view.astronomical_sky != null:
+			vm.view.astronomical_sky.snap_to(w.world_state)
+		var entered_r: bool = ex.enter()
+		check.call(entered_r, "Planetarium entry succeeds at %dx%d (tap regression)" % [sz2.x, sz2.y])
+		if not entered_r:
+			continue
+		guide.set_target("")
+		vm._atlas_panel.open()
+		await runner.process_frame
+		await runner.process_frame
+		var atlas_r: Rect2 = ex._rects.get("atlas", Rect2())
+		var back_r2: Rect2 = ex._rects.get("back", Rect2())
+		var card_r: Rect2 = vm._atlas_panel.card_rect()
+		check.call(atlas_r.size.x > 0.0 and not card_r.has_point(atlas_r.get_center()) and not card_r.has_point(back_r2.get_center()),
+			"Shelf centres free with no selection at %dx%d (card %s atlas %s back %s)" % [sz2.x, sz2.y, str(card_r), str(atlas_r), str(back_r2)])
+		vm._input(_touch(21, atlas_r.get_center(), true))
+		vm._input(_touch(21, atlas_r.get_center(), false))
+		await runner.process_frame
+		await runner.process_frame
+		check.call(not vm._atlas_open(), "Tap on Atlas centre closes the shelf at %dx%d with no selection" % [sz2.x, sz2.y])
+		vm._atlas_panel.open()
+		await runner.process_frame
+		await runner.process_frame
+		var sun_tile_r: Rect2 = vm._atlas_panel._tile_rects.get("sun", Rect2())
+		check.call(sun_tile_r.size.x > 0.0, "Sun tile present at %dx%d" % [sz2.x, sz2.y])
+		vm._input(_touch(22, sun_tile_r.get_center(), true))
+		vm._input(_touch(22, sun_tile_r.get_center(), false))
+		await runner.process_frame
+		await runner.process_frame
+		check.call(guide.target_id == "sun", "Tap on the Sun tile selects the Sun at %dx%d" % [sz2.x, sz2.y])
+		var warn_r2: Rect2 = vm._atlas_panel.warning_rect()
+		var vp_r2: Vector2 = vm._atlas_panel._size
+		check.call(warn_r2.size.x > 0.0 and warn_r2.position.x >= -0.5 and warn_r2.position.y >= -0.5 and warn_r2.end.x <= vp_r2.x + 0.5 and warn_r2.end.y <= vp_r2.y + 0.5,
+			"Sun warning whole inside the real viewport at %dx%d (warn %s vp %s)" % [sz2.x, sz2.y, str(warn_r2), str(vp_r2)])
+		vm._input(_touch(23, back_r2.get_center(), true))
+		vm._input(_touch(23, back_r2.get_center(), false))
+		await runner.process_frame
+		await runner.process_frame
+		check.call(not vm._atlas_open() and ex.active, "Tap on Back centre closes the shelf with the Sun selected at %dx%d" % [sz2.x, sz2.y])
+		ex.exit(true)
+	runner.root.size = prev_root_size
+	await runner.process_frame
+	await runner.process_frame
+	vm._resize()
+	await runner.process_frame
+
 	# Step 2 B-fixes (Sol P2/P3): the Sun warning always fits whole
 	# (320x240 included) and the found good-time pill always fits its
 	# longest label, in both languages; compass letters and marker
