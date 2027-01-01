@@ -6,6 +6,7 @@
 param([string]$BuildDirectory, [string]$Version = '0.0.2', [string]$ApkSha256, [string]$MsiSha256, [string]$ZipSha256, [string]$LinuxSha256)
 . "$PSScriptRoot\android-common.ps1"
 . "$PSScriptRoot\release-common.ps1"
+. "$PSScriptRoot\release-verify-common.ps1"
 $checks = 0
 function Assert-Release($Condition, [string]$Message) {
     $script:checks++
@@ -58,7 +59,10 @@ function global:gh {
         return (@{private=$false; permissions=@{push=$state.Push}} | ConvertTo-Json -Compress)
     }
     switch ($args[1]) {
-        'create' { $state.Releases += New-FakeRelease $args[2] $true @() 50 }
+        'create' {
+            $state.Body = [IO.File]::ReadAllText($args[[array]::IndexOf($args, '--notes-file') + 1])
+            $state.Releases += New-FakeRelease $args[2] $true @() 50
+        }
         'upload' {
             $names = foreach ($file in $args[5..($args.Count - 1)]) { Copy-Item -LiteralPath $file -Destination $state.Store; [IO.Path]::GetFileName($file) }
             $tag = $args[2]
@@ -78,6 +82,7 @@ function Reset-FakeGitHub {
     $state = $global:fakeGitHub
     $state.Releases = @()
     $state.Latest = ''
+    $state.Body = ''
     $state.Calls = [Collections.Generic.List[string]]::new()
     $state.Patches = [Collections.Generic.List[string]]::new()
     $state.Push = $true
@@ -104,6 +109,33 @@ try {
     Assert-Release ((Assert-ReleaseChangelog $changelog '0.1.1') -eq 'Shrnutí.') 'Finished changelog must yield the version notes.'
     Assert-Rejected { Assert-ReleaseChangelog $changelog '0.1.2' } '*musí obsahovat část*' 'A missing section must be refused.'
     Assert-Rejected { Assert-ReleaseChangelog ($changelog -replace 'Nevydáno\]', "Nevydáno]`n- Zbytek") '0.1.1' } '*z části Nevydáno*' 'Unreleased notes must be refused.'
+
+    $changelogEn = "## [Unreleased]`n`n## [0.1.1] – 2026-11-08`n`nSummary.`n`n- News.`n"
+    Assert-Release ((Assert-ReleaseChangelog $changelogEn '0.1.1' -English) -eq "Summary.`n`n- News.") 'Finished English changelog must yield the version notes.'
+    Assert-Rejected { Assert-ReleaseChangelog $changelogEn '0.1.2' -English } 'CHANGELOG.en.md musí obsahovat část*0.1.2*' 'A missing English section must be refused.'
+    Assert-Rejected { Assert-ReleaseChangelog ($changelogEn -replace 'Summary\.\n\n- News\.', '') '0.1.1' -English } 'CHANGELOG.en.md musí obsahovat část*' 'An empty English section must be refused.'
+    Assert-Rejected { Assert-ReleaseChangelog ($changelogEn -replace 'Unreleased\]', "Unreleased]`n- Rest") '0.1.1' -English } '*CHANGELOG.en.md novinky z části Unreleased*' 'Unreleased English notes must be refused.'
+    foreach ($english in @($false, $true)) {
+        $file = if ($english) { 'CHANGELOG.en.md' } else { 'CHANGELOG.md' }
+        Assert-Release ((Assert-ReleaseChangelog "## [0.1.1]`n`n$('x' * 140)`n`n$('y' * 1858)" '0.1.1' -English:$english).Length -eq 2000) "$file at both limits must pass."
+        Assert-Rejected { Assert-ReleaseChangelog "## [0.1.1]`n`n$('x' * 141)`n`n- y" '0.1.1' -English:$english } "$file *nejvýše 140 znaků (má 141)*" "$file with a long summary must be refused."
+        Assert-Rejected { Assert-ReleaseChangelog "## [0.1.1]`n`nx`n`n$('y' * 1998)" '0.1.1' -English:$english } "$file *nejvýše 2000 znaků (mají 2001)*" "$file with a long section must be refused."
+    }
+    Assert-Rejected { Assert-ReleaseNotes " `n" 'Anglické poznámky' } 'Anglické poznámky: *prázdné*' 'Empty notes from a file must be refused.'
+    $notesRoot = "$root\notes"
+    New-Item -ItemType Directory -Path $notesRoot | Out-Null
+    Write-Utf8 "$notesRoot\CHANGELOG.md" $changelog
+    Assert-Release ((Get-ReleaseNotes $notesRoot '0.1.1') -eq 'Shrnutí.') 'Czech notes must be read from CHANGELOG.md.'
+    Assert-Rejected { Get-ReleaseNotes $notesRoot '0.1.1' -English } 'Chybí CHANGELOG.en.md*' 'A missing English changelog must be named.'
+    Write-Utf8 "$notesRoot\CHANGELOG.en.md" $changelogEn
+    Assert-Release ((Get-ReleaseNotes $notesRoot '0.1.1' -English) -eq "Summary.`n`n- News.") 'English notes must be read from CHANGELOG.en.md.'
+
+    # The body written here must be exactly what the draft verifier expects.
+    foreach ($case in @(@{ Linux = $true; Android = $false }, @{ Linux = $false; Android = $false }, @{ Linux = $false; Android = $true })) {
+        $body = Get-ReleaseBody 'Shrnutí.' "Summary.`n`n- News." ('a' * 40) -WithLinux:$case.Linux -AndroidOnly:$case.Android
+        $verified = Test-ReleaseVerifyNotes -Changelog $changelog -ChangelogEn $changelogEn -Version '0.1.1' -Body $body -LatestNotes 'Shrnutí.' -LatestNotesEn "Summary.`n`n- News." -HasLinuxTar $case.Linux
+        Assert-Release ($verified.Check.Status -eq 'PASS' -and $body -notmatch '/Vlacky\.x86_64') "The release body must pass the verifier: $($verified.Check.Detail)"
+    }
 
     $global:fakeGitHub.Releases = @((New-FakeRelease 'v0.2.0' $false), (New-FakeRelease 'v0.3.0' $true))
     Assert-NewerThanReleases 'o/r' (Get-ReleaseCode '0.3.1')
@@ -133,7 +165,7 @@ try {
     function Update-Checksums([string]$Directory, [string]$Of) {
         Write-ReleaseChecksums "$Directory\SHA256SUMS.txt" @(Get-SetNames $Of | Where-Object { $_ -ne 'SHA256SUMS.txt' } | ForEach-Object { "$Directory\$_" })
     }
-    function New-SignedSet([string]$Directory, [string]$Of, [switch]$WithoutLinux) {
+    function New-SignedSet([string]$Directory, [string]$Of, [switch]$WithoutLinux, [string]$NotesEn = 'Notes.') {
         New-Item -ItemType Directory -Path $Directory | Out-Null
         $apk = "$Directory\Vlacky-$Of.apk"
         $zip = "$Directory\Vlacky-$Of-windows-x64.zip"
@@ -142,7 +174,7 @@ try {
         $files = @($apk, $zip, $msi)
         if (-not $WithoutLinux) { $files += $tar }
         foreach ($file in $files) { [IO.File]::WriteAllText($file, "fixture $Of " + [IO.Path]::GetExtension($file)) }
-        Write-UpdateFeed "$Directory\latest.json" $Of 'radimdvorak/vlacky-releases' $package $apk $msi $zip $(if ($WithoutLinux) { '' } else { $tar }) $commit 'Poznámky.'
+        Write-UpdateFeed "$Directory\latest.json" $Of 'radimdvorak/vlacky-releases' $package $apk $msi $zip $(if ($WithoutLinux) { '' } else { $tar }) $commit 'Poznámky.' $NotesEn
         Write-FeedSignature "$Directory\latest.json" "$root\good.pem" $publicKey | Out-Null
         Write-Utf8 "$Directory\source-commit.txt" $commit
         if ($WithoutLinux) { Write-ReleaseChecksums "$Directory\SHA256SUMS.txt" @(Get-SetNames7 $Of | Where-Object { $_ -ne 'SHA256SUMS.txt' } | ForEach-Object { "$Directory\$_" }) } else { Update-Checksums $Directory $Of }
@@ -151,6 +183,11 @@ try {
     New-SignedSet $set $release
     New-SignedSet "$root\set7" $release -WithoutLinux
     New-SignedSet "$root\other-version" '1.2.4'
+    New-SignedSet "$root\czech-only" $release -NotesEn ''
+    $feed = [IO.File]::ReadAllText("$set\latest.json") | ConvertFrom-Json
+    Assert-Release ($feed.notes -ceq 'Poznámky.' -and $feed.notes_en -ceq 'Notes.') 'The manifest must hold the notes in both languages.'
+    $feed = [IO.File]::ReadAllText("$root\czech-only\latest.json") | ConvertFrom-Json
+    Assert-Release ($null -eq $feed.PSObject.Properties['notes_en']) 'A build without English notes must leave notes_en out.'
 
     function Invoke-TestPublish([switch]$Publish, [string]$Directory = $set, [string]$Of = $release) {
         & "$PSScriptRoot\release-ci.ps1" -Step Publish -Version $Of -SourceCommit $commit -InputDirectory $Directory -Rehearsal -PublicKey $publicKey -Publish:$Publish
@@ -159,6 +196,10 @@ try {
     Invoke-TestPublish
     Assert-Release ($fakeGitHub.Calls -contains 'release upload' -and $fakeGitHub.Calls -contains 'release download' -and $fakeGitHub.Patches.Count -eq 0) 'The default keeps a verified draft.'
     Assert-Release (@(Get-ChildItem -LiteralPath $fakeGitHub.Store).Count -eq 8) 'All eight files must be uploaded.'
+    Assert-Release ($fakeGitHub.Body -ceq (Get-ReleaseBody 'Poznámky.' 'Notes.' $commit -WithLinux)) "The draft must have the Czech and English notes: $($fakeGitHub.Body)"
+    Reset-FakeGitHub
+    Assert-Rejected { Invoke-TestPublish -Directory "$root\czech-only" } '*nemá anglické poznámky*' 'A signed set without English notes must be refused.'
+    Assert-Release ($fakeGitHub.Calls.Count -eq 0) 'A refused Czech-only set must not reach GitHub.'
     Reset-FakeGitHub
     Invoke-TestPublish -Publish
     Assert-Release ($fakeGitHub.Patches.Count -eq 1 -and $fakeGitHub.Latest -ceq "v$release") '-Publish must publish after the download check.'
@@ -274,6 +315,8 @@ try {
     Set-Draft
     $fakeGitHub.Releases[1].assets = @($fakeGitHub.Releases[1].assets | Where-Object { $_.name -ne "Vlacky-$release-linux-x86_64.tar.gz" })
     Assert-DraftRefused '*právě těchto osm souborů*' 'A draft missing the Linux tar.'
+    Set-Draft "$root\czech-only"
+    Assert-DraftRefused '*nemá anglické poznámky*' 'A draft without English notes.'
     Set-Draft "$root\set7"
     Copy-Item -LiteralPath "$set\Vlacky-$release-linux-x86_64.tar.gz" -Destination $fakeGitHub.Store
     Assert-DraftRefused '*nemá linux_tar*osm souborů*' 'A draft Linux tar without a linux_tar entry.'
@@ -419,7 +462,7 @@ try {
         $wanted = @(Get-SetNames $Version | Sort-Object)
         Assert-Release (($names -join ',') -eq ($wanted -join ',')) "Unexpected release files: $($names -join ', ')"
         $feed = [IO.File]::ReadAllText("$signed\latest.json") | ConvertFrom-Json
-        Assert-Release ($feed.sha256 -eq (Get-FileHash -LiteralPath "$signed\Vlacky-$Version.apk").Hash.ToLowerInvariant() -and $feed.windows.sha256 -eq $MsiSha256 -and $feed.windows_zip.sha256 -eq $ZipSha256 -and $feed.linux_tar.sha256 -eq $LinuxSha256 -and $feed.source_commit -eq $commit) 'The manifest must describe the signed APK, the built MSI and ZIP and Linux tar and the commit.'
+        Assert-Release ($feed.sha256 -eq (Get-FileHash -LiteralPath "$signed\Vlacky-$Version.apk").Hash.ToLowerInvariant() -and $feed.windows.sha256 -eq $MsiSha256 -and $feed.windows_zip.sha256 -eq $ZipSha256 -and $feed.linux_tar.sha256 -eq $LinuxSha256 -and $feed.source_commit -eq $commit -and $feed.notes_en -ceq "Release rehearsal $Version") 'The manifest must describe the signed APK, the built MSI and ZIP and Linux tar and the commit.'
 
         # The really signed set goes through both publishing steps.
         Reset-FakeGitHub

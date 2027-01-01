@@ -167,6 +167,9 @@ static func verified_release(body: PackedByteArray, signature: String, pem: Stri
 		if not is_finite(desktop.size) or desktop.size != floor(desktop.size) or desktop.size <= 0 or desktop.size > MAX_APK: return {}
 		if not RegEx.create_from_string("^[a-f0-9]{64}$").search(desktop.sha256): return {}
 		if desktop.url != "https://github.com/%s/releases/download/v%s/Vlacky-%s-windows-x64.msi" % [expected.repository, value.version, value.version]: return {}
+	# The English notes are an optional extra text: a broken one is dropped,
+	# it must never cost anyone (Czech players included) the update itself.
+	if value.has("notes_en") and (not value.notes_en is String or value.notes_en.length() > 2000): value.erase("notes_en")
 	return value
 
 
@@ -200,36 +203,32 @@ func _panel_status(message_key: String, args: Array = [], primary_key: String = 
 	panel.show_status_key(message_key, args, primary_key, close_key, title_key)
 
 
-## The release notes come from the (Czech) changelog feed; until
-## English release notes exist, the offer simply leaves them out
-## in every non-Czech language (no blank line left behind). The
-## feed format and release tooling are untouched.
 func _czech_effective() -> bool:
 	return TranslationServer.get_locale().begins_with("cs")
 
 
+## The start of the release notes for the effective language: Czech
+## from "notes", every other language from the optional "notes_en".
+func _offer_notes() -> String:
+	if _czech_effective(): return newest.notes.left(140)
+	var english: String = newest.get("notes_en", "").left(140)
+	return "" if english.strip_edges().is_empty() else english
+
+
 func _offer() -> void:
 	_offer_shown = true
-	var notes: String = newest.notes.left(140) if _czech_effective() else ""
+	var notes := _offer_notes()
+	# Without English notes their line is left out whole, no blank line.
+	var noted := _czech_effective() or not notes.is_empty()
+	var tail: Array = [notes] if noted else []
 	if native != null:
-		if notes.is_empty() and not _czech_effective():
-			panel.show_status_key("Nová verze %s · %.1f MB", [newest.version, newest.size / 1048576.0], "Stáhnout", "Později")
-		else:
-			panel.show_status_key("Nová verze %s · %.1f MB\n%s", [newest.version, newest.size / 1048576.0, notes], "Stáhnout", "Později")
-	elif newest.has("windows"):
-		var offer_key := ""
-		var offer_args: Array = [newest.version, newest.windows.size / 1048576.0]
-		if _czech_effective():
-			offer_key = "Nová verze %s · %.1f MB\n%s\nInstalátor zavře hru. Původní svět zůstává zachovaný." if _save_blocked_reason() != "" else "Nová verze %s · %.1f MB\n%s\nInstalátor uloží kolejiště a zavře hru."
-			offer_args.append(notes)
-		else:
-			offer_key = "Nová verze %s · %.1f MB\nInstalátor zavře hru. Původní svět zůstává zachovaný." if _save_blocked_reason() != "" else "Nová verze %s · %.1f MB\nInstalátor uloží kolejiště a zavře hru."
-		panel.show_status_key(offer_key, offer_args, "Stáhnout", "Později")
+		panel.show_status_key("Nová verze %s · %.1f MB\n%s" if noted else "Nová verze %s · %.1f MB", [newest.version, newest.size / 1048576.0] + tail, "Stáhnout", "Později")
+	elif not newest.has("windows"):
+		panel.show_status_key("Nová verze %s\n%s\nInstalátor MSI najdete ve vydání na GitHubu." if noted else "Nová verze %s\nInstalátor MSI najdete ve vydání na GitHubu.", [newest.version] + tail, "Otevřít vydání", "Později")
+	elif _save_blocked_reason() != "":
+		panel.show_status_key("Nová verze %s · %.1f MB\n%s\nInstalátor zavře hru. Původní svět zůstává zachovaný." if noted else "Nová verze %s · %.1f MB\nInstalátor zavře hru. Původní svět zůstává zachovaný.", [newest.version, newest.windows.size / 1048576.0] + tail, "Stáhnout", "Později")
 	else:
-		if _czech_effective():
-			panel.show_status_key("Nová verze %s\n%s\nInstalátor MSI najdete ve vydání na GitHubu.", [newest.version, notes], "Otevřít vydání", "Později")
-		else:
-			panel.show_status_key("Nová verze %s\nInstalátor MSI najdete ve vydání na GitHubu.", [newest.version], "Otevřít vydání", "Později")
+		panel.show_status_key("Nová verze %s · %.1f MB\n%s\nInstalátor uloží kolejiště a zavře hru." if noted else "Nová verze %s · %.1f MB\nInstalátor uloží kolejiště a zavře hru.", [newest.version, newest.windows.size / 1048576.0] + tail, "Stáhnout", "Později")
 
 
 func _accept() -> void:
@@ -337,9 +336,9 @@ func _native_message_key(message: String, event: String) -> String:
 
 
 func refresh_texts() -> void:
-	# An open offer rebuilds whole (the release notes appear or
-	# disappear with the language); every other status only
-	# re-reads its text in the panel.
+	# An open offer rebuilds whole (each language has its own
+	# release notes, or none); every other status only re-reads
+	# its text in the panel.
 	if panel != null and panel.opened and state == "available" and not newest.is_empty() and _offer_shown:
 		_offer()
 	elif panel != null and panel.has_method("refresh_texts"):

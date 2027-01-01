@@ -26,36 +26,73 @@ $notesFixture = "Shrnutí vydání $version.`n`n- Novinka jedna.`n- Novinka dvě
 $changelogFixture = "# Novinky`n`n## [Nevydáno]`n`n## [$version] - 2026-12-16`n`n$notesFixture`n`n## [0.9.0] - 2026-12-01`n`nStarší.`n"
 $expectedNotes = Get-ReleaseVerifyChangelogNotes $changelogFixture $version
 Assert-VerifyTool ($expectedNotes -eq $notesFixture) 'CHANGELOG section extraction must match Get-ChangelogSection semantics.'
+$notesEnFixture = "Summary of release $version.`n`n- News one.`n- News two."
+$changelogEnFixture = "# What's new`n`n## [Unreleased]`n`n## [$version] - 2026-12-16`n`n$notesEnFixture`n`n## [0.9.0] - 2026-12-01`n`nOlder.`n"
 $downloads = "`n`nAndroid: stáhněte APK. Windows x64: spusťte instalátor MSI; ZIP slouží jako přenosná varianta."
+$downloadsEn = "`n`nAndroid: download the APK. Windows x64: run the MSI installer; the ZIP is a portable version."
+$linuxSentence = "`nLinux x86_64: experimentální archiv; rozbalte a spusťte ``./Vlacky.sh``, aktualizuje se ručně."
+$linuxSentenceEn = "`nLinux x86_64: experimental archive; extract it and run ``./Vlacky.sh``, updates are manual."
+# Body of releases made before the English notes (up to 0.58.3).
+$linuxSentenceOld = "`nLinux x86_64: experimentální archiv; rozbalte a spusťte ``./Vlacky.x86_64``, aktualizuje se ručně."
 $commit = 'a' * 40
-$bodyFixture = $notesFixture + $downloads + "`n`nSource commit: $commit"
-$notesResult = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body $bodyFixture -LatestNotes $notesFixture
+function New-BodyFixture([string]$Czech = $notesFixture, [string]$English = $notesEnFixture, [switch]$Linux, [string]$Sha = $commit) {
+    $czechLines = $downloads; $englishLines = $downloadsEn
+    if ($Linux) { $czechLines += $linuxSentence; $englishLines += $linuxSentenceEn }
+    return $Czech + $czechLines + "`n`n## English`n`n" + $English + $englishLines + "`n`nSource commit: $Sha"
+}
+function Test-NotesFixture([string]$Body, [string]$Changelog = $changelogFixture, [string]$ChangelogEn = $changelogEnFixture, [string]$LatestNotes = '', [string]$LatestNotesEn = '', [bool]$HasLinuxTar = $false, [switch]$Legacy) {
+    return Test-ReleaseVerifyNotes -Changelog $Changelog -ChangelogEn $ChangelogEn -Version $version -Body $Body -LatestNotes $LatestNotes -LatestNotesEn $LatestNotesEn -HasLinuxTar $HasLinuxTar -Legacy:$Legacy
+}
+$bodyFixture = New-BodyFixture
+$notesResult = Test-NotesFixture $bodyFixture -LatestNotes $notesFixture -LatestNotesEn $notesEnFixture
 Assert-VerifyTool ($notesResult.Check.Status -eq 'PASS' -and $notesResult.SourceCommit -eq $commit) 'Consistent notes/body/footer must pass.'
-$linuxSentence = "`nLinux x86_64: experimentální archiv; rozbalte a spusťte ``./Vlacky.x86_64``, aktualizuje se ručně."
-$r = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body ($notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit") -LatestNotes $notesFixture -HasLinuxTar $true
-Assert-VerifyTool ($r.Check.Status -eq 'PASS') 'Body with the Linux download sentence must pass for the eight-file set.'
-$r = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body ($notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit") -LatestNotes $notesFixture
-Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'no linux_tar') 'Linux sentence on a seven-file set must fail.'
-$r = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body $bodyFixture -LatestNotes $notesFixture -HasLinuxTar $true
-Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'lacks the Linux download sentence') 'Missing Linux sentence on an eight-file set must fail.'
+$r = Test-NotesFixture (New-BodyFixture -Linux) -LatestNotes $notesFixture -LatestNotesEn $notesEnFixture -HasLinuxTar $true
+Assert-VerifyTool ($r.Check.Status -eq 'PASS') ('Body with the Linux download sentences must pass for the eight-file set: ' + $r.Check.Detail)
+$r = Test-NotesFixture ($bodyFixture -replace "`n", "`r`n")
+Assert-VerifyTool ($r.Check.Status -eq 'PASS') 'CRLF line ends returned by GitHub must pass.'
+$androidBody = $bodyFixture.Replace(' Windows x64: spusťte instalátor MSI; ZIP slouží jako přenosná varianta.', '').Replace(' Windows x64: run the MSI installer; the ZIP is a portable version.', '')
+$r = Test-NotesFixture $androidBody
+Assert-VerifyTool ($r.Check.Status -eq 'PASS') ('Android-only download lines in both languages must pass: ' + $r.Check.Detail)
 $longSummary = ('x' * 141) + "`n`n- item"
-$longSummaryChangelog = "## [$version] - 2026-12-16`n`n$longSummary`n"
-$longSummaryBody = $longSummary + $downloads + "`n`nSource commit: $commit"
-$r = Test-ReleaseVerifyNotes -Changelog $longSummaryChangelog -Version $version -Body $longSummaryBody
-Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'summary.*limit 140') 'Summary over 140 chars must fail.'
 $longSection = 'y' * 2001
-$longSectionChangelog = "## [$version] - 2026-12-16`n`n$longSection`n"
-$longSectionBody = $longSection + $downloads + "`n`nSource commit: $commit"
-$r = Test-ReleaseVerifyNotes -Changelog $longSectionChangelog -Version $version -Body $longSectionBody
-Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'limit 2000') 'CHANGELOG section over 2000 chars must fail.'
-$r = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body ($notesFixture + $downloads)
-Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'Source commit') 'Missing body footer must fail.'
-$r = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body ($notesFixture + $downloads + "`n`nSource commit: $commit" + ' extra')
-Assert-VerifyTool ($r.Check.Status -eq 'FAIL') 'Inconsistent body must fail.'
-$r = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body ('Jiné poznámky' + $downloads + "`n`nSource commit: $commit")
-Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'differ') 'Body notes differing from CHANGELOG must fail.'
-$r = Test-ReleaseVerifyNotes -Changelog $changelogFixture -Version $version -Body $bodyFixture -LatestNotes 'Jiné'
-Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'latest.json') 'latest.json notes mismatch must fail.'
+foreach ($case in @(
+    @{ Body = (New-BodyFixture -Linux); Match = 'release body has the Linux.*no linux_tar.*English part of the release body has the Linux.*no linux_tar'; Why = 'Linux sentences on a seven-file set' },
+    @{ Body = $bodyFixture; Linux = $true; Match = 'release body lacks the Linux download sentence.*English part of the release body lacks the Linux download sentence'; Why = 'Missing Linux sentences on an eight-file set' },
+    @{ Body = (New-BodyFixture -Linux).Replace($linuxSentenceEn, ''); Linux = $true; Match = '^English part of the release body lacks the Linux download sentence'; Why = 'A Linux sentence missing only in English' },
+    @{ Body = (New-BodyFixture -Linux).Replace($linuxSentence, $linuxSentenceOld); Linux = $true; Match = '^release body lacks the expected download footer'; Why = 'The old ./Vlacky.x86_64 sentence in a new release' },
+    @{ Body = (New-BodyFixture $longSummary); Changelog = "## [$version] - 2026-12-16`n`n$longSummary`n"; Match = '^CHANGELOG\.md summary.*limit 140'; Why = 'A summary over 140 chars' },
+    @{ Body = (New-BodyFixture $longSection); Changelog = "## [$version] - 2026-12-16`n`n$longSection`n"; Match = 'CHANGELOG\.md section.*limit 2000'; Why = 'A section over 2000 chars' },
+    @{ Body = (New-BodyFixture -English $longSummary); ChangelogEn = "## [$version] - 2026-12-16`n`n$longSummary`n"; Match = '^CHANGELOG\.en\.md summary.*limit 140'; Why = 'An English summary over 140 chars' },
+    @{ Body = (New-BodyFixture -English $longSection); ChangelogEn = "## [$version] - 2026-12-16`n`n$longSection`n"; Match = 'CHANGELOG\.en\.md section.*limit 2000'; Why = 'An English section over 2000 chars' },
+    @{ Body = ($bodyFixture -replace "`n`nSource commit: .*$", ''); Match = 'Source commit'; Why = 'A missing body footer' },
+    @{ Body = ($bodyFixture + ' extra'); Match = 'Source commit'; Why = 'Text after the footer' },
+    @{ Body = (New-BodyFixture 'Jiné poznámky'); Match = '^release body notes differ from CHANGELOG\.md'; Why = 'Czech body notes differing from CHANGELOG.md' },
+    @{ Body = (New-BodyFixture -English 'Other notes'); Match = '^English part of the release body notes differ from CHANGELOG\.en\.md'; Why = 'English body notes differing from CHANGELOG.en.md' },
+    @{ Body = (New-BodyFixture -English $notesFixture); Match = '^English part of the release body notes differ'; Why = 'Czech notes in the English part' },
+    @{ Body = $bodyFixture.Replace($downloadsEn, ''); Match = '^English part of the release body lacks the expected download footer'; Why = 'Missing English download lines' },
+    @{ Body = $bodyFixture.Replace(' Windows x64: run the MSI installer; the ZIP is a portable version.', ''); Match = '^Czech and English download lines'; Why = 'Download lines for different files' },
+    @{ Body = ($notesFixture + $downloads + "`n`nSource commit: $commit"); Match = "^release body lacks the '## English' part"; Why = 'A new release without the English part' },
+    @{ Body = $bodyFixture; ChangelogEn = ''; Match = '^CHANGELOG\.en\.md unavailable'; Why = 'A new release without CHANGELOG.en.md' },
+    @{ Body = $bodyFixture; ChangelogEn = "## [$version] - 2026-12-16`n`n## [0.9.0]`n`nOlder.`n"; Match = '^CHANGELOG\.en\.md has no non-empty section'; Why = 'An empty English section' },
+    @{ Body = $bodyFixture; LatestNotes = 'Jiné'; Match = '^latest\.json notes differ'; Why = 'A latest.json notes mismatch' },
+    @{ Body = $bodyFixture; LatestNotesEn = 'Other'; Match = '^latest\.json notes_en differ'; Why = 'A latest.json notes_en mismatch' })) {
+    $arguments = @{ Body = $case.Body }
+    foreach ($name in @('Changelog', 'ChangelogEn', 'LatestNotes', 'LatestNotesEn')) { if ($case.ContainsKey($name)) { $arguments[$name] = $case[$name] } }
+    if ($case.ContainsKey('Linux')) { $arguments['HasLinuxTar'] = $true }
+    $r = Test-NotesFixture @arguments
+    Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match $case.Match) "$($case.Why) must fail with its reason (got: $($r.Check.Detail))"
+}
+# Releases published before the English notes: Czech only, with the old Linux sentence.
+$oldBody = $notesFixture + $downloads + "`n`nSource commit: $commit"
+$oldBodyLinux = $notesFixture + $downloads + $linuxSentenceOld + "`n`nSource commit: $commit"
+$r = Test-NotesFixture $oldBody -ChangelogEn '' -LatestNotes $notesFixture -Legacy
+Assert-VerifyTool ($r.Check.Status -eq 'PASS' -and $r.Check.Detail -match 'Czech only') ('An old seven-file release must still verify: ' + $r.Check.Detail)
+$r = Test-NotesFixture $oldBodyLinux -ChangelogEn '' -LatestNotes $notesFixture -HasLinuxTar $true -Legacy
+Assert-VerifyTool ($r.Check.Status -eq 'PASS') ('An old eight-file release must still verify: ' + $r.Check.Detail)
+$r = Test-NotesFixture $bodyFixture -ChangelogEn '' -Legacy
+Assert-VerifyTool ($r.Check.Status -eq 'FAIL') 'An English part without CHANGELOG.en.md in an old release must fail.'
+$r = Test-NotesFixture ($oldBody.Replace('Novinka jedna', 'Jiná novinka')) -ChangelogEn '' -Legacy
+Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'differ') 'Changed Czech notes of an old release must fail.'
 
 $expectedAssets = @(Get-ReleaseVerifyExpectedAssets $version)
 Assert-VerifyTool ($expectedAssets.Count -eq 7 -and $expectedAssets -contains 'SHA256SUMS.txt' -and $expectedAssets -contains "Vlacky-$version.apk") 'Expected asset list must contain seven release files.'
@@ -103,7 +140,7 @@ function New-ManifestFixture([bool]$WithLinux, [string]$LinuxUrl = '', [int]$Lin
     $feedObj = [ordered]@{
         version = $version; version_code = $code; package = 'cz.vlacky.hra'
         url = "https://github.com/radimdvorak/vlacky-releases/releases/download/v$version/Vlacky-$version.apk"
-        size = 18; sha256 = ('1' * 64); notes = $notesFixture
+        size = 18; sha256 = ('1' * 64); notes = $notesFixture; notes_en = $notesEnFixture
         windows = [ordered]@{ url = "https://github.com/radimdvorak/vlacky-releases/releases/download/v$version/Vlacky-$version-windows-x64.msi"; size = 19; sha256 = ('2' * 64) }
         windows_zip = [ordered]@{ url = "https://github.com/radimdvorak/vlacky-releases/releases/download/v$version/Vlacky-$version-windows-x64.zip"; size = 20; sha256 = ('3' * 64) }
         source_commit = $commit
@@ -125,7 +162,7 @@ $manifestFiles7 = @{
 $manifestFiles8 = $manifestFiles7.Clone()
 $manifestFiles8[$tarNameFixture] = [pscustomobject]@{ Size = '21'; Sha256 = ('c' * 64) }
 function Invoke-ManifestFixture([bool]$WithLinux, $Files, [string]$LinuxUrl = '', [int]$LinuxSize = 21, [string]$LinuxHash = '') {
-    return Test-ReleaseVerifyLatestManifest -LatestJsonText (New-ManifestFixture $WithLinux $LinuxUrl $LinuxSize $LinuxHash) -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -FileInfo $Files
+    return Test-ReleaseVerifyLatestManifest -LatestJsonText (New-ManifestFixture $WithLinux $LinuxUrl $LinuxSize $LinuxHash) -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -NotesEn $notesEnFixture -FileInfo $Files
 }
 $r = Invoke-ManifestFixture $true $manifestFiles8
 Assert-VerifyTool ($r.Status -eq 'PASS') 'Eight-file manifest with a matching linux_tar must pass.'
@@ -141,13 +178,26 @@ $r = Invoke-ManifestFixture $true $manifestFiles8 -LinuxSize 1
 Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'linux_tar size mismatch') 'A linux_tar size mismatch must fail.'
 $r = Invoke-ManifestFixture $true $manifestFiles8 -LinuxUrl 'https://example.com/Vlacky-1.2.3-linux-x86_64.tar.gz'
 Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'linux_tar url mismatch') 'A linux_tar url mismatch must fail.'
+foreach ($case in @(@{ Value = 'Other.'; Match = 'notes_en differ' }, @{ Value = $null; Match = 'notes_en is missing or not a string' }, @{ Value = 5; Match = 'notes_en is missing or not a string' })) {
+    $feedEnObj = (New-ManifestFixture $false | ConvertFrom-Json)
+    $feedEnObj.notes_en = $case.Value
+    $r = Test-ReleaseVerifyLatestManifest -LatestJsonText ($feedEnObj | ConvertTo-Json -Depth 6) -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -NotesEn $notesEnFixture -FileInfo $manifestFiles7
+    Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match $case.Match) "Wrong notes_en '$($case.Value)' in the manifest must fail."
+}
+$feedEnObj = (New-ManifestFixture $false | ConvertFrom-Json)
+$feedEnObj.PSObject.Properties.Remove('notes_en')
+$feedOldText = $feedEnObj | ConvertTo-Json -Depth 6
+$r = Test-ReleaseVerifyLatestManifest -LatestJsonText $feedOldText -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -NotesEn $notesEnFixture -FileInfo $manifestFiles7
+Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'notes_en is missing') 'A manifest without notes_en must fail when the English section exists.'
+$r = Test-ReleaseVerifyLatestManifest -LatestJsonText $feedOldText -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -FileInfo $manifestFiles7
+Assert-VerifyTool ($r.Status -eq 'PASS') 'An old manifest without notes_en must pass when there is no English section.'
 $feedNullObj = (New-ManifestFixture $true | ConvertFrom-Json)
 $feedNullObj.linux_tar = $null
-$r = Test-ReleaseVerifyLatestManifest -LatestJsonText ($feedNullObj | ConvertTo-Json -Depth 6) -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -FileInfo $manifestFiles8
+$r = Test-ReleaseVerifyLatestManifest -LatestJsonText ($feedNullObj | ConvertTo-Json -Depth 6) -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -NotesEn $notesEnFixture -FileInfo $manifestFiles8
 Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'linux_tar entry is null') 'A null linux_tar entry must fail, not look absent.'
 $feedTextObj = (New-ManifestFixture $true | ConvertFrom-Json)
 $feedTextObj.linux_tar = 'junk'
-$r = Test-ReleaseVerifyLatestManifest -LatestJsonText ($feedTextObj | ConvertTo-Json -Depth 6) -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -FileInfo $manifestFiles8
+$r = Test-ReleaseVerifyLatestManifest -LatestJsonText ($feedTextObj | ConvertTo-Json -Depth 6) -Version $version -Repository 'radimdvorak/vlacky-releases' -Package 'cz.vlacky.hra' -SourceCommit $commit -Notes $notesFixture -NotesEn $notesEnFixture -FileInfo $manifestFiles8
 Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'linux_tar entry is null') 'A non-object linux_tar entry must fail.'
 
 function New-CiCheckRun([string]$Name, [string]$Conclusion = 'success', [string]$Status = 'completed', [string]$Head = $commit) {
@@ -335,6 +385,7 @@ $projectRoot = Join-Path $tempRoot 'project'
 $assetStore = Join-Path $tempRoot 'assets'
 New-Item -ItemType Directory -Path (Join-Path $projectRoot 'updates'), (Join-Path $projectRoot 'tools'), $assetStore | Out-Null
 [IO.File]::WriteAllText((Join-Path $projectRoot 'CHANGELOG.md'), $changelogFixture, [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText((Join-Path $projectRoot 'CHANGELOG.en.md'), $changelogEnFixture, [Text.UTF8Encoding]::new($false))
 [IO.File]::WriteAllText((Join-Path $projectRoot 'updates\release.json'), '{"repository":"radimdvorak/vlacky-releases","package":"cz.vlacky.hra","version":"0.22.1","version_code":22001}', [Text.UTF8Encoding]::new($false))
 [IO.File]::WriteAllText((Join-Path $projectRoot 'project.godot'), '[application]' + "`n" + 'config/version="0.22.1"' + "`n", [Text.UTF8Encoding]::new($false))
 [IO.File]::WriteAllText((Join-Path $projectRoot 'export_presets.cfg'), '[preset.0]' + "`n" + 'version/name="0.6.2"' + "`n", [Text.UTF8Encoding]::new($false))
@@ -386,6 +437,7 @@ $feedFixture = [ordered]@{
     size = $apkBytes.Length
     sha256 = Get-FixtureHash $apkPathStore
     notes = $notesFixture
+    notes_en = $notesEnFixture
     windows = [ordered]@{ url = "https://github.com/radimdvorak/vlacky-releases/releases/download/v$version/Vlacky-$version-windows-x64.msi"; size = $msiBytes.Length; sha256 = Get-FixtureHash $msiPathStore }
     windows_zip = [ordered]@{ url = "https://github.com/radimdvorak/vlacky-releases/releases/download/v$version/Vlacky-$version-windows-x64.zip"; size = $zipBytes.Length; sha256 = Get-FixtureHash $zipPathStore }
     source_commit = $commit
@@ -410,7 +462,7 @@ $sumTextLinux = (@($sumNamesLinux | ForEach-Object { (Get-FixtureHash (Join-Path
 [IO.File]::WriteAllText((Join-Path $assetStoreLinux 'SHA256SUMS.txt'), $sumTextLinux, [Text.UTF8Encoding]::new($false))
 
 function New-FixtureState {
-    $releaseBody = $notesFixture + $downloads + "`n`nSource commit: $commit"
+    $releaseBody = New-BodyFixture
     return @{
         Calls = [Collections.Generic.List[string]]::new()
         Releases = @([ordered]@{
@@ -549,14 +601,14 @@ try {
     $global:fakeVerifyGh = New-FixtureState
     $global:fakeVerifyGh.AssetStore = $assetStoreLinux
     $global:fakeVerifyGh.Releases[0].assets = @((Get-ReleaseVerifyExpectedAssetsForManifest $version $true) | ForEach-Object { [ordered]@{ name = $_; state = 'uploaded'; size = 1 } })
-    $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit"
+    $global:fakeVerifyGh.Releases[0].body = New-BodyFixture -Linux
     $result = Invoke-VerifyFixture
     Assert-VerifyTool ($result.Code -eq 0 -and $result.Text -match '(?m)^RESULT: PASS$') ("Complete eight-file draft fixture must PASS: " + $result.Text)
     # Eight-file manifest but the draft misses the tar asset.
     $global:fakeVerifyGh = New-FixtureState
     $global:fakeVerifyGh.AssetStore = $assetStoreLinux
     $global:fakeVerifyGh.Releases[0].assets = @((Get-ReleaseVerifyExpectedAssets $version) | ForEach-Object { [ordered]@{ name = $_; state = 'uploaded'; size = 1 } })
-    $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit"
+    $global:fakeVerifyGh.Releases[0].body = New-BodyFixture -Linux
     $result = Invoke-VerifyFixture
     Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'expected-assets') -match ('FAIL.*missing: ' + [regex]::Escape("Vlacky-$version-linux-x86_64.tar.gz"))) 'A draft missing the Linux tar must fail.'
     # Tar asset without a linux_tar entry (seven-file manifest plus a stray tar).
@@ -568,7 +620,7 @@ try {
     $global:fakeVerifyGh = New-FixtureState
     $global:fakeVerifyGh.AssetStore = $assetStoreLinux
     $global:fakeVerifyGh.Releases[0].assets = @((Get-ReleaseVerifyExpectedAssetsForManifest $version $true) | ForEach-Object { [ordered]@{ name = $_; state = 'uploaded'; size = 1 } })
-    $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit"
+    $global:fakeVerifyGh.Releases[0].body = New-BodyFixture -Linux
     $oldFeedLinux = [IO.File]::ReadAllText((Join-Path $assetStoreLinux 'latest.json'))
     try {
         $feedBad = $oldFeedLinux | ConvertFrom-Json
@@ -587,7 +639,7 @@ try {
     $global:fakeVerifyGh = New-FixtureState
     $global:fakeVerifyGh.AssetStore = $assetStoreNull
     $global:fakeVerifyGh.Releases[0].assets = @((Get-ReleaseVerifyExpectedAssetsForManifest $version $true) | ForEach-Object { [ordered]@{ name = $_; state = 'uploaded'; size = 1 } })
-    $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit"
+    $global:fakeVerifyGh.Releases[0].body = New-BodyFixture -Linux
     $result = Invoke-VerifyFixture
     Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'latest-manifest') -match 'FAIL.*linux_tar entry is null') 'A null linux_tar entry must fail end to end.'
     # Eight-file manifest but the body lacks the Linux sentence.
@@ -598,7 +650,7 @@ try {
     Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'release-notes') -match 'FAIL.*lacks the Linux download sentence') 'An eight-file draft without the Linux sentence must fail.'
     # Seven-file manifest but the body carries the Linux sentence.
     $global:fakeVerifyGh = New-FixtureState
-    $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + $linuxSentence + "`n`nSource commit: $commit"
+    $global:fakeVerifyGh.Releases[0].body = New-BodyFixture -Linux
     $result = Invoke-VerifyFixture
     Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'release-notes') -match 'FAIL.*no linux_tar') 'A seven-file draft with the Linux sentence must fail.'
     # Wrong name/version
@@ -670,7 +722,7 @@ try {
     }
     $global:fakeVerifyGh = New-FixtureState
     $global:fakeVerifyGh.AssetStore = $absentStore
-    $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + "`n`nSource commit: " + ('a' * 40)
+    $global:fakeVerifyGh.Releases[0].body = New-BodyFixture -Sha ('a' * 40)
     $result = Invoke-VerifyFixture
     foreach ($name in @('release-notes', 'project-files', 'manifest-signature')) {
         Assert-VerifyTool ((Get-CheckLine $result.Text $name) -match '^\[UNVERIFIED\]') "Absent source commit must leave $name UNVERIFIED: $($result.Text)"
@@ -703,9 +755,13 @@ try {
     }
     # Notes inconsistent body
     $global:fakeVerifyGh = New-FixtureState
-    $global:fakeVerifyGh.Releases[0].body = 'Jiné poznámky' + $downloads + "`n`nSource commit: $commit"
+    $global:fakeVerifyGh.Releases[0].body = New-BodyFixture 'Jiné poznámky'
     $result = Invoke-VerifyFixture
     Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'release-notes') -match 'FAIL.*differ') 'Inconsistent release notes must fail.'
+    $global:fakeVerifyGh = New-FixtureState
+    $global:fakeVerifyGh.Releases[0].body = New-BodyFixture -English 'Other notes'
+    $result = Invoke-VerifyFixture
+    Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'release-notes') -match 'FAIL.*English part of the release body notes differ') 'Inconsistent English release notes must fail.'
     # Notes too long (CHANGELOG of a second fixture commit)
     $global:fakeVerifyGh = New-FixtureState
     $changelogFile = Join-Path $projectRoot 'CHANGELOG.md'
@@ -719,9 +775,37 @@ try {
         [IO.File]::WriteAllText($sourceFile, $commit, [Text.UTF8Encoding]::new($false))
         $null = Invoke-FixtureGit reset -q --hard $commit
     }
+    # A source commit from before CHANGELOG.en.md, with the Czech-only manifest and body: accepted
+    # only for a published release in diagnostic mode, never for a draft.
+    $oldStore = Join-Path $tempRoot 'assets-old'
+    New-Item -ItemType Directory -Path $oldStore | Out-Null
+    Copy-Item -Path (Join-Path $assetStore '*') -Destination $oldStore
+    try {
+        Remove-Item -LiteralPath (Join-Path $projectRoot 'CHANGELOG.en.md')
+        $oldCommit = Save-FixtureCommit 'before English notes'
+        # The working copy has the file again; only the source commit counts.
+        [IO.File]::WriteAllText((Join-Path $projectRoot 'CHANGELOG.en.md'), $changelogEnFixture, [Text.UTF8Encoding]::new($false))
+        $oldFeedObj = [IO.File]::ReadAllText((Join-Path $oldStore 'latest.json')) | ConvertFrom-Json
+        $oldFeedObj.PSObject.Properties.Remove('notes_en')
+        $oldFeedObj.source_commit = $oldCommit
+        [IO.File]::WriteAllText((Join-Path $oldStore 'latest.json'), ($oldFeedObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText((Join-Path $oldStore 'source-commit.txt'), $oldCommit, [Text.UTF8Encoding]::new($false))
+        foreach ($published in @($true, $false)) {
+            $global:fakeVerifyGh = New-FixtureState
+            $global:fakeVerifyGh.AssetStore = $oldStore
+            $global:fakeVerifyGh.Releases[0].draft = -not $published
+            $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + "`n`nSource commit: $oldCommit"
+            $result = Invoke-VerifyFixture @('AllowPublished', $true)
+            if ($published) {
+                foreach ($name in @('release-notes', 'latest-manifest', 'source-commit')) { Assert-VerifyTool ((Get-CheckLine $result.Text $name) -match '^\[PASS\]') "An old published release must still pass ${name}: $($result.Text)" }
+            } else {
+                Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'release-notes') -match 'FAIL.*CHANGELOG\.en\.md unavailable') "A draft without English notes must fail: $($result.Text)"
+            }
+        }
+    } finally { $null = Invoke-FixtureGit reset -q --hard $commit }
     # Tag/commit mismatch in body
     $global:fakeVerifyGh = New-FixtureState
-    $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + "`n`nSource commit: " + ('b' * 40)
+    $global:fakeVerifyGh.Releases[0].body = New-BodyFixture -Sha ('b' * 40)
     $result = Invoke-VerifyFixture
     Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'source-commit') -match 'FAIL.*differs') 'Source commit footer mismatch must fail.'
     # Release target tag object mismatch (draft with an existing tag ref pointing elsewhere)

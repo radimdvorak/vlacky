@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
@@ -2726,6 +2727,113 @@ class RealSignerToolsTests(unittest.TestCase):
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 timeout=180, env=env)
             self.assertNotEqual(proc.returncode, 0)
+
+
+def _parse_changelog(text: str, unreleased: str) -> tuple[list[str], dict[str, str]]:
+    """Headings in order and the stripped body of each version section.
+
+    The unreleased heading is returned as "unreleased" in both languages.
+    Sections are cut like Get-ChangelogSection in tools/android-common.ps1.
+    """
+    headings: list[str] = []
+    sections: dict[str, str] = {}
+    lines: list[str] = []
+    name = ""
+    for line in text.splitlines() + ["## [end]"]:
+        match = re.match(r"## \[([^\]]+)\](.*)", line)
+        if match is None:
+            lines.append(line)
+            continue
+        if name:
+            sections[name] = "\n".join(lines).strip()
+        name, lines = match.group(1), []
+        if name == unreleased:
+            name = "unreleased"
+        if line != "## [end]":
+            headings.append(name + match.group(2).rstrip())
+    return headings, sections
+
+
+def changelog_parity_problems(czech: str, english: str) -> list[str]:
+    """What keeps CHANGELOG.md and CHANGELOG.en.md from being one changelog."""
+    problems: list[str] = []
+    headings_cs, sections_cs = _parse_changelog(czech, "Nevydáno")
+    headings_en, sections_en = _parse_changelog(english, "Unreleased")
+    for label, headings in (("Czech", headings_cs), ("English", headings_en)):
+        if headings[:1] != ["unreleased"]:
+            problems.append(f"{label}: the unreleased section must come first")
+        names = [heading.split(" ")[0] for heading in headings]
+        if len(set(names)) != len(names):
+            problems.append(f"{label}: a version is listed twice")
+    if headings_cs != headings_en:
+        for cs, en in itertools.zip_longest(headings_cs, headings_en):
+            if cs != en:
+                problems.append(f"first different heading: Czech {cs!r}, English {en!r}")
+                break
+    for version, section in sections_en.items():
+        if version == "unreleased":
+            continue
+        summary = re.split(r"\n\s*\n", section)[0].strip()
+        if not 1 <= len(summary) <= 140:
+            problems.append(f"English {version}: summary has {len(summary)} characters (1-140)")
+        if len(section) > 2000:
+            problems.append(f"English {version}: section has {len(section)} characters (limit 2000)")
+    bullets = [
+        sum(line.startswith("- ") for line in sections.get("unreleased", "").splitlines())
+        for sections in (sections_cs, sections_en)
+    ]
+    if bullets[0] != bullets[1]:
+        problems.append(f"unreleased bullets: Czech {bullets[0]}, English {bullets[1]}")
+    return problems
+
+
+class ChangelogParityTests(unittest.TestCase):
+    """CHANGELOG.md and CHANGELOG.en.md describe the same releases."""
+
+    CZECH = (
+        "# Novinky\n\n## [Nevydáno]\n\n- Jedna.\n- Dvě.\n\n"
+        "## [0.2.0] – 2027-01-01\n\nShrnutí.\n\n- Bod.\n\n"
+        "## [0.1.0] – 2026-12-01\n\nStarší.\n"
+    )
+    ENGLISH = (
+        "# What's new\n\n## [Unreleased]\n\n- One.\n- Two.\n\n"
+        "## [0.2.0] – 2027-01-01\n\nSummary.\n\n- Item.\n\n"
+        "## [0.1.0] – 2026-12-01\n\nOlder.\n"
+    )
+
+    def test_repository_changelogs_match(self) -> None:
+        english = REPO_ROOT / "CHANGELOG.en.md"
+        self.assertTrue(english.is_file(), "CHANGELOG.en.md is missing")
+        self.assertEqual([], changelog_parity_problems(
+            (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8"),
+            english.read_text(encoding="utf-8"),
+        ))
+
+    def test_matching_fixture_passes(self) -> None:
+        self.assertEqual([], changelog_parity_problems(self.CZECH, self.ENGLISH))
+        self.assertEqual([], changelog_parity_problems(
+            self.CZECH, self.ENGLISH.replace("Summary.", "s" * 140)))
+        self.assertEqual([], changelog_parity_problems(
+            self.CZECH, self.ENGLISH.replace("- Item.", "- " + "i" * (2000 - 12))))
+
+    def test_each_difference_is_reported(self) -> None:
+        newest = "## [0.2.0] – 2027-01-01\n\nSummary.\n\n- Item.\n\n"
+        oldest = "## [0.1.0] – 2026-12-01\n\nOlder.\n"
+        for old, new, expected in (
+            (newest, "", "first different heading"),
+            ("2027-01-01", "2027-01-02", "first different heading"),
+            (newest + oldest, oldest + "\n" + newest, "first different heading"),
+            (oldest, oldest + "\n" + oldest, "listed twice"),
+            ("[Unreleased]", "[Nevydáno]", "must come first"),
+            ("- Two.\n", "", "unreleased bullets: Czech 2, English 1"),
+            ("Summary.\n\n- Item.\n", "", "summary has 0"),
+            ("Summary.", "s" * 141, "summary has 141"),
+            ("- Item.", "- " + "i" * (2001 - 12), "section has 2001"),
+        ):
+            with self.subTest(expected=expected, new=new[:20]):
+                self.assertIn(old, self.ENGLISH)
+                problems = changelog_parity_problems(self.CZECH, self.ENGLISH.replace(old, new))
+                self.assertTrue(any(expected in problem for problem in problems), problems)
 
 
 if __name__ == "__main__":
