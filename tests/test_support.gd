@@ -39,6 +39,9 @@ static func fresh_world(tree: SceneTree, previous, object_history := false, mult
 		await dispose_world(tree, previous, 0.05)
 	var world = load("res://main.tscn").instantiate()
 	world.persistence_enabled = false
+	# Pin the Czech source language: suites assert Czech texts and CI
+	# machines may run with an English or C locale.
+	world.language_choice = "cs"
 	world.parent_gate_msec = 0  # Tests tap instantly; the held gesture has its own check.
 	world.record_object_history = object_history
 	world.multiple_stations_enabled = multiple_stations

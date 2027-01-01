@@ -4,7 +4,7 @@
 
 A guide to *Vláčky* ("Little Trains") for players and parents. Download and installation are in the [README](../README.md#english), privacy in [PRIVACY.md](../PRIVACY.md#english).
 
-The game speaks Czech, but almost everything is a picture, so a child does not need to read. Where a button has a Czech label, this guide gives it in **bold** with an English translation. The [Czech guide](hrani.md) describes the finer rules in more detail.
+The main menus speak Czech or English — switch in ☰ → For parents with the **Auto**, **Čeština** and **English** buttons (Auto follows the device: Czech and Slovak devices read Czech, everything else English) — but almost everything is a picture, so a child does not need to read. Where a button has a Czech label, this guide gives it in **bold** with an English translation. The [Czech guide](hrani.md) describes the finer rules in more detail.
 
 **Contents:** [Quick start](#quick-start) · [For parents](#for-parents) · [Controls](#controls) · [Railway](#railway) · [Roads and traffic](#roads-and-traffic) · [People and animals](#people-and-animals) · [Places](#places) · [Water and landscape](#water-and-landscape) · [Seasons, weather and time of day](#seasons-weather-and-time-of-day) · [3D view](#3d-view) · [Watching the sky](#watching-the-sky) · [Sound and music](#sound-and-music) · [Czech labels](#czech-labels-in-the-game)
 
@@ -32,6 +32,7 @@ Nothing can go wrong: **Zpět** (Undo) takes back any edit, and there are no poi
 | **Hlášení chyb** (Error reporting) | Sends technical crash reports; **off** by default |
 | **Posílání** (World sharing) | Sends the old world, encrypted, to the author when a new world is started; **off** by default |
 | **Obloha** (Sky) | Time source, location, length of the game day, look of the sky, object names and spoken names |
+| **Jazyk** (Language) | **Auto** by device (Czech/Slovak devices read Czech, others English), **Čeština** or **English**; the main menus, bottom bar and environment switch at once, no restart, remembered on the device (the detailed panels stay Czech for now) |
 
 - **The internet** is used only to check for updates, and for the two optional services above if you turn them on. Details are in [PRIVACY.md](../PRIVACY.md#english).
 - **Vzhled a výkon** (Look and performance) in the ☰ menu is open to everyone. **Šetřit baterii** (Save battery) keeps the game at 30 frames per second, **3D stíny** (3D shadows) turns shadows on or off, and **FPS** shows the frame rate.
@@ -109,7 +110,7 @@ A small panel above Undo and Redo:
 
 ## Seasons, weather and time of day
 
-Everything is under **Prostředí** (Environment), both on the map and in the 3D view; weather is chosen on the map.
+Everything is under **Prostředí** (Outside), both on the map and in the 3D view; weather is chosen on the map.
 
 - **Teď** (Now) matches the game to the real world outside: today's season, date and time of day. A brand-new game starts this way.
 - **Spring, summer, autumn and winter** change trees, gardens, clothes and music. In winter there is snow on the roofs and ice on the water, so boats wait for the thaw. **Auto** lets the seasons follow one another every 5, 10 or 20 minutes.
@@ -177,9 +178,10 @@ The note at the top opens the name of the song, the volume, mute and the next so
 | Czech | English | Czech | English |
 | --- | --- | --- | --- |
 | Ruka | Hand | Místa | Places |
-| Železnice | Railway | Krajina | Landscape |
-| Silnice | Roads | Prostředí | Environment |
+| Železnice | Railway | Krajina | Nature |
+| Silnice | Roads | Prostředí | Outside |
 | Doprava | Traffic | Zpět / Znovu | Undo / Redo |
 | Voda | Water | Guma | Eraser |
 | Chodníky | Paths | Teď | Now |
-| Cestující | Passengers | Pro rodiče | For parents |
+| Cestující | People | Pro rodiče | For parents |
+|  |  | Jazyk | Language (Auto / Čeština / English) |

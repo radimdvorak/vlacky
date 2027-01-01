@@ -2841,7 +2841,9 @@ func _menu_touch_scroll() -> void:
 	_check(scroll.scroll_vertical > 0 and toolbar.group_menu_open(Action.WORLD) and _world._camera.position == camera, "A finger drag over the world menu scrolls its sections, and the world stays where it was")
 	# Dragging to the end and then tapping: the tap still opens the parental Zvuk panel.
 	var to_end := start + Vector2(0, -200)
-	for swipe in 2:
+	# Four swipes: the parents' section gained the language row, so the
+	# menu is one row taller at the end than when two swipes sufficed.
+	for swipe in 4:
 		_panel_touch(0, true, start)
 		for step in 12: _panel_drag(0, start + Vector2(0, -20.0 * (step + 1)))
 		_panel_touch(0, false, to_end)

@@ -6,6 +6,7 @@ const WorldView := preload("res://scripts/view3d/world_view.gd")
 const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
 const Train := preload("res://scripts/train.gd")
 const TiltSteering := preload("res://scripts/view3d/tilt_steering.gd")
+const LanguageSettings := preload("res://scripts/language_settings.gd")
 
 ## Injectable Choose-the-Way provider state (reads, last subject,
 ## accepted requests and the current fake offer) for `_way_arrows_checks`.
@@ -18,6 +19,10 @@ func _run() -> void:
 	_world = await TestSupport.fresh_world(self, _world)
 	_record_suite_fixture()
 	var toolbar = _world._toolbar
+	_group_begin("_locale_checks")
+	await _locale_checks()
+	_group_end()
+	toolbar = _world._toolbar
 	_group_begin("_palette_layer_checks")
 	_palette_layer_checks()
 	_group_end()
@@ -238,6 +243,123 @@ func _run() -> void:
 	await _free_drive_bridge_camera_checks()
 	_group_end()
 	await _finish()
+
+
+## Localization (step 1): automatic choice by device locale, CSV
+## completeness for the toolbar texts, live cs<->en switching without
+## losing the world/tool/open menu, and label fit at tablet, phone and
+## narrow sizes. Runs first and restores Czech before the other checks.
+func _locale_checks() -> void:
+	var Action = Main.Toolbar.Action
+	var toolbar = _world._toolbar
+	_check(LanguageSettings.resolve_choice("auto", "cs_CZ") == "cs", "Automatic language maps cs to Czech")
+	_check(LanguageSettings.resolve_choice("auto", "sk_SK") == "cs", "Automatic language maps sk to Czech")
+	_check(LanguageSettings.resolve_choice("auto", "en_US") == "en", "Automatic language maps en to English")
+	_check(LanguageSettings.resolve_choice("auto", "de_DE") == "en", "Automatic language maps de to English")
+	_check(LanguageSettings.resolve_choice("auto", "C") == "en", "Automatic language maps the C locale to English")
+	_check(LanguageSettings.resolve_choice("cs", "en_US") == "cs" and LanguageSettings.resolve_choice("en", "cs_CZ") == "en", "An explicit language choice wins over the device locale")
+	_check(LanguageSettings.sanitize_choice("de") == "auto" and LanguageSettings.sanitize_choice("") == "auto", "An unknown language choice sanitizes to automatic")
+	var persistence_path := "%s/vlacky-language-check-%d.cfg" % [OS.get_temp_dir(), OS.get_process_id()]
+	_check(LanguageSettings.save_choice(persistence_path, "en") == OK and LanguageSettings.load_choice(persistence_path) == "en", "The language choice round-trips through its device file")
+	_check(LanguageSettings.save_choice(persistence_path, "de") == OK and LanguageSettings.load_choice(persistence_path) == "auto", "An invalid saved choice reads back as automatic")
+	DirAccess.remove_absolute(persistence_path)
+	_world.set_language("cs")
+	var cs_translation: Translation = load("res://translations/ui.cs.translation")
+	var en_translation: Translation = load("res://translations/ui.en.translation")
+	_check(cs_translation != null and en_translation != null, "Both the Czech source and the English UI translation load")
+	var missing_en := 0
+	for key in cs_translation.get_message_list():
+		if en_translation.get_message(key).is_empty(): missing_en += 1
+	_check(missing_en == 0, "Every Czech UI source has a non-empty English entry (%d missing)" % missing_en)
+	var cs_labels := {}
+	for action in toolbar._buttons:
+		var button = toolbar._buttons[action]
+		if action == Action.ENVIRONMENT_NOW: cs_labels[action] = button.display_label()
+		elif not button.icon_only or action in [Action.HOME, Action.WORLD, Action.VIEW_MAP, Action.VIEW_3D, Action.PAUSE, Action.MUSIC]: cs_labels[action] = button.display_label()
+	var tracks_before := _world._tracks.size()
+	var trains_before := _world._trains.size()
+	toolbar.activate(Action.RAIL_TOOLS)
+	await process_frame
+	_check(toolbar.group_menu_open(Action.RAIL_TOOLS) and toolbar.active_tool() == Action.TRACK, "The railway picker is open with the track tool before the language switch")
+	_world.set_language("en")
+	await process_frame
+	_check(_world._language == "en" and TranslationServer.get_locale() == "en", "Switching to English applies without a restart")
+	_check(toolbar._buttons[Action.HAND].display_label() == "Hand" and toolbar._buttons[Action.RAIL_TOOLS].display_label() == "Railway", "Bottom bar labels read English after the switch")
+	_check(toolbar._buttons[Action.CAR].display_label() == "Car" and toolbar._buttons[Action.DAY_AUTO].display_label() == "Auto", "The car and the automatic modes keep their own English words")
+	_check(toolbar._buttons[Action.LANG_EN].selected and not toolbar._buttons[Action.LANG_CS].selected and not toolbar._buttons[Action.LANG_AUTO].selected, "The English choice shows selected in the parents' section")
+	_check(toolbar._buttons[Action.WORLD].tooltip_text == "Game menu", "Top-row tooltips read English after the switch")
+	_check(toolbar._world_captions[0].text == "New world" and toolbar._world_captions[3].text == "For parents", "Menu section titles read English after the switch")
+	var expected_version := str(ProjectSettings.get_setting("application/config/version", "")).strip_edges()
+	_check(toolbar._version_label.text == "Version %s" % expected_version, "The version label reads English after the switch")
+	_check(toolbar._environment_labels[0].text == "Seasons" and toolbar._environment_labels[1].text == "Weather", "Environment panel titles read English after the switch")
+	_check(toolbar._buttons[Action.ENVIRONMENT].display_label() == "Outside" and toolbar._buttons[Action.ENVIRONMENT_NOW].display_label() == "Now", "Environment button labels read English after the switch")
+	var identical := ["Auto", "Grid", "Magnet", "FPS", "STOP", "3D"]
+	var untranslated := 0
+	for action in cs_labels:
+		if action in [Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN]: continue
+		var en_label: String = toolbar._buttons[action].display_label()
+		if en_label == cs_labels[action] and not cs_labels[action] in identical: untranslated += 1
+	_check(untranslated == 0, "Every in-scope button label differs in English unless the word is the same (%d stale)" % untranslated)
+	toolbar.show_reset_confirmation(false, "village")
+	_check(toolbar._reset_message.text == "Build a new village?\nThe current world will be replaced.\nUndo can bring it back.", "The new-world confirmation reads English")
+	toolbar.cancel_reset()
+	toolbar.show_reset_confirmation(true)
+	_check(toolbar._reset_message.text == "Create a new landscape?\nThe current world will be replaced.\nUndo can bring it back.", "The random-landscape confirmation reads English")
+	toolbar.cancel_reset()
+	toolbar.activate(Action.RAIL_TOOLS)
+	await process_frame
+	_check(toolbar.group_menu_open(Action.RAIL_TOOLS) and toolbar.active_tool() == Action.TRACK, "The open picker and selected tool survive the English switch")
+	_check(_world._tracks.size() == tracks_before and _world._trains.size() == trains_before and not _world._save_dirty, "The world is untouched by the language switch")
+	await _locale_overflow_checks("en")
+	_world.set_language("cs")
+	await process_frame
+	_check(_world._language == "cs" and toolbar._buttons[Action.HAND].display_label() == "Ruka", "Switching back restores the Czech source labels")
+	_check(toolbar._buttons[Action.LANG_CS].selected and not toolbar._buttons[Action.LANG_EN].selected, "The Czech choice shows selected after switching back")
+	_check(toolbar.active_tool() == Action.TRACK and _world._tracks.size() == tracks_before, "Tool and world survive switching back to Czech")
+	await _locale_overflow_checks("cs")
+
+
+## Fitted label width and readable size at tablet (1280x768), phone
+## (1200x540) and narrow (430x900) sizes, with every group picker, the
+## world menu, the environment panel and the bottom bar itself open in
+## turn. English must stay at or above 6 logical px, Czech (the source,
+## already tight on narrow screens) at or above 5.
+func _locale_overflow_checks(locale: String) -> void:
+	var Action = Main.Toolbar.Action
+	var toolbar = _world._toolbar
+	var old_size := root.size
+	var floor_logical := 6.0 if locale == "en" else 5.0
+	for size in [Vector2i(1280, 768), Vector2i(1200, 540), Vector2i(430, 900)]:
+		root.size = size
+		await create_timer(0.25).timeout
+		await process_frame
+		var panels: Array = []
+		for group in toolbar.group_keys(): panels.append(group)
+		panels.append(Action.ENVIRONMENT)
+		var worst := 99.0
+		var worst_label := ""
+		var overflow := 0
+		for panel_action in panels:
+			toolbar.close_menus()
+			await process_frame
+			toolbar.activate(panel_action)
+			await process_frame
+			for action in toolbar._buttons:
+				var button = toolbar._buttons[action]
+				if button.icon_only or not button.is_visible_in_tree() or button.size.x <= 0.0: continue
+				var fitted: int = button.fitted_font_size()
+				var logical := float(fitted) / toolbar.ui_scale()
+				if logical < worst:
+					worst = logical
+					worst_label = button.display_label()
+				var text_width := ThemeDB.fallback_font.get_string_size(button.display_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, fitted).x
+				if text_width > button.size.x - 8.0 * toolbar.ui_scale() + 1.0: overflow += 1
+		_check(overflow == 0, "No %s label overflows its button at %dx%d (%d overflowing)" % [locale, size.x, size.y, overflow])
+		_check(worst >= floor_logical, "Smallest %s fitted label at %dx%d stays readable (%.1f logical px, %s)" % [locale, size.x, size.y, worst, worst_label])
+	toolbar.close_menus()
+	root.size = old_size
+	await create_timer(0.25).timeout
+	await process_frame
 
 
 func _way_offer(chosen: int, locked: bool, angles: Array) -> Dictionary:

@@ -13,6 +13,7 @@ const FuelStation := preload("res://scripts/fuel_station.gd")
 const Depot := preload("res://scripts/depot.gd")
 const RockArt := preload("res://scripts/rock_art.gd")
 const Icons := preload("res://scripts/ui/icons.gd")
+const LanguageSettings := preload("res://scripts/language_settings.gd")
 const Station := preload("res://scripts/station.gd")
 const ChristmasArt := preload("res://scripts/christmas_art.gd")
 const SignArt := preload("res://scripts/road_sign_art.gd")
@@ -41,6 +42,8 @@ signal season_auto_requested(enabled: bool)
 signal season_auto_minutes_requested(minutes: int)
 signal weather_requested(weather: String)
 signal appearance_requested(mode: String)
+## Language choice in the parents' section: "auto", "cs" or "en".
+signal language_requested(choice: String)
 signal music_requested(enabled: bool)
 signal reset_requested
 signal generate_requested
@@ -63,7 +66,7 @@ signal pause_requested
 signal christmas_requested
 signal audio_settings_requested
 
-enum Action { NONE = -1, TRACK, TRAIN, STATION, ERASE, UNDO, BLOCKED, HOME, REPAIR, REDO, WAGON, PERSON, SWITCH, CROSSING, TUNNEL, BRIDGE, ANIMAL, EVENING, RESET, CONFIRM_RESET, CANCEL_RESET, PASSENGERS, CAT, DOG, TURTLE, DEER, LANDSCAPE, FOREST, FIELD, MEADOW, ENVIRONMENT, SPRING, SUMMER, AUTUMN, WINTER, DAY, AUTO_APPEARANCE, LIGHT_APPEARANCE, DARK_APPEARANCE, COTTAGE, TOWNHOUSE, FARM, SMALL_STATION, RAIL_TOOLS, STREAM, STREAM_ERASE, ROADS, ROAD, ROAD_ERASE, CAR, MUSIC_ON, MUSIC_OFF, WORLD, GENERATE, UPDATE, HAND, CINEMA, PAUSE, RESUME, BUS, BUS_STOP, WEATHER_CLEAR, RAIN, SNOW, FOG, MUSIC, BATTERY, VIEW, VIEW_MAP, VIEW_LANDSCAPE, VIEW_CAB, DIAGNOSTICS, SHADOWS_3D, PARKING, DEPOT, ROCKS, UPLOAD, VIEW_3D, BUS_TERMINAL, PLAYGROUND, LAMP, GARDEN, FOREST_ROAD, PERFORMANCE_INFO, WALKWAYS, WALKWAY, WALKWAY_ERASE, FUEL, LAKE, BOAT, PIER, POND, SIGNS, SIGN_MAIN, SIGN_STOP, SIGN_ERASE, WATER, PLACES, CHRISTMAS, AUDIO, GRID_AID, MAGNET_AID, SIDEWALK_AID, SNOWMAN, SNOWMAN_CHARACTER, SEASON_AUTO, SEASON_FAST, SEASON_NORMAL, SEASON_SLOW, NIGHT, SKY_MODE, MORNING, DAY_AUTO, SKY_SETTINGS, ENVIRONMENT_NOW, TRAFFIC_LIGHT, TRUCK, WAREHOUSE, VILLAGE, TOWN, WATERSIDE, TRAIN_SIGNAL }
+enum Action { NONE = -1, TRACK, TRAIN, STATION, ERASE, UNDO, BLOCKED, HOME, REPAIR, REDO, WAGON, PERSON, SWITCH, CROSSING, TUNNEL, BRIDGE, ANIMAL, EVENING, RESET, CONFIRM_RESET, CANCEL_RESET, PASSENGERS, CAT, DOG, TURTLE, DEER, LANDSCAPE, FOREST, FIELD, MEADOW, ENVIRONMENT, SPRING, SUMMER, AUTUMN, WINTER, DAY, AUTO_APPEARANCE, LIGHT_APPEARANCE, DARK_APPEARANCE, COTTAGE, TOWNHOUSE, FARM, SMALL_STATION, RAIL_TOOLS, STREAM, STREAM_ERASE, ROADS, ROAD, ROAD_ERASE, CAR, MUSIC_ON, MUSIC_OFF, WORLD, GENERATE, UPDATE, HAND, CINEMA, PAUSE, RESUME, BUS, BUS_STOP, WEATHER_CLEAR, RAIN, SNOW, FOG, MUSIC, BATTERY, VIEW, VIEW_MAP, VIEW_LANDSCAPE, VIEW_CAB, DIAGNOSTICS, SHADOWS_3D, PARKING, DEPOT, ROCKS, UPLOAD, VIEW_3D, BUS_TERMINAL, PLAYGROUND, LAMP, GARDEN, FOREST_ROAD, PERFORMANCE_INFO, WALKWAYS, WALKWAY, WALKWAY_ERASE, FUEL, LAKE, BOAT, PIER, POND, SIGNS, SIGN_MAIN, SIGN_STOP, SIGN_ERASE, WATER, PLACES, CHRISTMAS, AUDIO, GRID_AID, MAGNET_AID, SIDEWALK_AID, SNOWMAN, SNOWMAN_CHARACTER, SEASON_AUTO, SEASON_FAST, SEASON_NORMAL, SEASON_SLOW, NIGHT, SKY_MODE, MORNING, DAY_AUTO, SKY_SETTINGS, ENVIRONMENT_NOW, TRAFFIC_LIGHT, TRUCK, WAREHOUSE, VILLAGE, TOWN, WATERSIDE, TRAIN_SIGNAL, LANG_AUTO, LANG_CS, LANG_EN }
 ## Finished settlements of scripts/world_presets/, with the question that comes before the old world is replaced.
 const PRESET_ACTIONS := {Action.VILLAGE: "village", Action.TOWN: "town", Action.WATERSIDE: "waterside"}
 const PRESET_QUESTIONS := {"village": "Postavit novou vesničku?", "town": "Postavit nové městečko?", "waterside": "Postavit nový svět u vody?"}
@@ -108,10 +111,10 @@ const WORLD_SECTIONS := [
 	["Vzhled a výkon", [Action.SHADOWS_3D, Action.BATTERY, Action.PERFORMANCE_INFO]],
 	# II-F: Obloha sits in the parents' row (it wraps 3+2 like the row did
 	# at four buttons), so the menu keeps its exact height in 2D and 3D.
-	["Pro rodiče", [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS]],
+	["Pro rodiče", [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS, Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN]],
 ]
 ## Held for a moment (an adult's gesture) before they react.
-const PARENT_ACTIONS := [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action.UPLOAD]
+const PARENT_ACTIONS := [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action.UPLOAD, Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN]
 const HAND_MENU_ACTIONS := {Action.CINEMA: "cinema"}
 ## Quick buttons in the top row: the 2D map and the last used 3D view.
 const VIEW_QUICK := [Action.VIEW_MAP, Action.VIEW_3D]
@@ -132,7 +135,8 @@ const ICON_ACTIONS := {
  Action.ENVIRONMENT: Icons.SUN, Action.SUMMER: Icons.SUN, Action.DAY: Icons.SUN, Action.LIGHT_APPEARANCE: Icons.SUN, Action.SEASON_AUTO: Icons.SEASON_AUTO,
  Action.EVENING: Icons.ENVIRONMENT, Action.NIGHT: Icons.MOON, Action.SKY_MODE: Icons.STAR, Action.SKY_SETTINGS: Icons.STAR, Action.DARK_APPEARANCE: Icons.MOON, Action.AUTO_APPEARANCE: Icons.AUTO,
 	Action.BOAT: Icons.BOAT,
-	Action.PIER: Icons.PIER
+	Action.PIER: Icons.PIER,
+	Action.LANG_AUTO: Icons.AUTO, Action.LANG_CS: Icons.MENU, Action.LANG_EN: Icons.MENU
 }
 var _evening := false
 var _day_phase := "day"
@@ -239,6 +243,13 @@ var _season_speed_row: HBoxContainer
 var _day_phase_grid: GridContainer
 var _environment_labels: Array[Label] = []
 var _version_label: Label
+## Current language choice (auto/cs/en) mirrored from Main; labels are
+## re-read through tr() on refresh, so the choice itself is only state.
+var _language_choice := "auto"
+var _world_captions: Array[Label] = []
+var _environment_label_keys: Array[String] = []
+## Czech source lines of the new-world confirmation currently shown.
+var _reset_lines: Array[String] = []
 var _group_panels: Dictionary = {}
 var _hand_panel: PanelContainer
 ## Vánoční tlačítko v levém horním rohu: vidět jen v zimě v prosinci, připluje po zobrazení.
@@ -288,7 +299,7 @@ func _ready() -> void:
 	_home = ToolButton.new()
 	_home.action = Action.HOME
 	_home.icon_only = true
-	_home.tooltip_text = "Ke kolejišti"
+	_home.tooltip_text = tr("Ke kolejišti")
 	_home.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_home.focus_mode = Control.FOCUS_NONE
 	root.add_child(_home)
@@ -297,7 +308,7 @@ func _ready() -> void:
 	_reset = ToolButton.new()
 	_reset.action = Action.WORLD
 	_reset.icon_only = true
-	_reset.tooltip_text = "Nabídka hry"
+	_reset.tooltip_text = tr("Nabídka hry")
 	_reset.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_reset.focus_mode = Control.FOCUS_NONE
 	root.add_child(_reset)
@@ -307,7 +318,7 @@ func _ready() -> void:
 		var button := ToolButton.new()
 		button.action = quick
 		button.icon_only = true
-		button.tooltip_text = "Mapa 2D" if quick == Action.VIEW_MAP else "Krajina 3D"
+		button.tooltip_text = tr("Mapa 2D") if quick == Action.VIEW_MAP else tr("Krajina 3D")
 		button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.focus_mode = Control.FOCUS_NONE
 		root.add_child(button)
@@ -318,7 +329,7 @@ func _ready() -> void:
 	_pause = ToolButton.new()
 	_pause.action = Action.PAUSE
 	_pause.icon_only = true
-	_pause.tooltip_text = "Pozastavit provoz"
+	_pause.tooltip_text = tr("Pozastavit provoz")
 	_pause.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pause.focus_mode = Control.FOCUS_NONE
 	root.add_child(_pause)
@@ -340,7 +351,7 @@ func _ready() -> void:
 		var button := ToolButton.new()
 		button.action = aid
 		button.icon_only = true
-		button.tooltip_text = {Action.GRID_AID: _grid_tooltip(), Action.MAGNET_AID: "Magnet", Action.SIDEWALK_AID: "Chodník u silnice"}[aid]
+		button.tooltip_text = {Action.GRID_AID: _grid_tooltip(), Action.MAGNET_AID: tr("Magnet"), Action.SIDEWALK_AID: tr("Chodník u silnice")}[aid]
 		button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.focus_mode = Control.FOCUS_NONE
 		_aid_panel.add_child(button)
@@ -348,7 +359,7 @@ func _ready() -> void:
 	_christmas_button = ToolButton.new()
 	_christmas_button.action = Action.CHRISTMAS
 	_christmas_button.icon_only = true
-	_christmas_button.tooltip_text = "Vánoční mód"
+	_christmas_button.tooltip_text = tr("Vánoční mód")
 	_christmas_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_christmas_button.focus_mode = Control.FOCUS_NONE
 	_christmas_button.visible = false
@@ -407,6 +418,7 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_layout)
 	_grid.minimum_size_changed.connect(_layout)
 	_grid.sort_children.connect(_layout_aids)
+	_refresh_tooltips()
 	_layout()
 
 
@@ -839,7 +851,7 @@ func set_hand_magnet_visible(value: bool) -> void:
 func set_simulation_paused(value: bool) -> void:
 	_simulation_paused = value
 	_pause.icon_action = Action.RESUME if value else Action.PAUSE
-	_pause.tooltip_text = "Pokračovat v jízdě" if value else "Pozastavit provoz"
+	_pause.tooltip_text = tr("Pokračovat v jízdě") if value else tr("Pozastavit provoz")
 	set_tool(_tool)
 
 
@@ -907,6 +919,9 @@ func set_tool(tool: int) -> void:
 			elif option == Action.PERFORMANCE_INFO: _buttons[option].selected = _performance_info
 			elif option == Action.UPLOAD: _buttons[option].selected = _upload_enabled
 			elif APPEARANCE_ACTIONS.has(option): _buttons[option].selected = APPEARANCE_ACTIONS[option] == _appearance_mode
+			elif option == Action.LANG_AUTO: _buttons[option].selected = _language_choice == "auto"
+			elif option == Action.LANG_CS: _buttons[option].selected = _language_choice == "cs"
+			elif option == Action.LANG_EN: _buttons[option].selected = _language_choice == "en"
 			else: _buttons[option].selected = group != Action.WORLD and option == _group_last[group]
 			_buttons[option].queue_redraw()
 
@@ -927,7 +942,8 @@ func _build_world_panel(root: Control) -> PanelContainer:
 	for i in WORLD_SECTIONS.size():
 		var section: Array = WORLD_SECTIONS[i]
 		var caption := Label.new()
-		caption.text = section[0]
+		caption.text = tr(section[0])
+		_world_captions.append(caption)
 		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		caption.add_theme_color_override("font_color", Color("7f9276"))
 		if i == 0:
@@ -937,9 +953,7 @@ func _build_world_panel(root: Control) -> PanelContainer:
 			caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			header.add_child(caption)
 			_version_label = Label.new()
-			var version := str(ProjectSettings.get_setting("application/config/version", "")).strip_edges()
-			_version_label.text = "Verze %s" % version if not version.is_empty() else ""
-			_version_label.visible = not version.is_empty()
+			_refresh_version_label()
 			_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			_version_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_version_label.add_theme_color_override("font_color", Color("5a6f51"))
@@ -1044,7 +1058,7 @@ func _build_environment_menu(root: Control) -> void:
 	now_button.action = Action.ENVIRONMENT_NOW
 	now_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	now_button.focus_mode = Control.FOCUS_NONE
-	now_button.tooltip_text = "Teď"
+	now_button.tooltip_text = tr("Teď")
 	now_button.set_process(false)
 	box.add_child(now_button)
 	_buttons[Action.ENVIRONMENT_NOW] = now_button
@@ -1052,10 +1066,11 @@ func _build_environment_menu(root: Control) -> void:
 	var groups := [SEASON_ACTIONS.keys(), WEATHER_ACTIONS.keys()]
 	for i in groups.size():
 		var label := Label.new()
-		label.text = titles[i]
+		label.text = tr(titles[i])
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(label)
 		_environment_labels.append(label)
+		_environment_label_keys.append(titles[i])
 		var grid := GridContainer.new()
 		# The season row carries the Auto cycle switch as its fifth button.
 		grid.columns = groups[i].size() + (1 if i == 0 else 0)
@@ -1090,10 +1105,11 @@ func _build_environment_menu(root: Control) -> void:
 	# (like the season row with its Auto). The classic/astronomical Obloha
 	# switch moved to the advanced sky panel (☰ → Obloha).
 	var day_label := Label.new()
-	day_label.text = titles[2]
+	day_label.text = tr(titles[2])
 	day_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(day_label)
 	_environment_labels.append(day_label)
+	_environment_label_keys.append(titles[2])
 	_day_phase_grid = GridContainer.new()
 	_day_phase_grid.columns = 5
 	_day_phase_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1104,7 +1120,7 @@ func _build_environment_menu(root: Control) -> void:
 		day_button.action = action
 		day_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		day_button.focus_mode = Control.FOCUS_NONE
-		if action == Action.DAY_AUTO: day_button.tooltip_text = "Automaticky"
+		if action == Action.DAY_AUTO: day_button.tooltip_text = tr("Automaticky")
 		_day_phase_grid.add_child(day_button)
 		_buttons[action] = day_button
 	_environment_overlay.hide()
@@ -1131,7 +1147,8 @@ func _build_reset_confirmation(root: Control) -> void:
 	_reset_overlay.add_child(_reset_panel)
 	_reset_panel.add_theme_stylebox_override("panel", _surface.duplicate())
 	_reset_message = Label.new()
-	_reset_message.text = "Začít nový svět?\nKoleje, vlaky a náklad zmizí.\nTlačítko Zpět je může vrátit."
+	_reset_lines = ["Začít nový svět?", "Koleje, vlaky a náklad zmizí.", "Tlačítko Zpět je může vrátit."]
+	_apply_reset_message()
 	_reset_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_reset_message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_reset_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1157,13 +1174,15 @@ func _build_reset_confirmation(root: Control) -> void:
 func show_reset_confirmation(generated := false, preset := "") -> void:
 	close_menus()
 	var question := "Vytvořit novou krajinu?" if generated else "Začít na prázdné louce?"
-	_reset_message.text = PRESET_QUESTIONS.get(preset, question) + "\nSoučasný svět nahradí nový.\nTlačítko Zpět ho může vrátit."
+	_reset_lines = [PRESET_QUESTIONS.get(preset, question), "Současný svět nahradí nový.", "Tlačítko Zpět ho může vrátit."]
+	_apply_reset_message()
 	_show_reset_panel(false)
 
 
 ## Shown while a finished world is being built, which takes a moment on a tablet. The controls wait with it.
 func show_building(preset: String) -> void:
-	_reset_message.text = "Stavím nový svět…"
+	_reset_lines = ["Stavím nový svět…"]
+	_apply_reset_message()
 	_building_picture.action = PRESET_ACTIONS.find_key(preset)
 	_show_reset_panel(true)
 
@@ -1344,7 +1363,7 @@ func set_battery_saver(enabled: bool) -> void:
 ## picture size relative to the screen.
 func set_performance_info(enabled: bool) -> void:
 	_performance_info = enabled
-	_buttons[Action.PERFORMANCE_INFO].tooltip_text = "Skrýt FPS" if enabled else "Ukázat FPS"
+	_buttons[Action.PERFORMANCE_INFO].tooltip_text = tr("Skrýt FPS") if enabled else tr("Ukázat FPS")
 	if _performance_label != null: _performance_label.visible = enabled and not _performance_label.text.is_empty()
 	set_tool(_tool)
 
@@ -1357,13 +1376,13 @@ func set_performance_text(text: String) -> void:
 
 func set_shadows_3d(enabled: bool) -> void:
 	_shadows_3d = enabled
-	_buttons[Action.SHADOWS_3D].tooltip_text = "Vypnout 3D stíny" if enabled else "Zapnout 3D stíny"
+	_buttons[Action.SHADOWS_3D].tooltip_text = tr("Vypnout 3D stíny") if enabled else tr("Zapnout 3D stíny")
 	set_tool(_tool)
 
 
 func set_upload(enabled: bool) -> void:
 	_upload_enabled = enabled
-	_buttons[Action.UPLOAD].tooltip_text = "Přestat posílat světy" if enabled else "Posílat dokončené světy"
+	_buttons[Action.UPLOAD].tooltip_text = tr("Přestat posílat světy") if enabled else tr("Posílat dokončené světy")
 	set_tool(_tool)
 
 
@@ -1442,7 +1461,61 @@ func set_held(action: int) -> void:
 
 
 func _grid_tooltip() -> String:
-	return ["Mřížka", "Mřížka (90°)", "Mřížka (45°)"][clampi(grid_mode, 0, 2)]
+	return [tr("Mřížka"), tr("Mřížka (90°)"), tr("Mřížka (45°)")][clampi(grid_mode, 0, 2)]
+
+
+## Mirror of Main's language choice for the parents' section selection.
+func set_language_choice(choice: String) -> void:
+	_language_choice = LanguageSettings.sanitize_choice(choice)
+	set_tool(_tool)
+
+
+func _refresh_version_label() -> void:
+	if _version_label == null: return
+	var version := str(ProjectSettings.get_setting("application/config/version", "")).strip_edges()
+	_version_label.text = tr("Verze %s") % version if not version.is_empty() else ""
+	_version_label.visible = not version.is_empty()
+
+
+func _apply_reset_message() -> void:
+	if _reset_message == null: return
+	var lines: Array[String] = []
+	for line in _reset_lines: lines.append(tr(line))
+	_reset_message.text = "\n".join(lines)
+
+
+## Every tooltip whose text depends only on toolbar state (not on a
+## notice coming from Main). Re-applied on a language change.
+func _refresh_tooltips() -> void:
+	if _buttons.has(Action.HOME): _buttons[Action.HOME].tooltip_text = tr("Ke kolejišti")
+	if _buttons.has(Action.WORLD): _buttons[Action.WORLD].tooltip_text = tr("Nabídka hry")
+	if _buttons.has(Action.VIEW_MAP): _buttons[Action.VIEW_MAP].tooltip_text = tr("Mapa 2D")
+	if _buttons.has(Action.VIEW_3D): _buttons[Action.VIEW_3D].tooltip_text = tr("Krajina 3D")
+	if _buttons.has(Action.PAUSE): _buttons[Action.PAUSE].tooltip_text = tr("Pokračovat v jízdě") if _simulation_paused else tr("Pozastavit provoz")
+	if _buttons.has(Action.GRID_AID): _buttons[Action.GRID_AID].tooltip_text = _grid_tooltip()
+	if _buttons.has(Action.MAGNET_AID): _buttons[Action.MAGNET_AID].tooltip_text = tr("Magnet")
+	if _buttons.has(Action.SIDEWALK_AID): _buttons[Action.SIDEWALK_AID].tooltip_text = tr("Chodník u silnice")
+	if _buttons.has(Action.CHRISTMAS): _buttons[Action.CHRISTMAS].tooltip_text = tr("Vánoční mód")
+	if _buttons.has(Action.PERFORMANCE_INFO): _buttons[Action.PERFORMANCE_INFO].tooltip_text = tr("Skrýt FPS") if _performance_info else tr("Ukázat FPS")
+	if _buttons.has(Action.SHADOWS_3D): _buttons[Action.SHADOWS_3D].tooltip_text = tr("Vypnout 3D stíny") if _shadows_3d else tr("Zapnout 3D stíny")
+	if _buttons.has(Action.UPLOAD): _buttons[Action.UPLOAD].tooltip_text = tr("Přestat posílat světy") if _upload_enabled else tr("Posílat dokončené světy")
+	if _buttons.has(Action.DAY_AUTO): _buttons[Action.DAY_AUTO].tooltip_text = tr("Automaticky")
+	if _buttons.has(Action.ENVIRONMENT_NOW): _buttons[Action.ENVIRONMENT_NOW].tooltip_text = tr("Teď")
+
+
+## Re-reads every toolbar-owned text in the current locale and redraws.
+## Called by Main after TranslationServer.set_locale; keeps the selected
+## tool, open menus and the world untouched (only layout is re-fitted).
+func refresh_texts() -> void:
+	for i in _world_captions.size():
+		_world_captions[i].text = tr(WORLD_SECTIONS[i][0])
+	_refresh_version_label()
+	for i in _environment_labels.size():
+		_environment_labels[i].text = tr(_environment_label_keys[i])
+	_apply_reset_message()
+	_refresh_tooltips()
+	for button in _buttons.values(): button.queue_redraw()
+	_layout()
 
 
 func activate(action: int) -> void:
@@ -1518,6 +1591,10 @@ func activate(action: int) -> void:
 	if APPEARANCE_ACTIONS.has(action):
 		# Stays in the menu so the change of the controls is seen straight away.
 		appearance_requested.emit(APPEARANCE_ACTIONS[action])
+		return
+	if action in [Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN]:
+		# Stays in the menu so the switch is seen straight away, like appearance.
+		language_requested.emit({Action.LANG_AUTO: "auto", Action.LANG_CS: "cs", Action.LANG_EN: "en"}[action])
 		return
 	if _environment_action(action):
 		if action == Action.ENVIRONMENT_NOW: real_now_requested.emit()
@@ -1713,13 +1790,44 @@ class ToolButton extends Button:
 		var phase := str(now_info.get("phase", "day"))
 		var cy := bounds.y * 0.5
 		var font_size := 20
-		var text_w := ThemeDB.fallback_font.get_string_size("Teď", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var now_text := tr("Teď")
+		var text_w := ThemeDB.fallback_font.get_string_size(now_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		var total := 38.0 + 10.0 + 28.0 + 10.0 + text_w
 		var x := (bounds.x - total) * 0.5
 		Icons.draw_now_window(self, Rect2(x, cy - 17.0, 38, 34), season, phase, float(now_info.get("moon_phase", 0.0)), bool(now_info.get("moon_waxing", true)), frame)
 		Icons.draw_now_clock(self, Vector2(x + 62.0, cy), 14.0, int(now_info.get("hour", 12)), int(now_info.get("minute", 0)), ink, ink)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		draw_string(ThemeDB.fallback_font, Vector2((x + 86.0) * ui_scale, (cy + font_size * 0.36) * ui_scale), "Teď", HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(font_size * ui_scale), ink)
+		draw_string(ThemeDB.fallback_font, Vector2((x + 86.0) * ui_scale, (cy + font_size * 0.36) * ui_scale), now_text, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(font_size * ui_scale), ink)
+
+
+	## Czech source label per action; also the tr() key (see display_label).
+	const LABELS := {Action.GRID_AID: "Grid", Action.MAGNET_AID: "Magnet", Action.SIDEWALK_AID: "Chodník", Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.SNOWMAN_CHARACTER: "Sněhošlápek", Action.EVENING: "Večer", Action.NIGHT: "Noc", Action.SKY_MODE: "Obloha", Action.MORNING: "Ráno", Action.DAY_AUTO: "Auto", Action.SKY_SETTINGS: "Obloha", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.VILLAGE: "Vesnička", Action.TOWN: "Městečko", Action.WATERSIDE: "U vody", Action.UPDATE: "Aktualizace", Action.AUDIO: "Zvuk", Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.WAREHOUSE: "Sklad", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.SNOWMAN: "Sněhulák", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.SEASON_AUTO: "Auto", Action.SEASON_FAST: "Rychle", Action.SEASON_NORMAL: "Normálně", Action.SEASON_SLOW: "Pomalu", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.TRAFFIC_LIGHT: "Semafor", Action.TRAIN_SIGNAL: "Návěstidlo", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.TRUCK: "Náklaďák", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka", Action.CHRISTMAS: "Vánoce", Action.LANG_AUTO: "Auto", Action.LANG_CS: "Čeština", Action.LANG_EN: "English"}
+
+
+	## The visible label in the current locale. The language names stay
+	## native in both locales; the car shares the Czech word "Auto" with
+	## the automatic modes but needs its own English word.
+	func display_label() -> String:
+		if action == Action.ENVIRONMENT_NOW: return tr("Teď")
+		if action == Action.LANG_AUTO: return "Auto"
+		if action == Action.LANG_CS: return "Čeština"
+		if action == Action.LANG_EN: return "English"
+		if action == Action.CAR: return tr("Car")
+		if action == Action.SHADOWS_3D: return tr("3D stíny: ano" if selected else "3D stíny: ne")
+		if action == Action.PERFORMANCE_INFO: return tr("FPS: ano" if selected else "FPS: ne")
+		if action == Action.UPLOAD: return tr("Posílání: ano" if selected else "Posílání: ne")
+		var key_action := icon_action if icon_action != Action.NONE else action
+		return tr(LABELS[key_action if action == Action.PAUSE else action])
+
+
+	## Label font size after the shrink-to-fit in _draw: starts at 16
+	## logical px and only shrinks when the text is wider than the button.
+	func fitted_font_size() -> int:
+		if ui_scale <= 0.0: return 16
+		var icon_scale := minf(1.0, (size.y / ui_scale) / 80.0)
+		var font_size := roundi(16 * ui_scale * (maxf(0.75, icon_scale) if CHARACTER_ACTIONS.has(action) else icon_scale))
+		var text_width := ThemeDB.fallback_font.get_string_size(display_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		return mini(font_size, floori(font_size * (size.x - 8 * ui_scale) / maxf(1.0, text_width)))
 
 
 	func _draw() -> void:
@@ -1953,15 +2061,10 @@ class ToolButton extends Button:
 		if not icon_only and (action in [Action.ENVIRONMENT, Action.HAND] or GROUP_ROWS.has(action)):
 			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE * ui_scale)
 			Icons.draw_icon(self, Icons.CHEVRON, Rect2(bounds.x - 23, 1, 20, 16), ink)
-		var label: String = {Action.GRID_AID: "Grid", Action.MAGNET_AID: "Magnet", Action.SIDEWALK_AID: "Chodník", Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.SNOWMAN_CHARACTER: "Sněhošlápek", Action.EVENING: "Večer", Action.NIGHT: "Noc", Action.SKY_MODE: "Obloha", Action.MORNING: "Ráno", Action.DAY_AUTO: "Auto", Action.SKY_SETTINGS: "Obloha", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.VILLAGE: "Vesnička", Action.TOWN: "Městečko", Action.WATERSIDE: "U vody", Action.UPDATE: "Aktualizace", Action.AUDIO: "Zvuk",Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.WAREHOUSE: "Sklad", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.SNOWMAN: "Sněhulák", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.SEASON_AUTO: "Auto", Action.SEASON_FAST: "Rychle", Action.SEASON_NORMAL: "Normálně", Action.SEASON_SLOW: "Pomalu", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.TRAFFIC_LIGHT: "Semafor", Action.TRAIN_SIGNAL: "Návěstidlo", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.TRUCK: "Náklaďák", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka", Action.CHRISTMAS: "Vánoce"}[drawn_action if action == Action.PAUSE else action]
-		if action == Action.SHADOWS_3D: label = "3D stíny: ano" if selected else "3D stíny: ne"
-		if action == Action.PERFORMANCE_INFO: label = "FPS: ano" if selected else "FPS: ne"
-		if action == Action.UPLOAD: label = "Posílání: ano" if selected else "Posílání: ne"
+		var label := display_label()
 		# Písmo rasterizovat rovnou ve větší logické velikosti, ne zvětšovat malý atlas.
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		var font_size := roundi(16 * ui_scale * (maxf(0.75, icon_scale) if CHARACTER_ACTIONS.has(action) else icon_scale))
-		var text_width := ThemeDB.fallback_font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		font_size = mini(font_size, floori(font_size * (size.x - 8 * ui_scale) / maxf(1, text_width)))
+		var font_size := fitted_font_size()
 		if not icon_only: draw_string(ThemeDB.fallback_font, Vector2(0, (bounds.y - 13 * icon_scale) * ui_scale), label, HORIZONTAL_ALIGNMENT_CENTER, size.x, font_size, ink)
 		if update_available: draw_circle(Vector2(size.x - 12 * ui_scale, 12 * ui_scale), 5 * ui_scale, Color("d38646"))
 

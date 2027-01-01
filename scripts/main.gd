@@ -65,6 +65,7 @@ const WorldGenerator := preload("res://scripts/world_generator.gd")
 const WorldPresets := preload("res://scripts/world_presets/world_presets.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
+const LanguageSettings := preload("res://scripts/language_settings.gd")
 const SkyState := preload("res://scripts/astronomy/sky_state.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
@@ -78,6 +79,13 @@ var _crash_reports: Node
 var _soundscape: Node
 ## Předvolby zvuku v user://audio.cfg (oddělené od světa) a rodičovský panel Zvuk.
 var audio_settings_path := "user://audio.cfg"
+## Device language preference in user://language.cfg (separate from the
+## world, like audio.cfg). `language_choice` is a startup preset: empty
+## means the saved choice (or automatic by device); tests pin "cs".
+var language_settings_path := "user://language.cfg"
+var language_choice := ""
+var _language_choice := "auto"
+var _language := "cs"
 ## Tests: a world file imported in place of the pending Android one (the real import path runs).
 var android_import_source := ""
 var _audio := AudioSettings.new()
@@ -785,6 +793,7 @@ func _ready() -> void:
 	_clack.volume_db = -12.0
 	_clack.pitch_scale = 0.65
 	add_child(_clack)
+	_apply_initial_language()
 	_toolbar = Toolbar.new()
 	add_child(_toolbar)
 	_toolbar.aids_changed.connect(_on_aids_changed)
@@ -804,6 +813,8 @@ func _ready() -> void:
 	_toolbar.day_auto_requested.connect(func(enabled: bool): set_day_auto(enabled))
 	_toolbar.sky_settings_requested.connect(_open_sky_settings)
 	_toolbar.appearance_requested.connect(_set_appearance)
+	_toolbar.language_requested.connect(set_language)
+	_toolbar.set_language_choice(_language_choice)
 	_toolbar.music_requested.connect(_set_music)
 	_toolbar.battery_saver_requested.connect(set_battery_saver)
 	_toolbar.shadows_3d_requested.connect(set_shadows_3d)
@@ -6328,6 +6339,49 @@ func _set_audio_playlist(id: String) -> void:
 	_soundscape.set_playlist(id)
 	_store_music()
 	_flush_audio()
+
+
+## Startup language: an explicit preset (`language_choice`, tests pin
+## Czech there) wins; otherwise the saved device choice, or automatic by
+## device. Without persistence (tests and tools) and without a preset the
+## Czech source language is used, so suites stay deterministic on any CI
+## locale. Runs before the toolbar exists so its first texts are right.
+func _apply_initial_language() -> void:
+	var preset := ""
+	if language_choice in LanguageSettings.CHOICES: preset = language_choice
+	elif persistence_enabled: preset = LanguageSettings.load_choice(language_settings_path)
+	else: preset = "cs"
+	_set_language(preset, false)
+
+
+## The parents' language switch (and tests): applies live without a
+## restart and without touching the world, the selected tool or trains.
+func set_language(choice: String) -> void:
+	_set_language(choice, true)
+
+
+func _set_language(choice: String, save: bool) -> void:
+	_language_choice = LanguageSettings.sanitize_choice(choice)
+	_language = LanguageSettings.resolve_choice(_language_choice, OS.get_locale())
+	_register_ui_translations()
+	TranslationServer.set_locale(_language)
+	if save and persistence_enabled:
+		if LanguageSettings.save_choice(language_settings_path, _language_choice) != OK:
+			push_warning("Language preference could not be saved: %s" % language_settings_path)
+	if is_instance_valid(_toolbar):
+		_toolbar.set_language_choice(_language_choice)
+		_toolbar.refresh_texts()
+
+
+## Project translations auto-load in the game, but not in headless
+## `--script` test runs (verified on Godot 4.7.2); registering what is
+## missing makes tr() behave the same everywhere. A missing locale
+## entry falls back to Czech via the project fallback locale.
+func _register_ui_translations() -> void:
+	for locale in ["cs", "en"]:
+		if TranslationServer.get_translation_object(locale) != null: continue
+		var resource: Resource = load("res://translations/ui.%s.translation" % locale)
+		if resource is Translation: TranslationServer.add_translation(resource)
 
 
 func _open_audio_settings() -> void:
