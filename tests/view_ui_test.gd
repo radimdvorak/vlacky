@@ -499,14 +499,16 @@ func _menu_new_world_checks() -> void:
 	await process_frame
 	_world.parent_gate_msec = 1500
 	var sky_c: Vector2 = tb._buttons[Action.SKY_SETTINGS].get_global_rect().get_center()
+	# Drive the press timestamp instead of waiting in real time, so a
+	# slow frame cannot flip the just-below case over the gate.
 	_mouse(MOUSE_BUTTON_LEFT, true, sky_c)
-	await create_timer(1.4).timeout
+	_check(tb._buttons[Action.SKY_SETTINGS].held, "Obloha shows held feedback while pressed")
+	_world._ui_press_msec = Time.get_ticks_msec() - 1400
 	_mouse(MOUSE_BUTTON_LEFT, false, sky_c)
 	await process_frame
 	_check(not _world._sky_panel.opened, "Obloha held just below the 1.5 s gate does not act")
 	_mouse(MOUSE_BUTTON_LEFT, true, sky_c)
-	await create_timer(1.6).timeout
-	_check(tb._buttons[Action.SKY_SETTINGS].held, "Obloha shows held feedback during the hold")
+	_world._ui_press_msec = Time.get_ticks_msec() - 1600
 	_mouse(MOUSE_BUTTON_LEFT, false, sky_c)
 	await process_frame
 	_check(_world._sky_panel.opened, "Obloha held just above the 1.5 s gate opens the sky panel")
@@ -561,12 +563,22 @@ func _menu_new_world_checks() -> void:
 	_check(not tb.group_menu_open(Action.NEW_WORLD), "Releasing after Escape does not open the new-world panel")
 	tb.close_menus()
 	await process_frame
+	# Android Back in cinema leaves cinema instead of quitting.
+	_world._start_cinema()
+	await process_frame
+	await process_frame
+	_check(_world._cinema and not quit_on_go_back, "Cinema claims Back (precondition)")
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not _world._cinema and quit_on_go_back, "Back leaves cinema instead of quitting")
 	# Wheel over the open panel scrolls it instead of zooming and closing.
 	var old_size := root.size
 	root.size = Vector2i(320, 300)
 	await create_timer(0.25).timeout
 	await process_frame
 	tb.activate(Action.WORLD)
+	await process_frame
 	await process_frame
 	var panel_c: Vector2 = tb._group_panels[Action.WORLD].get_global_rect().get_center()
 	var zoom_before: Vector2 = _world._camera.zoom
@@ -605,8 +617,14 @@ func _menu_new_world_checks() -> void:
 	_tap(tb._buttons[Action.AUDIO].get_global_rect().get_center())
 	await process_frame
 	await process_frame
-	var parents_panel: PanelContainer = tb._group_panels[Action.WORLD]
-	_check(tb._play_notice.visible and parents_panel.get_global_rect().encloses(tb._play_notice.get_global_rect()) and tb._play_notice.get_index() > parents_panel.get_index(), "The hold reminder is drawn visibly inside the parents panel at 320x240")
+	_check(tb._world_captions[3].is_visible_in_tree() and not tb._play_notice.get_global_rect().intersects(tb._buttons[Action.UPLOAD].get_global_rect()), "The hold reminder stays in the parents page caption line at 320x240 and covers no tile")
+	var notice_plate: StyleBoxFlat = tb._play_notice.get_theme_stylebox("normal")
+	_check(notice_plate != null and notice_plate.bg_color.a > 0.9 and notice_plate.content_margin_left > 0.0 and notice_plate.content_margin_top > 0.0, "The hold reminder sits on an opaque padded plate")
+	_world._set_appearance("dark")
+	await process_frame
+	_check(notice_plate.bg_color.get_luminance() < 0.4, "The reminder plate recolours for the dark appearance")
+	_world._set_appearance("light")
+	await process_frame
 	_world.parent_gate_msec = 0
 	tb.close_menus()
 	root.size = old_size
@@ -627,11 +645,34 @@ func _menu_new_world_checks() -> void:
 	_mouse(MOUSE_BUTTON_LEFT, false, undo_c)
 	await process_frame
 	_check(_world._tracks.size() == 1 and not tb._buttons[Action.UNDO].held, "Escape-held Undo release does nothing")
+	tb.show_play_notice("Testovací hláška.")
 	_tap(tb._buttons[Action.NEW_WORLD].get_global_rect().get_center())
 	await process_frame
 	_touch_tap(71, tb._buttons[Action.RESET].get_global_rect().get_center())
 	await process_frame
 	_check(tb.reset_pending and _world._tracks.size() == 1, "Touch tap on Prázdná louka asks before replacing")
+	_check(not tb._play_notice.visible or tb._reset_overlay.get_index() > tb._play_notice.get_index(), "The confirmation stays above a notice that was running when it opened")
+	tb.show_play_notice("Druhá hláška.")
+	_check(tb._reset_overlay.get_index() > tb._play_notice.get_index(), "A notice shown during the confirmation never covers it")
+	# Escape while the confirmation button itself is held must cancel
+	# the press AND close the dialog (not leave it open).
+	var confirm_c: Vector2 = tb._buttons[Action.CONFIRM_RESET].get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, confirm_c)
+	_check(_world._ui_action == Action.CONFIRM_RESET, "Press on the confirmation button is held (precondition)")
+	var escape_confirm := InputEventKey.new()
+	escape_confirm.keycode = KEY_ESCAPE
+	escape_confirm.physical_keycode = KEY_ESCAPE
+	escape_confirm.pressed = true
+	root.push_input(escape_confirm, true)
+	_check(not tb.reset_pending and _world._tracks.size() == 1, "Escape with the confirmation held closes the dialog and keeps the world")
+	_mouse(MOUSE_BUTTON_LEFT, false, confirm_c)
+	await process_frame
+	_check(not tb.reset_pending and _world._tracks.size() == 1, "Releasing after that Escape neither confirms nor reopens")
+	_tap(tb._buttons[Action.NEW_WORLD].get_global_rect().get_center())
+	await process_frame
+	_touch_tap(71, tb._buttons[Action.RESET].get_global_rect().get_center())
+	await process_frame
+	_check(tb.reset_pending and _world._tracks.size() == 1, "Confirmation reopened for the real replacement (precondition)")
 	_tap(tb._buttons[Action.CONFIRM_RESET].get_global_rect().get_center())
 	await process_frame
 	await process_frame
@@ -2493,6 +2534,33 @@ func _free_drive_checks(view: ViewMode) -> void:
 				break
 	view.set_mode(ViewMode.CAB, car_id)
 	await _settle()
+	# Android Back has one owner and one step per press:
+	# parents -> settings -> closed -> leave Free Drive -> default.
+	_check(_world.request_free_drive_start(car_id) and view._free_drive_active(), "Free Drive starts for the Back sequence (precondition)")
+	await _settle()
+	await process_frame
+	await process_frame
+	_check(not quit_on_go_back, "Free Drive claims Back (precondition)")
+	var back_tb = _world._toolbar
+	back_tb.activate(Main.Toolbar.Action.WORLD)
+	await process_frame
+	await process_frame
+	back_tb.activate(Main.Toolbar.Action.PARENTS_MENU)
+	await process_frame
+	await process_frame
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not back_tb.parents_page_open() and back_tb.group_menu_open(Main.Toolbar.Action.WORLD) and view._free_drive_active() and not quit_on_go_back, "Back step 1: parents subpage -> settings, Free Drive still claimed")
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not back_tb.group_menu_open(Main.Toolbar.Action.WORLD) and view._free_drive_active() and not quit_on_go_back, "Back step 2: settings -> closed, Free Drive still claimed")
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not view._free_drive_active() and quit_on_go_back, "Back step 3: leaves Free Drive and gives Back back")
+	_world.request_free_drive_stop(false)
 	# Narrow phones in the ordinary cab: the wheel fits the row, no overlap.
 	for w in [360, 412, 430, 448]:
 		root.size = Vector2i(w, 640)
@@ -5090,6 +5158,28 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 	_check(world_scroll.scroll_vertical > wheel_scroll_before and view._distance == wheel_dist_before and tb.group_menu_open(Main.Toolbar.Action.WORLD), "Wheel over the overflowing panel scrolls it in 3D without zooming the camera")
 	tb.scroll_menu_by(-100000.0)
 	await process_frame
+	# Escape with a toolbar button held in 3D cancels the press and
+	# stays in 3D (the view must not switch to the map before Main
+	# sees the key). The bottom bar is hidden in 3D, so the held
+	# button is the new-world button; Undo is covered in 2D above.
+	tb.close_menus()
+	await process_frame
+	var new_world_c3: Vector2 = tb._buttons[Main.Toolbar.Action.NEW_WORLD].get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, new_world_c3)
+	_check(_world._ui_action == Main.Toolbar.Action.NEW_WORLD, "New-world button is held in 3D (precondition)")
+	var escape_3d := InputEventKey.new()
+	escape_3d.keycode = KEY_ESCAPE
+	escape_3d.physical_keycode = KEY_ESCAPE
+	escape_3d.pressed = true
+	root.push_input(escape_3d, true)
+	await process_frame
+	_check(_world.in_3d() and _world._ui_action == Main.Toolbar.Action.NONE, "Escape with a held button in 3D cancels the press and stays in 3D")
+	_mouse(MOUSE_BUTTON_LEFT, false, new_world_c3)
+	await process_frame
+	_check(not tb.group_menu_open(Main.Toolbar.Action.NEW_WORLD) and _world.in_3d(), "Releasing after Escape in 3D does not open the panel")
+	tb.activate(Main.Toolbar.Action.WORLD)
+	await process_frame
+	await process_frame
 	var scroll_before: int = world_scroll.scroll_vertical
 	var panel_c: Vector2 = tb._group_panels[Main.Toolbar.Action.WORLD].get_global_rect().get_center()
 	_touch(63, true, panel_c + Vector2(0, 80))
@@ -5097,7 +5187,7 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 		_drag(63, panel_c + Vector2(0, 80 - 20.0 * (step + 1)), Vector2(0, -20))
 	_touch(63, false, panel_c + Vector2(0, -40))
 	await process_frame
-	_check(world_scroll.scroll_vertical != scroll_before, "Touch drag scrolls the world menu at a short window in 3D")
+	_check(world_scroll.scroll_vertical != scroll_before, "Touch drag scrolls the world menu at a short window in 3D (before=%d after=%d open=%s ui_action=%d panel=%s mode=%s)" % [scroll_before, world_scroll.scroll_vertical, tb.group_menu_open(Main.Toolbar.Action.WORLD), _world._ui_action, tb._group_panels[Main.Toolbar.Action.WORLD].get_global_rect(), view.mode])
 	tb.close_menus()
 	root.size = Vector2i(1280, 720)
 	await process_frame

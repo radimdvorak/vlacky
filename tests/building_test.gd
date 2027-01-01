@@ -1648,6 +1648,17 @@ func _toolbar_layout() -> void:
 	_check(toolbar._performance_label.visible and not toolbar._performance_label.get_global_rect().intersects(tiny_rects[0]), "FPS readout does not overlap the map button at 320x360")
 	toolbar.set_performance_info(false)
 	toolbar.set_performance_text("")
+	toolbar.set_performance_text("60 FPS")
+	toolbar.set_performance_info(true)
+	await process_frame
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	_check(not toolbar._performance_label.visible, "FPS readout hides while a panel is open at 320x360")
+	toolbar.close_menus()
+	await process_frame
+	_check(toolbar._performance_label.visible, "FPS readout returns under the top row after the panel closes")
+	toolbar.set_performance_info(false)
+	toolbar.set_performance_text("")
 	# With the Christmas button offered, all eight top-row buttons are
 	# sized together and still fit on screen without overlapping.
 	toolbar.set_christmas(true, false)

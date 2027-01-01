@@ -25,6 +25,9 @@ const CAB := 2
 const OVERLAY_BIT := 1 << 1
 const ALL_LAYERS := 0xFFFFF
 signal changed(mode: int, subject: int)
+## This view's share of the Android Back claim changed; Main (the one
+## owner of quit_on_go_back) recomputes the claim from all state.
+signal go_back_claim_changed
 
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 # The experiment supplies its header and synchronous benchmark preparation;
@@ -220,14 +223,9 @@ var _atlas_panel
 ## Android Back ownership, shared by the Planetarium and the Sky
 ## Date card: while either owns the session, quit_on_go_back is
 ## false (Back arrives as a notification and steps back one level
-## instead of quitting). The value saved by the first claimant is
-## restored deferred when the LAST owner lets go; the token keeps a
-## stale deferred restore from clobbering a re-claimed session, so
-## closing the card inside the Planetarium keeps Back owned there.
-var _go_back_token := 0
+## instead of quitting). Main owns the flag itself and computes it
+## from every owner's state; this view only reports its claim.
 var _go_back_held := false
-var _go_back_release_pending := false
-var _go_back_saved_value := true
 var _picker_clock := 0.0
 var _view_before: Dictionary = {}
 var _focus := Vector3.ZERO
@@ -2245,7 +2243,10 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
-		if world._toolbar.picker_open(): return  # Main closes the menu instead.
+		# Main owns Escape while a menu/dialog is open or a toolbar
+		# button is held (it cancels the press there): switching to
+		# the map here would let the later release still act.
+		if world._toolbar.picker_open() or world._toolbar.reset_pending or world._ui_action != world.Toolbar.Action.NONE: return
 		set_mode(MAP)
 		get_viewport().set_input_as_handled()
 		return
@@ -2370,7 +2371,7 @@ func _gesture(event: InputEvent) -> bool:
 			if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 				# Even with the camera locked, the wheel over an open
 				# toolbar menu panel scrolls the panel (as in 2D).
-				if not event.shift_pressed and world._toolbar.wheel_scroll_at(event.position, (-72.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 72.0) * event.factor): return true
+				if event.pressed and not event.shift_pressed and world._toolbar.wheel_scroll_at(event.position, (-72.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 72.0) * event.factor): return true
 				return true
 			if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 				if event.pressed:
@@ -2571,79 +2572,82 @@ func _turn(movement: Vector2) -> void:
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		cancel_input(true)
-	# Android Back (review P2 #5/#1 round 2): while observing,
-	# quit_on_go_back is false (saved at entry), so Back reaches us
-	# as a notification instead of a quit and steps back ONE level
-	# (telescope detail -> real view -> observing -> landscape).
-	# auto_accept_quit is NEVER touched: Main owns it (false, so
-	# every close runs _close_and_save). Outside the explorer
-	# nothing changes: Back still quits through Main.
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _sky_date_bar_open():
+	# Android Back steps exactly once per press, ordered by Main
+	# (confirmation -> parents -> panels -> cinema -> the step below).
+	# Main may already have stepped this frame, or may be about to
+	# step a panel/cinema level this view must not pre-empt.
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if world._back_step_frame == Engine.get_process_frames(): return
+		if world._toolbar.reset_pending or world._toolbar.parents_page_open() or world._toolbar.group_menu_open(world.Toolbar.Action.WORLD) or world._toolbar.group_menu_open(world.Toolbar.Action.NEW_WORLD) or world._cinema: return
+		if handle_go_back_step():
+			world._back_step_frame = Engine.get_process_frames()
+			get_viewport().set_input_as_handled()
+
+
+## One Android Back step inside the view (telescope detail -> real
+## view -> observing -> landscape; popovers close first; Free Drive
+## hands back). Returns whether a step was taken. Main calls this
+## when no toolbar/cinema level is pending.
+func handle_go_back_step() -> bool:
+	if _sky_date_bar_open():
 		# One Back step: close the Sky Date card first, never leave
 		# the Planetarium (or quit) on the same press.
-		get_viewport().set_input_as_handled()
 		_sky_date_bar.close()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _atlas_open():
-		get_viewport().set_input_as_handled()
+		return true
+	if _atlas_open():
 		_atlas_panel.close()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _cab_picker != null and _cab_picker.opened:
-		get_viewport().set_input_as_handled()
+		return true
+	if _cab_picker != null and _cab_picker.opened:
 		_cab_picker.close()
 		_sync_quit_on_go_back()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _steer_open:
-		get_viewport().set_input_as_handled()
+		return true
+	if _steer_open:
 		_close_steering_popover()
 		_sync_quit_on_go_back()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _env_open:
-		get_viewport().set_input_as_handled()
+		return true
+	if _env_open:
 		_toggle_env_panel()
 		_sync_quit_on_go_back()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _explorer_on():
-		get_viewport().set_input_as_handled()
+		return true
+	if _explorer_on():
 		_explorer.handle_go_back()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _free_drive_active():
+		return true
+	if _free_drive_active():
 		# Never quit the app mid-drive: one Back ends the toy session
 		# cleanly (handback), the next Back quits as usual.
-		get_viewport().set_input_as_handled()
 		world.request_free_drive_stop(false)
 		_sync_quit_on_go_back()
+		return true
+	return false
 
 
-## Claims Back ownership for the Planetarium / Sky Date card: the
-## first claimant saves the current quit_on_go_back value; every
-## claim bumps the token so a pending deferred restore from an
-## earlier release goes stale.
+## Whether this view currently needs Android Back for one of its own
+## levels. Main is the single owner of quit_on_go_back and computes
+## the claim from every owner's state (its own and this view's), so
+## the flag always follows the current state with no save/restore
+## races between two owners.
+func go_back_claimed() -> bool:
+	return _explorer_on() or _sky_date_bar_open() or _atlas_open() or _free_drive_active() or (_cab_picker != null and _cab_picker.opened) or _env_open or _steer_open
+
+
+## Back-ownership entry points (_claim_quit_on_go_back at camera
+## override entry, _sync_quit_on_go_back everywhere else) now only
+## report changes of this view's claim to Main.
 func _claim_quit_on_go_back() -> void:
-	# A same-frame re-entry (the previous release's deferred
-	# restore has not run yet, quit_on_go_back still false) must
-	# not recapture the cleared value over the saved one.
-	if not _go_back_held and not _go_back_release_pending:
-		_go_back_saved_value = get_tree().quit_on_go_back
-	_go_back_held = true
-	_go_back_release_pending = false
-	_go_back_token += 1
-	get_tree().quit_on_go_back = false
+	_sync_quit_on_go_back()
 
 
-## Reconciles Back ownership with the two owners: claimed while
-## the Planetarium is on or the Sky Date card is open, released
-## (deferred, token-guarded) when the last owner lets go.
 func _sync_quit_on_go_back() -> void:
-	if _explorer_on() or _sky_date_bar_open() or _atlas_open() or _free_drive_active() or (_cab_picker != null and _cab_picker.opened) or _env_open or _steer_open:
-		_claim_quit_on_go_back()
-	elif _go_back_held:
-		_go_back_held = false
-		_go_back_release_pending = true
-		call_deferred("_restore_quit_on_go_back", _go_back_token, _go_back_saved_value)
+	var claimed := go_back_claimed()
+	if claimed == _go_back_held: return
+	_go_back_held = claimed
+	go_back_claim_changed.emit()
 
 
-## Deferred restore of the saved quit_on_go_back value; ignored
-## when a newer claim already started (its saved value must win).
-func _restore_quit_on_go_back(token: int, value: bool) -> void:
-	if token != _go_back_token or _go_back_held:
-		return
-	_go_back_release_pending = false
-	get_tree().quit_on_go_back = value
+## Kept for callers of the old deferred restore; the claim is state,
+## recomputed by Main, so there is nothing to restore here.
+func _restore_quit_on_go_back(_token: int, _value: bool) -> void:
+	_sync_quit_on_go_back()
 
 
 ## Physical window pixels per logical canvas pixel.

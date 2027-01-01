@@ -266,6 +266,9 @@ var _preset_pending := ""
 ## Android Back belongs to the question about a new world, and what it did before.
 var _back_held := false
 var _back_quits := true
+## Process frame whose single Android Back step is already taken (by
+## Main or by the 3D view), so one press never steps twice.
+var _back_step_frame := -1
 var _stream_last := Vector2.ZERO
 var _stream_overflow := false
 const Appearance := preload("res://scripts/appearance.gd")
@@ -1349,15 +1352,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		# a second Escape then closes the menu through the generic path.
 		_toolbar.activate(Toolbar.Action.MENU_BACK)
 		return
+	if _toolbar.reset_pending and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		# The confirmation owns Escape before the generic held-press
+		# path: with its button held, Escape must cancel the press AND
+		# close the dialog, never leave it open.
+		_cancel_interaction()
+		_toolbar.cancel_reset()
+		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and (_toolbar.picker_open() or _ui_action != Toolbar.Action.NONE or _drawing != null or _erasing or _painting or _streaming or _walking_draw or _road_drawing or _pressed_car != null or _dragged_car != null or _placing_car or _placing_train or _placing_person or _pressed_train != null or _dragged_train != null or _dragged_cargo != null or _wagon_drag != null or _feature_preview != null or _station_preview != null or _vehicle_controls.available() or is_instance_valid(_house_rotation.house) or _pressed_boat != null or _dragged_boat != null or _placing_boat or _placing_pond or _pending_switch != null or _pending_sign or not _pending_signal.is_empty() or _pending_signal_erase or _pending_feature != null or _placing_signal or _pressed_station != null or _pressed_house != null or _pressed_snowman != null or _pressed_garden != null or _pressed_fuel != null or _pressed_depot != null):
 		_cancel_interaction()
 		_house_rotation.clear_selection()
 		_vehicle_controls.clear()
 		_selection_hint.refresh()
-		return
-	if _toolbar.reset_pending and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		_cancel_interaction()
-		_toolbar.cancel_reset()
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and not event.shift_pressed and _toolbar.wheel_scroll_at(event.position, (-72.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 72.0) * event.factor):
 		# Wheel over an open menu panel scrolls the page in 2D and 3D
@@ -2077,7 +2083,11 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 		if _toolbar.action_at(screen_pos) == action and screen_pos.distance_to(_press_origin) <= TAP_SLOP:
 			_clear_press()
 			if action in Toolbar.PARENT_ACTIONS and Time.get_ticks_msec() - _ui_press_msec < parent_gate_msec:
-				_toolbar.show_play_notice(tr("Pro rodiče: podrž tlačítko déle."))
+				# On the parents subpage the caption line already says
+				# to hold, always in view: no notice may cover the tiles
+				# being pressed. Elsewhere the notice reminds on a plate.
+				if not _toolbar.parents_page_open():
+					_toolbar.show_play_notice(tr("Pro rodiče: podrž tlačítko déle."))
 				return
 			_toolbar.activate(action)
 			return
@@ -6215,6 +6225,7 @@ func set_view_mode(value: int) -> void:
 		if value == ViewMode.MAP: return
 		view_mode = ViewMode.new(self)
 		add_child(view_mode)
+		view_mode.go_back_claim_changed.connect(_sync_back_button, CONNECT_DEFERRED)
 		# `_input` runs in reverse tree order: right behind the toolbar the
 		# view sees every modal panel (added later) before its own gesture.
 		move_child(view_mode, _toolbar.get_index() + 1)
@@ -7713,12 +7724,14 @@ func _start_cinema() -> void:
 	_cinema = true
 	_toolbar.visible = false
 	_choose_cinema_target()
+	call_deferred("_sync_back_button")
 
 
 func _stop_cinema() -> void:
 	_cinema = false
 	_follow = null
 	_toolbar.visible = true
+	call_deferred("_sync_back_button")
 
 
 func _return_to_railway() -> void:
@@ -7826,16 +7839,29 @@ func _scene_bounds(include_nature := true, frame_layout := false) -> Rect2:
 # --- Běh na pozadí a nový svět ------------------------------------------------
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _toolbar != null and _toolbar.reset_pending:
-		_cancel_interaction()
-		_toolbar.cancel_reset()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _toolbar != null and _toolbar.parents_page_open():
-		# Back from the parents subpage returns to the settings page.
-		_toolbar.activate(Toolbar.Action.MENU_BACK)
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _toolbar != null and (_toolbar.group_menu_open(Toolbar.Action.WORLD) or _toolbar.group_menu_open(Toolbar.Action.NEW_WORLD)):
-		# Back with a top-right panel open closes it; only with
-		# everything closed does Back keep its usual meaning (quit).
-		_toolbar.close_menus()
+	# Android Back has exactly one step per press, in this order, and
+	# exactly one owner of quit_on_go_back (Main, computing the claim
+	# from state): confirmation -> parents subpage -> top-right panel
+	# -> cinema -> the 3D view's own step (Free Drive, explorer,
+	# popovers) -> the game's usual quit. The view's _notification
+	# skips a frame Main already stepped, and vice versa.
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _toolbar != null and _back_step_frame != Engine.get_process_frames():
+		if _toolbar.reset_pending:
+			_back_step_frame = Engine.get_process_frames()
+			_cancel_interaction()
+			_toolbar.cancel_reset()
+		elif _toolbar.parents_page_open():
+			_back_step_frame = Engine.get_process_frames()
+			_toolbar.activate(Toolbar.Action.MENU_BACK)
+		elif _toolbar.group_menu_open(Toolbar.Action.WORLD) or _toolbar.group_menu_open(Toolbar.Action.NEW_WORLD):
+			_back_step_frame = Engine.get_process_frames()
+			_toolbar.close_menus()
+		elif _cinema:
+			_back_step_frame = Engine.get_process_frames()
+			_stop_cinema()
+		elif view_mode != null and is_instance_valid(view_mode):
+			_back_step_frame = Engine.get_process_frames()
+			view_mode.handle_go_back_step()
 	if what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 		_in_background = false
 		_window_focused = true
@@ -7890,7 +7916,7 @@ func _replace_world() -> void:
 ## the press, and the view of the landscape gives the button back the
 ## same way when the question closes it.
 func _sync_back_button() -> void:
-	var held: bool = _toolbar != null and (_toolbar.reset_pending or _toolbar.group_menu_open(Toolbar.Action.WORLD) or _toolbar.group_menu_open(Toolbar.Action.NEW_WORLD))
+	var held: bool = _toolbar != null and (_toolbar.reset_pending or _toolbar.group_menu_open(Toolbar.Action.WORLD) or _toolbar.group_menu_open(Toolbar.Action.NEW_WORLD) or _cinema or (view_mode != null and is_instance_valid(view_mode) and view_mode.go_back_claimed()))
 	if held == _back_held: return
 	_back_held = held
 	if _back_held: _back_quits = get_tree().quit_on_go_back

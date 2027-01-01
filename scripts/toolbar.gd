@@ -190,7 +190,8 @@ static func group_keys() -> Array:
 static func group_options(group: int) -> Array:
 	var options: Array = []
 	if group == Action.WORLD:
-		for section in WORLD_SECTIONS: options.append_array(section[1])
+		for section in WORLD_SECTIONS:
+			options.append_array(language_actions() if str(section[0]) == "Jazyk / Language" else section[1])
 		options.append(Action.PARENTS_MENU)
 		options.append(Action.MENU_BACK)
 		options.append_array(PARENTS_ACTIONS)
@@ -446,6 +447,12 @@ func _ready() -> void:
 	_play_notice.add_theme_color_override("font_color", Color("6b4937"))
 	_play_notice.add_theme_color_override("font_shadow_color", Color("fff3d4"))
 	_play_notice.add_theme_constant_override("shadow_outline_size", 4)
+	# An opaque plate with padding: the reminder stays readable over
+	# whatever it lies on (a panel's tiles) in both appearances.
+	var notice_plate := StyleBoxFlat.new()
+	notice_plate.bg_color = Color("f2e8ce")
+	notice_plate.set_corner_radius_all(10)
+	_play_notice.add_theme_stylebox_override("normal", notice_plate)
 	_play_notice.hide()
 	root.add_child(_play_notice)
 	_play_notice.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -755,6 +762,12 @@ func _layout() -> void:
 	var environment_anchor: Vector2 = _buttons[Action.ENVIRONMENT].get_global_rect().get_center()
 	_environment_panel.position = Vector2(clampf(environment_anchor.x - environment_size.x * 0.5, 8 * scale, viewport_width - environment_size.x - 8 * scale), clampf(viewport_size.y + _panel.offset_top - environment_size.y - 8 * scale, 8 * scale, maxf(8 * scale, viewport_size.y - environment_size.y - 8 * scale)))
 	_play_notice.add_theme_font_size_override("font_size", roundi(18 * _ui_scale))
+	var notice_plate_now: StyleBoxFlat = _play_notice.get_theme_stylebox("normal")
+	notice_plate_now.content_margin_left = 14 * _ui_scale
+	notice_plate_now.content_margin_right = 14 * _ui_scale
+	notice_plate_now.content_margin_top = 7 * _ui_scale
+	notice_plate_now.content_margin_bottom = 7 * _ui_scale
+	notice_plate_now.set_corner_radius_all(roundi(10 * _ui_scale))
 	_performance_label.add_theme_font_size_override("font_size", roundi(15 * _ui_scale))
 	# A dim plate keeps the numbers readable on grass, snow and sky alike.
 	var plate: StyleBoxFlat = _performance_label.get_theme_stylebox("normal")
@@ -767,9 +780,14 @@ func _layout() -> void:
 	# On narrow windows the top row reaches the left edge, so the FPS
 	# readout drops below it instead of covering the map button.
 	var fps_pos := Vector2(12 * scale + christmas_gap, 8 * scale)
-	if _performance_label.size.x > 0.0 and _view_map.get_global_rect().position.x < fps_pos.x + _performance_label.size.x + 8 * scale:
+	var fps_drops := _performance_label.size.x > 0.0 and _view_map.get_global_rect().position.x < fps_pos.x + _performance_label.size.x + 8 * scale
+	if fps_drops:
 		fps_pos.y = (12.0 + _top_button_size + 4.0) * scale
 	_performance_label.position = fps_pos
+	# Where it drops below the top row, an open panel would cover it:
+	# hide it for as long as the panel is open at that width.
+	var fps_panel_open := group_menu_open(Action.WORLD) or group_menu_open(Action.NEW_WORLD)
+	_performance_label.visible = _performance_info and not _performance_label.text.is_empty() and not (fps_drops and fps_panel_open)
 	_play_notice.offset_left = 12 * _ui_scale
 	_play_notice.offset_right = -12 * _ui_scale
 	_play_notice.offset_top = -height - 92 * _ui_scale
@@ -1294,6 +1312,9 @@ func close_menus() -> void:
 	if _environment_overlay != null: _environment_overlay.hide()
 	menu_open_changed.emit()
 	set_tool(_tool)
+	# Placement depends on what is open (notices, the FPS readout), so
+	# closing menus re-lays out even when it only toggles a panel shut.
+	_layout()
 
 
 func environment_menu_open() -> bool:
@@ -1460,6 +1481,12 @@ func _show_reset_panel(building: bool) -> void:
 	_building_picture.visible = building
 	for action in [Action.CANCEL_RESET, Action.CONFIRM_RESET]: _buttons[action].visible = not building
 	reset_pending = true
+	# The confirmation always stays on top: a running notice hides,
+	# and the dialog rises above anything else in the toolbar root.
+	_play_notice.hide()
+	_play_notice_timer.stop()
+	_ui_root.move_child(_reset_overlay, _ui_root.get_child_count() - 1)
+	if _building_picture.get_parent() == _ui_root: _ui_root.move_child(_building_picture, _ui_root.get_child_count() - 1)
 	_reset_overlay.show()
 	_layout()
 
@@ -1675,6 +1702,8 @@ func set_appearance(mode: String, dark: bool) -> void:
 	_appearance_mode = mode
 	_dark = dark
 	_surface.bg_color = Color("303d3d") if dark else Color("f2e8ce")
+	if _play_notice != null:
+		_play_notice.get_theme_stylebox("normal").bg_color = Color(0.19, 0.24, 0.24) if dark else Color("f2e8ce")
 	for panel in [_hand_panel, _environment_panel, _reset_panel]:
 		panel.get_theme_stylebox("panel").bg_color = _surface.bg_color
 	for panel in _group_panels.values(): panel.get_theme_stylebox("panel").bg_color = _surface.bg_color
@@ -1710,9 +1739,9 @@ func show_play_notice(message: String) -> void:
 	_play_notice_timer.stop()
 	if not message.is_empty():
 		_play_notice_timer.start()
-		# Draw above the panels and place it at once, not at the next
-		# unrelated layout pass.
-		if _ui_root != null: _ui_root.move_child(_play_notice, _ui_root.get_child_count() - 1)
+		# Draw above the panels (but never above the confirmation)
+		# and place it at once, not at the next unrelated layout pass.
+		if _ui_root != null and not reset_pending: _ui_root.move_child(_play_notice, _ui_root.get_child_count() - 1)
 		_layout()
 
 
@@ -2150,6 +2179,29 @@ class ToolButton extends Button:
 		if update_available: draw_circle(Vector2(size.x - 12.0 * ui_scale, 12.0 * ui_scale), 5.0 * ui_scale, Color("d38646"))
 
 
+	## Language tile icon, dispatched by the flag key of the one
+	## LANGUAGES table entry (globe for Auto, each language its own flag).
+	func _draw_language_icon(center: Vector2, ink: Color, lang_action: int) -> void:
+		var flag_key := "globe"
+		for entry in LANGUAGES:
+			if entry["choice"] == LANGUAGE_ACTIONS.get(lang_action, ""):
+				flag_key = entry["flag"]
+				break
+		if flag_key == "cz":
+			Icons.draw_czech_flag(self, Rect2(center - Vector2(19, 12.5), Vector2(38, 25)), ink)
+		elif flag_key == "gb":
+			Icons.draw_british_flag(self, Rect2(center - Vector2(19, 12.5), Vector2(38, 25)), ink)
+		else:
+			var globe_r := 20.0
+			draw_arc(center, globe_r, 0.0, TAU, 36, ink, 2.2, true)
+			var meridian := PackedVector2Array()
+			for i in 25:
+				var ang := TAU * float(i) / 24.0
+				meridian.append(center + Vector2(cos(ang) * globe_r * 0.4, sin(ang) * globe_r))
+			draw_polyline(meridian, ink, 2.0, true)
+			draw_line(center + Vector2(-globe_r, 0), center + Vector2(globe_r, 0), ink, 2.0, true)
+
+
 	func _draw() -> void:
 		# Vlastní ikony a velké cíle; popisky pomáhají i při prvním zkoušení na PC.
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * ui_scale)
@@ -2218,203 +2270,184 @@ class ToolButton extends Button:
 			else:
 				Icons.draw_icon(self, ICON_ACTIONS[drawn_action], icon_rect, ink)
 		else:
-			match drawn_action:
-				Action.GRID_AID:
-					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 1.25)
-					_draw_grid_aid(ink)
-				Action.SIDEWALK_AID:
-					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 1.25)
-					_draw_sidewalk_aid(ink)
-				Action.TRUCK:
-					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale)
-					CarArt.draw_truck_icon(self, Color("409aa3"))
-				Action.BUS:
-					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale)
-					BusArt.draw_bus(self, Color("dfb452"))
-				Action.BUS_STOP:
-					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.7)
-					BusArt.draw_stop(self)
-				Action.DEPOT:
-					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.3)
-					Depot.draw_icon(self)
-				Action.PARKING:
-					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.38)
-					ParkingLot.draw_icon(self)
-				Action.FUEL:
-					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.38)
-					FuelStation.draw_icon(self)
-				Action.BUS_TERMINAL:
-					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.38)
-					BusTerminalArt.draw_icon(self)
-				Action.WAREHOUSE:
-					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.38)
-					Icons.draw_warehouse_icon(self)
-				Action.LAMP:
-					draw_set_transform((center + Vector2(-4, 20)) * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.75)
-					Lamp.draw_picture(self)
-				Action.SNOWMAN:
-					# The same snowman as in the winter map, a little larger; its feet sit on the button's lower part.
-					draw_set_transform((center + Vector2(0, 22)) * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 1.25)
-					ChristmasArt.snowman(self, Vector2.ZERO)
-				Action.GARDEN:
-					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.65)
-					GardenArt.draw_icon(self)
-				Action.PLAYGROUND:
-					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.65)
-					PlaygroundArt.draw_icon(self)
-				Action.CAR:
-					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 1.35)
-					CarArt.draw_car(self, Color("2e86ab"))
-				Action.SIGNS:
-					# A main-road sign high on the left, a give-way sign lower on the right.
-					SignArt.draw_sign(self, center + Vector2(-9, 17), "main", false, 0.95)
-					SignArt.draw_sign(self, center + Vector2(9, 25), "yield", false, 0.92)
-				Action.SIGN_MAIN, Action.SIGN_STOP, Action.SIGN_ERASE:
-					SignArt.draw_sign(self, center + Vector2(-5 if drawn_action == Action.SIGN_ERASE else 0, 25), "stop" if drawn_action == Action.SIGN_STOP else "main", false, 1.5)
-					if drawn_action == Action.SIGN_ERASE: Icons.draw_icon(self, Icons.ERASE, Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
-				Action.TRAFFIC_LIGHT:
-					TrafficLightArt.draw_icon(self, center + Vector2(0, 4), 1.0)
-				Action.TRAIN_SIGNAL:
-					RailSignalArt.draw_icon(self, center + Vector2(0, 4), 1.0)
-				Action.ERASE:
-					# The rail eraser: a track with a small eraser at the lower right, as the road and footpath erasers.
-					Icons.draw_icon(self, Icons.TRACK, Rect2(center - Vector2.ONE * 23, Vector2.ONE * 46), ink)
-					Icons.draw_icon(self, Icons.ERASE, Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
-				Action.ROAD_ERASE:
-					Icons.draw_icon(self, Icons.ROAD, Rect2(center - Vector2.ONE * 23, Vector2.ONE * 46), ink)
-					Icons.draw_icon(self, Icons.ERASE, Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
-				Action.WALKWAY, Action.WALKWAY_ERASE:
-					var path := PackedVector2Array([center + Vector2(-17, 17), center + Vector2(-5, 4), center + Vector2(6, -3), center + Vector2(17, -17)])
-					draw_polyline(path, Color("bfae8c"), 15, true)
-					draw_polyline(path, Color("e2d4b3"), 11, true)
-					if drawn_action == Action.WALKWAY_ERASE: Icons.draw_icon(self, Icons.ERASE, Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
-				Action.STREAM, Action.STREAM_ERASE:
-					var points := PackedVector2Array([center + Vector2(6, -20), center + Vector2(-5, -7), center + Vector2(3, 6), center + Vector2(-6, 19)])
-					draw_polyline(points, Color("b5bd96"), 17, true)
-					draw_polyline(points, Color("8fbcc5"), 12, true)
-					if drawn_action == Action.STREAM_ERASE: Icons.draw_icon(self, Icons.ERASE, Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
-				Action.POND:
-					var pond_bank := PackedVector2Array()
-					var pond_water := PackedVector2Array()
-					for i in 18:
-						var angle := TAU * i / 18.0
-						pond_bank.append(center + Vector2(cos(angle) * 15, sin(angle) * 10))
-						pond_water.append(center + Vector2(cos(angle) * 11, sin(angle) * 6.5))
-					draw_polyline(PackedVector2Array([center + Vector2(-27, 0), center + Vector2(-14, 0)]), Color("b5bd96"), 9, true)
-					draw_polyline(PackedVector2Array([center + Vector2(14, 0), center + Vector2(27, 0)]), Color("b5bd96"), 9, true)
-					draw_colored_polygon(pond_bank, Color("b5bd96"))
-					draw_colored_polygon(pond_water, Color("8fbcc5"))
-					draw_line(center + Vector2(-6, 3), center + Vector2(4, 3), Color("7fae6b"), 3, true)
-				Action.LAKE:
-					var shore := PackedVector2Array([Vector2(-20, 2), Vector2(-17, -8), Vector2(-8, -14), Vector2(3, -12), Vector2(9, -7), Vector2(17, -7), Vector2(21, 1), Vector2(17, 9), Vector2(7, 14), Vector2(-9, 13), Vector2(-17, 9)])
-					for i in shore.size(): shore[i] += center
-					draw_colored_polygon(shore, Color("8fbcc5"))
-					shore.append(shore[0])
-					draw_polyline(shore, Color("b5bd96"), 3, true)
-					draw_line(center + Vector2(-9, 2), center + Vector2(2, 2), Color("d5e8e9"), 2, true)
-				Action.STATION, Action.SMALL_STATION:
-					var draw_scale := ui_scale * icon_scale * 0.17
-					draw_set_transform(center * ui_scale * icon_scale - Vector2(0, -93) * draw_scale, 0, Vector2.ONE * draw_scale)
-					Station.draw_picture(self, drawn_action == Action.SMALL_STATION)
-				Action.COTTAGE, Action.TOWNHOUSE, Action.FARM:
-					draw_set_transform(center * ui_scale * icon_scale + Vector2(0, 6) * ui_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.42)
-					HouseArt.draw_house(self, HOUSE_ACTIONS[drawn_action], plate.bg_color)
-				Action.SPRING:
-					for i in 5: draw_circle(center + Vector2.from_angle(i * TAU / 5) * 11, 9, Color("d7a8af"))
-					draw_circle(center, 7, Color("cfac5d"))
-				Action.AUTUMN:
-					draw_colored_polygon(PackedVector2Array([center + Vector2(0, -22), center + Vector2(17, -4), center + Vector2(12, 12), center + Vector2(0, 17), center + Vector2(-12, 9), center + Vector2(-17, -4)]), Color("c49354"))
-					draw_line(center + Vector2(0, 24), center + Vector2(0, -12), ink, 2, true)
-				Action.WINTER:
-					for i in 6:
-						var ray := Vector2.from_angle(i * TAU / 6)
-						draw_line(center, center + ray * 22, ink, 2.5, true)
-						for side in [-1, 1]: draw_line(center + ray * 13, center + ray * 13 + ray.rotated(side * PI / 3) * 7, ink, 2, true)
-				Action.MORNING:
-					Icons.draw_morning(self, center, ink)
-				Action.DAY_AUTO:
-					Icons.draw_day_auto(self, center, ink)
-				Action.SEASON_FAST, Action.SEASON_NORMAL, Action.SEASON_SLOW:
-					# More and taller bars mean a faster season change; no reading needed.
-					var bars := 3 if drawn_action == Action.SEASON_FAST else (2 if drawn_action == Action.SEASON_NORMAL else 1)
-					for i in bars:
-						var bar_height := 12.0 + i * 8.0
-						var bar_x := center.x + (float(i) - float(bars - 1) * 0.5) * 13.0
-						draw_rect(Rect2(bar_x - 3.5, center.y + 16.0 - bar_height, 7.0, bar_height), ink, true)
-						draw_circle(Vector2(bar_x, center.y + 16.0 - bar_height), 3.5, ink)
-				Action.CHRISTMAS:
-					ChristmasArt.draw_button_icon(self, center, selected, dark)
-				Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN:
-					# The flag comes from the one LANGUAGES table: globe
-					# for Auto, each language its own drawn flag in real
-					# colours (both appearances), thin ink outline.
-					var flag_key := "globe"
-					for entry in LANGUAGES:
-						if entry["choice"] == LANGUAGE_ACTIONS.get(drawn_action, ""):
-							flag_key = entry["flag"]
-							break
-					if flag_key == "cz":
-						Icons.draw_czech_flag(self, Rect2(center - Vector2(19, 12.5), Vector2(38, 25)), ink)
-					elif flag_key == "gb":
-						Icons.draw_british_flag(self, Rect2(center - Vector2(19, 12.5), Vector2(38, 25)), ink)
-					else:
-						var globe_r := 20.0
-						draw_arc(center, globe_r, 0.0, TAU, 36, ink, 2.2, true)
-						var meridian := PackedVector2Array()
-						for i in 25:
-							var ang := TAU * float(i) / 24.0
-							meridian.append(center + Vector2(cos(ang) * globe_r * 0.4, sin(ang) * globe_r))
-						draw_polyline(meridian, ink, 2.0, true)
-						draw_line(center + Vector2(-globe_r, 0), center + Vector2(globe_r, 0), ink, 2.0, true)
-				Action.NEW_WORLD:
-					# A landscape with a house and a green plus badge:
-					# a new place to build, not a view switch.
-					Icons.draw_new_world_icon(self, center, 24.0, ink, dark)
-				Action.RESET, Action.CONFIRM_RESET:
-					# An empty meadow: grass, flowers and a small sun.
-					Icons.draw_meadow_icon(self, center, 19.0, ink, dark)
-				Action.ROCKS:
-					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.48)
-					RockArt.draw_stones(self, RockArt.stones(0), false)
-				Action.FOREST, Action.FIELD, Action.MEADOW, Action.GENERATE:
-					var kind: String = LANDSCAPE_ACTIONS.get(drawn_action, "forest")
-					if kind == "forest":
-						draw_line(center + Vector2(0, -3), center + Vector2(0, 20), Color("8b704d"), 6, true)
-						for at in [Vector2(-9, -3), Vector2(9, -3), Vector2(0, -17)]: draw_circle(center + at, 14, Color("66975c"))
-					elif kind == "field":
-						for x in [-13, 0, 13]:
-							draw_line(center + Vector2(x, 20), center + Vector2(x, -17), Color("b49348"), 2, true)
-							for y in [-10, -2, 6]:
-								for side in [-1, 1]: draw_line(center + Vector2(x, y), center + Vector2(x + side * 6, y - 7), Color("c6a54f"), 4, true)
-					else:
-						for x in [-13, 0, 13]: draw_polyline(PackedVector2Array([center + Vector2(x - 5, 3), center + Vector2(x, 17), center + Vector2(x + 4, -3)]), Color("7aa166"), 3, true)
-						draw_circle(center + Vector2(8, -12), 7, Color("f1d7ad"))
-						draw_circle(center + Vector2(8, -12), 3, Color("cfaa55"))
-				Action.VILLAGE:
-					_draw_small_house(center + Vector2(-10, 19), Vector2(22, 15), Color("c9705a"))
-					_draw_small_house(center + Vector2(14, 19), Vector2(18, 12), Color("7f8fa8"))
-					draw_line(center + Vector2(9, -2), center + Vector2(9, -10), Color("8b704d"), 4, true)
-					draw_circle(center + Vector2(9, -15), 9, Color("66975c"))
-				Action.TOWN:
-					_draw_small_house(center + Vector2(-16, 14), Vector2(15, 20), Color("c9705a"))
-					_draw_small_house(center + Vector2(1, 14), Vector2(15, 28), Color("7f8fa8"))
-					_draw_small_house(center + Vector2(18, 14), Vector2(15, 17), Color("c08a4f"))
-					draw_line(center + Vector2(-25, 19), center + Vector2(27, 19), Color("8f908e"), 7)
-					for x in [-19, -5, 9]: draw_line(center + Vector2(x, 19), center + Vector2(x + 7, 19), Color("f4f1e6"), 1.5)
-				Action.WATERSIDE:
-					_draw_small_house(center + Vector2(-12, 5), Vector2(20, 13), Color("c9705a"))
-					draw_colored_polygon(PackedVector2Array([center + Vector2(8, -20), center + Vector2(8, 2), center + Vector2(24, 2)]), Color("f4f1e6"))
-					# The pale sail needs an ink outline to survive the light tile.
-					draw_polyline(PackedVector2Array([center + Vector2(8, -20), center + Vector2(8, 2), center + Vector2(24, 2), center + Vector2(8, -20)]), ink, 1.8, true)
-					draw_colored_polygon(PackedVector2Array([center + Vector2(1, 4), center + Vector2(26, 4), center + Vector2(20, 11), center + Vector2(6, 11)]), Color("b0794f"))
-					for y in [13, 19]:
-						var wave := PackedVector2Array()
-						for x in range(-26, 28, 3): wave.append(center + Vector2(x, y + sin(x * 0.5) * 2.0))
-						draw_polyline(wave, Color("6fa8c9"), 3.5, true)
-				Action.PERSON, Action.CAT, Action.DOG, Action.TURTLE, Action.DEER, Action.ANIMAL, Action.SNOWMAN_CHARACTER:
-					var kind: String = CHARACTER_ACTIONS[drawn_action]
-					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.85)
-					CharacterArt.draw_character(self, kind, Color("648fc0"))
+			if LANGUAGE_ACTIONS.has(drawn_action):
+				_draw_language_icon(center, ink, drawn_action)
+			else:
+				match drawn_action:
+					Action.GRID_AID:
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 1.25)
+						_draw_grid_aid(ink)
+					Action.SIDEWALK_AID:
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 1.25)
+						_draw_sidewalk_aid(ink)
+					Action.TRUCK:
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale)
+						CarArt.draw_truck_icon(self, Color("409aa3"))
+					Action.BUS:
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale)
+						BusArt.draw_bus(self, Color("dfb452"))
+					Action.BUS_STOP:
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.7)
+						BusArt.draw_stop(self)
+					Action.DEPOT:
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.3)
+						Depot.draw_icon(self)
+					Action.PARKING:
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.38)
+						ParkingLot.draw_icon(self)
+					Action.FUEL:
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.38)
+						FuelStation.draw_icon(self)
+					Action.BUS_TERMINAL:
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.38)
+						BusTerminalArt.draw_icon(self)
+					Action.WAREHOUSE:
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.38)
+						Icons.draw_warehouse_icon(self)
+					Action.LAMP:
+						draw_set_transform((center + Vector2(-4, 20)) * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.75)
+						Lamp.draw_picture(self)
+					Action.SNOWMAN:
+						# The same snowman as in the winter map, a little larger; its feet sit on the button's lower part.
+						draw_set_transform((center + Vector2(0, 22)) * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 1.25)
+						ChristmasArt.snowman(self, Vector2.ZERO)
+					Action.GARDEN:
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.65)
+						GardenArt.draw_icon(self)
+					Action.PLAYGROUND:
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.65)
+						PlaygroundArt.draw_icon(self)
+					Action.CAR:
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 1.35)
+						CarArt.draw_car(self, Color("2e86ab"))
+					Action.SIGNS:
+						# A main-road sign high on the left, a give-way sign lower on the right.
+						SignArt.draw_sign(self, center + Vector2(-9, 17), "main", false, 0.95)
+						SignArt.draw_sign(self, center + Vector2(9, 25), "yield", false, 0.92)
+					Action.SIGN_MAIN, Action.SIGN_STOP, Action.SIGN_ERASE:
+						SignArt.draw_sign(self, center + Vector2(-5 if drawn_action == Action.SIGN_ERASE else 0, 25), "stop" if drawn_action == Action.SIGN_STOP else "main", false, 1.5)
+						if drawn_action == Action.SIGN_ERASE: Icons.draw_icon(self, Icons.ERASE, Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
+					Action.TRAFFIC_LIGHT:
+						TrafficLightArt.draw_icon(self, center + Vector2(0, 4), 1.0)
+					Action.TRAIN_SIGNAL:
+						RailSignalArt.draw_icon(self, center + Vector2(0, 4), 1.0)
+					Action.ERASE:
+						# The rail eraser: a track with a small eraser at the lower right, as the road and footpath erasers.
+						Icons.draw_icon(self, Icons.TRACK, Rect2(center - Vector2.ONE * 23, Vector2.ONE * 46), ink)
+						Icons.draw_icon(self, Icons.ERASE, Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
+					Action.ROAD_ERASE:
+						Icons.draw_icon(self, Icons.ROAD, Rect2(center - Vector2.ONE * 23, Vector2.ONE * 46), ink)
+						Icons.draw_icon(self, Icons.ERASE, Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
+					Action.WALKWAY, Action.WALKWAY_ERASE:
+						var path := PackedVector2Array([center + Vector2(-17, 17), center + Vector2(-5, 4), center + Vector2(6, -3), center + Vector2(17, -17)])
+						draw_polyline(path, Color("bfae8c"), 15, true)
+						draw_polyline(path, Color("e2d4b3"), 11, true)
+						if drawn_action == Action.WALKWAY_ERASE: Icons.draw_icon(self, Icons.ERASE, Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
+					Action.STREAM, Action.STREAM_ERASE:
+						var points := PackedVector2Array([center + Vector2(6, -20), center + Vector2(-5, -7), center + Vector2(3, 6), center + Vector2(-6, 19)])
+						draw_polyline(points, Color("b5bd96"), 17, true)
+						draw_polyline(points, Color("8fbcc5"), 12, true)
+						if drawn_action == Action.STREAM_ERASE: Icons.draw_icon(self, Icons.ERASE, Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
+					Action.POND:
+						var pond_bank := PackedVector2Array()
+						var pond_water := PackedVector2Array()
+						for i in 18:
+							var angle := TAU * i / 18.0
+							pond_bank.append(center + Vector2(cos(angle) * 15, sin(angle) * 10))
+							pond_water.append(center + Vector2(cos(angle) * 11, sin(angle) * 6.5))
+						draw_polyline(PackedVector2Array([center + Vector2(-27, 0), center + Vector2(-14, 0)]), Color("b5bd96"), 9, true)
+						draw_polyline(PackedVector2Array([center + Vector2(14, 0), center + Vector2(27, 0)]), Color("b5bd96"), 9, true)
+						draw_colored_polygon(pond_bank, Color("b5bd96"))
+						draw_colored_polygon(pond_water, Color("8fbcc5"))
+						draw_line(center + Vector2(-6, 3), center + Vector2(4, 3), Color("7fae6b"), 3, true)
+					Action.LAKE:
+						var shore := PackedVector2Array([Vector2(-20, 2), Vector2(-17, -8), Vector2(-8, -14), Vector2(3, -12), Vector2(9, -7), Vector2(17, -7), Vector2(21, 1), Vector2(17, 9), Vector2(7, 14), Vector2(-9, 13), Vector2(-17, 9)])
+						for i in shore.size(): shore[i] += center
+						draw_colored_polygon(shore, Color("8fbcc5"))
+						shore.append(shore[0])
+						draw_polyline(shore, Color("b5bd96"), 3, true)
+						draw_line(center + Vector2(-9, 2), center + Vector2(2, 2), Color("d5e8e9"), 2, true)
+					Action.STATION, Action.SMALL_STATION:
+						var draw_scale := ui_scale * icon_scale * 0.17
+						draw_set_transform(center * ui_scale * icon_scale - Vector2(0, -93) * draw_scale, 0, Vector2.ONE * draw_scale)
+						Station.draw_picture(self, drawn_action == Action.SMALL_STATION)
+					Action.COTTAGE, Action.TOWNHOUSE, Action.FARM:
+						draw_set_transform(center * ui_scale * icon_scale + Vector2(0, 6) * ui_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.42)
+						HouseArt.draw_house(self, HOUSE_ACTIONS[drawn_action], plate.bg_color)
+					Action.SPRING:
+						for i in 5: draw_circle(center + Vector2.from_angle(i * TAU / 5) * 11, 9, Color("d7a8af"))
+						draw_circle(center, 7, Color("cfac5d"))
+					Action.AUTUMN:
+						draw_colored_polygon(PackedVector2Array([center + Vector2(0, -22), center + Vector2(17, -4), center + Vector2(12, 12), center + Vector2(0, 17), center + Vector2(-12, 9), center + Vector2(-17, -4)]), Color("c49354"))
+						draw_line(center + Vector2(0, 24), center + Vector2(0, -12), ink, 2, true)
+					Action.WINTER:
+						for i in 6:
+							var ray := Vector2.from_angle(i * TAU / 6)
+							draw_line(center, center + ray * 22, ink, 2.5, true)
+							for side in [-1, 1]: draw_line(center + ray * 13, center + ray * 13 + ray.rotated(side * PI / 3) * 7, ink, 2, true)
+					Action.MORNING:
+						Icons.draw_morning(self, center, ink)
+					Action.DAY_AUTO:
+						Icons.draw_day_auto(self, center, ink)
+					Action.SEASON_FAST, Action.SEASON_NORMAL, Action.SEASON_SLOW:
+						# More and taller bars mean a faster season change; no reading needed.
+						var bars := 3 if drawn_action == Action.SEASON_FAST else (2 if drawn_action == Action.SEASON_NORMAL else 1)
+						for i in bars:
+							var bar_height := 12.0 + i * 8.0
+							var bar_x := center.x + (float(i) - float(bars - 1) * 0.5) * 13.0
+							draw_rect(Rect2(bar_x - 3.5, center.y + 16.0 - bar_height, 7.0, bar_height), ink, true)
+							draw_circle(Vector2(bar_x, center.y + 16.0 - bar_height), 3.5, ink)
+					Action.CHRISTMAS:
+						ChristmasArt.draw_button_icon(self, center, selected, dark)
+					Action.NEW_WORLD:
+						# A landscape with a house and a green plus badge:
+						# a new place to build, not a view switch.
+						Icons.draw_new_world_icon(self, center, 24.0, ink, dark)
+					Action.RESET, Action.CONFIRM_RESET:
+						# An empty meadow: grass, flowers and a small sun.
+						Icons.draw_meadow_icon(self, center, 19.0, ink, dark)
+					Action.ROCKS:
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.48)
+						RockArt.draw_stones(self, RockArt.stones(0), false)
+					Action.FOREST, Action.FIELD, Action.MEADOW, Action.GENERATE:
+						var kind: String = LANDSCAPE_ACTIONS.get(drawn_action, "forest")
+						if kind == "forest":
+							draw_line(center + Vector2(0, -3), center + Vector2(0, 20), Color("8b704d"), 6, true)
+							for at in [Vector2(-9, -3), Vector2(9, -3), Vector2(0, -17)]: draw_circle(center + at, 14, Color("66975c"))
+						elif kind == "field":
+							for x in [-13, 0, 13]:
+								draw_line(center + Vector2(x, 20), center + Vector2(x, -17), Color("b49348"), 2, true)
+								for y in [-10, -2, 6]:
+									for side in [-1, 1]: draw_line(center + Vector2(x, y), center + Vector2(x + side * 6, y - 7), Color("c6a54f"), 4, true)
+						else:
+							for x in [-13, 0, 13]: draw_polyline(PackedVector2Array([center + Vector2(x - 5, 3), center + Vector2(x, 17), center + Vector2(x + 4, -3)]), Color("7aa166"), 3, true)
+							draw_circle(center + Vector2(8, -12), 7, Color("f1d7ad"))
+							draw_circle(center + Vector2(8, -12), 3, Color("cfaa55"))
+					Action.VILLAGE:
+						_draw_small_house(center + Vector2(-10, 19), Vector2(22, 15), Color("c9705a"))
+						_draw_small_house(center + Vector2(14, 19), Vector2(18, 12), Color("7f8fa8"))
+						draw_line(center + Vector2(9, -2), center + Vector2(9, -10), Color("8b704d"), 4, true)
+						draw_circle(center + Vector2(9, -15), 9, Color("66975c"))
+					Action.TOWN:
+						_draw_small_house(center + Vector2(-16, 14), Vector2(15, 20), Color("c9705a"))
+						_draw_small_house(center + Vector2(1, 14), Vector2(15, 28), Color("7f8fa8"))
+						_draw_small_house(center + Vector2(18, 14), Vector2(15, 17), Color("c08a4f"))
+						draw_line(center + Vector2(-25, 19), center + Vector2(27, 19), Color("8f908e"), 7)
+						for x in [-19, -5, 9]: draw_line(center + Vector2(x, 19), center + Vector2(x + 7, 19), Color("f4f1e6"), 1.5)
+					Action.WATERSIDE:
+						_draw_small_house(center + Vector2(-12, 5), Vector2(20, 13), Color("c9705a"))
+						draw_colored_polygon(PackedVector2Array([center + Vector2(8, -20), center + Vector2(8, 2), center + Vector2(24, 2)]), Color("f4f1e6"))
+						# The pale sail needs an ink outline to survive the light tile.
+						draw_polyline(PackedVector2Array([center + Vector2(8, -20), center + Vector2(8, 2), center + Vector2(24, 2), center + Vector2(8, -20)]), ink, 1.8, true)
+						draw_colored_polygon(PackedVector2Array([center + Vector2(1, 4), center + Vector2(26, 4), center + Vector2(20, 11), center + Vector2(6, 11)]), Color("b0794f"))
+						for y in [13, 19]:
+							var wave := PackedVector2Array()
+							for x in range(-26, 28, 3): wave.append(center + Vector2(x, y + sin(x * 0.5) * 2.0))
+							draw_polyline(wave, Color("6fa8c9"), 3.5, true)
+					Action.PERSON, Action.CAT, Action.DOG, Action.TURTLE, Action.DEER, Action.ANIMAL, Action.SNOWMAN_CHARACTER:
+						var kind: String = CHARACTER_ACTIONS[drawn_action]
+						draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.85)
+						CharacterArt.draw_character(self, kind, Color("648fc0"))
 		if not icon_only and (action in [Action.ENVIRONMENT, Action.HAND] or GROUP_ROWS.has(action)):
 			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE * ui_scale)
 			Icons.draw_icon(self, Icons.CHEVRON, Rect2(bounds.x - 23, 1, 20, 16), ink)
