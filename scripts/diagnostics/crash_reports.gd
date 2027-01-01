@@ -258,7 +258,13 @@ func camera_changed() -> void:
 ## meaning follows PRIVACY.md exactly: voluntary, technical error
 ## data to Sentry, no screenshots and no saved layout attached,
 ## off by default. What is sent (the Sentry payload) is unchanged.
+## True while the panel shows the failed-save error (a language
+## switch re-translates it, never replaces it with the settings).
+var _save_failed := false
+
+
 func show_settings(refresh := false) -> void:
+	_save_failed = false
 	if not refresh:
 		world._cancel_interaction()
 		world._toolbar.close_menus()
@@ -278,11 +284,16 @@ func show_settings(refresh := false) -> void:
 ## Re-reads the open settings panel in the current locale (Main
 ## calls this on a live language switch).
 func refresh_texts() -> void:
-	if panel.opened: show_settings(true)
+	if not panel.opened: return
+	if _save_failed:
+		panel.show_status(tr("Nastavení se nepodařilo uložit. Zkuste to později."), "", tr("Zavřít"), tr("Hlášení chyb"))
+	else:
+		show_settings(true)
 
 
 func _toggle() -> void:
 	if not set_enabled(not enabled):
+		_save_failed = true
 		panel.show_status(tr("Nastavení se nepodařilo uložit. Zkuste to později."), "", tr("Zavřít"), tr("Hlášení chyb"))
 		return
 	show_settings()

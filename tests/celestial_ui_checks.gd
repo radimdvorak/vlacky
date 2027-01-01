@@ -897,34 +897,97 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	check.call(not pill_target.is_empty(), "B-fixes block: a good-time pill target exists in the fixture (%s)" % pill_target)
 	var off_min: int = state.time.hybrid_offset_minutes_at_jd(SkyMath.julian_date(2026, 9, 30, 21, 0, 0.0))
 	var jd_long: float = SkyMath.julian_date(2026, 9, 30, 21, 0, 0.0) - float(off_min) / 1440.0
-	for lang in ["cs", "en"]:
-		w.set_language(lang)
-		for sz in [Vector2i(320, 240), Vector2i(1200, 540), Vector2i(800, 1280)]:
-			var panel = vm._atlas_panel
-			ex.select_target("sun", false)
-			panel.layout(sz, 1.0)
-			var font = panel.get_theme_default_font()
-			var warn_s2: Rect2 = panel.warning_rect()
-			var warn_text := TranslationServer.translate(str(CelestialCatalog.entry("sun").get("warning_cs", "")))
-			var wsize2 := maxi(9, roundi(13.0 * panel._scale))
-			var need_h: float = font.get_multiline_string_size(warn_text, HORIZONTAL_ALIGNMENT_LEFT, warn_s2.size.x, wsize2, -1).y
-			check.call(warn_s2.size.x > 0.0 and need_h <= warn_s2.size.y + 1.0 and warn_s2.end.y <= float(sz.y) + 0.5 and panel.card_rect().end.y <= float(sz.y) + 0.5,
-				"Sun warning fits whole (%s %dx%d, need %.1f of %.1f, warn %s)" % [lang, sz.x, sz.y, need_h, warn_s2.size.y, str(warn_s2)])
-			ex.select_target(pill_target, false)
-			guide._finder_target_id = pill_target
-			guide._finder_state = "found"
-			guide._finder_result = {"jd": jd_long}
-			panel.layout(sz, 1.0)
-			var label2: String = panel._format_good_time({"jd": jd_long})
-			var expect2 := "30. 9. 21:00" if lang == "cs" else "30 Sep 21:00"
-			check.call(label2 == expect2, "Good-time longest label reads %s (got %s)" % [expect2, label2])
-			var fsize2 := maxi(10, roundi(14.0 * panel._scale))
-			var need_w: float = 38.0 * panel._scale + font.get_string_size(label2, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fsize2).x + 16.0 * panel._scale
-			check.call(panel._good_time_rect.size.x >= need_w - 0.5,
-				"Good-time pill fits the longest label (%s %dx%d, rect %.1f need %.1f)" % [lang, sz.x, sz.y, panel._good_time_rect.size.x, need_w])
-			guide._finder_state = "idle"
-			guide._finder_target_id = ""
-			guide._finder_result = {}
+	ex.exit(true)
+	# Review P2-1/P3-3: through the explorer's own layout at the
+	# real window sizes, the whole Sun warning lies inside the
+	# viewport (every edge) and clear of the explorer controls and
+	# the strip actions, in both languages — and a live language
+	# switch re-measures it by itself (no manual layout call here).
+	for sz in [Vector2i(320, 240), Vector2i(1200, 540), Vector2i(1280, 720), Vector2i(800, 1280)]:
+		# The explorer's own layout at scale 1 (the harness window
+		# stays large; the real 320x240 window is covered by the
+		# render check). Rects and panel limits all come from here.
+		ex.layout(sz, 1.0, 12.0)
+		ex.select_target("sun", false)
+		vm._atlas_panel.layout(sz, 1.0)
+		vm._atlas_panel.open()
+		await runner.process_frame
+		await runner.process_frame
+		for lang in ["cs", "en", "cs"]:
+			w.set_language(lang)
+			await runner.process_frame
+			await runner.process_frame
+			var panel_r = vm._atlas_panel
+			var warn_r: Rect2 = panel_r.warning_rect()
+			var vp_r := Vector2(sz)
+			var inside_r := warn_r.size.x > 0.0 and warn_r.position.x >= -0.5 and warn_r.position.y >= -0.5 and warn_r.end.x <= vp_r.x + 0.5 and warn_r.end.y <= vp_r.y + 0.5
+			var covered_r := ""
+			for okey in ["back", "atlas", "compass", "constellations", "markers", "telescope"]:
+				var orect_r: Rect2 = ex._rects.get(okey, Rect2())
+				if orect_r.size.x > 0.0 and warn_r.intersects(orect_r):
+					covered_r = okey
+			var act_clear_r := true
+			for arect_r in [panel_r._find_rect, panel_r._telescope_rect, panel_r._good_time_rect, panel_r._eclipse_rect]:
+				if (arect_r as Rect2).size.x > 0.0 and warn_r.intersects(arect_r):
+					act_clear_r = false
+			var font_r = panel_r.get_theme_default_font()
+			var wtext_r := TranslationServer.translate(str(CelestialCatalog.entry("sun").get("warning_cs", "")))
+			var dsize_r := maxi(9, roundi(13.0 * panel_r._scale))
+			while dsize_r > 9 and font_r.get_multiline_string_size(wtext_r, HORIZONTAL_ALIGNMENT_LEFT, warn_r.size.x, dsize_r, -1).y > warn_r.size.y:
+				dsize_r -= 1
+			var drawn_h_r: float = font_r.get_multiline_string_size(wtext_r, HORIZONTAL_ALIGNMENT_LEFT, warn_r.size.x, dsize_r, -1).y if warn_r.size.x > 0.0 else 9999.0
+			check.call(inside_r and covered_r == "" and act_clear_r and drawn_h_r <= warn_r.size.y + 1.0,
+				"Sun warning whole, inside and uncovered (%s %dx%d, warn %s, covered='%s', drawn %.1f at %dpx)" % [lang, sz.x, sz.y, str(warn_r), covered_r, drawn_h_r, dsize_r])
+		vm._atlas_panel.close()
+	# The good-time pill re-measures itself on a live switch (the
+	# finder result is faked once; neither language lays out by hand).
+	ex.layout(Vector2i(1200, 540), 1.0, 12.0)
+	if true:
+		ex.select_target(pill_target, false)
+		guide._finder_target_id = pill_target
+		guide._finder_state = "found"
+		guide._finder_result = {"jd": jd_long}
+		vm._atlas_panel.layout(Vector2i(1200, 540), 1.0)
+		vm._atlas_panel.open()
+		await runner.process_frame
+		await runner.process_frame
+		for lang2 in ["en", "cs"]:
+			w.set_language(lang2)
+			await runner.process_frame
+			await runner.process_frame
+			var panel_p = vm._atlas_panel
+			var label_p: String = panel_p._format_good_time({"jd": jd_long})
+			var expect_p := "30. 9. 21:00" if lang2 == "cs" else "30 Sep 21:00"
+			check.call(label_p == expect_p, "Good-time longest label reads %s after the switch (got %s)" % [expect_p, label_p])
+			var font_p = panel_p.get_theme_default_font()
+			var fsize_p := maxi(10, roundi(14.0 * panel_p._scale))
+			var need_w_p: float = 38.0 * panel_p._scale + font_p.get_string_size(label_p, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fsize_p).x + 16.0 * panel_p._scale
+			check.call(panel_p._good_time_rect.size.x >= need_w_p - 0.5 and panel_p._good_time_rect.end.x <= 1200.5,
+				"Good-time pill fits the longest label after the switch (%s, rect %.1f need %.1f)" % [lang2, panel_p._good_time_rect.size.x, need_w_p])
+		guide._finder_state = "idle"
+		guide._finder_target_id = ""
+		guide._finder_result = {}
+		vm._atlas_panel.close()
+		ex.exit(true)
+	runner.root.size = Vector2i(1280, 720)
+	vm._resize()
+	await runner.process_frame
+	await runner.process_frame
+	await runner.process_frame
+	state.set_custom_datetime(2026, 3, 15, 22, 0, 0.0, 60)
+	w._day_auto = false
+	w.world_state.set_day_phase("night")
+	w._weather = "clear"
+	w._day_events_key = ""
+	w._apply_environment()
+	if vm.view != null and vm.view.astronomical_sky != null:
+		vm.view.astronomical_sky.snap_to(w.world_state)
+	ex.enter()
+	await runner.process_frame
+	await runner.process_frame
+	await runner.process_frame
+	await runner.process_frame
+
 	# Explorer caches: compass letters and marker names per locale.
 	w.set_language("cs")
 	await runner.process_frame

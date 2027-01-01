@@ -2489,13 +2489,29 @@ func _draw_balloon_ring() -> void:
 ## The picked object's name in the effective language: constellations
 ## carry their own name_cs/name_en pair from the catalog JSON,
 ## everything else goes through SkyPicker.NAMES (Czech source keys).
+## Cached per selected id + locale: the ring redraws it every frame.
+var _selected_name_cache_key := ""
+var _selected_name_cache_locale := ""
+var _selected_name_cache_text := ""
+
+
 func _selected_display_name() -> String:
-	if TranslationServer.get_locale().begins_with("cs"):
+	var locale_now := TranslationServer.get_locale()
+	var key_now := "%s|%s" % [str(selected.get("id", "")), str(selected.get("name_key", ""))]
+	if key_now == _selected_name_cache_key and locale_now == _selected_name_cache_locale and not _selected_name_cache_text.is_empty():
+		return _selected_name_cache_text
+	var text_now := ""
+	if locale_now.begins_with("cs"):
 		var cs_name := str(selected.get("name_cs", ""))
-		return cs_name if not cs_name.is_empty() else SkyPicker.display_name(str(selected.get("name_key", "")))
-	var en_name := str(selected.get("name_en", ""))
-	if not en_name.is_empty(): return en_name
-	return TranslationServer.translate(SkyPicker.display_name(str(selected.get("name_key", ""))))
+		text_now = cs_name if not cs_name.is_empty() else SkyPicker.display_name(str(selected.get("name_key", "")))
+	else:
+		var en_name := str(selected.get("name_en", ""))
+		text_now = en_name if not en_name.is_empty() else TranslationServer.translate(SkyPicker.display_name(str(selected.get("name_key", ""))))
+	if not text_now.is_empty():
+		_selected_name_cache_key = key_now
+		_selected_name_cache_locale = locale_now
+		_selected_name_cache_text = text_now
+	return text_now
 
 
 func _draw_selection_ring() -> void:

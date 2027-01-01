@@ -143,6 +143,22 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	check.call(requested.size() == requests_before + 1 and updater.state == "available" and not updater.panel.opened, "A later return retries quietly and preserves an existing update when offline")
 	updater.world = world
 	updater._automatic_timer.stop()
+	# Review P2-2: the (Czech) release notes stay out of the English
+	# offer, in both directions of a live switch, no blank line left.
+	updater._offer()
+	check.call(updater.panel.opened and updater.panel._message.text.contains("Nová krajina a opravy."), "Czech offer shows the release notes")
+	world.set_language("en")
+	await tree.process_frame
+	check.call(updater.panel._message.text == "New version 0.2.0 · 11.8 MB", "English offer omits the Czech release notes (got %s)" % updater.panel._message.text)
+	world.set_language("cs")
+	await tree.process_frame
+	check.call(updater.panel._message.text.contains("Nová krajina a opravy."), "Switching back restores the Czech release notes in the open offer")
+	world.set_language("en")
+	await tree.process_frame
+	check.call(updater.panel._message.text == "New version 0.2.0 · 11.8 MB", "Switching to English again omits the notes again")
+	world.set_language("cs")
+	await tree.process_frame
+	updater._dismiss()
 	var old := offered.duplicate()
 	old.version = "0.1.0"
 	old.version_code = 1000
