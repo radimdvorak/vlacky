@@ -266,11 +266,18 @@ func _check_preview(op: Dictionary, snap: Dictionary, before: Dictionary, added:
 		var new_features: Array = _world._features.filter(func(feature): return not before.features.has(feature))
 		_checks += 1
 		_report.preview_checks.checks += 1
-		var matches: bool = new_features.is_empty()
-		if snap.feature_valid: matches = new_features.size() == 1 and new_features[0].position.distance_to(snap.feature_position) < 0.5
-		if not matches:
+		var detail := ""
+		if snap.feature_valid:
+			if new_features.size() != 1:
+				detail = "Placement preview was valid but %d objects were added" % new_features.size()
+			else:
+				var dist: float = new_features[0].position.distance_to(snap.feature_position)
+				if dist >= 0.5: detail = "Placement preview at %s but the object was placed at %s (%.1f px away)" % [snap.feature_position, new_features[0].position, dist]
+		elif not new_features.is_empty():
+			detail = "Placement preview was refused but %d objects were added" % new_features.size()
+		if not detail.is_empty():
 			_report.preview_checks.failures += 1
-			issues.append({"code": "preview_commit", "detail": "Placement preview was %s but %d objects were added" % ["valid" if snap.feature_valid else "refused", new_features.size()]})
+			issues.append({"code": "preview_commit", "detail": detail})
 	elif tool == "hand" and snap.original != null and is_instance_valid(snap.original):
 		var original = snap.original
 		_checks += 1
@@ -463,14 +470,6 @@ func _gesture(op: Dictionary) -> Dictionary:
 			_motion_screen(current.lerp(release_at, float(part) / drop_steps), touch)
 			if not _headless: await process_frame
 	if op.get("second_magnet", false) and touch: await _second_finger_magnet(op)
-	if not release_at.is_finite():
-		# The release re-solves the placement at the release point with the magnet lock the
-		# press acquired; a tap has no motion update between press and release, so without
-		# this the snapshot would hold the press-time preview the release supersedes (730007:
-		# ghost 4.6 px from the placed cottage). One motion update at the final point puts
-		# the snapshot on the same solve the release will commit.
-		_motion(points[-1], touch)
-		if not _headless: await process_frame
 	var snap := _snapshot()
 	if op.cancel == "escape":
 		var event := InputEventKey.new()
