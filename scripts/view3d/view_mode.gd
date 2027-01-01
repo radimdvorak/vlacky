@@ -2367,7 +2367,11 @@ func _gesture(event: InputEvent) -> bool:
 		if event is InputEventScreenDrag:
 			return _swallowed_touches.has(event.index)
 		if event is InputEventMouseButton:
-			if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]: return true
+			if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+				# Even with the camera locked, the wheel over an open
+				# toolbar menu panel scrolls the panel (as in 2D).
+				if not event.shift_pressed and world._toolbar.wheel_scroll_at(event.position, (-72.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 72.0) * event.factor): return true
+				return true
 			if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 				if event.pressed:
 					if _blocked(event.position): return false
@@ -2431,9 +2435,11 @@ func _gesture(event: InputEvent) -> bool:
 		return true
 	if event is InputEventMouseButton:
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			# Wheel over an overlay (e.g. the environment popover) is
-			# consumed here: consumed means set_input_as_handled() upstream,
-			# so the wheel never falls through to the 2D zoom either.
+			# Wheel over an open toolbar menu panel scrolls the panel
+			# (this runs before Main's handler, so it must do it here);
+			# wheel over any other overlay is simply consumed, so it
+			# never falls through to the 2D zoom either.
+			if not event.shift_pressed and world._toolbar.wheel_scroll_at(event.position, (-72.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 72.0) * event.factor): return true
 			if _blocked(event.position): return true
 			_tap_possible = false
 			_tap_snapshot.clear()

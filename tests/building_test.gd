@@ -402,6 +402,27 @@ func _magnet_houses() -> void:
 	_world._clear_press()
 
 
+	# 7. The stationary commit also revalidates the cached entrance strip:
+	# a footpath drawn across it while the press is held must refuse the
+	# placement instead of committing the cottage with a stale strip.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([PackedVector2Array([Vector2(150, 400), Vector2(850, 400)])])
+	_world._roads.refresh()
+	_world._walkways.replace([PackedVector2Array([Vector2(150, 455), Vector2(850, 455)])])
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = true
+	_world._select_tool(Action.COTTAGE)
+	_mouse(true, _screen(Vector2(365, 455)))
+	_check(_world._feature_preview != null and _world._feature_valid and not _world._aid_entrance_walkway.is_empty(), "Stationary press shows a valid ghost with its entrance strip (precondition)")
+	var strip_mid: Vector2 = _world._aid_entrance_walkway[0].lerp(_world._aid_entrance_walkway[1], 0.5)
+	_world._walkways.paths.append(PackedVector2Array([strip_mid + Vector2(-30, 0), strip_mid + Vector2(30, 0)]))
+	_world._walkways.refresh()
+	_check(BuildingAids.entrance_walkway_path(_world, _world._feature_preview, _world._aid_magnet_snap).is_empty(), "The crossing footpath invalidates the cached entrance strip (precondition)")
+	_mouse(false, _screen(Vector2(365, 455)))
+	_check(_world._features.is_empty() and _world._walkways.paths.size() == 2, "Stationary release refuses the pose whose entrance strip went stale")
+	_world._clear_press()
+
+
 func _hand_magnet_houses() -> void:
 	_world = await TestSupport.fresh_world(self, _world, true, true)
 	root.size = Vector2i(1280, 720)
@@ -1619,7 +1640,26 @@ func _toolbar_layout() -> void:
 	var tiny_gaps: Array = []
 	for i in tiny_rects.size() - 1: tiny_gaps.append(tiny_rects[i + 1].position.x - tiny_rects[i].end.x)
 	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(tiny_rects[0].merge(tiny_rects.back())) and _no_overlaps(tiny_rects) and tiny_gaps[2] > tiny_gaps[0] and tiny_gaps[3] > tiny_gaps[4], "Top row fits 320x360 with the wide gap still wider than the small one (%s)" % [tiny_gaps])
-	_check(not toolbar._zoom_control.get_global_rect().intersects(tiny_rects[0]) and not toolbar._christmas_button.get_global_rect().intersects(tiny_rects[0]) if toolbar._christmas_button.is_visible_in_tree() else _no_overlaps(tiny_rects), "Top row does not overlap the zoom control at 320x360")
+	_check(not toolbar._zoom_control.get_global_rect().intersects(tiny_rects[0]), "Top row does not overlap the zoom control at 320x360")
+	# The FPS readout sits clear of the map button at this width too.
+	toolbar.set_performance_text("60 FPS")
+	toolbar.set_performance_info(true)
+	await process_frame
+	_check(toolbar._performance_label.visible and not toolbar._performance_label.get_global_rect().intersects(tiny_rects[0]), "FPS readout does not overlap the map button at 320x360")
+	toolbar.set_performance_info(false)
+	toolbar.set_performance_text("")
+	# With the Christmas button offered, all eight top-row buttons are
+	# sized together and still fit on screen without overlapping.
+	toolbar.set_christmas(true, false)
+	await create_timer(2.2).timeout
+	await process_frame
+	var eight_rects: Array[Rect2] = []
+	for top_action in [Action.CHRISTMAS, Action.VIEW_MAP, Action.VIEW_3D, Action.HOME, Action.PAUSE, Action.MUSIC, Action.NEW_WORLD, Action.WORLD]: eight_rects.append(toolbar._buttons[top_action].get_global_rect())
+	var eight_min: float = eight_rects[0].size.x
+	for rect in eight_rects: eight_min = minf(eight_min, rect.size.x)
+	_check(_no_overlaps(eight_rects) and eight_rects.all(func(rect): return Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(rect)) and eight_min >= 33.0 * toolbar._ui_scale and eight_rects.all(func(rect): return is_equal_approx(rect.size.x, eight_rects[0].size.x)), "All eight top buttons fit 320x360 together at one size (%s px)" % [eight_rects[0].size.x])
+	toolbar.set_christmas(false, false)
+	await process_frame
 	root.size = Vector2i(1280, 720)
 	await process_frame
 

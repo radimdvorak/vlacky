@@ -1349,7 +1349,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		# a second Escape then closes the menu through the generic path.
 		_toolbar.activate(Toolbar.Action.MENU_BACK)
 		return
-	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and (_toolbar.picker_open() or _drawing != null or _erasing or _painting or _streaming or _walking_draw or _road_drawing or _pressed_car != null or _dragged_car != null or _placing_car or _placing_train or _placing_person or _pressed_train != null or _dragged_train != null or _dragged_cargo != null or _wagon_drag != null or _feature_preview != null or _station_preview != null or _vehicle_controls.available() or is_instance_valid(_house_rotation.house) or _pressed_boat != null or _dragged_boat != null or _placing_boat or _placing_pond or _pending_switch != null or _pending_sign or not _pending_signal.is_empty() or _pending_feature != null or _placing_signal or _pressed_station != null or _pressed_house != null or _pressed_snowman != null or _pressed_garden != null or _pressed_fuel != null or _pressed_depot != null):
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and (_toolbar.picker_open() or _ui_action != Toolbar.Action.NONE or _drawing != null or _erasing or _painting or _streaming or _walking_draw or _road_drawing or _pressed_car != null or _dragged_car != null or _placing_car or _placing_train or _placing_person or _pressed_train != null or _dragged_train != null or _dragged_cargo != null or _wagon_drag != null or _feature_preview != null or _station_preview != null or _vehicle_controls.available() or is_instance_valid(_house_rotation.house) or _pressed_boat != null or _dragged_boat != null or _placing_boat or _placing_pond or _pending_switch != null or _pending_sign or not _pending_signal.is_empty() or _pending_signal_erase or _pending_feature != null or _placing_signal or _pressed_station != null or _pressed_house != null or _pressed_snowman != null or _pressed_garden != null or _pressed_fuel != null or _pressed_depot != null):
 		_cancel_interaction()
 		_house_rotation.clear_selection()
 		_vehicle_controls.clear()
@@ -6669,6 +6669,10 @@ func _can_commit_displayed_feature(release_world: Vector2) -> bool:
 ## is refused by the caller, never silently shifted to a different one.
 func _displayed_feature_valid() -> bool:
 	if _feature_preview == null: return false
+	# The cached entrance strip is part of the displayed pose: if the
+	# world changed under it since the preview solve, refuse rather
+	# than commit a strip that no longer belongs there.
+	if not _aid_entrance_walkway.is_empty() and _entrance_for_snap(_aid_magnet_snap) != _aid_entrance_walkway: return false
 	if _feature_preview.kind in ["garden", "playground"]: return BuildingAids.plot_placement_valid(self, _feature_preview)
 	return BuildingAids.house_placement_valid(self, _feature_preview, true)
 
@@ -7828,6 +7832,10 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _toolbar != null and _toolbar.parents_page_open():
 		# Back from the parents subpage returns to the settings page.
 		_toolbar.activate(Toolbar.Action.MENU_BACK)
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _toolbar != null and (_toolbar.group_menu_open(Toolbar.Action.WORLD) or _toolbar.group_menu_open(Toolbar.Action.NEW_WORLD)):
+		# Back with a top-right panel open closes it; only with
+		# everything closed does Back keep its usual meaning (quit).
+		_toolbar.close_menus()
 	if what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 		_in_background = false
 		_window_focused = true
@@ -7875,13 +7883,14 @@ func _replace_world() -> void:
 	_reset_world(generated, preset)
 
 
-## While the new-world question or the parents subpage is open, Android
-## Back belongs to it instead of the game. Always called deferred: the
+## While the new-world question or a top-right menu panel (☰ settings,
+## its parents subpage, or the new-world panel) is open, Android Back
+## belongs to it instead of the game. Always called deferred: the
 ## engine asks whether to quit only after everybody has heard about
 ## the press, and the view of the landscape gives the button back the
 ## same way when the question closes it.
 func _sync_back_button() -> void:
-	var held: bool = _toolbar != null and (_toolbar.reset_pending or _toolbar.parents_page_open())
+	var held: bool = _toolbar != null and (_toolbar.reset_pending or _toolbar.group_menu_open(Toolbar.Action.WORLD) or _toolbar.group_menu_open(Toolbar.Action.NEW_WORLD))
 	if held == _back_held: return
 	_back_held = held
 	if _back_held: _back_quits = get_tree().quit_on_go_back

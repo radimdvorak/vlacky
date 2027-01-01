@@ -498,13 +498,19 @@ func _menu_new_world_checks() -> void:
 	_tap(tb._buttons[Action.PARENTS_MENU].get_global_rect().get_center())
 	await process_frame
 	_world.parent_gate_msec = 1500
-	_tap(tb._buttons[Action.SKY_SETTINGS].get_global_rect().get_center())
+	var sky_c: Vector2 = tb._buttons[Action.SKY_SETTINGS].get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, sky_c)
+	await create_timer(1.4).timeout
+	_mouse(MOUSE_BUTTON_LEFT, false, sky_c)
 	await process_frame
-	_check(not _world._sky_panel.opened, "A quick tap on Obloha does not act (hold gate)")
+	_check(not _world._sky_panel.opened, "Obloha held just below the 1.5 s gate does not act")
+	_mouse(MOUSE_BUTTON_LEFT, true, sky_c)
+	await create_timer(1.6).timeout
+	_check(tb._buttons[Action.SKY_SETTINGS].held, "Obloha shows held feedback during the hold")
+	_mouse(MOUSE_BUTTON_LEFT, false, sky_c)
+	await process_frame
+	_check(_world._sky_panel.opened, "Obloha held just above the 1.5 s gate opens the sky panel")
 	_world.parent_gate_msec = 0
-	_tap(tb._buttons[Action.SKY_SETTINGS].get_global_rect().get_center())
-	await process_frame
-	_check(_world._sky_panel.opened, "A held Obloha tap opens the sky panel")
 	_world._sky_panel.close()
 	tb.activate(Action.WORLD)
 	await process_frame
@@ -528,7 +534,31 @@ func _menu_new_world_checks() -> void:
 	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	await process_frame
-	_check(not tb.parents_page_open() and tb.group_menu_open(Action.WORLD) and quit_on_go_back, "Android Back leaves the subpage for settings and gives Back back")
+	_check(not tb.parents_page_open() and tb.group_menu_open(Action.WORLD) and not quit_on_go_back, "Android Back leaves the subpage for settings, whose open panel keeps Back claimed")
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not tb.group_menu_open(Action.WORLD) and quit_on_go_back, "Android Back with the settings panel open closes it instead of quitting")
+	tb.activate(Action.NEW_WORLD)
+	await process_frame
+	await process_frame
+	_world.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not tb.group_menu_open(Action.NEW_WORLD) and quit_on_go_back, "Android Back with the new-world panel open closes it instead of quitting")
+	# Escape while a toolbar button is held cancels the tap: the
+	# release after it must not open the panel.
+	var new_c: Vector2 = tb._buttons[Action.NEW_WORLD].get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, new_c)
+	_check(_world._ui_action == Action.NEW_WORLD, "Press on the new-world button is held (precondition)")
+	var escape_held := InputEventKey.new()
+	escape_held.keycode = KEY_ESCAPE
+	escape_held.pressed = true
+	root.push_input(escape_held, true)
+	_check(_world._ui_action == Action.NONE, "Escape itself cancels the held toolbar press")
+	_mouse(MOUSE_BUTTON_LEFT, false, new_c)
+	await process_frame
+	_check(not tb.group_menu_open(Action.NEW_WORLD), "Releasing after Escape does not open the new-world panel")
 	tb.close_menus()
 	await process_frame
 	# Wheel over the open panel scrolls it instead of zooming and closing.
@@ -544,16 +574,40 @@ func _menu_new_world_checks() -> void:
 	_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, panel_c)
 	await process_frame
 	_check(tb._settings_scroll.scroll_vertical > scroll_before and _world._camera.zoom == zoom_before and tb.group_menu_open(Action.WORLD), "Mouse wheel over the open panel scrolls it without zooming or closing")
-	# A tile clipped below the viewport cannot be tapped from outside it.
+	# A tile clipped below the viewport cannot be tapped from outside
+	# it. At 320x240 the performance tile's centre is below the fold at
+	# scroll 0 — checked unconditionally, so a layout change that
+	# unclips it fails here instead of silently skipping the tap.
+	root.size = Vector2i(320, 240)
+	await create_timer(0.25).timeout
+	await process_frame
+	tb.scroll_menu_by(-100000.0)
+	await process_frame
 	var perf_button: Control = tb._buttons[Action.PERFORMANCE_INFO]
 	var perf_rect: Rect2 = perf_button.get_global_rect()
 	var outside_point := Vector2(perf_rect.get_center().x, minf(perf_rect.end.y - 4.0, tb._settings_scroll.get_global_rect().end.y + 8.0))
 	var perf_before: bool = _world.performance_info
-	if perf_rect.has_point(outside_point) and not tb._settings_scroll.get_global_rect().has_point(outside_point):
-		_check(tb.action_at(outside_point) != Action.PERFORMANCE_INFO, "A clipped tile is not tappable outside its scroll viewport")
-		_tap(outside_point)
-		await process_frame
-		_check(_world.performance_info == perf_before, "Tapping the clipped part does not act")
+	_check(not tb._settings_scroll.get_global_rect().has_point(perf_rect.get_center()) and perf_rect.has_point(outside_point) and not tb._settings_scroll.get_global_rect().has_point(outside_point), "Precondition: the performance tile is clipped below the viewport at 320x240")
+	_check(tb.action_at(outside_point) != Action.PERFORMANCE_INFO, "A clipped tile is not tappable outside its scroll viewport")
+	_tap(outside_point)
+	await process_frame
+	_check(_world.performance_info == perf_before, "Tapping the clipped part does not act")
+	# The parents' hold reminder must stay visible over the open
+	# subpage at this size, not hidden behind its panel.
+	_world.parent_gate_msec = 1500
+	# The clipped-tile tap above landed outside the panel, which closed
+	# it (as a tap outside should); reopen ☰ on the parents subpage.
+	tb.activate(Action.WORLD)
+	await process_frame
+	tb.activate(Action.PARENTS_MENU)
+	await process_frame
+	await process_frame
+	_tap(tb._buttons[Action.AUDIO].get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	var parents_panel: PanelContainer = tb._group_panels[Action.WORLD]
+	_check(tb._play_notice.visible and parents_panel.get_global_rect().encloses(tb._play_notice.get_global_rect()) and tb._play_notice.get_index() > parents_panel.get_index(), "The hold reminder is drawn visibly inside the parents panel at 320x240")
+	_world.parent_gate_msec = 0
 	tb.close_menus()
 	root.size = old_size
 	await create_timer(0.25).timeout
@@ -562,6 +616,17 @@ func _menu_new_world_checks() -> void:
 	_world._select_tool(Action.TRACK)
 	_stroke(PackedVector2Array([Vector2(200, 350), Vector2(900, 350)]))
 	_check(_world._tracks.size() == 1, "Fixture track stands before the replacement (precondition)")
+	# Escape while Undo is held: the release must not undo.
+	var undo_c: Vector2 = tb._buttons[Action.UNDO].get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, undo_c)
+	_check(_world._ui_action == Action.UNDO, "Press on Undo is held (precondition)")
+	var escape_undo := InputEventKey.new()
+	escape_undo.keycode = KEY_ESCAPE
+	escape_undo.pressed = true
+	root.push_input(escape_undo, true)
+	_mouse(MOUSE_BUTTON_LEFT, false, undo_c)
+	await process_frame
+	_check(_world._tracks.size() == 1 and not tb._buttons[Action.UNDO].held, "Escape-held Undo release does nothing")
 	_tap(tb._buttons[Action.NEW_WORLD].get_global_rect().get_center())
 	await process_frame
 	_touch_tap(71, tb._buttons[Action.RESET].get_global_rect().get_center())
@@ -5015,6 +5080,16 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 	if not tb.group_menu_open(Main.Toolbar.Action.WORLD):
 		tb.activate(Main.Toolbar.Action.WORLD)
 		await process_frame
+	# The wheel over the overflowing panel scrolls it in 3D too (the
+	# view consumes wheel input before Main's handler ever sees it).
+	var wheel_dist_before: float = view._distance
+	var wheel_scroll_before: int = world_scroll.scroll_vertical
+	var wheel_panel_c: Vector2 = tb._group_panels[Main.Toolbar.Action.WORLD].get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, wheel_panel_c)
+	await process_frame
+	_check(world_scroll.scroll_vertical > wheel_scroll_before and view._distance == wheel_dist_before and tb.group_menu_open(Main.Toolbar.Action.WORLD), "Wheel over the overflowing panel scrolls it in 3D without zooming the camera")
+	tb.scroll_menu_by(-100000.0)
+	await process_frame
 	var scroll_before: int = world_scroll.scroll_vertical
 	var panel_c: Vector2 = tb._group_panels[Main.Toolbar.Action.WORLD].get_global_rect().get_center()
 	_touch(63, true, panel_c + Vector2(0, 80))

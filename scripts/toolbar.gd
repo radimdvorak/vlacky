@@ -132,6 +132,17 @@ const LANGUAGES := [
 	{"choice": "en", "name": "English", "flag": "gb"},
 ]
 const LANGUAGE_ACTIONS := {Action.LANG_AUTO: "auto", Action.LANG_CS: "cs", Action.LANG_EN: "en"}
+
+
+## The language row's buttons in table order — the one place the table
+## becomes actions, so a new LANGUAGES entry appears in the menu (with
+## its flag and name) without touching the builder or dispatch.
+static func language_actions() -> Array:
+	var actions: Array = []
+	for entry in LANGUAGES:
+		for action in LANGUAGE_ACTIONS:
+			if LANGUAGE_ACTIONS[action] == entry["choice"]: actions.append(action)
+	return actions
 const HAND_MENU_ACTIONS := {Action.CINEMA: "cinema"}
 ## Quick buttons in the top row: the 2D map and the last used 3D view.
 const VIEW_QUICK := [Action.VIEW_MAP, Action.VIEW_3D]
@@ -262,6 +273,7 @@ var _world_caption_keys: Array[String] = []
 var _top_small_gap := 6.0
 var _top_wide_gap := 24.0
 var _top_button_size := 60.0
+var _ui_root: Control
 var _save_notice: Label
 var _play_notice: Label
 var _play_notice_timer: Timer
@@ -309,6 +321,7 @@ func _ready() -> void:
 	# stays off under this root (notices from Main remain Czech until
 	# step 2 translates their sources panel by panel).
 	root.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	_ui_root = root
 	add_child(root)
 	_panel = PanelContainer.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -569,16 +582,20 @@ func _layout() -> void:
 	var top_base := 48.0 if compact else 60.0
 	var top_small := 6.0
 	var top_wide := 12.0 if compact else 24.0
-	var row_space := available - 12.0 - ((top_base + 8.0) if _christmas_offered else 0.0)
-	if 7.0 * top_base + 4.0 * top_small + 2.0 * top_wide > row_space:
-		var gap_total := row_space - 7.0 * top_base
+	# With the Christmas button offered it is sized together with the
+	# seven row buttons (eight in all): left margin, the button, its
+	# 8 px gap, the row and the right margin must fit the width.
+	var button_count := 8.0 if _christmas_offered else 7.0
+	var side_margins := 32.0 if _christmas_offered else 12.0
+	if button_count * top_base + 4.0 * top_small + 2.0 * top_wide + side_margins > available:
+		var gap_total := available - side_margins - button_count * top_base
 		if gap_total >= 16.0:
 			top_small = floorf(gap_total / 8.0)
 			top_wide = top_small * 2.0
 		else:
 			top_small = 3.0
 			top_wide = 6.0
-			top_base = floorf((row_space - (4.0 * top_small + 2.0 * top_wide)) / 7.0)
+			top_base = floorf((available - side_margins - (4.0 * top_small + 2.0 * top_wide)) / button_count)
 			if top_base < 32.0:
 				top_base = 32.0
 				top_small = 2.0
@@ -601,7 +618,7 @@ func _layout() -> void:
 		if _environment_action(action): target = Vector2(48, 44) if env_compact else Vector2(68, 80)
 		# "Teď" spans the whole environment panel width (five tiles + gaps).
 		if action == Action.ENVIRONMENT_NOW: target = Vector2(264, 44) if env_compact else Vector2(364, 52)
-		if APPEARANCE_ACTIONS.has(action) or PRESET_ACTIONS.has(action) or action in [Action.RESET, Action.GENERATE, Action.UPDATE, Action.AUDIO, Action.BATTERY, Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS, Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN, Action.CONFIRM_RESET, Action.CANCEL_RESET]:
+		if APPEARANCE_ACTIONS.has(action) or PRESET_ACTIONS.has(action) or LANGUAGE_ACTIONS.has(action) or action in [Action.RESET, Action.GENERATE, Action.UPDATE, Action.AUDIO, Action.BATTERY, Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS, Action.CONFIRM_RESET, Action.CANCEL_RESET]:
 			target.x = 92.0 if compact else 136.0
 		if button.icon_only: target = Vector2.ONE * top_base
 		if compact and (APPEARANCE_ACTIONS.has(action) or PRESET_ACTIONS.has(action) or action in [Action.RESET, Action.GENERATE, Action.UPDATE, Action.AUDIO, Action.BATTERY, Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS, Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN]): target.y = 44  # Four rows still fit a phone.
@@ -747,11 +764,30 @@ func _layout() -> void:
 	plate.content_margin_right = 8 * _ui_scale
 	plate.content_margin_top = 3 * _ui_scale
 	plate.content_margin_bottom = 3 * _ui_scale
-	_performance_label.position = Vector2(12 * scale + christmas_gap, 8 * scale)
+	# On narrow windows the top row reaches the left edge, so the FPS
+	# readout drops below it instead of covering the map button.
+	var fps_pos := Vector2(12 * scale + christmas_gap, 8 * scale)
+	if _performance_label.size.x > 0.0 and _view_map.get_global_rect().position.x < fps_pos.x + _performance_label.size.x + 8 * scale:
+		fps_pos.y = (12.0 + _top_button_size + 4.0) * scale
+	_performance_label.position = fps_pos
 	_play_notice.offset_left = 12 * _ui_scale
 	_play_notice.offset_right = -12 * _ui_scale
 	_play_notice.offset_top = -height - 92 * _ui_scale
 	_play_notice.offset_bottom = -height - 24 * _ui_scale
+	# An open top-right panel must not cover the notice (the parents'
+	# hold reminder): draw it inside the panel's bottom edge instead
+	# (show_play_notice raises it above the panel in draw order), sized
+	# to its text. Above the panel there is no room — the panel starts
+	# right under the top row.
+	for panel_group in [Action.WORLD, Action.NEW_WORLD]:
+		var open_panel: PanelContainer = _group_panels.get(panel_group)
+		if open_panel == null or not open_panel.visible: continue
+		var notice_rect := Rect2(0, viewport_size.y - height - 92 * scale, viewport_size.x, 68 * scale)
+		if open_panel.get_global_rect().intersects(notice_rect):
+			var panel_bottom := open_panel.position.y + open_panel.size.y
+			var inside_bottom := viewport_size.y - panel_bottom + 6 * scale
+			_play_notice.offset_bottom = -inside_bottom
+			_play_notice.offset_top = -inside_bottom - maxf(_play_notice.get_combined_minimum_size().y, 40 * scale)
 	var dialog_size := Vector2(minf(380, available - 24), 230 if compact else 260) * scale
 	_reset_panel.position = (viewport_size - dialog_size) * 0.5
 	_reset_panel.size = dialog_size
@@ -1052,9 +1088,7 @@ func set_tool(tool: int) -> void:
 			elif option == Action.PERFORMANCE_INFO: _buttons[option].selected = _performance_info
 			elif option == Action.UPLOAD: _buttons[option].selected = _upload_enabled
 			elif APPEARANCE_ACTIONS.has(option): _buttons[option].selected = APPEARANCE_ACTIONS[option] == _appearance_mode
-			elif option == Action.LANG_AUTO: _buttons[option].selected = _language_choice == "auto"
-			elif option == Action.LANG_CS: _buttons[option].selected = _language_choice == "cs"
-			elif option == Action.LANG_EN: _buttons[option].selected = _language_choice == "en"
+			elif LANGUAGE_ACTIONS.has(option): _buttons[option].selected = _language_choice == LANGUAGE_ACTIONS[option]
 			elif option == Action.PARENTS_MENU: _buttons[option].selected = _parents_page_open
 			else: _buttons[option].selected = group not in [Action.WORLD, Action.NEW_WORLD] and option == _group_last.get(group, Action.NONE)
 			_buttons[option].queue_redraw()
@@ -1116,6 +1150,7 @@ func _build_world_panel(root: Control) -> PanelContainer:
 		_world_caption_keys.append(section[0])
 		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		caption.add_theme_color_override("font_color", Color("7f9276"))
+		var section_actions: Array = language_actions() if section[0] == "Jazyk / Language" else section[1]
 		if i == 0:
 			var header := HBoxContainer.new()
 			header.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1132,10 +1167,10 @@ func _build_world_panel(root: Control) -> PanelContainer:
 		else:
 			column.add_child(caption)
 		var row := GridContainer.new()
-		row.columns = section[1].size()
+		row.columns = section_actions.size()
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		column.add_child(row)
-		for action in section[1]:
+		for action in section_actions:
 			var button := ToolButton.new()
 			button.action = action
 			button.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1673,7 +1708,12 @@ func show_play_notice(message: String) -> void:
 	_play_notice.text = message
 	_play_notice.visible = not message.is_empty()
 	_play_notice_timer.stop()
-	if not message.is_empty(): _play_notice_timer.start()
+	if not message.is_empty():
+		_play_notice_timer.start()
+		# Draw above the panels and place it at once, not at the next
+		# unrelated layout pass.
+		if _ui_root != null: _ui_root.move_child(_play_notice, _ui_root.get_child_count() - 1)
+		_layout()
 
 
 func set_save_notice(message: String) -> void:
@@ -1849,9 +1889,9 @@ func activate(action: int) -> void:
 		# Stays in the menu so the change of the controls is seen straight away.
 		appearance_requested.emit(APPEARANCE_ACTIONS[action])
 		return
-	if action in [Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN]:
+	if LANGUAGE_ACTIONS.has(action):
 		# Stays in the menu so the switch is seen straight away, like appearance.
-		language_requested.emit({Action.LANG_AUTO: "auto", Action.LANG_CS: "cs", Action.LANG_EN: "en"}[action])
+		language_requested.emit(LANGUAGE_ACTIONS[action])
 		return
 	if _environment_action(action):
 		if action == Action.ENVIRONMENT_NOW: real_now_requested.emit()
@@ -2058,7 +2098,7 @@ class ToolButton extends Button:
 
 
 	## Czech source label per action; also the tr() key (see display_label).
-	const LABELS := {Action.GRID_AID: "Grid", Action.MAGNET_AID: "Magnet", Action.SIDEWALK_AID: "Chodník", Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.SNOWMAN_CHARACTER: "Sněhošlápek", Action.EVENING: "Večer", Action.NIGHT: "Noc", Action.SKY_MODE: "Obloha", Action.MORNING: "Ráno", Action.DAY_AUTO: "Auto", Action.SKY_SETTINGS: "Obloha", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.VILLAGE: "Vesnička", Action.TOWN: "Městečko", Action.WATERSIDE: "U vody", Action.UPDATE: "Aktualizace", Action.AUDIO: "Zvuk", Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.WAREHOUSE: "Sklad", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.SNOWMAN: "Sněhulák", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.SEASON_AUTO: "Auto", Action.SEASON_FAST: "Rychle", Action.SEASON_NORMAL: "Normálně", Action.SEASON_SLOW: "Pomalu", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.TRAFFIC_LIGHT: "Semafor", Action.TRAIN_SIGNAL: "Návěstidlo", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.TRUCK: "Náklaďák", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka", Action.CHRISTMAS: "Vánoce", Action.LANG_AUTO: "Auto", Action.LANG_CS: "Čeština", Action.LANG_EN: "English", Action.NEW_WORLD: "Nový svět", Action.PARENTS_MENU: "Pro rodiče", Action.MENU_BACK: "Zpět do nastavení"}
+	const LABELS := {Action.GRID_AID: "Grid", Action.MAGNET_AID: "Magnet", Action.SIDEWALK_AID: "Chodník", Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.SNOWMAN_CHARACTER: "Sněhošlápek", Action.EVENING: "Večer", Action.NIGHT: "Noc", Action.SKY_MODE: "Obloha", Action.MORNING: "Ráno", Action.DAY_AUTO: "Auto", Action.SKY_SETTINGS: "Obloha", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.VILLAGE: "Vesnička", Action.TOWN: "Městečko", Action.WATERSIDE: "U vody", Action.UPDATE: "Aktualizace", Action.AUDIO: "Zvuk", Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.WAREHOUSE: "Sklad", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.SNOWMAN: "Sněhulák", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.SEASON_AUTO: "Auto", Action.SEASON_FAST: "Rychle", Action.SEASON_NORMAL: "Normálně", Action.SEASON_SLOW: "Pomalu", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.TRAFFIC_LIGHT: "Semafor", Action.TRAIN_SIGNAL: "Návěstidlo", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.TRUCK: "Náklaďák", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka", Action.CHRISTMAS: "Vánoce", Action.NEW_WORLD: "Nový svět", Action.PARENTS_MENU: "Pro rodiče", Action.MENU_BACK: "Zpět do nastavení"}
 
 
 	## The visible label in the current locale. The language names stay
@@ -2066,9 +2106,10 @@ class ToolButton extends Button:
 	## the automatic modes but needs its own English word.
 	func display_label() -> String:
 		if action == Action.ENVIRONMENT_NOW: return tr("Teď")
-		if action == Action.LANG_AUTO: return "Auto"
-		if action == Action.LANG_CS: return "Čeština"
-		if action == Action.LANG_EN: return "English"
+		if LANGUAGE_ACTIONS.has(action):
+			for entry in LANGUAGES:
+				if entry["choice"] == LANGUAGE_ACTIONS[action]: return entry["name"]
+			return ""
 		if action == Action.CAR: return tr("Car")
 		if action == Action.SIDEWALK_AID: return tr("Sidewalk")
 		if action == Action.SMALL_STATION: return tr("Rail stop")
@@ -2303,27 +2344,32 @@ class ToolButton extends Button:
 						draw_circle(Vector2(bar_x, center.y + 16.0 - bar_height), 3.5, ink)
 				Action.CHRISTMAS:
 					ChristmasArt.draw_button_icon(self, center, selected, dark)
-				Action.LANG_AUTO:
-					# Globe in the menu prototype's style (stroke circle,
-					# meridian ellipse and equator line in the ink colour).
-					var globe_r := 20.0
-					draw_arc(center, globe_r, 0.0, TAU, 36, ink, 2.2, true)
-					var meridian := PackedVector2Array()
-					for i in 25:
-						var ang := TAU * float(i) / 24.0
-						meridian.append(center + Vector2(cos(ang) * globe_r * 0.4, sin(ang) * globe_r))
-					draw_polyline(meridian, ink, 2.0, true)
-					draw_line(center + Vector2(-globe_r, 0), center + Vector2(globe_r, 0), ink, 2.0, true)
-				Action.LANG_CS:
-					# The Czech flag keeps its real colours in both
-					# appearances, with a thin outline over the plate.
-					Icons.draw_czech_flag(self, Rect2(center - Vector2(19, 12.5), Vector2(38, 25)), ink)
-				Action.LANG_EN:
-					Icons.draw_british_flag(self, Rect2(center - Vector2(19, 12.5), Vector2(38, 25)), ink)
+				Action.LANG_AUTO, Action.LANG_CS, Action.LANG_EN:
+					# The flag comes from the one LANGUAGES table: globe
+					# for Auto, each language its own drawn flag in real
+					# colours (both appearances), thin ink outline.
+					var flag_key := "globe"
+					for entry in LANGUAGES:
+						if entry["choice"] == LANGUAGE_ACTIONS.get(drawn_action, ""):
+							flag_key = entry["flag"]
+							break
+					if flag_key == "cz":
+						Icons.draw_czech_flag(self, Rect2(center - Vector2(19, 12.5), Vector2(38, 25)), ink)
+					elif flag_key == "gb":
+						Icons.draw_british_flag(self, Rect2(center - Vector2(19, 12.5), Vector2(38, 25)), ink)
+					else:
+						var globe_r := 20.0
+						draw_arc(center, globe_r, 0.0, TAU, 36, ink, 2.2, true)
+						var meridian := PackedVector2Array()
+						for i in 25:
+							var ang := TAU * float(i) / 24.0
+							meridian.append(center + Vector2(cos(ang) * globe_r * 0.4, sin(ang) * globe_r))
+						draw_polyline(meridian, ink, 2.0, true)
+						draw_line(center + Vector2(-globe_r, 0), center + Vector2(globe_r, 0), ink, 2.0, true)
 				Action.NEW_WORLD:
 					# A landscape with a house and a green plus badge:
 					# a new place to build, not a view switch.
-					Icons.draw_new_world_icon(self, center, 19.0, ink, dark)
+					Icons.draw_new_world_icon(self, center, 24.0, ink, dark)
 				Action.RESET, Action.CONFIRM_RESET:
 					# An empty meadow: grass, flowers and a small sun.
 					Icons.draw_meadow_icon(self, center, 19.0, ink, dark)

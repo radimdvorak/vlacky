@@ -41,9 +41,11 @@ func _escape_construction() -> void:
 ## Escape must cancel every pending press, not only the ones its
 ## condition happened to list: a switch/sign/signal tap, a pressed
 ## feature or station, and a signal placement in progress all wait in
-## state set at press time and act at release. Setting each state the
-## way its press does, then Escape and release, must clear it without
-## touching the world or its history.
+## state set at press time and act at release. Each state is exercised
+## ALONE (one at a time, so no case can pass by riding on another
+## state's presence in the Escape condition): set it the way its press
+## does, then Escape and release must clear it without touching the
+## world or its history.
 func _escape_pending_presses() -> void:
 	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
 	var before := Main.WorldStore.capture(_world)
@@ -52,27 +54,33 @@ func _escape_pending_presses() -> void:
 	feature.kind = "cottage"
 	var fuel := Main.FuelStation.new()
 	var station := Main.Station.new()
-	_world._active_index = Main.MOUSE_POINTER
-	_world._press_origin = Vector2(300, 300)
-	_world._pending_switch = feature
-	_world._pending_sign = true
-	_world._pending_signal = {"uid": 424242}
-	_world._pending_signal_erase = true
-	_world._pending_feature = feature
-	_world._pressed_station = station
-	_world._pressed_house = feature
-	_world._pressed_snowman = feature
-	_world._pressed_garden = feature
-	_world._pressed_fuel = fuel
-	_world._pressed_depot = feature
-	var key := InputEventKey.new()
-	key.keycode = KEY_ESCAPE
-	key.pressed = true
-	root.push_input(key, true)
-	_check(_world._pending_switch == null and _world._pending_feature == null and not _world._pending_sign and _world._pending_signal.is_empty() and not _world._pending_signal_erase and _world._pressed_station == null and _world._pressed_house == null and _world._pressed_snowman == null and _world._pressed_garden == null and _world._pressed_fuel == null and _world._pressed_depot == null, "Escape itself clears every pending press state, before any release")
-	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(300, 300))
-	_check(_world._pending_switch == null and _world._pending_feature == null and not _world._pending_sign and _world._pending_signal.is_empty() and not _world._pending_signal_erase and _world._pressed_station == null and _world._pressed_house == null and _world._pressed_snowman == null and _world._pressed_garden == null and _world._pressed_fuel == null and _world._pressed_depot == null, "Escape clears every pending press state")
-	_check(Main.WorldStore.capture(_world) == before and _world._history.size() == depth and _world._active_index == -1, "Escape on pending presses and the following release leave world, history and input unchanged")
+	var cases: Array = [
+		["pending switch", func() -> void: _world._pending_switch = feature, func() -> bool: return _world._pending_switch == null],
+		["pending sign", func() -> void: _world._pending_sign = true, func() -> bool: return not _world._pending_sign],
+		["pending signal tap", func() -> void: _world._pending_signal = {"uid": 424242}, func() -> bool: return _world._pending_signal.is_empty()],
+		["pending signal erase", func() -> void: _world._pending_signal_erase = true, func() -> bool: return not _world._pending_signal_erase],
+		["pending feature", func() -> void: _world._pending_feature = feature, func() -> bool: return _world._pending_feature == null],
+		["placing signal", func() -> void: _world._placing_signal = true, func() -> bool: return not _world._placing_signal],
+		["pressed station", func() -> void: _world._pressed_station = station, func() -> bool: return _world._pressed_station == null],
+		["pressed house", func() -> void: _world._pressed_house = feature, func() -> bool: return _world._pressed_house == null],
+		["pressed snowman", func() -> void: _world._pressed_snowman = feature, func() -> bool: return _world._pressed_snowman == null],
+		["pressed garden", func() -> void: _world._pressed_garden = feature, func() -> bool: return _world._pressed_garden == null],
+		["pressed fuel station", func() -> void: _world._pressed_fuel = fuel, func() -> bool: return _world._pressed_fuel == null],
+		["pressed depot", func() -> void: _world._pressed_depot = feature, func() -> bool: return _world._pressed_depot == null],
+	]
+	for entry in cases:
+		_world._clear_press()
+		_world._active_index = Main.MOUSE_POINTER
+		_world._press_origin = Vector2(300, 300)
+		entry[1].call()
+		_check(not entry[2].call(), "Precondition: %s is pending before Escape" % entry[0])
+		var key := InputEventKey.new()
+		key.keycode = KEY_ESCAPE
+		key.pressed = true
+		root.push_input(key, true)
+		_check(entry[2].call(), "Escape itself clears %s, before any release" % entry[0])
+		_mouse(MOUSE_BUTTON_LEFT, false, Vector2(300, 300))
+		_check(entry[2].call() and Main.WorldStore.capture(_world) == before and _world._history.size() == depth and _world._active_index == -1, "Escape on %s and the following release leave world, history and input unchanged" % entry[0])
 	# A real press with the signal tool in progress cancels the same way.
 	_world._select_tool(Main.Toolbar.Action.TRAIN_SIGNAL)
 	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(500, 300))

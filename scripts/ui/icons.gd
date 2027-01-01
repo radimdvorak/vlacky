@@ -416,10 +416,10 @@ static func draw_new_world_icon(canvas: CanvasItem, c: Vector2, r: float, ink: C
 	canvas.draw_rect(Rect2(hx - r * 0.07, hy - r * 0.14, r * 0.14, r * 0.18), Color("8b704d"))
 	# The green plus badge: new.
 	var badge := c + Vector2(r * 0.66, -r * 0.62)
-	canvas.draw_circle(badge, r * 0.36, Color("5f9e4e") if not dark else Color("7db56e"))
+	canvas.draw_circle(badge, r * 0.38, Color("2f9e44") if not dark else Color("51cf66"))
 	canvas.draw_arc(badge, r * 0.36, 0.0, TAU, 24, ink, w * 0.7, true)
-	canvas.draw_line(badge + Vector2(-r * 0.20, 0), badge + Vector2(r * 0.20, 0), Color("fff6df"), r * 0.13, true)
-	canvas.draw_line(badge + Vector2(0, -r * 0.20), badge + Vector2(0, r * 0.20), Color("fff6df"), r * 0.13, true)
+	canvas.draw_line(badge + Vector2(-r * 0.21, 0), badge + Vector2(r * 0.21, 0), Color.WHITE, r * 0.17, true)
+	canvas.draw_line(badge + Vector2(0, -r * 0.21), badge + Vector2(0, r * 0.21), Color.WHITE, r * 0.17, true)
 
 
 ## Empty meadow: a rolling grass hill with tufts, two flowers and a
