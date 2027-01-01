@@ -38,9 +38,12 @@ const REPORT_SCHEMA := 2
 ## The harness behaviour a replay was recorded with; a recording without `format` is format 1. Format 2 keeps
 ## the wall clock out of the run: the 2D simulation is held while the 3D view is prepared (`view_switch`), the
 ## waits of a world swap (`save_reload`, a seed start) run with the engine time frozen and the old world held,
-## and a hold restarts only the nodes it stopped. A format 1 replay plays back with the earlier behaviour, so an
-## older recording does not diverge only because the harness changed.
-const REPLAY_FORMAT := 2
+## and a hold restarts only the nodes it stopped. Format 3 also advances the automatic crossing gates in the
+## fixed step (`_simulate`), like the real loop; in formats 1 and 2 their barrier and approaching were only
+## recomputed at the frames between operations, so a gate could hold cars with a stale state for a whole
+## advance. A format 1 or 2 replay plays back with the earlier behaviour, so an older recording does not
+## diverge only because the harness changed.
+const REPLAY_FORMAT := 3
 const CREATED_KEYS := ["sidewalks", "ride_sidewalks", "footbridges", "entrance_walkways", "walkway_joins", "lamp_rows", "hand_moves"]
 const STORY_KEYS := ["walks_started", "arrivals_playground", "arrivals_garden", "arrivals_home", "arrivals_stop", "total_arrivals"]
 const ROADS_WARM_UP := 4.0
@@ -1038,6 +1041,11 @@ func _simulate(seconds: float) -> void:
 			if is_instance_valid(boat): boat._process(STEP)
 		for feature in _world._features:
 			if is_instance_valid(feature) and feature.has_method("_process"): feature._process(STEP)
+		if _gates_advanced():
+			# The automatic crossing gates are the roads' own nodes, not features of the world;
+			# the real loop advances them every frame, so the fixed step does the same, once.
+			for node in _world._roads._crossing_nodes:
+				if is_instance_valid(node) and not (node in _world._features): node._process(STEP)
 		_world._traffic.step(STEP, _world._traffic.FINE_STEP)
 		_world._helpers._process(STEP)
 		_world._walks._process(STEP)
@@ -1065,6 +1073,11 @@ func _resume_engine() -> void:
 ## True for a format 1 replay, which keeps the harness behaviour it was recorded with.
 func _legacy() -> bool:
 	return _format < 2
+
+
+## True from format 3 on: the automatic crossing gates advance in the fixed step.
+func _gates_advanced() -> bool:
+	return _format >= 3
 
 
 ## The 3D view or the map through its button; format 2 holds the 2D simulation while the view is prepared.
@@ -1536,6 +1549,7 @@ func _verify_harness() -> void:
 	await _verify_reload_clocks()
 	_format = REPLAY_FORMAT
 	await _verify_village()
+	await _verify_crossing_gate()
 
 
 ## The figure links and the walk counts: a freed or stray house or destination, and a figure far outside the world, are
@@ -1632,7 +1646,8 @@ func _verify_replay_formats() -> void:
 	_expect(_replay_format(JSON.parse_string('{"schema": 1, "steps": []}')) == 1, "A replay without a format reads as format 1")
 	_expect(_replay_format(JSON.parse_string('{"schema": 1, "format": 1, "steps": []}')) == 1, "A format 1 replay reads as format 1")
 	_expect(_replay_format(JSON.parse_string('{"schema": 1, "format": 2, "steps": []}')) == 2, "A format 2 replay reads as format 2")
-	var refused: Array = ['{"schema": 1, "format": 3, "steps": []}', '{"schema": 1, "format": 1.5, "steps": []}', '{"schema": 1, "format": "2", "steps": []}', '{"schema": 2, "steps": []}', '{"schema": 1}']
+	_expect(_replay_format(JSON.parse_string('{"schema": 1, "format": 3, "steps": []}')) == 3, "A format 3 replay reads as format 3")
+	var refused: Array = ['{"schema": 1, "format": 4, "steps": []}', '{"schema": 1, "format": 1.5, "steps": []}', '{"schema": 1, "format": "2", "steps": []}', '{"schema": 2, "steps": []}', '{"schema": 1}']
 	_expect(refused.all(func(text): return _replay_format(JSON.parse_string(text)) == -1), "Unknown replay formats and schemas are refused")
 
 
@@ -1709,6 +1724,44 @@ func _verify_village() -> void:
 	live.append_array(Watch.new().tick(_world, 0.0))
 	_expect(live.is_empty(), "A built village passes the live checks", live)
 	_expect(built.footbridges >= 1 and built.stations >= 1 and built.gardens >= 1, "The village has a footbridge, a station and a garden")
+
+
+## Format 3 advances the automatic crossing gates in the fixed step: on the waterside fixture the
+## barrier must come down while the train stands over the forest crossing and open again once it
+## has left. (Formats 1 and 2 never advanced it in `_simulate`; the barrier stayed at 0.0 there.)
+func _verify_crossing_gate() -> void:
+	seed(101)
+	_world = await Support.fresh_world(self, _world, true, true)
+	_world.set_calendar_month(CALENDAR_MONTH)
+	_watch = Watch.new()
+	seed(101)
+	_world._reset_world(true, "waterside")
+	var crossing: Dictionary = {}
+	var train = null
+	for candidate in _world._roads.rail_crossings:
+		if not _world._roads.rough_at(candidate.position): continue
+		for item in _world._trains:
+			if is_instance_valid(item) and item.track == candidate.track and _train_spans(item, candidate):
+				crossing = candidate
+				train = item
+				break
+		if not crossing.is_empty(): break
+	if crossing.is_empty():
+		_expect(false, "The gate self-test needs a train standing over the waterside forest crossing")
+		return
+	var feature = crossing.feature
+	var saw_down := false
+	var saw_open := false
+	var waited := 0.0
+	while waited < 120.0:
+		_simulate(0.25)
+		waited += 0.25
+		if feature.barrier > 0.9: saw_down = true
+		if not _train_spans(train, crossing) and not feature.approaching and feature.barrier < 0.05:
+			saw_open = true
+			break
+	_expect(saw_down, "The automatic gate barrier comes down in the fixed step while the train is over the crossing")
+	_expect(saw_open, "The automatic gate opens in the fixed step after the train has left the crossing")
 
 
 func _expect(ok: bool, label: String, issues: Array = []) -> void:
