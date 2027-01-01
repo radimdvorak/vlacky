@@ -71,6 +71,7 @@ const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
 const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 const DayLight := preload("res://scripts/astronomy/day_light.gd")
+const CelestialCatalog := preload("res://scripts/astronomy/celestial_catalog.gd")
 const RoadSidewalks := preload("res://scripts/road_sidewalks.gd")
 const Updater := preload("res://scripts/updates/updater.gd")
 var _updater: Node
@@ -5291,7 +5292,7 @@ func sky_panel_status() -> Dictionary:
 	# (review P1): on a DST day the displayed hour can still be CET
 	# while sunrise is already CEST (and vice versa in autumn).
 	return {
-		"date": "%d. %d. %d" % [int(fields["day"]), int(fields["month"]), int(fields["year"])],
+		"date": CelestialCatalog.date_text(int(fields["day"]), int(fields["month"]), int(fields["year"])),
 		"time": "%02d:%02d" % [int(fields["hour"]), int(fields["minute"])],
 		"sunrise": _local_time_text(_event_on_date(events.get("rises_jd_utc", []), shown_date, time), time),
 		"sunset": _local_time_text(_event_on_date(events.get("sets_jd_utc", []), shown_date, time), time),
@@ -6403,6 +6404,8 @@ func _set_language(choice: String, save: bool) -> void:
 		_toolbar.refresh_texts()
 	if is_instance_valid(view_mode):
 		view_mode.refresh_texts()
+	if is_instance_valid(_sky_panel) and _sky_panel.has_method("refresh_texts"):
+		_sky_panel.call("refresh_texts")
 
 
 ## Project translations auto-load in the game, but not in headless

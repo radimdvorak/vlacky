@@ -4,7 +4,7 @@
 
 A guide to *Vláčky* ("Little Trains") for players and parents. Download and installation are in the [README](../README.md#english), privacy in [PRIVACY.md](../PRIVACY.md#english).
 
-The main menus speak Czech or English — switch in ☰ in the **Jazyk / Language** section with the **Auto**, **Čeština** (Czech flag) and **English** (British flag) buttons (no need to hold them; Auto follows the device: Czech and Slovak devices read Czech, everything else English) — but almost everything is a picture, so a child does not need to read. The in-game notices that explain why something could not be placed or saved, and the 3D view's buttons, switch language too (even mid-notice, with a panel open). Where a button has a Czech label, this guide gives it in **bold** with an English translation; the detailed panels for parents and the sky panels still read Czech for now. The [Czech guide](hrani.md) describes the finer rules in more detail.
+The main menus speak Czech or English — switch in ☰ in the **Jazyk / Language** section with the **Auto**, **Čeština** (Czech flag) and **English** (British flag) buttons (no need to hold them; Auto follows the device: Czech and Slovak devices read Czech, everything else English) — but almost everything is a picture, so a child does not need to read. The in-game notices that explain why something could not be placed or saved, and the 3D view's buttons, switch language too (even mid-notice, with a panel open). Where a button has a Czech label, this guide gives it in **bold** with an English translation; the detailed panels for parents still read Czech for now; the sky panels, the date bar and the atlas switch too, but the spoken sky names are Czech only and stay silent in English. The [Czech guide](hrani.md) describes the finer rules in more detail.
 
 **Contents:** [Quick start](#quick-start) · [For parents](#for-parents) · [Controls](#controls) · [Railway](#railway) · [Roads and traffic](#roads-and-traffic) · [People and animals](#people-and-animals) · [Places](#places) · [Water and landscape](#water-and-landscape) · [Seasons, weather and time of day](#seasons-weather-and-time-of-day) · [3D view](#3d-view) · [Watching the sky](#watching-the-sky) · [Sound and music](#sound-and-music) · [Czech labels](#czech-labels-in-the-game)
 
@@ -166,7 +166,7 @@ The ordinary Sun in the sky is shown as usual, but in the telescope it may appea
 
 ### Sky settings for parents
 
-In **☰ → Pro rodiče → Obloha** you can choose the time source, the location (Central Europe, the Equator, northern Norway, the southern hemisphere, or exact degrees) and the length of the game day. You can also turn on small object names and spoken names, both in Czech and both off by default, or go back to the plain classic sky.
+In **☰ → Pro rodiče → Obloha** you can choose the time source, the location (Central Europe, the Equator, northern Norway, the southern hemisphere, or exact degrees) and the length of the game day. You can also turn on small object names and spoken names, both in Czech and both off by default; in English the spoken names stay silent (their **Namluvené názvy** row says so). Or go back to the plain classic sky.
 
 ## Sound and music
 

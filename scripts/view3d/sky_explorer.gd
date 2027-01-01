@@ -1834,10 +1834,14 @@ func _restore_pick_style() -> void:
 ## and muted SFX is honored by SkyVoice itself.
 
 
-## True when the spoken-names preference is on (live SkyState read).
+## True when the spoken-names preference is on (live SkyState read)
+## and the effective language is Czech: the recordings are Czech
+## sentences and stay silent in any other language (the saved
+## preference itself is never touched).
 func voice_enabled() -> bool:
 	return _vm != null and _vm.world != null and _vm.world.sky_state != null \
-		and _vm.world.sky_state.voice_enabled
+		and _vm.world.sky_state.voice_enabled \
+		and TranslationServer.get_locale().begins_with("cs")
 
 
 ## The lazy voice node, or null while never played (tests/diagnostics).
@@ -1862,6 +1866,17 @@ func _play_voice_for(descriptor: Dictionary) -> void:
 		add_child(_voice)
 	_voice.voice_enabled = true
 	_voice.play(key)
+
+
+## Re-reads every drawn text in the current locale (ViewMode calls
+## this on a live language switch): the overlay and the open atlas
+## repaint, and a spoken sentence that is playing or still loading
+## stops at once when the effective language is no longer Czech.
+func refresh_texts() -> void:
+	if not TranslationServer.get_locale().begins_with("cs"):
+		_stop_voice()
+	if _overlay != null: _overlay.queue_redraw()
+	if _atlas_panel != null: _atlas_panel.refresh_texts()
 
 
 ## Stops any playing sentence (mode exit, preference turned off).
@@ -2342,6 +2357,19 @@ func _draw_atlas_markers() -> void:
 		_drawn_marker_ids[str((item as Dictionary)["id"])] = true
 
 
+## Compass rim letters by azimuth degree, through context keys
+## ("Sever (kompas)" and friends): a bare letter can never be a
+## translation key, because Czech "S" (north) and English "S"
+## (south) collide — the azimuth decides what each key means.
+static func _compass_letters() -> Dictionary:
+	return {
+		TranslationServer.translate("Sever (kompas)"): 0.0,
+		TranslationServer.translate("Východ (kompas)"): 90.0,
+		TranslationServer.translate("Jih (kompas)"): 180.0,
+		TranslationServer.translate("Západ (kompas)"): 270.0,
+	}
+
+
 func _draw_compass() -> void:
 	var rect := compass_rect()
 	if rect.size.x <= 0.0:
@@ -2351,10 +2379,10 @@ func _draw_compass() -> void:
 	_plate(rect)
 	var font := _overlay.get_theme_default_font()
 	var font_size := int(round(15.0 * _scale))
-	var letters := {"S": 0.0, "V": 90.0, "J": 180.0, "Z": 270.0}
+	var letters := _compass_letters()
 	for letter in letters:
 		var world_az: float = letters[letter]
-		var is_north: bool = letter == "S"
+		var is_north: bool = world_az == 0.0
 		var ink := Color(_NORTH, 0.95) if is_north else Color(_INK, 0.85)
 		var tip := compass_point(world_az, az_deg, center, radius)
 		_overlay.draw_line(center, tip, ink, maxf(1.5, 3.0 * _scale), true)
@@ -2424,6 +2452,18 @@ func _draw_balloon_ring() -> void:
 	_overlay.draw_arc(center, radius, 0.0, TAU, 40, Color(1.0, 0.97, 0.88, 0.75 * fade), maxf(1.5, 3.0 * _scale), true)
 
 
+## The picked object's name in the effective language: constellations
+## carry their own name_cs/name_en pair from the catalog JSON,
+## everything else goes through SkyPicker.NAMES (Czech source keys).
+func _selected_display_name() -> String:
+	if TranslationServer.get_locale().begins_with("cs"):
+		var cs_name := str(selected.get("name_cs", ""))
+		return cs_name if not cs_name.is_empty() else SkyPicker.display_name(str(selected.get("name_key", "")))
+	var en_name := str(selected.get("name_en", ""))
+	if not en_name.is_empty(): return en_name
+	return TranslationServer.translate(SkyPicker.display_name(str(selected.get("name_key", ""))))
+
+
 func _draw_selection_ring() -> void:
 	var sel_id := str(selected.get("id", ""))
 	if not sel_id.is_empty() and _drawn_marker_ids.has(sel_id):
@@ -2439,9 +2479,7 @@ func _draw_selection_ring() -> void:
 		_overlay.draw_arc(sp, r, 0.0, TAU, 48, Color(1.0, 0.97, 0.88, 0.95), maxf(1.5, 3.0 * _scale), true)
 	var state = _vm.world.sky_state
 	if state != null and state.names_enabled:
-		var text := str(selected.get("name_cs", ""))
-		if text.is_empty():
-			text = SkyPicker.display_name(str(selected.get("name_key", "")))
+		var text := _selected_display_name()
 		if not text.is_empty():
 			var font := _overlay.get_theme_default_font()
 			var font_size := int(round(19.0 * _scale))

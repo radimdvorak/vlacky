@@ -265,3 +265,119 @@ Zavřít výběr,Zavřít výběr,Close
 Rozjet vybrané vozidlo,Rozjet vybrané vozidlo,Set the selected vehicle going
 Zastavit vybrané vozidlo,Zastavit vybrané vozidlo,Stop the selected vehicle
 Srna,Srna,Deer
+Leden,Leden,January
+Únor,Únor,February
+Březen,Březen,March
+Duben,Duben,April
+Květen,Květen,May
+Červen,Červen,June
+Červenec,Červenec,July
+Srpen,Srpen,August
+Září,Září,September
+Říjen,Říjen,October
+Listopad,Listopad,November
+Prosinec,Prosinec,December
+Slunce,Slunce,Sun
+Měsíc,Měsíc,Moon
+Merkur,Merkur,Mercury
+Venuše,Venuše,Venus
+Mars,Mars,Mars
+Jupiter,Jupiter,Jupiter
+Saturn,Saturn,Saturn
+Uran,Uran,Uranus
+Neptun,Neptun,Neptune
+Země,Země,Earth
+Plejády,Plejády,Pleiades
+Polárka,Polárka,Polaris
+Sirius,Sirius,Sirius
+Vega,Vega,Vega
+Arktur,Arktur,Arcturus
+Kapela,Kapela,Capella
+Rigel,Rigel,Rigel
+Betelgeuze,Betelgeuze,Betelgeuse
+Prokyon,Prokyon,Procyon
+Aldebaran,Aldebaran,Aldebaran
+Altair,Altair,Altair
+Deneb,Deneb,Deneb
+Regulus,Regulus,Regulus
+Spika,Spika,Spica
+Antares,Antares,Antares
+Kastor,Kastor,Castor
+Pollux,Pollux,Pollux
+Naše nejbližší hvězda.,Naše nejbližší hvězda.,Our nearest star.
+Do Slunce se nikdy nedívej dalekohledem bez správného slunečního filtru.,Do Slunce se nikdy nedívej dalekohledem bez správného slunečního filtru.,Never look at the Sun through a telescope or binoculars without a proper solar filter.
+První planeta od Slunce.,První planeta od Slunce.,The first planet from the Sun.
+Nejteplejší planeta sluneční soustavy.,Nejteplejší planeta sluneční soustavy.,The hottest planet in the solar system.
+Tady žijeme. Náš domov.,Tady žijeme. Náš domov.,We live here. Our home.
+Říkáme mu červená planeta.,Říkáme mu červená planeta.,We call it the red planet.
+Největší planeta sluneční soustavy.,Největší planeta sluneční soustavy.,The largest planet in the solar system.
+Šestá planeta od Slunce. Má nádherné prstence.,Šestá planeta od Slunce. Má nádherné prstence.,The sixth planet from the Sun. It has beautiful rings.
+Otáčí se téměř na boku.,Otáčí se téměř na boku.,It spins almost on its side.
+Nejvzdálenější planeta od Slunce.,Nejvzdálenější planeta od Slunce.,The farthest planet from the Sun.
+Obíhá kolem Země.,Obíhá kolem Země.,It orbits around the Earth.
+Pomáhá nám najít sever.,Pomáhá nám najít sever.,It helps us find north.
+"Skupinka hvězd, kterým říkáme také Kuřátka.","Skupinka hvězd, kterým říkáme také Kuřátka.","A group of stars, also called the Seven Sisters."
+Stav oblohy,Stav oblohy,Sky status
+Východ Slunce %s · Západ %s,Východ Slunce %s · Západ %s,Sunrise %s · Sunset %s
+Měsíc osvětlený z %d %%,Měsíc osvětlený z %d %%,Moonlit by %d %%
+"Poloha %s, %s","Poloha %s, %s","Location %s, %s"
+Styl Měsíce není v této verzi k dispozici.,Styl Měsíce není v této verzi k dispozici.,The Moon style is not available in this version.
+Styl Měsíce: %s (%s),Styl Měsíce: %s (%s),Moon style: %s (%s)
+Styl Měsíce (nedostupný),Styl Měsíce (nedostupný),Moon style (unavailable)
+realistická,realistická,realistic
+stylizovaná,stylizovaná,stylised
+výrazná,výrazná,vivid
+Astronomická obloha,Astronomická obloha,Astronomical sky
+Klasická obloha,Klasická obloha,Classic sky
+Stylizace hvězd,Stylizace hvězd,Star style
+Jemná,Jemná,Gentle
+Malebná,Malebná,Picturesque
+Výrazná,Výrazná,Vivid
+Blikání hvězd,Blikání hvězd,Twinkling stars
+Mléčná dráha,Mléčná dráha,Milky Way
+Planety,Planety,Planets
+Automatický běh dne,Automatický běh dne,Automatic day cycle
+Délka herního dne,Délka herního dne,Game day length
+%d min,%d min,%d min
+Zdroj času,Zdroj času,Time source
+Dnešní datum,Dnešní datum,Today's date
+Podle období,Podle období,By season
+Skutečný čas,Skutečný čas,Real time
+Vlastní,Vlastní,Custom
+Vlastní datum a čas: %s,Vlastní datum a čas: %s,Custom date and time: %s
+Den −1,Den −1,Day −1
+Den +1,Den +1,Day +1
+Měsíc −1,Měsíc −1,Month −1
+Měsíc +1,Měsíc +1,Month +1
+Hodina −1,Hodina −1,Hour −1
+Hodina +1,Hodina +1,Hour +1
+Dnes,Dnes,Today
+Rok −1,Rok −1,Year −1
+Rok +1,Rok +1,Year +1
+Sezónní délka dne,Sezónní délka dne,Seasonal day length
+Pauza času oblohy,Pauza času oblohy,Pause sky time
+Zeměpisná poloha,Zeměpisná poloha,Geographical location
+Šířka,Šířka,Latitude
+Délka,Délka,Longitude
+Období (vývoj),Období (vývoj),Season (development)
+Pozorování oblohy,Pozorování oblohy,Sky observation
+Kompas,Kompas,Compass
+Názvy objektů,Názvy objektů,Object names
+Namluvené názvy,Namluvené názvy,Spoken names
+ (jen česky), (jen česky), (Czech only)
+Zavřít,Zavřít,Close
+Střední Evropa,Střední Evropa,Central Europe
+Rovník,Rovník,Equator
+Severní Norsko,Severní Norsko,Northern Norway
+Jižní polokoule,Jižní polokoule,Southern hemisphere
+j. š.,j. š.,S
+s. š.,s. š.,N
+z. d.,z. d.,W
+v. d.,v. d.,E
+ · Dnes, · Dnes, · Today
+dnes,dnes,today
+zítra,zítra,tomorrow
+Sever (kompas),S,N
+Východ (kompas),V,E
+Jih (kompas),J,S
+Západ (kompas),Z,W

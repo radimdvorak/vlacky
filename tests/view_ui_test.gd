@@ -433,6 +433,12 @@ func _locale_checks() -> void:
 	for source in part_a_keys:
 		if en_translation.get_message(source).is_empty(): part_a_missing += 1
 	_check(part_a_missing == 0, "Every step-2 part A notice and HUD text has an English catalog entry (%d missing)" % part_a_missing)
+	var part_b_keys := _part_b_source_keys()
+	_check(part_b_keys.size() >= 105, "The derived part B source keys were actually read from the scripts (%d found)" % part_b_keys.size())
+	var part_b_missing := 0
+	for source in part_b_keys:
+		if en_translation.get_message(source).is_empty(): part_b_missing += 1
+	_check(part_b_missing == 0, "Every step-2 part B sky text has an English catalog entry (%d missing)" % part_b_missing)
 	# A visible play notice follows a live switch (Czech key + format
 	# args), in both directions, and a cleared one stays cleared.
 	toolbar.show_play_notice_key("Na tomto jezeře už pluje jiná loďka.")
@@ -459,6 +465,20 @@ func _locale_checks() -> void:
 	toolbar.set_save_notice_key("")
 	_world.set_language("cs")
 	await process_frame
+	# Step 2 part B builders: sky panel coordinates/labels and the
+	# catalog's names, months and dates, in both languages.
+	var sky_panel = _world._sky_panel
+	var sky_state_b = _world.sky_state
+	var catalog_script = preload("res://scripts/astronomy/celestial_catalog.gd")
+	_check(sky_panel._lat_text(-35.0) == "35,0° j. š." and sky_panel._lon_text(16.0) == "16,0° v. d." and catalog_script.date_text(5, 3, 2027) == "5. 3. 2027", "Sky panel coordinates and catalog dates read Czech")
+	_world.set_language("en")
+	await process_frame
+	_check(sky_panel._lat_text(-35.0) == "35.0° S" and sky_panel._lon_text(16.0) == "16.0° E", "Sky panel coordinates read English with a dot decimal")
+	_check(sky_panel._moon_style_label(sky_state_b).begins_with("Moon style") and not _has_czech(sky_panel._moon_style_label(sky_state_b)) and not _has_czech(sky_panel._custom_text(sky_state_b)), "Sky panel Moon style and custom date read English")
+	_check(catalog_script.display_name("planet:venus") == "Venus" and catalog_script.month_name(3) == "March" and catalog_script.date_text(5, 3, 2027) == "March 5, 2027", "Catalog names, months and dates read English")
+	_world.set_language("cs")
+	await process_frame
+	_check(catalog_script.display_name("planet:venus") == "Venuše" and catalog_script.month_name(3) == "Březen", "Catalog names and months read Czech again")
 	# A refresh may only re-read the label text: a visible notice keeps
 	# its deadline, and a hidden one (expired, or behind the new-world
 	# confirmation) stays hidden across a switch.
@@ -992,7 +1012,7 @@ func _part_a_source_keys() -> Array:
 				if str(lit[0]).is_empty(): continue
 				if line.contains("SPEED_NAMES"):
 					suffixes.append(lit[0])
-				elif not _is_fragment(line, int(lit[1]), int(lit[2])) and not _is_id_word(str(lit[0])):
+				elif not _is_fragment(line, int(lit[1]), int(lit[2])) and (not _is_id_word(str(lit[0])) or line.substr(0, int(lit[1])).rstrip(" \t").ends_with("tr(")):
 					keys[lit[0]] = true
 	# Steering tiles: the [icon, "Volant"] entries in view_mode.gd.
 	for line in FileAccess.get_file_as_string("res://scripts/view3d/view_mode.gd").split("\n"):
@@ -1004,6 +1024,93 @@ func _part_a_source_keys() -> Array:
 	if suffixes.size() >= 2:
 		keys[str(Train.SPEED_NAMES[0]) + str(suffixes[0])] = true
 		keys[str(Train.SPEED_NAMES[Train.SPEED_NAMES.size() - 1]) + str(suffixes[suffixes.size() - 1])] = true
+	return keys.keys()
+
+
+## The literals inside every tr(...) / TranslationServer.translate(...)
+## call span of one line (ternary branches included, code format
+## strings outside the calls excluded).
+func _tr_span_literals(line: String) -> Array:
+	var literals := _quoted_literals(line)
+	var found: Array = []
+	var from := 0
+	while from < line.length():
+		var open := -1
+		var scan := from
+		while scan < line.length():
+			var cand := line.find("tr(", scan)
+			var tcand := line.find(".translate(", scan)
+			if tcand >= 0 and (cand < 0 or tcand < cand):
+				open = tcand + 10
+				break
+			if cand < 0: break
+			if cand > 0:
+				var prev := line.substr(cand - 1, 1)
+				if prev == "_" or (prev >= "a" and prev <= "z") or (prev >= "A" and prev <= "Z") or (prev >= "0" and prev <= "9"):
+					scan = cand + 3
+					continue
+			open = cand
+			break
+		if open < 0: break
+		var paren := line.find("(", open)
+		var depth := 0
+		var in_string := false
+		var escaped := false
+		var close := line.length()
+		for i in range(paren, line.length()):
+			var ch := line[i]
+			if in_string:
+				if escaped: escaped = false
+				elif ch == "\\": escaped = true
+				elif ch == "\"": in_string = false
+				continue
+			if ch == "\"": in_string = true
+			elif ch == "(":
+				depth += 1
+			elif ch == ")":
+				depth -= 1
+				if depth == 0:
+					close = i
+					break
+		for lit in literals:
+			if int(lit[1]) > paren and int(lit[2]) <= close and not str(lit[0]).is_empty():
+				# A dictionary field id inside the call (get("fact_cs"))
+				# is not a display text.
+				var before := line.substr(0, int(lit[1])).rstrip(" \t")
+				if before.ends_with("get(") or before.ends_with("["): continue
+				found.append(lit[0])
+		from = close + 1
+	return found
+
+
+## Step-2 part B source keys, derived like part A's: the literal
+## tr() arguments in the sky files (span-precise, so code format
+## strings on the same line never count), the sky panel's label
+## dictionaries and _notice assignment, the atlas facts/warnings
+## and month keys from CelestialCatalog, and the SkyPicker.NAMES
+## values. Constellation names are not here (they come from the
+## catalog JSON's name_en, never the CSV).
+func _part_b_source_keys() -> Array:
+	var keys := {}
+	for path in ["res://scripts/sky_settings_panel.gd", "res://scripts/view3d/sky_date_bar.gd", "res://scripts/view3d/celestial_atlas_panel.gd", "res://scripts/view3d/sky_explorer.gd"]:
+		for line in FileAccess.get_file_as_string(path).split("\n"):
+			if line.strip_edges().begins_with("#"): continue
+			for value in _tr_span_literals(line):
+				keys[value] = true
+			if line.contains("_notice = \""):
+				for lit in _quoted_literals(line):
+					if not str(lit[0]).is_empty(): keys[lit[0]] = true
+	var panel_script = preload("res://scripts/sky_settings_panel.gd")
+	for value in panel_script.PRESET_LABELS.values(): keys[value] = true
+	for value in panel_script.MOON_STYLE_LABELS.values(): keys[value] = true
+	var catalog_script = preload("res://scripts/astronomy/celestial_catalog.gd")
+	for entry in catalog_script.entries():
+		for field in ["fact_cs", "warning_cs"]:
+			var value := str(entry.get(field, ""))
+			if not value.is_empty(): keys[value] = true
+	for value in catalog_script.MONTH_KEYS: keys[value] = true
+	var picker_script = preload("res://scripts/astronomy/sky_picker.gd")
+	for value in picker_script.NAMES.values(): keys[value] = true
 	return keys.keys()
 
 
@@ -1065,6 +1172,8 @@ func _locale_part_a_3d_checks() -> void:
 	for text in hud_texts:
 		if _has_czech(str(text)): czech_left += 1
 	_check(czech_left == 0, "No Czech text remains in the 3D HUD controls in English (%d left)" % czech_left)
+	_check(view_mode._explorer._compass_letters() == {"N": 0.0, "E": 90.0, "S": 180.0, "W": 270.0}, "Compass letters read English by azimuth (N/E/S/W)")
+	_check(view_mode._sky_date_bar._caption().ends_with("· Today") and not _has_czech(view_mode._sky_date_bar._caption()), "Date bar caption reads English")
 	_world.set_language("cs")
 	await process_frame
 

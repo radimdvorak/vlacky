@@ -944,6 +944,8 @@ func refresh_texts() -> void:
 	for mode in _steer_buttons: _steer_buttons[mode].tooltip_text = tr(tile_keys[mode])
 	if _chase_button != null: _sync_chase_tooltip()
 	_cab_picker.refresh_texts()
+	if _explorer != null: _explorer.refresh_texts()
+	if _sky_date_bar != null: _sky_date_bar.refresh_texts()
 
 
 func _toy_button(icon: String, tip: String, action: Callable) -> Button:

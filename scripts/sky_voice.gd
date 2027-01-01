@@ -98,7 +98,7 @@ func _ready() -> void:
 func play(voice_key: String) -> bool:
 	if not _valid_key(voice_key):
 		return false
-	if not _enabled() or _audio_muted():
+	if not _effective_enabled() or _audio_muted():
 		stop()
 		return false
 	var now := Time.get_ticks_msec()
@@ -196,7 +196,7 @@ func _collect_pending() -> void:
 	if _wanted_key.is_empty():
 		set_process(false)
 		return
-	if not _enabled() or _audio_muted():
+	if not _effective_enabled() or _audio_muted():
 		_wanted_key = ""
 		set_process(false)
 		return
@@ -238,8 +238,10 @@ func stop() -> void:
 
 
 ## True, když pro klíč existuje nahrávací soubor (bez načtení streamu).
+## In a non-Czech effective language the recordings stay silent (they
+## are Czech sentences), so nothing exists to play there either.
 func has_voice(voice_key: String) -> bool:
-	return _valid_key(voice_key) and ResourceLoader.exists(_path(voice_key))
+	return _czech_effective() and _valid_key(voice_key) and ResourceLoader.exists(_path(voice_key))
 
 
 ## True, právě když přehrávač skutečně hraje.
@@ -290,6 +292,19 @@ func _enabled() -> bool:
 	# Live preference only: the owner syncs voice_enabled from
 	# SkyState before play(); no file is read per play.
 	return voice_enabled
+
+
+## The effective language is Czech (the resolved locale, so "auto" on
+## an English device counts as English, never the stored choice).
+## The recordings are Czech sentences and stay silent otherwise; the
+## saved preference itself is never touched, so switching back to
+## Czech restores the voice exactly as it was.
+func _czech_effective() -> bool:
+	return TranslationServer.get_locale().begins_with("cs")
+
+
+func _effective_enabled() -> bool:
+	return _enabled() and _czech_effective()
 
 
 func _audio_muted() -> bool:

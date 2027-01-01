@@ -221,9 +221,30 @@ static func ids_in(category: String) -> Array[String]:
 	return out
 
 
-## Czech display name from SkyPicker.NAMES for `id`, or "" when unknown.
+## Czech month names in order; the translation keys for localized
+## date texts (January is "Leden", and so on).
+const MONTH_KEYS := ["Leden", "Únor", "Březen", "Duben", "Květen", "Červen", "Červenec", "Srpen", "Září", "Říjen", "Listopad", "Prosinec"]
+
+
+## Localized month name for a 1-12 month number.
+static func month_name(month: int) -> String:
+	return TranslationServer.translate(MONTH_KEYS[clampi(month, 1, 12) - 1])
+
+
+## A calendar date in the effective language's natural order: the
+## Czech numeric "5. 3. 2027" stays byte-identical, English reads
+## "March 5, 2027".
+static func date_text(day: int, month: int, year: int) -> String:
+	if TranslationServer.get_locale().begins_with("cs"):
+		return "%d. %d. %d" % [day, month, year]
+	return "%s %d, %d" % [month_name(month), day, year]
+
+
+## Display name from SkyPicker.NAMES for `id` in the effective
+## language (the Czech source name is the translation key), or ""
+## when unknown.
 static func display_name(id: String) -> String:
 	for item in _ENTRIES:
 		if str(item["id"]) == id:
-			return SkyPicker.display_name(str(item["name_key"]))
+			return TranslationServer.translate(SkyPicker.display_name(str(item["name_key"])))
 	return ""

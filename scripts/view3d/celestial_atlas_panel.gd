@@ -761,8 +761,8 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 	var title_size := maxi(16, roundi(clampf(sh * 0.23, 19.0 * s, 26.0 * s)))
 	var fact_size := maxi(11, roundi(clampf(sh * 0.155, 13.0 * s, 17.0 * s)))
 	var title := CelestialCatalog.display_name(target_id)
-	var fact := str(entry.get("fact_cs", ""))
-	var warning := str(entry.get("warning_cs", ""))
+	var fact := tr(str(entry.get("fact_cs", "")))
+	var warning := tr(str(entry.get("warning_cs", "")))
 	var has_warning := not warning.is_empty()
 	if has_warning and sh < 108.0 * s:
 		title_size = maxi(15, roundi(20.0 * s))
@@ -1006,5 +1006,11 @@ func _format_good_time(res: Dictionary) -> String:
 			var res_day := int(floorf(jd + float(off_min) / 1440.0 + 0.5))
 			var now_day := int(floorf(now_jd + float(now_off) / 1440.0 + 0.5))
 			day_off = res_day - now_day
-	var date_lbl := "dnes" if day_off == 0 else ("zítra" if day_off == 1 else "%d. %d." % [int(fields["day"]), int(fields["month"])])
+	var date_lbl := tr("dnes") if day_off == 0 else (tr("zítra") if day_off == 1 else ("%d. %d." % [int(fields["day"]), int(fields["month"])] if TranslationServer.get_locale().begins_with("cs") else "%s %d" % [CelestialCatalog.month_name(int(fields["month"])), int(fields["day"])]))
 	return "%s %02d:%02d" % [date_lbl, int(fields["hour"]), int(fields["minute"])]
+
+
+## Re-reads every drawn text in the current locale (the explorer
+## calls this on a live language switch, open panel included).
+func refresh_texts() -> void:
+	queue_redraw()
