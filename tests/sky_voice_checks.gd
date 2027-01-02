@@ -63,7 +63,7 @@ static func sky_voice(tree, check: Callable) -> void:
 	_playback(tree, voice, check)
 	await _async_playback(tree, check)
 	_effective_language(tree, check)
-	_cleanup(tree, voice, check)
+	await _cleanup(tree, voice, check)
 
 
 static func _enabled_paths(tree, voice, check: Callable) -> void:
