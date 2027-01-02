@@ -10,6 +10,17 @@ var _assist_only := ""
 
 
 func _run() -> void:
+	var roads_flags := ["--junctions-only", "--fastpath-only", "--signs-only", "--left-turns-only", "--tangent-only"]
+	var known_flags := ["--service-bays-only", "--free-drive-only", "--feel-only", "--piles-only", "--wash-only", "--lift-only"]
+	for arg in OS.get_cmdline_user_args():
+		if arg in roads_flags:
+			push_error("Flag %s belongs to play_roads_test.gd; run: --script res://tests/play_roads_test.gd -- %s" % [arg, arg])
+			quit(2)
+			return
+		if arg != "--assist-only" and not arg.begins_with("--assist-only=") and arg not in known_flags:
+			push_error("Unknown play_free_drive_test.gd flag: %s" % arg)
+			quit(2)
+			return
 	_saved_buses = _bus_levels()
 	_suite_label = "Play free drive"
 	await _fresh()
