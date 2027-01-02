@@ -14,6 +14,9 @@ const PX_PER_M := 50.0
 const WALL_R_M := 0.66
 const STEP_FRONT_M := 0.93
 const GROUND_CENTER := Vector2(0, 16)
+## Where the drawn step's front edge sits in this drawing (local y); the
+## door anchor for magnet entrances, so the path meets the drawn step.
+const STEP_FRONT_PX := 31.0
 const FOOTPRINT := Rect2(-36, -17, 72, 79.5)
 const BOUNDS := Rect2(-44, -86, 88, 150)
 const BLOCK := FOOTPRINT

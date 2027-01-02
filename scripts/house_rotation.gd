@@ -1,6 +1,7 @@
 extends Node2D
 ## A screen-sized handle: tap for an eighth turn, or drag for any angle.
 const HouseArt := preload("res://scripts/house_art.gd")
+const BuildingAids := preload("res://scripts/building_aids.gd")
 const Icons := preload("res://scripts/ui/icons.gd")
 const SELECTION_SECONDS := 5.0
 var world: Node2D
@@ -13,6 +14,10 @@ var _pointer := Vector2.ZERO
 var _travel := 0.0
 var _last_view: Array = []
 var _remaining := 0.0
+## The selected object's own entrance footpaths, captured when a turn starts:
+## ownership is looked up from the door, which this handle rotates live, so
+## the lookup must happen before the first move or the path is lost.
+var _entrance_skip: Dictionary = {}
 
 
 func _ready() -> void: set_process(false)
@@ -66,10 +71,16 @@ func hit_test(point: Vector2) -> bool:
 	return available() and point.distance_to(handle_position()) <= 24 * _unit()
 
 
+## Entrance footpaths captured at turn start, for the object's placement
+## checks while it turns (empty outside a turn).
+func entrance_skip_paths() -> Dictionary: return _entrance_skip
+
+
 func begin(point: Vector2) -> void:
 	rotating = true
 	_remaining = SELECTION_SECONDS
 	_before = house.rotation
+	_entrance_skip = BuildingAids.own_entrance_paths(world, house) if house != null else {}
 	_grab_angle = (point - house.position).angle()
 	_origin = point
 	_pointer = point
@@ -101,6 +112,7 @@ func finish(point: Vector2) -> void:
 	# Figures walking to the turned object keep stale world points; send them anew.
 	if world._walks != null and absf(angle_difference(house.rotation, _before)) > 0.001:
 		world._walks.reroute_feature(house)
+	_entrance_skip = {}
 	queue_redraw()
 
 
@@ -110,6 +122,7 @@ func cancel() -> void:
 		house.modulate = Color.WHITE
 		if house.kind in ["playground", "garden"]: house.refresh()
 	rotating = false
+	_entrance_skip = {}
 	queue_redraw()
 
 

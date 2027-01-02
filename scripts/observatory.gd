@@ -35,9 +35,20 @@ func _ready() -> void:
 ## rotation handle (where `_feature_original` is the tower itself).
 func can_place() -> bool:
 	if not super.can_place(): return false
+	# While this tower itself turns, footpaths do not block it (houses turn
+	# over footpaths too): at the magnet margin even 5 degrees would swing
+	# a footprint corner into the path the tower faces. Rails, roads,
+	# water and buildings above still block the turn.
+	if world._house_rotation != null and world._house_rotation.house == self and world._house_rotation.rotating:
+		return true
 	var skip: Dictionary = BuildingAids.own_entrance_paths(world, self)
 	for path in BuildingAids.own_entrance_paths(world, world._feature_original):
 		skip[path] = true
+	# While this tower itself turns, the handle captured its entrance paths
+	# at turn start; the door has already rotated, so only that capture works.
+	if world._house_rotation != null and world._house_rotation.house == self:
+		for path in world._house_rotation.entrance_skip_paths():
+			skip[path] = true
 	return not world._walkways.footprint_blocked(self, placement_footprint(), skip)
 
 
@@ -47,9 +58,11 @@ func placement_footprint() -> Rect2: return BLOCK
 func house_hit(point: Vector2) -> bool: return BOUNDS.has_point(to_local(point))
 
 
-## The front door in the tower's frame, at the step's front edge where the
-## entrance footpath starts; residents of part 3 will use it too.
-func door_local() -> Vector2: return Art.GROUND_CENTER + Vector2(0, Art.STEP_FRONT_M * Art.PX_PER_M)
+## The front door in the tower's frame, at the drawn step's front edge
+## where the entrance footpath starts on screen (the world-space step
+## front is further out; houses anchor at their drawn door the same way);
+## residents of part 3 will use it too.
+func door_local() -> Vector2: return Vector2(0, Art.STEP_FRONT_PX)
 
 
 func door_global() -> Vector2: return to_global(door_local())
