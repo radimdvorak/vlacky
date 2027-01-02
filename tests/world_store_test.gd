@@ -1679,6 +1679,7 @@ func _background_saves() -> void:
 func _await_autosaves() -> void:
 	var deadline := Time.get_ticks_msec() + 5000
 	while (_world._save_dirty or _world._save_job.active()) and Time.get_ticks_msec() < deadline: await process_frame
+	_check(not _world._save_dirty and not _world._save_job.active(), "The scheduled autosave finishes within its time limit")
 
 
 func _autosave_frequency() -> void:
@@ -1690,6 +1691,7 @@ func _autosave_frequency() -> void:
 	_world._autosave_min_interval = 0.3
 	_world._checkpoint_timer.stop()
 	_world.record_object_history = true
+	var edited := Time.get_ticks_msec()
 	_line(Vector2(200, 350), Vector2(900, 350))
 	# The quiet period is read from the timer: on a busy machine a fixed short wait can outlast it.
 	_check(not _world._save_timer.is_stopped() and is_equal_approx(_world._save_timer.wait_time, 0.05) and not _world._save_job.active() and not FileAccess.file_exists(path), "Completed edit waits for a quiet period before saving")
@@ -1698,6 +1700,7 @@ func _autosave_frequency() -> void:
 	while (not FileAccess.file_exists(path) or _world._save_job.active()) and Time.get_ticks_msec() < write_deadline: await process_frame
 	_check(Store.load_world(path).status == "loaded", "First batched edit is saved after the real debounce timer")
 	var initial := FileAccess.get_file_as_string(path)
+	_check(_world._last_autosave_msec >= edited and _world._last_autosave_msec <= Time.get_ticks_msec(), "The first autosave records when it started")
 	# The minimum interval is measured from here, as if that snapshot had only just started.
 	var first_start := Time.get_ticks_msec()
 	_world._last_autosave_msec = first_start
