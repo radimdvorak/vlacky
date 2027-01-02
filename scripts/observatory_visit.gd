@@ -8,7 +8,9 @@ extends Node
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
 ## IDLE; REFUSED: a third open, then shut; OPENING and PREPARING: a pending
-## entry any new press cancels; INSIDE: the explorer glides or observes.
+## entry; INSIDE: the explorer glides or observes. Cancelling by a press is
+## owned here for every stage up to the end of the glide (`_input`), and the
+## pointer that cancelled never starts a visit with its own release.
 enum { IDLE, REFUSED, OPENING, PREPARING, INSIDE }
 const REFUSED_OPEN := 0.33
 const REFUSED_WAIT := 0.9
@@ -21,19 +23,22 @@ var _world: Node2D
 var _feature: Node2D
 var _generation := 0
 var _wait := 0.0
+## Pointers (touch index, -1 the mouse) whose press cancelled a visit.
+var _spent: Dictionary = {}
+var _releasing := -2
 
 
 func _init(owner_world: Node2D) -> void:
 	_world = owner_world
 
 
-## A pending entry that Back, Escape or any other press drops.
+## An entry not yet under way: the view has not been handed to the explorer.
 func pending() -> bool:
 	return state == OPENING or state == PREPARING
 
 
 func tap(feature: Node2D) -> void:
-	if state == INSIDE: return
+	if state == INSIDE or _spent.has(_releasing): return
 	if state != IDLE: _close()
 	_feature = feature
 	_generation = _world.world_state.generation
@@ -47,9 +52,18 @@ func tap(feature: Node2D) -> void:
 	feature.open_dome()
 
 
-## Drops a pending entry and returns whether there was one. From the map a
-## preparation already under way ends on the map.
+func _gliding() -> bool:
+	if state != INSIDE: return false
+	var explorer = _world.view_mode._explorer
+	return explorer.from_observatory() and explorer.approaching
+
+
+## Drops a pending entry or turns back from the glide, and returns whether
+## there was either. From the map a preparation under way ends on the map.
 func cancel() -> bool:
+	if _gliding():
+		_world.view_mode.leave_observation()  # `_on_left` closes the visit.
+		return true
 	if not pending(): return false
 	var back_to_map := state == PREPARING and from_map
 	_close()
@@ -101,6 +115,10 @@ func _process(delta: float) -> void:
 				cancel()  # The view changed under the opening dome.
 				return
 			if _feature.dome_open < 0.999: return
+			# The sky may have gone while the dome opened: no view change then.
+			if not _observable():
+				_close()
+				return
 			state = PREPARING
 			if from_map: _world.set_view_mode(ViewMode.LANDSCAPE)
 		PREPARING:
@@ -111,7 +129,7 @@ func _enter() -> void:
 	var view: ViewMode = _world.view_mode
 	if view.preparing: return
 	if view.mode != ViewMode.LANDSCAPE:
-		cancel()
+		_close()  # The player asked for another view; leave them there.
 		return
 	# A view just shown has not faded its stars in yet.
 	view.apply_sky_mode()
@@ -139,8 +157,20 @@ func _on_left(go_home: bool) -> void:
 	if home: _world.view_mode.set_mode(ViewMode.MAP)
 
 
-## Watches presses without consuming them: any new one drops a pending entry.
+## Sees presses before ViewMode and Main, so a static rebuild (ViewMode then
+## ignores input) cannot lose one. A pending entry is dropped and the press
+## goes on to do its own work; during the glide the press is consumed, like
+## every other input there. A press that only resumes a paused game, or that
+## belongs to a modal panel, leaves the glide alone.
 func _input(event: InputEvent) -> void:
-	if not pending() or event.device == InputEvent.DEVICE_ID_EMULATION: return
-	if (event is InputEventScreenTouch or event is InputEventMouseButton) and event.pressed:
-		cancel()
+	if event.device == InputEvent.DEVICE_ID_EMULATION: return
+	if not (event is InputEventScreenTouch or event is InputEventMouseButton): return
+	var pointer: int = event.index if event is InputEventScreenTouch else -1
+	if not event.pressed:
+		_releasing = pointer
+		return
+	_spent.erase(pointer)
+	if _gliding():
+		if _world.simulation_paused or not _world._resume_pointers.is_empty() or _world.has_modal_open(): return
+		get_viewport().set_input_as_handled()
+	if cancel(): _spent[pointer] = true

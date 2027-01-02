@@ -7885,7 +7885,7 @@ func _notification(what: int) -> void:
 		else: _sync_screen_awake()
 		if _soundscape != null: _soundscape.set_background(suspend)
 		if suspend and _free_drive_audio != null: _free_drive_audio.silence()
-		observatory_visit.cancel()
+		if observatory_visit.pending(): observatory_visit.cancel()
 		_reset_pointer_state(true)
 		_toolbar.music_controls().dismiss()
 		if _toolbar != null: _toolbar.cancel_reset()

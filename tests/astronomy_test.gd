@@ -2391,12 +2391,58 @@ func _observatory_entry_checks() -> void:
 		_check(view.preparing and visit.state == Visit.PREPARING, "A changed world is prepared while the entry waits (%s)" % way)
 		if way == "Back": TestSupport.press_back(_world)
 		elif way == "tap": _tap(root.get_visible_rect().size * 0.5)
-		else: visit.cancel(); view.set_mode(ViewMode.MAP)
-		_check(visit.state == Visit.IDLE and first.dome_wanted == 0.0, "%s during preparation cancels the entry" % way)
+		else: view.set_mode(ViewMode.MAP)  # Only the request; the visit has to notice by itself.
+		if way != "mode": _check(visit.state == Visit.IDLE and first.dome_wanted == 0.0, "%s during preparation cancels the entry" % way)
 		await _until(func(): return not view.preparing, 60.0)
 		for i in 10: await process_frame
+		_check(visit.state == Visit.IDLE and first.dome_wanted == 0.0, "The dome is shut after %s during preparation" % way)
 		_check(not _world.in_3d() and not explorer.active, "The cancelled preparation stays on the map (%s)" % way)
 		_remove_observatory(extra)
+
+	# The press that cancels never starts a visit with its own release.
+	for finger in ["mouse", "touch"]:
+		for other in [first, second]:
+			_press_on(finger, _map_point(first))
+			_check(visit.state == Visit.OPENING, "A %s tap on the map starts the visit" % finger)
+			_press_on(finger, _map_point(other))
+			_check(visit.state == Visit.IDLE and first.dome_wanted == 0.0 and second.dome_wanted == 0.0, "A second %s tap only cancels (%s tower)" % [finger, "same" if other == first else "other"])
+			_press_on(finger, _map_point(other))
+			_check(visit.state == Visit.OPENING and other.dome_wanted == 1.0, "The tap after that opens again (%s)" % finger)
+			_escape_key()
+	_press_on("touch", _map_point(first))
+	_touch(1, true, _map_point(second))
+	_touch(2, true, _map_point(first))
+	_touch(1, false, _map_point(second))
+	_touch(2, false, _map_point(first))
+	_check(visit.state == Visit.IDLE and first.dome_wanted == 0.0 and second.dome_wanted == 0.0, "Two fingers during the opening only cancel")
+	var blocker := _add_observatory(Vector2(900, 520))
+	_tap(_map_point(first))
+	first.step(3.0)
+	await _until(func(): return view.preparing, 5.0)
+	_tap(_map_point(first))
+	_check(visit.state == Visit.IDLE and first.dome_wanted == 0.0, "A tap on the tower during preparation only cancels")
+	await _until(func(): return not view.preparing, 60.0)
+	_remove_observatory(blocker)
+	await _settle()
+
+	# The sky goes away while the dome opens, or while 3D is prepared.
+	_tap(_map_point(first))
+	_world._set_weather("fog")
+	first.step(3.0)
+	for i in 3: await process_frame
+	_check(visit.state == Visit.IDLE and first.dome_wanted == 0.0 and not view.preparing and not _world.in_3d(), "A sky lost during the opening shuts the dome without a view change")
+	_world._set_weather(weather_before)
+	blocker = _add_observatory(Vector2(900, 520))
+	await process_frame
+	_tap(_map_point(first))
+	first.step(3.0)
+	await _until(func(): return view.preparing, 5.0)
+	_world._set_weather("fog")
+	await _until(func(): return not view.preparing and visit.state == Visit.IDLE, 60.0)
+	_check(not _world.in_3d() and not explorer.active and first.dome_wanted == 0.0, "A sky lost during preparation ends back on the map")
+	_world._set_weather(weather_before)
+	_remove_observatory(blocker)
+	await _settle()
 
 	# From 3D: the same camera comes back, by Android Back and by the button.
 	view.set_mode(ViewMode.LANDSCAPE)
@@ -2424,6 +2470,34 @@ func _observatory_entry_checks() -> void:
 		_check(not explorer.active and view.mode == ViewMode.LANDSCAPE and view.view.camera.global_transform.is_equal_approx(pose), "Leaving returns to the same 3D camera (%s)" % way)
 		_check(first.dome_wanted == 0.0 and visit.state == Visit.IDLE, "The dome shuts after leaving (%s)" % way)
 		first.step(3.0)
+	for finger in ["mouse", "touch"]:
+		_press_on(finger, at)
+		_press_on(finger, at)
+		_check(visit.state == Visit.IDLE and first.dome_wanted == 0.0, "A second %s tap in 3D only cancels" % finger)
+	# A static rebuild during the glide, then a press or Back.
+	for way in ["mouse", "touch", "Back"]:
+		_tap(at)
+		first.step(3.0)
+		await _until(func(): return explorer.active, 10.0)
+		view._prepare(view.mode, view.subject_id)
+		_check(view.preparing and explorer.approaching, "A rebuild runs during the glide (%s)" % way)
+		if way == "Back": TestSupport.press_back(_world)
+		else: _press_on(way, root.get_visible_rect().size * 0.5)
+		_check(not explorer.active and visit.state == Visit.IDLE and first.dome_wanted == 0.0, "%s turns back during a rebuild" % way)
+		await _until(func(): return not view.preparing, 60.0)
+		for i in 3: await process_frame
+		_check(view.mode == ViewMode.LANDSCAPE and view.view.camera.global_transform.is_equal_approx(pose), "The camera is back after the rebuild (%s)" % way)
+		first.step(3.0)
+	# Paused during the glide: the press only resumes.
+	_tap(at)
+	first.step(3.0)
+	await _until(func(): return explorer.active, 10.0)
+	_world.set_simulation_paused(true)
+	_tap(root.get_visible_rect().size * 0.5)
+	_check(not _world.simulation_paused and explorer.active and visit.state == Visit.INSIDE, "A paused press during the glide only resumes")
+	_escape_key()
+	await process_frame
+	first.step(3.0)
 	_mouse(MOUSE_BUTTON_LEFT, true, at)
 	_motion(at + Vector2(60, 0), Vector2(60, 0))
 	_mouse(MOUSE_BUTTON_LEFT, false, at + Vector2(60, 0))
@@ -2497,6 +2571,11 @@ func _dome_holes(view, feature: Node2D) -> int:
 					break
 			if not covered: holes += 1
 	return holes
+
+
+func _press_on(finger: String, at: Vector2) -> void:
+	if finger == "mouse": _tap(at)
+	else: _touch_tap(3, at)
 
 
 func _add_observatory(at: Vector2) -> Node2D:

@@ -1196,10 +1196,8 @@ func handle_input(event: InputEvent) -> bool:
 	if not active:
 		return _handle_entry(event)
 	if approaching:
-		# The glide has nothing to tap yet: a press turns back.
-		if (event is InputEventScreenTouch or event is InputEventMouseButton) and event.pressed:
-			exit()
-			return true
+		# Nothing to tap yet. A press turns back, which observatory_visit.gd
+		# does before the event gets here; the rest is only swallowed.
 		return event is InputEventKey or event is InputEventMouseButton or event is InputEventMouseMotion \
 				or event is InputEventScreenTouch or event is InputEventScreenDrag \
 				or event is InputEventMagnifyGesture or event is InputEventPanGesture
