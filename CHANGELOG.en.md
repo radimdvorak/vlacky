@@ -6,7 +6,7 @@ An overview of changes by released version for Android, Windows and Linux. New i
 
 ## [Unreleased]
 
-- The Places menu gained an **Observatory**: a round white tower with a blue-grey dome that you place, move and turn like a house. At night its dome turns very slowly and its little windows glow; in winter the dome and step carry snow. Tap it with the Hand: the dome opens and you look at the sky from the observatory. Now and then a figure walks there along the footpaths by itself, mostly in the evening and at night, looks up for a while and goes on with its day.
+- The Places menu gained an **Observatory**: a round white tower with a blue-grey dome that you place, move and turn like a house. At night its dome turns very slowly and its little windows glow; in winter the dome and step carry snow. Tap it with the Hand: the dome opens and you look at the sky from the observatory. In the evening and at night figures may wish for it and walk there along the footpaths, from far away by train or bus too. They look up for a while or go inside and come out again a little later; you can also put a figure there yourself.
 
 ## [0.59.0] – 2027-01-01
 
