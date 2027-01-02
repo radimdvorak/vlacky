@@ -191,7 +191,7 @@ static func house_placement_valid(world, node: Node2D, check_walkways := true, p
 	if world._streams.footprint_wet(node, bounds): return false
 	if world._roads.footprint_blocked(node, bounds, true): return false
 	# A move ignores the footpath that its object laid at its own entrance: it starts in the footprint by design.
-	if check_walkways and world._walkways.footprint_blocked(node, bounds, own_entrance_paths(world, world._feature_original)): return false
+	if check_walkways and world._walkways.footprint_blocked(node, bounds, unblocking_entrance_paths(world, world._feature_original)): return false
 	var node_xform := node.get_global_transform() if node.is_inside_tree() else node.transform
 	var node_obb := _rect_obb(node_xform, bounds)
 	var track_rect := bounds.grow(TRACK_MARGIN)
@@ -684,24 +684,35 @@ static func _entrance_clear(world, start: Vector2, end: Vector2) -> bool:
 
 ## Short two-point footpaths that start at the entrance of `feature` (keyed by their index), i.e. the ones laid by
 ## `entrance_walkway_path`. A longer footpath drawn by hand from the door is never counted, so it is never removed.
-## A move of the object ignores these, because they start inside the footprint and would block the object's move.
-## Turning a building leaves its entrance footpath where it was laid. Footpaths block an observatory's turn, so it must
-## still know its own one afterwards: a turn keeps the centre, so the start stays at the door's distance from it and the
-## footpath leads outward. That needs no saved field and holds after Undo, Redo and loading.
+## A move of the object sheds these, so only a footpath at the current door counts, never a guess.
 static func own_entrance_paths(world, feature) -> Dictionary:
 	var found := {}
 	if feature == null or not is_instance_valid(feature): return found
 	if not (feature.is_house() or feature.kind in ["garden", "playground", "observatory"]): return found
 	var start := entrance_start(feature)
-	var turned: bool = feature.kind == "observatory"
-	var center: Vector2 = feature.to_global(Vector2.ZERO)
-	var door_reach := start.distance_to(center)
 	var paths: Array = world._walkways.paths
 	for index in paths.size():
 		var points: PackedVector2Array = paths[index]
-		if points.size() != 2 or points[0].distance_to(points[1]) > ENTRANCE_MAX: continue
-		var reach := points[0].distance_to(center)
-		if points[0].distance_to(start) < 1.0 or (turned and absf(reach - door_reach) < 1.0 and points[1].distance_to(center) > reach): found[index] = true
+		if points.size() == 2 and points[0].distance_to(start) < 1.0 and points[0].distance_to(points[1]) <= ENTRANCE_MAX: found[index] = true
+	return found
+
+
+## Footpaths that never block `feature` itself: its own entrance footpaths, which start inside the footprint. Turning a
+## building leaves its entrance footpath where it was laid, and footpaths block an observatory's turn, so its magnet-laid
+## footpath is also known by its exact shape around the centre, which a turn keeps: straight outward from the door's
+## distance to the magnet's distance of the footpath it faces. Only for blocking: nothing may be removed by this match.
+static func unblocking_entrance_paths(world, feature) -> Dictionary:
+	var found := own_entrance_paths(world, feature)
+	if feature == null or not is_instance_valid(feature) or feature.kind != "observatory": return found
+	var center: Vector2 = feature.to_global(Vector2.ZERO)
+	var inner := entrance_start(feature).distance_to(center)
+	var outer: float = Walkways.WIDTH * 0.5 + feature.placement_footprint().end.y + GAP
+	var paths: Array = world._walkways.paths
+	for index in paths.size():
+		var points: PackedVector2Array = paths[index]
+		if points.size() != 2: continue
+		var outward := (points[0] - center).normalized()
+		if points[0].distance_to(center + outward * inner) < 1.0 and points[1].distance_to(center + outward * outer) < 1.0: found[index] = true
 	return found
 
 
