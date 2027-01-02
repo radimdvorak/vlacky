@@ -19,7 +19,7 @@ const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const NODES := {"pier": preload("res://scripts/pier.gd"), "garden": preload("res://scripts/garden.gd"), "playground": preload("res://scripts/playground.gd"),
 	"warehouse": preload("res://scripts/warehouse.gd"), "bus_terminal": preload("res://scripts/bus_terminal.gd"), "bus_stop": preload("res://scripts/bus_stop.gd"),
 	"fuel": preload("res://scripts/fuel_station.gd"), "parking": preload("res://scripts/parking_lot.gd"), "depot": preload("res://scripts/depot.gd"),
-	"lamp": Lamp, "cottage": preload("res://scripts/rail_feature.gd"), "townhouse": preload("res://scripts/rail_feature.gd"), "farm": preload("res://scripts/rail_feature.gd")}
+	"lamp": Lamp, "observatory": preload("res://scripts/observatory.gd"), "cottage": preload("res://scripts/rail_feature.gd"), "townhouse": preload("res://scripts/rail_feature.gd"), "farm": preload("res://scripts/rail_feature.gd")}
 var world
 var plan
 var failed: Array[String] = []
@@ -187,14 +187,16 @@ func _feature(record: Dictionary) -> void:
 	_refuse(record.kind, record.spots[0], record.required)
 
 
-## Houses, gardens and playgrounds face the footpath the magnet finds and get their entrance path.
+## Houses, the observatory, gardens and playgrounds face the footpath the magnet finds and get their entrance path.
 func _plot(record: Dictionary, entrances: Array) -> void:
 	var node := _node(record.kind)
 	for spot in record.spots:
 		var found: Dictionary
-		if node.is_house(): found = BuildingAids.solve_house_magnet(world, node, spot, false, world.grid_step, 0.0, {})
+		if node.is_house() or record.kind == "observatory": found = BuildingAids.solve_house_magnet(world, node, spot, false, world.grid_step, 0.0, {})
 		else: found = BuildingAids.solve_plot_magnet(world, node, spot, false, world.grid_step, 0.0, {})
 		if not found.valid or not found.snapped: continue
+		# The tower also stands by the stricter rule of a free placement, so that it stays valid with the Magnet off.
+		if record.kind == "observatory" and not node.can_place(): continue
 		var path := BuildingAids.entrance_walkway_path(world, node, found.marker)
 		if path.is_empty(): continue
 		entrances.append(path)
