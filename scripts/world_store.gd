@@ -1,4 +1,5 @@
 extends RefCounted
+const TowerGazing := preload("res://scripts/tower_gazing.gd")
 const RoadKind := preload("res://scripts/road_kind.gd")
 ## Datový snímek dokončeného světa a zápis přes dočasný soubor s platnou zálohou.
 
@@ -106,6 +107,9 @@ static func capture(world, include_landscape := true) -> Dictionary:
 			record["feature"] = world._features.find(item.get_parent())
 		elif item.get_parent().has_method("is_house") and item.get_parent().is_house():
 			record.parent = "house"
+			record["feature"] = world._features.find(item.get_parent())
+		elif item.play_slot == Cargo.TOWER:
+			record.parent = "observatory"
 			record["feature"] = world._features.find(item.get_parent())
 		elif item.get_parent() is Playground or item.get_parent() is Garden:
 			record.parent = "playground" if item.get_parent() is Playground else "garden"
@@ -421,7 +425,7 @@ static func restore(world, data: Dictionary) -> void:
 			parent = world._cars[int(record.car)].seats[int(record.seat)]
 		elif record.parent == "boat" and _boat_seat(record) >= 0:
 			parent = world._boats[int(record.boat)]
-		elif record.parent in ["bus_stop", "warehouse", "pier", "playground", "garden", "house"]:
+		elif record.parent in ["bus_stop", "warehouse", "pier", "playground", "garden", "house", "observatory"]:
 			parent = world._features[int(record.feature)]
 		var item := Cargo.new()
 		item.is_person = record.person
@@ -437,6 +441,9 @@ static func restore(world, data: Dictionary) -> void:
 			item.play_progress = record.progress
 		if record.parent == "house":
 			item.play_slot = Cargo.HOME
+			item.hide()
+		elif record.parent == "observatory":
+			item.play_slot = Cargo.TOWER
 			item.hide()
 		# After the place is known, so that the time it played survives.
 		EntityState.apply_cargo(item, record, world._features, station_nodes, i)
@@ -961,6 +968,11 @@ static func validate(data: Dictionary) -> bool:
 				var home := "house:%d" % int(record.feature)
 				if occupied.has(home): return false
 				occupied[home] = true
+			"observatory":
+				if record.character.is_empty() or not _index(record.get("feature"), 0, data.features.size() - 1) or data.features[int(record.feature)].kind != "observatory": return false
+				var tower := "observatory:%d" % int(record.feature)
+				occupied[tower] = int(occupied.get(tower, 0)) + 1
+				if occupied[tower] > TowerGazing.INSIDE_MAX: return false
 			"garden":
 				if record.character.is_empty() or not _index(record.get("feature"), 0, data.features.size() - 1) or data.features[int(record.feature)].kind != "garden": return false
 				if record.get("slot") != "" and not Garden.Art.SLOTS.has(record.get("slot")): return false

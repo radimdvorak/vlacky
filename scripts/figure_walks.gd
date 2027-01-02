@@ -31,7 +31,7 @@ const START_EXIT_RAIL := 27.0
 const WALK_SPEED := 70.0
 const Boat := preload("res://scripts/boat.gd")
 const FeatureKinds := preload("res://scripts/feature_kinds.gd")
-const WISHES := ["playground", "garden", "house", "boat"]
+const WISHES := ["playground", "garden", "house", "boat", "observatory"]
 const Station := preload("res://scripts/station.gd")
 const TowerGazing := preload("res://scripts/tower_gazing.gd")
 var world
@@ -190,6 +190,14 @@ func _fingerprint(item, world_fp = null) -> Array:
 		item.global_position, avail, fp["buses"]]
 
 
+## A new wish gets the usual patience before the figure sets off, so that it is seen.
+func be_patient(item) -> void:
+	var id: int = item.get_instance_id()
+	_waiting.erase(id)
+	_retry.erase(id)
+	_ready_to_walk.erase(item)
+
+
 ## Figures that are walking a route right now; the road traffic only yields to them.
 func moving_figures() -> Array:
 	return _walkers
@@ -209,7 +217,7 @@ func _can_start(item) -> bool:
 	var wishes_place: bool = item.wish in WISHES or item.wish in ["trip", "bus"]
 	var wishes_trip: bool = _is_trip(item) and is_instance_valid(item.trip_to)
 	if not (wishes_place or wishes_trip) or item.is_moving() or item in _walkers or item == world._dragged_cargo: return false
-	if not item.play_slot.is_empty() and item.wish != "house": return false
+	if not item.play_slot.is_empty() and item.wish not in ["house", TowerGazing.WISH]: return false
 	var parent = item.get_parent()
 	return parent != null and not "load_item" in parent and not parent is Boat
 
@@ -236,6 +244,8 @@ func _goals(item) -> Array:
 
 
 func _goals_for_wish(item, wish_name: String, piers = null) -> Array:
+	# The observatory's spots and door are no places of `play_spots`: 3D rings and lifts leave them be.
+	if wish_name == TowerGazing.WISH: return gazing.goals(item)
 	var all_spots: Array = _session_play_spots(item, piers)
 	var spots: Array = []
 	if wish_name == "boat":
@@ -1382,7 +1392,7 @@ func _reach_goal(spot: Dictionary) -> float:
 	if spot.slot == "pier_entry": return REACH_GOAL
 	# Leaving a house reaches 240 px to the footpath, so returning to its door
 	# reaches just as far; the goal link still checks every obstacle between.
-	if spot.slot == "door" or spot.slot in TowerGazing.SPOTS: return REACH_APPROACH
+	if spot.slot in ["door", TowerGazing.ENTER] or spot.slot in TowerGazing.SPOTS: return REACH_APPROACH
 	var feature = instance_from_id(spot.feature)
 	return REACH_GROUNDS if feature != null and feature.kind in ["garden", "playground"] else REACH_GOAL
 
@@ -1506,7 +1516,7 @@ func _arrive(item, spot: Dictionary) -> void:
 		item.hop()
 		if not item.arrived: world._refresh_wishes()
 		return
-	if spot.slot in TowerGazing.SPOTS:
+	if spot.slot in TowerGazing.SPOTS or spot.slot == TowerGazing.ENTER:
 		gazing.arrive(item, spot)
 		return
 	if world.request_figure_move(item.get_instance_id(), spot.feature, spot.slot): return
@@ -1639,6 +1649,7 @@ func _spot_of(item, goal: Dictionary) -> Dictionary:
 		if place == null: return {}
 		return {"feature": node.get_instance_id(), "slot": "platform", "point": node.to_global(place), "dest": node, "local": place, "free": true, "boarding": goal.slot == "boarding"}
 	if goal.slot in TowerGazing.SPOTS: return gazing.spot(node, goal.slot, item)
+	if goal.slot == TowerGazing.ENTER: return gazing.door(node, item)
 	for spot in world.play_spots(item):
 		if spot.feature == node.get_instance_id() and spot.slot == goal.slot and spot.free: return spot
 	return {}

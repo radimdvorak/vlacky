@@ -2451,6 +2451,7 @@ func _remove_carried() -> void:
 	elif target == _feature_original:
 		if target.kind == "warehouse" and _helpers != null: _helpers.cancel_station_visits(target)
 		if target.kind in ["playground", "garden", "pier"] or target.is_house(): target.release_passengers()
+		elif target.kind == "observatory" and _walks != null: _walks.gazing.leave_behind(target)
 		for item in _cargo.duplicate():
 			if item.get_parent() == target: _cargo.erase(item)
 		_feature_original.modulate = Color.WHITE
@@ -4376,8 +4377,12 @@ func _nearest_free_house(item: Cargo) -> RailFeature:
 func _wish_for(item: Cargo, places: Array[String], piers: Array, ctx = null) -> String:
 	if item.character_kind.is_empty() or item == _dragged_cargo or item.inside() or not item.visible: return ""
 	if item == _lifts.waiting: return _lifts.wish()
-	# On its way to an observatory or looking up at it, a figure wishes for nothing else.
-	if _walks != null and _walks.gazing.holds(item): return ""
+	# Looking up at an observatory a figure wishes for nothing; on its way there it shows
+	# where it is going after dark (a loaded walk too), and through daybreak.
+	if _walks != null:
+		if _walks.gazing.looking(item): return ""
+		if _walks.gazing.heading(item):
+			return _walks.gazing.WISH if _walks.gazing.dark() or item.wish == _walks.gazing.WISH else ""
 	# A passenger on a pier wishes for a boat to the other pier; one already
 	# aboard keeps its destination quietly.
 	if item.get_parent() is Boat: return ""
@@ -4391,6 +4396,11 @@ func _wish_for(item: Cargo, places: Array[String], piers: Array, ctx = null) -> 
 	if not (item.get_parent() is Train.Car or item.get_parent() is RoadCar.Seat):
 		item.trip_to = null
 		item.arrived = false
+	# The wish for the observatory is handed out by `tower_gazing.gd`; it holds while it is
+	# dark and a spot is free.
+	if _walks != null and item.wish == _walks.gazing.WISH and _walks.gazing.dark() and (item.get_parent() == _cargo_layer or _in_yard(item)) \
+			and _walks.gazing.can_visit(item):
+		return item.wish
 	# One riding in a wagon or a bus passing a house has no wish.
 	if item.get_parent() != _cargo_layer and item.play_slot.is_empty() and not _in_yard(item): return ""
 	# Playing at a playground or a garden: after a while the figure wants to
@@ -4590,6 +4600,9 @@ func _journey_wish_for(item: Cargo, places: Array[String], piers: Array, mode: S
 	var valid := false
 	if item.journey_wish == "house":
 		valid = _home_is_free(item)
+	elif item.journey_wish == "observatory":
+		# Not bound to the dark: a figure under way at daybreak arrives and looks.
+		valid = _walks.gazing.can_visit(item)
 	else:
 		valid = item.journey_wish in _open_places(item, places, piers, ctx)
 	if not valid:
@@ -4707,11 +4720,12 @@ func _update_door_hints() -> void:
 		if not feature.is_house(): continue
 		if not carrying or (feature.resident() != null and feature.resident() != _dragged_cargo): feature.set_door_hint(0)
 		else: feature.set_door_hint(2 if feature.house_hit(_dragged_cargo.global_position) else 1)
+	if _walks != null: _walks.gazing.update_hints(_dragged_cargo)
 
 
 func _clear_door_hints() -> void:
 	for feature in _features:
-		if feature.is_house(): feature.set_door_hint(0)
+		if feature.is_house() or feature.kind == "observatory": feature.set_door_hint(0)
 
 
 func _pick_up_cargo(item: Cargo, world_pos: Vector2) -> void:
@@ -4879,8 +4893,17 @@ func _drop_cargo(dragged := true) -> void:
 				_cancel_interaction()
 				return
 			drop_local = free_slot
+		# Let go at an observatory, a figure goes in or takes a free spot and looks up. A mere tap
+		# moves nobody there, except one already standing on a spot, which looks on.
+		var tower_spot := {}
+		if parent == _cargo_layer and playground_target == null and _walks != null and not _dragged_cargo.character_kind.is_empty():
+			var at: Vector2 = _dragged_cargo.global_position
+			tower_spot = _walks.gazing.drop_goal(_dragged_cargo, at)
+			if not dragged and not tower_spot.is_empty() and tower_spot.point.distance_to(at) >= _walks.gazing.ON_SPOT: tower_spot = {}
+			if not tower_spot.is_empty() and tower_spot.slot != _walks.gazing.ENTER: drop_local = parent.to_local(tower_spot.point)
 		_dragged_cargo.place(parent, drop_local)
 		if playground_target != null: playground_target.attach(_dragged_cargo, playground_slot.slot)
+		if not tower_spot.is_empty(): _walks.gazing.take_dropped(_dragged_cargo, tower_spot)
 	if _drag_source_train != null:
 		_drag_source_train.release_loading()
 	if _drag_source_bus != null: _drag_source_bus.loading_holds = maxi(0, _drag_source_bus.loading_holds - 1)

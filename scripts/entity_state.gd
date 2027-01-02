@@ -230,7 +230,7 @@ static func validate_cargo(record: Dictionary, features: Array) -> bool:
 	if record.has("play_time") and (not _number(record.play_time) or record.play_time < 0.0): return false
 	if record.has("trip") and not _number(record.trip): return false
 	if record.has("trip_stop") and not _number(record.trip_stop): return false
-	if record.has("journey") and (not record.journey is String or record.journey not in ["", "playground", "garden", "house", "boat"]): return false
+	if record.has("journey") and (not record.journey is String or record.journey not in ["", "playground", "garden", "house", "boat", "observatory"]): return false
 	if record.has("arrived") and not record.arrived is bool: return false
 	if record.has("home"):
 		if not _index(record.home, -1, features.size() - 1): return false
