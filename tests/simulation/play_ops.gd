@@ -544,6 +544,10 @@ func _clear_snowman_point(world, snowman) -> Vector2:
 ## switch or a rotation handle, which the game checks before a feature on the map.
 static func snowman_tap_clear(world, point: Vector2, snowman) -> bool:
 	if world._toolbar != null and world._toolbar.picker_open(): return false
+	# The game takes a nearby animal before any feature on the map.
+	for feature in world._features:
+		if feature.kind == "animal" and feature.position.distance_to(point) < world._screen_radius(28):
+			return false
 	if world._house_rotation.hit_test(point): return false
 	for junction in world._switches:
 		if junction.area_hit(point, world._screen_radius(26.0), true) and world._train_at(point) == null: return false

@@ -119,7 +119,7 @@ func _enter() -> void:
 	# camera comes in from that side and keeps going, so the heading is opposite.
 	var turn: float = _feature.dome_turn - _feature.global_rotation
 	var origin := {
-		"base": view.view.point(_feature.global_position),
+		"base": view.view.point(_feature.global_transform * _feature.Art.GROUND_CENTER),
 		"eye_height": EYE_HEIGHT,
 		"az_deg": fposmod(-rad_to_deg(turn), 360.0),
 		"left": _on_left,

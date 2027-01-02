@@ -2331,8 +2331,9 @@ func _observatory_entry_checks() -> void:
 	await process_frame
 	_check(not view._sky_date_bar.snapshot().get("entry_visible", false) and not view._sky_date_bar._entry_visible, "No sky HUD shows during the glide")
 	await _until(func(): return not explorer.approaching, 10.0)
-	var eye: Vector3 = view.view.point(first.position) + Vector3.UP * Visit.EYE_HEIGHT
+	var eye: Vector3 = view.view.point(first.transform * first.Art.GROUND_CENTER) + Vector3.UP * Visit.EYE_HEIGHT
 	_check(view.view.camera.global_position.is_equal_approx(eye), "The eye stands just above the tapped dome")
+	_check(_dome_holes(view, first) == 0, "The dome around the slit has no hole the inner glow could show through")
 	var scans: int = explorer.balloon_height_scans
 	# A landscape tap below the horizon flies no balloon from a tower.
 	explorer.el_deg = -40.0
@@ -2471,6 +2472,33 @@ func _observatory_entry_checks() -> void:
 	await _settle()
 
 
+## Directions over the upper half-ball, outside the slit, in which nothing of
+## the static dome stands between the outside and the inner shell.
+func _dome_holes(view, feature: Node2D) -> int:
+	var dome: Node3D = view.view.scenery._observatories[feature.get_instance_id()].dome
+	var still: Node3D = dome.get_child(0)
+	var faces := PackedVector3Array()
+	for node in still.find_children("*", "MeshInstance3D", true, false):
+		var to_dome: Transform3D = still.transform * node.transform
+		for vertex in node.mesh.get_faces():
+			faces.append(to_dome * vertex)
+	var holes := 0
+	for azimuth in range(-85, 86, 10):
+		for elevation in range(8, 178, 13):
+			# Only the slit itself may be open, and it ends just short of the top.
+			if absi(azimuth) < 22 and elevation < 86: continue
+			var a := deg_to_rad(float(azimuth))
+			var e := deg_to_rad(float(elevation))
+			var direction := Vector3(sin(a), cos(a) * sin(e), cos(a) * cos(e))
+			var covered := false
+			for i in range(0, faces.size(), 3):
+				if Geometry3D.segment_intersects_triangle(direction * 1.2, direction * 0.645, faces[i], faces[i + 1], faces[i + 2]) != null:
+					covered = true
+					break
+			if not covered: holes += 1
+	return holes
+
+
 func _add_observatory(at: Vector2) -> Node2D:
 	var feature: Node2D = _world.Observatory.new()
 	feature.world = _world
@@ -2490,7 +2518,7 @@ func _map_point(feature: Node2D) -> Vector2:
 
 
 func _tower_point(view, feature: Node2D) -> Vector2:
-	var at: Vector2 = view.view.camera.unproject_position(view.view.point(feature.position) + Vector3.UP * 0.65)
+	var at: Vector2 = view.view.camera.unproject_position(view.view.point(feature.transform * feature.Art.GROUND_CENTER) + Vector3.UP * 0.65)
 	return at * view.container.size * view.container.scale / Vector2(view.viewport.size) + view.container.position
 
 

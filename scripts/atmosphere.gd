@@ -247,8 +247,10 @@ class EveningPaint extends Node2D:
 			var tint := Color(halo, halo.a * window_glow * 0.244)
 			var halo_size := Vector2.ONE * 60.0 * zoom
 			for feature in world._features:
-				if not feature.is_house(): continue
-				var centre: Vector2 = world.get_canvas_transform() * feature.to_global(Vector2(0, -4))
+				# The observatory's portholes and door glow like a house's.
+				var tower: bool = feature.kind == "observatory"
+				if not feature.is_house() and not tower: continue
+				var centre: Vector2 = world.get_canvas_transform() * feature.to_global(Vector2(0, -14) if tower else Vector2(0, -4))
 				if not view.has_point(centre): continue
 				draw_texture_rect(atmosphere._halo_texture, Rect2(centre - halo_size * 0.5, halo_size), false, tint)
 		for train in world._trains:

@@ -2496,7 +2496,7 @@ func _observatory_at(position: Vector2) -> Node2D:
 	var nearest := INF
 	for feature in world._features:
 		if not is_instance_valid(feature) or feature.kind != "observatory": continue
-		var base: Vector3 = view.point(feature.global_position)
+		var base: Vector3 = view.point(feature.global_transform * feature.Art.GROUND_CENTER)
 		# The tower and dome as one upright capsule-like stack of spheres.
 		for height in [0.25, 0.65, 1.05, 1.3]:
 			var hit = Geometry3D.segment_intersects_sphere(origin, origin + direction * 1000.0, base + Vector3.UP * height, 0.68)

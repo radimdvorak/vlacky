@@ -661,6 +661,14 @@ func _observatory() -> void:
 	obs.step(5.0)
 	_check(is_equal_approx(obs.dome_open, 1.0) and is_equal_approx(obs.dome_turn, turn_paused), "Pause freezes the dome shutter and turn")
 	_world.set_simulation_paused(false)
+	# Through the real placement path and the frame loop (no direct step):
+	# the promoted preview node's processing must run, or the dome would
+	# stay still until a reload.
+	_world._set_day_phase("night")
+	var turn_before_frames: float = obs.dome_turn
+	for i in 90: await process_frame
+	_check(obs.dome_turn > turn_before_frames + 0.005, "A placed observatory's dome turns at night through the frame loop")
+	_world._set_day_phase("day")
 	# Live dome state never enters the 3D rebuild signature.
 	var signature_before: Array = WorldView.signature(_world.world_state.read_geometry(), _world.world_state.read_crossings())
 	obs.set_dome_open(0.0)
@@ -670,6 +678,26 @@ func _observatory() -> void:
 	_world._set_day_phase("day")
 	_check(WorldView.signature(_world.world_state.read_geometry(), _world.world_state.read_crossings()) == signature_before, "Dome opening and turning do not change the 3D rebuild signature")
 	_check(is_equal_approx(obs.dome_open, 0.0), "Dome closes again")
+	# Strokes through standing buildings, measured against the cottage:
+	# houses have no footprint gate for manual footpaths or track strokes,
+	# so the tower matches them there; only the rail-overlap gate (the
+	# plot features' blocks_segment) refuses the tower, like a garden.
+	var walks_before: int = _world._walkways.paths.size()
+	_world._select_tool(Action.WALKWAY)
+	_trace([Vector2(860, 320), Vector2(1040, 320)])
+	_check(_world._walkways.paths.size() == walks_before + 1, "A manual footpath may cross a cottage (houses have no footprint gate)")
+	var tracks_before: int = _world._tracks.size()
+	_world._select_tool(Action.TRACK)
+	_trace([Vector2(860, 320), Vector2(1040, 320)])
+	_check(_world._tracks.size() == tracks_before + 1, "A track stroke may cross a cottage (houses have no blocks_segment gate)")
+	_world._select_tool(Action.WALKWAY)
+	_trace([Vector2(330, 360), Vector2(510, 360)])
+	_check(_world._walkways.paths.size() == walks_before + 2, "A manual footpath may cross the observatory like a house")
+	var tracks_before_obs: int = _world._tracks.size()
+	_world._select_tool(Action.TRACK)
+	_trace([Vector2(330, 360), Vector2(510, 360)])
+	_check(_world._tracks.size() == tracks_before_obs, "A track stroke may not cross the observatory")
+	_check(_world._roads.rail_overlaps(PackedVector2Array([Vector2(330, 360), Vector2(510, 360)])), "Rails may not cross the standing observatory")
 	# Erase like other buildings: carry it to the trash bin in Hand, then Undo and Redo.
 	_world._select_tool(Action.HAND)
 	_touch(0, true, _screen(obs.position))
@@ -687,6 +715,46 @@ func _observatory() -> void:
 	_check(tr("Hvězdárna") == "Observatory", "Observatory label translates to English")
 	TranslationServer.set_locale("cs")
 	_check(tr("Hvězdárna") == "Hvězdárna", "Observatory label stays Czech in Czech")
+	# No tapped crossing through a standing tower, like through a house.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 400), Vector2(1100, 400)])])
+	_world._walkways.replace([PackedVector2Array([Vector2(560, 315), Vector2(720, 315)]), PackedVector2Array([Vector2(560, 485), Vector2(720, 485)])])
+	var blocker := Main.Observatory.new()
+	blocker.world = _world
+	blocker.position = Vector2(640, 340)
+	_world.add_child(blocker)
+	_world._features.append(blocker)
+	_check(WalkCrossings.plan_auto_crossing(_world, Vector2(640, 400)).is_empty(), "No tapped crossing through the observatory")
+	_world._features.erase(blocker)
+	_check(not WalkCrossings.plan_auto_crossing(_world, Vector2(640, 400)).is_empty(), "The crossing appears once the observatory is gone")
+	# Magnet placement lays the entrance footpath, and the rotation handle
+	# turns the tower past its own entrance in one history step, like a house.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+	await process_frame
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = true
+	_drag_place(Action.OBSERVATORY, Vector2(330, 340))
+	var tower: Node2D = _world._features[-1] if not _world._features.is_empty() else null
+	_check(tower != null and tower.kind == "observatory" and _world._walkways.paths.size() == 2, "Magnet observatory on a footpath lays its entrance footpath with the tower")
+	if tower != null:
+		_check(tower.can_place(), "The tower's own entrance footpath does not block its placement")
+		var handle = _world._house_rotation
+		handle.select_house(tower)
+		var before_rotation: float = tower.rotation
+		var history_before: int = _world._history.size()
+		# Through the real press path (which captures the history frame),
+		# swung nearly half a turn so the footprint clears the footpath.
+		_touch(0, true, _screen(handle.handle_position()))
+		_touch_drag(0, _screen(tower.position + Vector2(0, -120).rotated(3.0)))
+		_touch(0, false, _screen(tower.position + Vector2(0, -120).rotated(3.0)))
+		_check(not is_equal_approx(tower.rotation, before_rotation) and tower.can_place(), "Rotation handle turns the magnet-placed observatory past its entrance footpath")
+		_check(_world._history.size() == history_before + 1, "Rotation is one history step like a house")
+		await _click_tool(Action.UNDO)
+		_check(is_equal_approx(tower.rotation, before_rotation), "Undo restores the pre-rotation heading")
+		await _click_tool(Action.REDO)
+		_check(not is_equal_approx(tower.rotation, before_rotation), "Redo rotates the observatory again")
 
 
 func _initialize() -> void:
