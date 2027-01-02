@@ -1561,6 +1561,11 @@ func _finished_worlds() -> void:
 				_world._features.erase(tower)
 				_check(WorldPresets.Checklist.missing(_world, kind) == ["0 of 1 observatory"], "A village without its observatory is not complete")
 				_world._features.append(tower)
+				var lamp = _world._features.filter(func(feature): return feature.kind == "lamp")[0]
+				var at: Vector2 = lamp.position
+				lamp.position = tower.position + Vector2(90, 0)
+				_check(WorldPresets.Checklist.missing(_world, kind) == ["observatory in lamp light"], "A village with a lamp by its observatory is not complete")
+				lamp.position = at
 		if kind == "town":
 			await _bus_line()
 			_world._roads.set("traffic_lights", [])
@@ -1571,7 +1576,8 @@ func _finished_worlds() -> void:
 
 
 ## Only the village has an observatory: exactly one, validly placed, out of the street lamps'
-## light, with a way from a house to a spot and to the door, and a road for the child's car.
+## light and off the forest and fields, with a way from a house to a spot and to the door, and a
+## whole ride there in the child's car for a figure standing by a road.
 func _observatory_faults(kind: String) -> Array[String]:
 	var faults: Array[String] = []
 	var towers: Array = _world._features.filter(func(feature): return feature.kind == "observatory")
@@ -1582,23 +1588,57 @@ func _observatory_faults(kind: String) -> Array[String]:
 	# The drawn pool at night reaches about 83 from a point in front of the lamp; the tower keeps well beyond it.
 	for lamp in _world._features:
 		if lamp.kind == "lamp" and lamp.to_global(Vector2(18, 0)).distance_to(tower.position) < 200.0: faults.append("a lamp at %s" % lamp.position.round())
+	if _on_grown_cells(tower): faults.append("it stands in a forest or a field")
+	if not _ride_to(tower): faults.append("no figure can be given a ride there")
 	var builder := WorldPresets.Builder.new(_world, null)
 	var walks = _world._walks
 	var reached := {}
-	var car := false
 	for house in _world._features.filter(func(feature): return feature.is_house()):
 		var item = builder._item("person", _world._cargo_layer, _world._cargo_layer.to_local(house.door_global()))
 		for goal in walks.gazing.goals(item):
 			var way: String = "door" if goal.slot == "enter" else "spot"
 			if not reached.has(way) and not walks._plan_route(item, goal, item.global_position, walks.REACH_APPROACH, tower, {}).is_empty(): reached[way] = true
-		car = _world._lifts.circle_near(item, _world._lifts._approach(tower), _world._lifts.GOAL_REACH, tower) != null
 		_world._cargo.erase(item)
 		item.free()
 		if reached.size() == 2: break
 	for way in ["spot", "door"]:
 		if not reached.has(way): faults.append("no way from a house to the %s" % way)
-	if not car: faults.append("no road for the child's car")
 	return faults
+
+
+## Whether the ground under the tower shares any area with a forest or field cell.
+func _on_grown_cells(tower: Node2D) -> bool:
+	var footprint: Rect2 = tower.placement_footprint()
+	var ground := PackedVector2Array()
+	for corner in [footprint.position, Vector2(footprint.end.x, footprint.position.y), footprint.end, Vector2(footprint.position.x, footprint.end.y)]:
+		ground.append(tower.to_global(corner))
+	var size: float = _world._landscape.CELL
+	for cell in _world._landscape.cells:
+		if _world._landscape.cells[cell] not in ["forest", "field"]: continue
+		var low: Vector2 = Vector2(cell) * size
+		var square := PackedVector2Array([low, low + Vector2(size, 0), low + Vector2.ONE * size, low + Vector2(0, size)])
+		if not Geometry2D.intersect_polygons(ground, square).is_empty(): return true
+	return false
+
+
+## The lift planner's own steps, from the invitation by the road to a circle at the tower: after
+## dark, some figure of the village can wait at a kerb and be driven the whole way.
+func _ride_to(tower: Node2D) -> bool:
+	var lifts = _world._lifts
+	var phase: String = _world._day_phase
+	# Only the phase itself: switching it as the child does would move the saved day progress.
+	_world._day_phase = "night"
+	var found := false
+	for item in _world._cargo:
+		if not lifts._can_ask(item) or not _world._roads.network.near(item.global_position, lifts.PICKUP_REACH) or _world._roads.near_road(item.global_position): continue
+		var circle = lifts.circle_near(item, item.global_position, lifts.PICKUP_REACH)
+		if circle == null: continue
+		lifts._search(circle)
+		if tower in lifts._places(item, circle.position) and lifts._worth_a_ride(item, tower):
+			found = true
+			break
+	_world._day_phase = phase
+	return found
 
 
 ## A village saved before it had an observatory stays as it was: loading adds nothing.
