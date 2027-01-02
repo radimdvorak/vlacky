@@ -15,10 +15,10 @@ func _run() -> void:
 	await _fresh()
 	var scenarios := [
 		_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out, _lift_tower_ride, _lift_tower_choice, _lift_tower_troubles, _lift_tower_kept, _wash_dirt, _wash_foam, _wash_edits, _wash_camera, _wash_room, _wash_passenger, _wash_sound, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
+		_connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out, _lift_tower_ride, _lift_tower_choice, _lift_tower_troubles, _lift_tower_kept, _lift_tower_reach, _lift_tower_dawn, _wash_dirt, _wash_foam, _wash_edits, _wash_camera, _wash_room, _wash_passenger, _wash_sound, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
 	if "--service-bays-only" in OS.get_cmdline_user_args(): scenarios = [_drive_bus_doors, _manual_bus_rides, _drive_truck, _manual_truck_cargo, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _manual_truck_guards]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out, _lift_tower_ride, _lift_tower_choice, _lift_tower_troubles, _lift_tower_kept, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out, _lift_tower_ride, _lift_tower_choice, _lift_tower_troubles, _lift_tower_kept, _lift_tower_reach, _lift_tower_dawn, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
 	for arg in OS.get_cmdline_user_args():
 		if not arg.begins_with("--assist-only"): continue
 		scenarios = [_free_drive_assist_checks]
@@ -26,7 +26,7 @@ func _run() -> void:
 	if "--feel-only" in OS.get_cmdline_user_args(): scenarios = [_driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _driving_sounds, _field_sounds]
 	if "--piles-only" in OS.get_cmdline_user_args(): scenarios = [_piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _field_sounds]
 	if "--wash-only" in OS.get_cmdline_user_args(): scenarios = [_wash_dirt, _wash_foam, _wash_edits, _wash_camera, _wash_room, _wash_passenger, _wash_sound]
-	if "--lift-only" in OS.get_cmdline_user_args(): scenarios = [_lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out, _lift_tower_ride, _lift_tower_choice, _lift_tower_troubles, _lift_tower_kept]
+	if "--lift-only" in OS.get_cmdline_user_args(): scenarios = [_lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out, _lift_tower_ride, _lift_tower_choice, _lift_tower_troubles, _lift_tower_kept, _lift_tower_reach, _lift_tower_dawn]
 	await _run_scenarios(scenarios)
 	await _finish()
 
@@ -6282,8 +6282,15 @@ func _lift_tower_ride() -> void:
 			_check(not through and not asked, "It walks round the tower and nobody invites it meanwhile (%s)" % label)
 			_check(figure.inside() and figure.get_parent() == tower and not figure.visible if inside else gazing.looking(figure), "The lift ends with the visit (%s, at %s)" % [label, str(tower.to_local(figure.global_position))])
 			_check(_world.is_free_drive_active() and lifts._quiet > 30.0 and state.lift_circle == null and state.lift_passenger == null, "The drive goes on quietly (%s)" % label)
-			if inside: continue
-			gazing.step(gazing.LOOK_MAX + 1.0)
+			if inside:
+				# On the clock of the walks alone, as in the game.
+				var stayed := 0.0
+				while figure.inside() and stayed < gazing.STAY_MAX + 10.0:
+					gazing.step(0.5)
+					Support.advance_animations(self, 0.5)
+					stayed += 0.5
+				_check(stayed >= gazing.STAY_MIN - 1.0 and stayed <= gazing.STAY_MAX + 1.0, "It comes out by itself after its stay (%.1f s, %s)" % [stayed, label])
+			else: gazing.step(gazing.LOOK_MAX + 1.0)
 			_lift_steps(5.0)
 			_check(figure.visible and figure.get_parent() == _world._cargo_layer and not gazing.holds(figure) and lifts._can_ask(figure), "After the visit it lives on as before (%s)" % label)
 	# With its back to the road and no open ground round it, it is nobody's goal.
@@ -6398,6 +6405,53 @@ func _lift_tower_troubles() -> void:
 		_lift_steps(12.0)
 		var figure = scene.figure
 		_check(figure.walk_goal.is_empty() and not figure.is_moving() and (_world._walks.gazing.looking(figure) or figure.inside() if label == "full" else figure.get_parent() == _world._cargo_layer and figure.visible), "On its way the observatory is %s: it still ends somewhere real" % label)
+
+
+## A road that ends straight ahead of the door, as far as a circle may be: getting out
+## measures like the choice of the circle, and a refused circle is not taken again.
+func _lift_tower_reach() -> void:
+	for inside in [false, true]:
+		var scene := await _lift_tower_world("car", PI)
+		var lifts = _world._lifts
+		var tower: Node2D = scene.place
+		_world._walks.gazing.inside_share = 1.0 if inside else 0.0
+		tower.position += Vector2(1100, 1500 + 239) - tower.to_global(Vector2(0, _world._walks.gazing.SPOT_Y))
+		_lift_board()
+		var label := "inside" if inside else "outside"
+		_check(lifts.goal == tower and lifts.goal_circle != null and lifts.goal_circle.kerb.distance_to(tower.door_global()) > lifts.GOAL_REACH + lifts.KERB, "Reach fixture: the circle lies at the far end of the reach (%s)" % label)
+		if lifts.goal == null: continue
+		_lift_stop_in_circle()
+		_lift_steps(1.5)
+		_check(lifts.passenger == null and _world._walks.gazing.heading(scene.figure), "The green circle lets it out at the far end of the reach (%s)" % label)
+		_lift_steps(12.0)
+		_check(scene.figure.inside() if inside else _world._walks.gazing.looking(scene.figure), "And it gets to the observatory (%s)" % label)
+	await _lift_tower_world()
+	_lift_board()
+	_world._lifts._leave_circle()
+	_check(_world._lifts.goal == null and _world._lifts.passenger != null, "A circle just refused is not chosen again")
+
+
+## Day breaks by itself between the search and the invitation, or while it already waves.
+func _lift_tower_dawn() -> void:
+	for dawn in [false, true]:
+		var scene := await _lift_tower_world()
+		var lifts = _world._lifts
+		lifts.step(0.001)
+		lifts._quiet = 0.0
+		for i in 30:
+			if lifts._found != null: break
+			lifts.step(0.001)
+		_check(lifts._found != null and scene.place in lifts._goals, "Dawn fixture: the observatory is a goal still to try")
+		if dawn: _world._day_phase = "day"
+		_lift_steps(1.0)
+		_check((lifts.waiting == null) == dawn, "A search from the night invites nobody to the observatory by day (dawn %s)" % dawn)
+		if dawn: continue
+		_world._day_phase = "day"
+		_lift_steps(3.0)
+		_check(lifts.waiting == scene.figure and scene.figure.wish == "car>observatory", "Who already waves keeps its invitation after dawn")
+		_lift_stop_in_circle()
+		_lift_steps(3.0)
+		_check(lifts.passenger == scene.figure and lifts.goal == scene.place, "And is taken there by day")
 
 
 ## Saving, loading, Undo and Redo during the ride and after it.
