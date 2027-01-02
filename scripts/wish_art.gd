@@ -1,7 +1,7 @@
 extends RefCounted
 ## Shared 2D drawing of thought-cloud bubbles above figures (used both on the 2D
 ## map and baked into the 3D billboard atlas). Supports single wishes ("garden",
-## "house", "playground", "boat", "car", "crate", "crate_gift"), transit rides with destination pennant
+## "house", "playground", "observatory", "boat", "car", "crate", "crate_gift"), transit rides with destination pennant
 ## ("bus1", "trip2", "boat0"), paired journeys ("bus1>garden", "car>bus1") and compact
 ## crowd variants ("...|c") that stack paired icons vertically.
 const StationFlags := preload("res://scripts/station_flags.gd")
@@ -202,6 +202,8 @@ static func _icon(canvas, kind: String, at: Vector2, s: float, fade: float) -> v
 		_house(canvas, at, s, fade)
 	elif kind == "playground":
 		_slide(canvas, at, s, fade)
+	elif kind == "observatory":
+		_observatory(canvas, at, s, fade)
 	elif kind == "crate":
 		_crate(canvas, at, s, fade)
 	elif kind == "crate_gift":
@@ -260,6 +262,63 @@ static func _house(canvas, at: Vector2, s: float, fade: float) -> void:
 	_shape(canvas, at, s, [Vector2(-10.8, -2), Vector2(0, -11), Vector2(10.8, -2)], _c(Color("b76450"), fade))
 	_icon_tile(canvas, at, s, Rect2(-2.8, 2, 5.6, 7.4), _c(Color("90654e"), fade), 1)
 	_icon_tile(canvas, at, s, Rect2(3.8, 0.6, 3.4, 3.4), _c(Color("6e969e"), fade), 1)
+
+
+static func _observatory(canvas, at: Vector2, s: float, fade: float) -> void:
+	var wall := _c(Color("eee6d3"), fade)
+	var wall_shade := _c(Color("d6ccb7"), fade)
+	var wall_edge := _c(Color("b3aa98"), fade)
+	var stone := _c(Color("b3aa98"), fade)
+	var cornice := _c(Color("c9b896"), fade)
+	var dome := _c(Color("6f93a3"), fade)
+	var dome_shade := _c(Color("5c7d8c"), fade)
+	var slit := _c(Color("2e3d47"), fade)
+	var door := _c(Color("80644f"), fade)
+	var cream := _c(Color("f4ecd8"), fade)
+	var brass := _c(Color("c99a4b"), fade)
+	var glass := _c(Color("86b8c1"), fade)
+	# Round white tower body with subtle right-side shading and contour so it reads on the cream cloud.
+	_icon_tile(canvas, at, s, Rect2(-7.0, -2.0, 14.0, 9.6), wall, 2)
+	_shape(canvas, at, s, [Vector2(2.2, -1.6), Vector2(6.8, -1.6), Vector2(6.8, 6.2), Vector2(2.2, 6.2)], wall_shade)
+	_stroke(canvas, at + Vector2(-6.7, -1.5) * s, at + Vector2(-6.7, 6.2) * s, wall_edge, 0.9 * s)
+	_stroke(canvas, at + Vector2(6.7, -1.5) * s, at + Vector2(6.7, 6.2) * s, wall_edge, 0.9 * s)
+	# Stone base band.
+	_icon_tile(canvas, at, s, Rect2(-7.4, 5.8, 14.8, 3.6), stone, 1)
+	# Dome hemisphere (blue-grey, darker on the right side).
+	var dome_pts: Array = []
+	var dome_shade_pts: Array = []
+	var dome_c := Vector2(0.0, -1.8)
+	var rx := 8.0
+	var ry := 7.6
+	for i in 19:
+		var a := lerpf(PI, TAU, float(i) / 18.0)
+		dome_pts.append(dome_c + Vector2(cos(a) * rx, sin(a) * ry))
+	_shape(canvas, at, s, dome_pts, dome)
+	for i in 8:
+		var a := lerpf(-0.95, 0.0, float(i) / 7.0)
+		dome_shade_pts.append(dome_c + Vector2(cos(a) * rx, sin(a) * ry))
+	dome_shade_pts.append(dome_c + Vector2(2.4, 0.0))
+	dome_shade_pts.append(dome_c + Vector2(0.8, -ry * 0.85))
+	_shape(canvas, at, s, dome_shade_pts, dome_shade)
+	# Open dome slit (slightly off-centre so the silhouette is unmistakable).
+	_shape(canvas, at, s, [
+		Vector2(-1.4, -1.8), Vector2(1.4, -1.8),
+		Vector2(1.0, -6.2), Vector2(0.2, -9.2),
+		Vector2(-0.8, -9.0), Vector2(-1.5, -5.8),
+	], slit)
+	# Small protruding telescope with dark edge and brass tip.
+	var scope_from := at + Vector2(-0.2, -5.6) * s
+	var scope_to := at + Vector2(5.0, -10.8) * s
+	_stroke(canvas, scope_from, scope_to, slit, 3.0 * s)
+	_stroke(canvas, scope_from, scope_to, cream, 1.5 * s)
+	canvas.draw_circle(scope_to, 1.35 * s, brass, true, -1, true)
+	# Cornice ring under the dome.
+	_icon_tile(canvas, at, s, Rect2(-8.6, -2.9, 17.2, 2.3), cornice, 1)
+	# Arched wooden door and two tiny porthole windows.
+	_icon_tile(canvas, at, s, Rect2(-2.0, 3.0, 4.0, 6.4), door, 1)
+	for px in [-3.9, 3.9]:
+		canvas.draw_circle(at + Vector2(px, 1.1) * s, 1.6 * s, wall_edge, true, -1, true)
+		canvas.draw_circle(at + Vector2(px, 1.1) * s, 1.2 * s, glass, true, -1, true)
 
 
 static func _slide(canvas, at: Vector2, s: float, fade: float) -> void:
