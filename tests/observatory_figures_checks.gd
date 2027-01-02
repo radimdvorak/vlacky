@@ -3,6 +3,9 @@ extends RefCounted
 const Main := preload("res://scripts/main.gd")
 const Action := Main.Toolbar.Action
 const Support := preload("res://tests/test_support.gd")
+const Cargo := preload("res://scripts/cargo.gd")
+const Playground := preload("res://scripts/playground.gd")
+const Garden := preload("res://scripts/garden.gd")
 const Gazing := preload("res://scripts/tower_gazing.gd")
 const Art := preload("res://scripts/observatory_art.gd")
 const AT := Vector2(700, 300)
@@ -27,6 +30,8 @@ static func run(t) -> void:
 	await _wish_and_history(t)
 	await _by_hand(t)
 	await _from_far_away(t)
+	await _inside(t)
+	await _inside_kept(t)
 
 
 ## A world with a tower at `AT`, a footpath from its door to the left, and figures along it.
@@ -44,6 +49,8 @@ static func _world_with_tower(t, people := 1):
 		t._walker_at(Vector2(300 + 60 * i, door.y + 40))
 	if world._toolbar.picker_open(): t._tap_world(Vector2(1100, 600))
 	world._select_tool(Action.HAND)
+	# Outside visits only, unless a check asks otherwise.
+	world._walks.gazing.inside_share = 0.0
 	return [world, tower]
 
 
@@ -146,11 +153,12 @@ static func _spots(t) -> void:
 	var walking: Array = world._cargo.filter(func(item): return item.walk_goal.get("node") == tower)
 	t._check(walking.size() == 2 and walking[0].walk_goal.slot != walking[1].walk_goal.slot, "Two visitors head for two different spots")
 	_send(world)
-	t._check(world._cargo.filter(func(item): return item.walk_goal.get("node") == tower).size() == 2, "A third figure has no spot and stays")
+	var third: Array = world._cargo.filter(func(item): return item.walk_goal.get("slot") == "enter")
+	t._check(third.size() == 1, "With both spots taken the third heads for the door")
 	_walk_out(t, world)
 	t._check(walking.size() == 2 and walking.all(func(item): return not _at_spot(item, tower).is_empty()) and _at_spot(walking[0], tower) != _at_spot(walking[1], tower), "Both stand on their own spot")
-	_send(world)
-	t._check(world._cargo.all(func(item): return not item.is_moving()), "Standing visitors keep their spots")
+	t._check(third.size() == 1 and third[0].inside() and not third[0].visible, "and goes in")
+	t._check(walking.all(func(item): return not item.inside()), "Standing visitors keep their spots")
 	var door: Vector2 = tower.door_local()
 	for slot in Gazing.SPOTS:
 		var local: Vector2 = Gazing.SPOTS[slot]
@@ -614,10 +622,7 @@ static func _wish(t) -> void:
 	var others: Array = world._cargo.filter(func(item): return item != person)
 	for i in 2: others[i].place(world._cargo_layer, world._cargo_layer.to_local(tower.to_global(Gazing.SPOTS.values()[i])), false)
 	world._refresh_wishes()
-	t._check(person.wish != "observatory", "With both spots taken the wish is gone")
-	person.set_wish("")
-	_send(world)
-	t._check(person.wish != "observatory", "and no new one is handed out")
+	t._check(person.wish == "observatory", "With both spots taken the door still draws the wish")
 
 	# From a playground after playing long enough.
 	setup = await _world_with_tower(t, 1)
@@ -695,7 +700,8 @@ static func _by_hand(t) -> void:
 	var person = world._cargo[0]
 	var start: Vector2 = person.global_position
 	var history: int = world._history.size()
-	var drop: Vector2 = tower.to_global(Vector2(-20, 20))
+	var drop: Vector2 = tower.to_global(Gazing.SPOTS["look_left"] + Vector2(-10, 8))
+	t._check(not tower.house_hit(drop), "The drop point is beside the tower")
 	t._mouse(true, t._screen(start))
 	var motion := InputEventMouseMotion.new()
 	motion.position = t._screen(Vector2(450, 150))
@@ -707,7 +713,7 @@ static func _by_hand(t) -> void:
 	t._check(tower.door_hint == 2, "Over the observatory the ring is strong")
 	t._mouse(false, t._screen(drop))
 	Support.settle_animations(t)
-	t._check(tower.door_hint == 0 and _at_spot(person, tower) == "look_left" and gazing.looking(person), "Let go at the tower by day, it takes the nearer spot and looks up")
+	t._check(tower.door_hint == 0 and _at_spot(person, tower) == "look_left" and gazing.looking(person), "Let go beside the tower by day, it takes the nearer spot and looks up")
 	t._check(world._history.size() == history + 1, "The drop is one Undo step")
 	world._undo_last_track()
 	Support.settle_animations(t)
@@ -727,19 +733,14 @@ static func _by_hand(t) -> void:
 	t._check(person.global_position.distance_to(at) < 0.5 and gazing.looking(person), "A tapped visitor keeps looking")
 	# The second takes the other spot, the third stays where it is let go.
 	var second = world._cargo.filter(func(item): return item != person)[0]
-	t._stroke([second.global_position, tower.to_global(Vector2(0, 30))])
+	t._stroke([second.global_position, tower.to_global(Gazing.SPOTS["look_right"] + Vector2(10, 8))])
 	Support.settle_animations(t)
 	t._check(_at_spot(second, tower) == "look_right" and gazing.looking(second), "The second takes the other spot")
 	var third = world._cargo.filter(func(item): return item != person and item != second)[0]
-	var there: Vector2 = tower.to_global(Vector2(0, 10))
-	t._mouse(true, t._screen(third.global_position))
-	motion = InputEventMouseMotion.new()
-	motion.position = t._screen(there)
-	t.root.push_input(motion, true)
-	t._check(tower.door_hint == 0, "A full observatory shows no ring")
-	t._mouse(false, t._screen(there))
+	var there: Vector2 = tower.to_global(Gazing.SPOTS["look_left"] + Vector2(-18, 10))
+	t._stroke([third.global_position, there])
 	Support.settle_animations(t)
-	t._check(third.global_position.distance_to(there) < 1.0 and not gazing.looking(third), "With both spots taken the figure stays where it was let go")
+	t._check(third.inside() and third.get_parent() == tower, "With both spots taken a figure let go beside the tower goes in")
 	# Carrying a visitor away.
 	var spot := _at_spot(person, tower)
 	t._stroke([person.global_position, Vector2(250, 600)])
@@ -764,6 +765,7 @@ static func _from_far_away(t) -> void:
 		await t.process_frame
 		t._control_tap(Action.BUS_STOP, true)
 		t._stroke([Vector2(x, 410)])
+	world._walks.gazing.inside_share = 0.0
 	var stops: Array = world._features.filter(func(f): return f.kind == "bus_stop")
 	for stop in stops:
 		for child in stop.get_children().duplicate():
@@ -828,3 +830,150 @@ static func _from_far_away(t) -> void:
 	world._features.filter(func(f): return f.kind == "observatory")[0].visible = false
 	world._refresh_wishes()
 	t._check(person.journey_wish.is_empty() and person.wish != "observatory", "Without the observatory the journey is given up")
+
+
+## Lets the figure at `item` go on the tower.
+static func _drop_on(t, item, tower) -> void:
+	t._stroke([item.global_position, tower.to_global(Vector2(0, 5))])
+	Support.settle_animations(t)
+
+
+static func _inside_of(world) -> Array:
+	return world._cargo.filter(func(item): return item.inside())
+
+
+static func _inside(t) -> void:
+	# The playground has a slot of its own called "tower"; playing there is not indoors.
+	t._check(not Playground.Art.SLOTS.has(Cargo.TOWER) and not Garden.Art.SLOTS.has(Cargo.TOWER), "The slot inside is no playground or garden slot")
+	var setup: Array = await _world_with_tower(t, 8)
+	var world = setup[0]
+	var tower = setup[1]
+	var gazing = world._walks.gazing
+	world._walks.set_process(false)
+	var people: Array = world._cargo.duplicate()
+	var history: int = world._history.size()
+	_drop_on(t, people[0], tower)
+	t._check(people[0].inside() and not people[0].visible and people[0].home == null, "A figure let go on the tower goes in, and it is no home of its")
+	t._check(world._history.size() == history + 1, "Going in by hand is one Undo step")
+	for i in range(1, 6):
+		_drop_on(t, people[i], tower)
+	t._check(gazing.inside_count(tower) == Gazing.INSIDE_MAX and _inside_of(world).size() == 6, "Six fit inside")
+	_drop_on(t, people[6], tower)
+	t._check(not people[6].inside() and gazing.looking(people[6]) and not _at_spot(people[6], tower).is_empty(), "A full tower gives a figure let go on it a spot")
+	t._check(gazing.can_visit(people[7]), "With one spot free it can still be visited")
+	_drop_on(t, people[7], tower)
+	var ninth = t._walker_at(Vector2(250, 600))
+	t._check(not gazing.can_visit(ninth) and gazing.drop_goal(ninth, tower.door_global()).is_empty(), "Only with no spot and no room it takes nobody")
+
+	# Coming out one after another, never onto each other; not in a pause.
+	setup = await _world_with_tower(t, 3)
+	world = setup[0]
+	tower = setup[1]
+	gazing = world._walks.gazing
+	world._walks.set_process(false)
+	people = world._cargo.duplicate()
+	for item in people:
+		_drop_on(t, item, tower)
+	gazing.step(0.1)
+	t._check(_inside_of(world).size() == 3, "Before their time they stay inside")
+	for item in people: item.play_time = Gazing.STAY_MAX + 1.0
+	world.simulation_paused = true
+	gazing.step(5.0)
+	t._check(_inside_of(world).size() == 3, "Nobody comes out in a pause")
+	world.simulation_paused = false
+	gazing.step(0.1)
+	t._check(_inside_of(world).size() == 2, "One comes out first")
+	gazing.step(0.1)
+	t._check(_inside_of(world).size() == 2, "the next not at once")
+	for i in 20:
+		Support.advance_animations(t, 0.5)
+		gazing.step(0.5)
+	var out: Array = world._cargo.filter(func(item): return item.visible)
+	var apart := out.size() == 3
+	for i in out.size():
+		apart = apart and out[i].global_position.distance_to(tower.door_global()) > Gazing.TAKEN_REACH
+		for k in range(i + 1, out.size()):
+			apart = apart and out[i].global_position.distance_to(out[k].global_position) >= Gazing.TAKEN_REACH
+	t._check(apart, "All are out, away from the door and from each other")
+
+	# A blocked door: wait inside and try again.
+	setup = await _world_with_tower(t, 2)
+	world = setup[0]
+	tower = setup[1]
+	gazing = world._walks.gazing
+	world._walks.set_process(false)
+	people = world._cargo.duplicate()
+	_drop_on(t, people[0], tower)
+	people[0].play_time = Gazing.STAY_MAX + 1.0
+	people[1].place(world._cargo_layer, world._cargo_layer.to_local(tower.door_global()), false)
+	gazing.step(0.1)
+	t._check(people[0].inside(), "With somebody in the door it waits inside")
+	people[1].place(world._cargo_layer, Vector2(250, 600), false)
+	gazing.step(Gazing.RETRY_WAIT)
+	t._check(not people[0].inside() and people[0].visible, "and comes out once the door is free")
+
+	# A wished walk that ends inside.
+	setup = await _world_with_tower(t, 1)
+	world = setup[0]
+	tower = setup[1]
+	gazing = world._walks.gazing
+	gazing.inside_share = 1.0
+	world._walks.set_process(false)
+	world._set_day_phase("evening")
+	var person = world._cargo[0]
+	_send(world)
+	world._refresh_wishes()
+	t._check(person.wish == "observatory", "A figure that leans to going in wishes for the tower too")
+	t._walk_clock(world._walks, 5.0)
+	_walk_out(t, world)
+	t._check(person.inside() and not person.visible and person.journey_wish.is_empty() and person.wish.is_empty(), "and walks through the door")
+
+
+static func _inside_kept(t) -> void:
+	var setup: Array = await _world_with_tower(t, 3)
+	var world = setup[0]
+	var tower = setup[1]
+	world._walks.set_process(false)
+	for item in world._cargo.duplicate():
+		_drop_on(t, item, tower)
+	world._undo_last_track()
+	Support.settle_animations(t)
+	t._check(_inside_of(world).size() == 2, "Undo takes the last one out again")
+	world._redo_last_action()
+	Support.settle_animations(t)
+	t._check(_inside_of(world).size() == 3 and _inside_of(world).all(func(item): return not item.visible), "and Redo puts it back in")
+
+	# Moved and turned, the tower keeps them.
+	tower.position += Vector2(30, 20)
+	tower.rotation = PI / 2.0
+	t._check(_inside_of(world).size() == 3 and _inside_of(world).all(func(item): return item.get_parent() == tower), "A moved and turned tower keeps those inside")
+
+	# Saved and loaded.
+	tower.rotation = 0.0
+	var data := Main.WorldStore.capture(world)
+	t._check(Main.WorldStore.validate(data) and data.cargo.filter(func(record): return record.parent == "observatory").size() == 3, "Figures inside are saved as in the tower")
+	var crowded: Dictionary = data.duplicate(true)
+	for i in 4: crowded.cargo.append(crowded.cargo[0].duplicate(true))
+	t._check(not Main.WorldStore.validate(crowded), "A save with more than fit inside is refused")
+	await t._fresh()
+	world = t._world
+	world._walks.set_process(false)
+	Main.WorldStore.restore(world, data)
+	tower = world._features.filter(func(feature): return feature.kind == "observatory")[0]
+	t._check(_inside_of(world).size() == 3 and _inside_of(world).all(func(item): return item.get_parent() == tower and not item.visible), "A loaded world has them inside")
+	for item in _inside_of(world): item.play_time = Gazing.STAY_MAX + 1.0
+	world._walks.gazing.step(0.1)
+	t._check(_inside_of(world).size() == 2, "and they come out in their time")
+
+	# Deleted: everybody on free ground.
+	_trash(t, tower)
+	Support.settle_animations(t)
+	var ground: Array = world._cargo.duplicate()
+	var free: bool = ground.size() == 3 and ground.all(func(item): return item.visible and item.get_parent() == world._cargo_layer and not item.inside())
+	for i in ground.size():
+		for k in range(i + 1, ground.size()):
+			free = free and ground[i].global_position.distance_to(ground[k].global_position) > 10.0
+	t._check(free, "A deleted tower leaves them standing, each by itself")
+	world._undo_last_track()
+	Support.settle_animations(t)
+	t._check(_inside_of(world).size() == 2 and world._cargo.size() == 3, "Undo of the erasing puts them back")

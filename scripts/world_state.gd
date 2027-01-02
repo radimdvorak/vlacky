@@ -832,7 +832,7 @@ func _fill_payloads(result: Array[PayloadPose], pool: Dictionary, use_pool: bool
 	var out_idx := 0
 	var out_size := result.size()
 	for item in cargo:
-		if item.play_slot == Cargo.HOME: continue
+		if item.inside(): continue
 		var parent: Node = item.get_parent()
 		var parent_cat := _PARENT_PLAIN
 		var parent_id := 0

@@ -2451,6 +2451,7 @@ func _remove_carried() -> void:
 	elif target == _feature_original:
 		if target.kind == "warehouse" and _helpers != null: _helpers.cancel_station_visits(target)
 		if target.kind in ["playground", "garden", "pier"] or target.is_house(): target.release_passengers()
+		elif target.kind == "observatory" and _walks != null: _walks.gazing.leave_behind(target)
 		for item in _cargo.duplicate():
 			if item.get_parent() == target: _cargo.erase(item)
 		_feature_original.modulate = Color.WHITE
@@ -4380,7 +4381,7 @@ func _wish_for(item: Cargo, places: Array[String], piers: Array, ctx = null) -> 
 	# where it is going after dark (a loaded walk too), and through daybreak.
 	if _walks != null:
 		if _walks.gazing.looking(item): return ""
-		if item.walk_goal.get("slot", "") in _walks.gazing.SPOTS:
+		if _walks.gazing.heading(item):
 			return _walks.gazing.WISH if _walks.gazing.dark() or item.wish == _walks.gazing.WISH else ""
 	# A passenger on a pier wishes for a boat to the other pier; one already
 	# aboard keeps its destination quietly.
@@ -4398,7 +4399,7 @@ func _wish_for(item: Cargo, places: Array[String], piers: Array, ctx = null) -> 
 	# The wish for the observatory is handed out by `tower_gazing.gd`; it holds while it is
 	# dark and a spot is free.
 	if _walks != null and item.wish == _walks.gazing.WISH and _walks.gazing.dark() and (item.get_parent() == _cargo_layer or _in_yard(item)) \
-			and _walks.gazing.has_free_spot(item):
+			and _walks.gazing.can_visit(item):
 		return item.wish
 	# One riding in a wagon or a bus passing a house has no wish.
 	if item.get_parent() != _cargo_layer and item.play_slot.is_empty() and not _in_yard(item): return ""
@@ -4601,7 +4602,7 @@ func _journey_wish_for(item: Cargo, places: Array[String], piers: Array, mode: S
 		valid = _home_is_free(item)
 	elif item.journey_wish == "observatory":
 		# Not bound to the dark: a figure under way at daybreak arrives and looks.
-		valid = _walks.gazing.has_free_spot(item)
+		valid = _walks.gazing.can_visit(item)
 	else:
 		valid = item.journey_wish in _open_places(item, places, piers, ctx)
 	if not valid:
@@ -4892,14 +4893,14 @@ func _drop_cargo(dragged := true) -> void:
 				_cancel_interaction()
 				return
 			drop_local = free_slot
-		# Let go at an observatory, a figure takes a free spot and looks up. A mere tap
+		# Let go at an observatory, a figure goes in or takes a free spot and looks up. A mere tap
 		# moves nobody there, except one already standing on a spot, which looks on.
 		var tower_spot := {}
 		if parent == _cargo_layer and playground_target == null and _walks != null and not _dragged_cargo.character_kind.is_empty():
 			var at: Vector2 = _dragged_cargo.global_position
-			tower_spot = _walks.gazing.drop_spot(_dragged_cargo, at)
+			tower_spot = _walks.gazing.drop_goal(_dragged_cargo, at)
 			if not dragged and not tower_spot.is_empty() and tower_spot.point.distance_to(at) >= _walks.gazing.ON_SPOT: tower_spot = {}
-			if not tower_spot.is_empty(): drop_local = parent.to_local(tower_spot.point)
+			if not tower_spot.is_empty() and tower_spot.slot != _walks.gazing.ENTER: drop_local = parent.to_local(tower_spot.point)
 		_dragged_cargo.place(parent, drop_local)
 		if playground_target != null: playground_target.attach(_dragged_cargo, playground_slot.slot)
 		if not tower_spot.is_empty(): _walks.gazing.take_dropped(_dragged_cargo, tower_spot)

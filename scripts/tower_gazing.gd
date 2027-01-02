@@ -1,12 +1,17 @@
 extends RefCounted
-## Now and then a figure walks to an observatory, looks up at it for a while and goes on.
+## Now and then a figure walks to an observatory, looks up at it for a while or goes in
+## through its door for longer, and goes on.
 ## This only chooses who goes when and times the look. After dark the chosen figure just gets
 ## the wish "observatory" and walks there like to any other place, by train and bus too; the
 ## rare visits by day are walked without a bubble. Nothing is reserved or saved: a spot is
 ## taken while a figure stands on it or walks to it, and a visit ends as soon as anything
 ## else moves the figure or the tower. When the look is over the figure steps off the spot,
 ## so that it is free for the next one.
+## A figure inside is stored like one in a house: a hidden child of the tower with the slot
+## `Cargo.TOWER`. Its `play_time` (saved) times the stay, so it follows a moved or turned
+## tower and comes out after a load or an Undo too. The tower is nobody's home.
 const Art := preload("res://scripts/observatory_art.gd")
+const Cargo := preload("res://scripts/cargo.gd")
 ## Just past the step's front edge (and the tower's bounds, so no walk to a spot leads
 ## through the tower), left and right of the step so that the door stays free.
 const SPOT_X := 30.0
@@ -23,6 +28,17 @@ const LOOK_MIN := 15.0
 const LOOK_MAX := 30.0
 ## The wish after dark (see `FigureWalks.WISHES`).
 const WISH := "observatory"
+## The walk goal slot at the door: the figure goes in.
+const ENTER := "enter"
+## How many figures fit inside; only a full tower with no free spot is not wished for.
+const INSIDE_MAX := 6
+## Simulated seconds a figure stays inside, different for each.
+const STAY_MIN := 30.0
+const STAY_MAX := 60.0
+## Seconds between two figures coming out of one door.
+const OUT_GAP := 2.0
+## Where the figures inside a deleted tower are left, around the middle of its ground.
+const LEFT_BEHIND := [Vector2(-28, -6), Vector2(0, -6), Vector2(28, -6), Vector2(-28, 22), Vector2(0, 22), Vector2(28, 22)]
 ## A figure let go this near a spot (screen pixels, at most `DROP_MAX`) or on the tower
 ## takes a free spot.
 const DROP_SCREEN := 30.0
@@ -49,6 +65,14 @@ var _rng := RandomNumberGenerator.new()
 var _due := -1.0
 ## Figures looking up now.
 var _visits: Array = []
+## How often a figure leans to going in.
+var inside_share := 0.5
+## Per figure: whether it would rather go in than look from outside.
+var _lean: Dictionary = {}
+## Per figure inside: after how many seconds it comes out.
+var _stay: Dictionary = {}
+## Per tower: seconds until the next figure may come out.
+var _door_busy: Dictionary = {}
 ## The observatories, listed anew only when the world has changed; see `_towers`.
 var _listed: Array = []
 var _listed_key := Vector3i(-1, -1, -1)
@@ -61,7 +85,13 @@ func _init(owner_walks) -> void:
 
 ## Whether the figure is on its way to a tower or looking up at it.
 func holds(item) -> bool:
-	return item.walk_goal.get("slot", "") in SPOTS or looking(item)
+	return heading(item) or looking(item)
+
+
+## Whether the figure walks to a spot or to the door of a tower.
+func heading(item) -> bool:
+	var slot = item.walk_goal.get("slot", "")
+	return slot in SPOTS or slot == ENTER
 
 
 func looking(item) -> bool:
@@ -78,6 +108,9 @@ func forget_visits() -> void:
 ## A loaded or a new world starts the visits from the beginning, so that it replays alike.
 func reset() -> void:
 	_visits.clear()
+	_lean.clear()
+	_stay.clear()
+	_door_busy.clear()
 	_due = -1.0
 	_rng.seed = SEED
 	_listed_key = Vector3i(-1, -1, -1)
@@ -128,11 +161,42 @@ func free_spots(item) -> Array:
 	return spots
 
 
-func has_free_spot(item) -> bool:
+## Whether some tower can take the figure, outside or inside.
+func can_visit(item) -> bool:
 	for tower in _towers():
+		if not door(tower, item).is_empty(): return true
 		for slot in SPOTS:
 			if not spot(tower, slot, item).is_empty(): return true
 	return false
+
+
+## Where a visit of `item` may go, as walk goals: the free spots and the doors with room,
+## the kind the figure leans to first, each nearest first.
+func goals(item) -> Array:
+	var doors: Array = []
+	for tower in _towers():
+		var goal := door(tower, item)
+		if not goal.is_empty(): doors.append(goal)
+	doors.sort_custom(func(a, b) -> bool: return a.point.distance_squared_to(item.global_position) < b.point.distance_squared_to(item.global_position))
+	var spots := free_spots(item)
+	return doors + spots if _lean.get(item.get_instance_id(), false) else spots + doors
+
+
+## How many figures are inside `tower`.
+func inside_count(tower: Node2D) -> int:
+	var count := 0
+	for child in tower.get_children():
+		if "play_slot" in child and child.play_slot == Cargo.TOWER: count += 1
+	return count
+
+
+## The walk goal at the door of `tower`, or {} when it is full, those on their way counted.
+func door(tower: Node2D, item) -> Dictionary:
+	var taken := inside_count(tower)
+	for other in walks.world._cargo:
+		if other != item and other.walk_goal.get("node") == tower and other.walk_goal.get("slot") == ENTER: taken += 1
+	if taken >= INSIDE_MAX: return {}
+	return {"feature": tower.get_instance_id(), "slot": ENTER, "point": tower.door_global(), "free": true}
 
 
 ## The tower a figure carried to `at` is over or close to, or null.
@@ -143,27 +207,33 @@ func tower_under(at: Vector2) -> Node2D:
 	return null
 
 
-## The free spot a figure let go at `at` takes, the nearest one first, or {}.
-func drop_spot(item, at: Vector2) -> Dictionary:
+## The goal of a figure let go at `at`: on the tower or its door it goes in, beside it it
+## takes a free spot, the nearest one first; either one when the other has no room; else {}.
+func drop_goal(item, at: Vector2) -> Dictionary:
 	var tower := tower_under(at)
 	if tower == null: return {}
 	var best := {}
 	for slot in SPOTS:
 		var free := spot(tower, slot, item)
 		if not free.is_empty() and (best.is_empty() or at.distance_squared_to(free.point) < at.distance_squared_to(best.point)): best = free
-	return best
+	var entry := door(tower, item)
+	if tower.house_hit(at): return entry if not entry.is_empty() else best
+	return best if not best.is_empty() else entry
 
 
-## The child has put the figure on a spot (see `drop_spot`): it looks up, by day too.
+## The child has put the figure on a spot or on the tower (see `drop_goal`): it looks up
+## or goes in, by day too.
 func take_dropped(item, goal: Dictionary) -> void:
-	_look(item, instance_from_id(goal.feature))
+	var tower = instance_from_id(goal.feature)
+	if goal.slot == ENTER: _enter(item, tower, true)
+	else: _look(item, tower)
 
 
-## While a figure is carried, a tower with a free spot shows the ring a free door shows.
+## While a figure is carried, a tower with room shows the ring a free door shows.
 func update_hints(carried) -> void:
 	for tower in _towers():
 		var hint := 0
-		if carried != null and not carried.character_kind.is_empty() and not drop_spot(carried, tower.door_global()).is_empty():
+		if carried != null and not carried.character_kind.is_empty() and not drop_goal(carried, tower.door_global()).is_empty():
 			hint = 2 if tower_under(carried.global_position) == tower else 1
 		tower.set_door_hint(hint)
 
@@ -207,11 +277,16 @@ func _send(towers: Array) -> bool:
 	if people.is_empty(): return false
 	# One figure a try: a route search is the costly part.
 	var item = people[_rng.randi() % people.size()]
-	var spots := free_spots(item)
-	if spots.is_empty(): return false
-	# One route search a try, so any free spot may be the one: an unreachable one does
+	var lean := _rng.randf() < inside_share
+	var choices := goals(item)
+	if choices.is_empty(): return false
+	_lean[item.get_instance_id()] = lean
+	var spots := choices.filter(func(goal) -> bool: return goal.slot != ENTER)
+	var doors := choices.filter(func(goal) -> bool: return goal.slot == ENTER)
+	var pool := doors if not doors.is_empty() and (lean or spots.is_empty()) else spots
+	# One route search a try, so any free place may be the one: an unreachable one does
 	# not stand in the way of the others for good.
-	var free: Dictionary = spots[_rng.randi() % spots.size()]
+	var free: Dictionary = pool[_rng.randi() % pool.size()]
 	var planned: Dictionary = walks._plan_route(item, free, item.global_position, walks.REACH_APPROACH, instance_from_id(free.feature), {})
 	if not dark():
 		if planned.is_empty(): return false
@@ -244,7 +319,9 @@ func arrive(item, goal: Dictionary) -> void:
 	if tower == null:
 		walks.step_aside(item)
 		return
-	_take_spot(item, tower)
+	if goal.slot != ENTER: _take_spot(item, tower)
+	elif not door(tower, item).is_empty(): _enter(item, tower, false)
+	else: walks.step_aside(item)
 
 
 ## A figure on a spot looks up, unless somebody stays there or the world was built over it:
@@ -261,10 +338,79 @@ func _take_spot(item, tower: Node2D) -> void:
 func _look(item, tower: Node2D) -> void:
 	_visits.append({"item": item, "tower": tower, "transform": tower.global_transform,
 		"stamp": item.movement_stamp(), "left": _rng.randf_range(LOOK_MIN, LOOK_MAX), "faced": false, "tries": 0})
-	# The wish, and a journey to it, are fulfilled.
+	_fulfil(item)
+
+
+## The wish, and a journey to it, are fulfilled.
+func _fulfil(item) -> void:
 	item.journey_wish = ""
 	item.trip_to = null
 	item.set_wish("")
+
+
+## The figure walks the last steps to the door and disappears inside, as into a house.
+## `by_child`: see the pause contract in Cargo.
+func _enter(item, tower: Node2D, by_child: bool) -> void:
+	var world = walks.world
+	item.place(tower, tower.to_local(item.global_position), false)
+	item.play_slot = Cargo.TOWER
+	_stay.erase(item.get_instance_id())
+	_fulfil(item)
+	item.walk_to(tower.door_local(), 0.45, func() -> void:
+		if is_instance_valid(item) and item.inside():
+			item.hide()
+			world.world_state.notify_edited(), by_child)
+
+
+## Those who have stayed long enough come out, one after another. With the door blocked
+## or somebody standing in it, they wait inside and try again.
+func _let_out(delta: float) -> void:
+	var world = walks.world
+	if world.simulation_paused: return
+	for tower in _towers():
+		var id: int = tower.get_instance_id()
+		var busy: float = _door_busy.get(id, 0.0) - delta
+		_door_busy[id] = busy
+		if busy > 0.0: continue
+		for item in tower.get_children():
+			if not "play_slot" in item or item.play_slot != Cargo.TOWER or item.is_moving(): continue
+			var key: int = item.get_instance_id()
+			if not _stay.has(key): _stay[key] = _rng.randf_range(STAY_MIN, STAY_MAX)
+			if item.play_time < _stay[key]: continue
+			_door_busy[id] = OUT_GAP if _come_out(item, tower) else RETRY_WAIT
+			break
+
+
+func _come_out(item, tower: Node2D) -> bool:
+	var world = walks.world
+	var from: Vector2 = tower.door_global()
+	if walks._aside_min_distance(item, from) < TAKEN_REACH: return false
+	var id: int = item.get_instance_id()
+	walks._begin_session_for(id)
+	var point := _away_point(item, tower, from)
+	walks._end_session_for(id)
+	if point == Vector2.INF: return false
+	_stay.erase(id)
+	item.play_slot = ""
+	item.show()
+	item.place(world._cargo_layer, world._cargo_layer.to_local(from), false)
+	_walk_to(item, point)
+	world.world_state.notify_edited()
+	return true
+
+
+## Deleting a tower leaves those inside standing on its ground.
+func leave_behind(tower: Node2D) -> void:
+	var world = walks.world
+	var spot_i := 0
+	for item in tower.get_children():
+		if not "play_slot" in item or item.play_slot != Cargo.TOWER: continue
+		var at := tower.to_global(Art.GROUND_CENTER + LEFT_BEHIND[spot_i % LEFT_BEHIND.size()])
+		spot_i += 1
+		_stay.erase(item.get_instance_id())
+		item.play_slot = ""
+		item.show()
+		item.place(world._cargo_layer, world._cargo_layer.to_local(at), false)
 
 
 ## A few steps to free ground off the spots; false when there is none to walk to straight.
@@ -278,8 +424,19 @@ func _leave(item, tower: Node2D) -> bool:
 
 
 func _step_off(item, tower: Node2D) -> bool:
+	var point := _away_point(item, tower, item.global_position)
+	if point == Vector2.INF: return false
+	_walk_to(item, point)
+	return true
+
+
+func _walk_to(item, point: Vector2) -> void:
+	item.walk_to(item.get_parent().to_local(point), clampf(item.global_position.distance_to(point) / walks.WALK_SPEED, 0.3, 4.0))
+
+
+## Free ground off the spots that `from` leads to straight, or `Vector2.INF`.
+func _away_point(item, tower: Node2D, from: Vector2) -> Vector2:
 	var world = walks.world
-	var from: Vector2 = item.global_position
 	var local := tower.to_local(from)
 	var side := -1.0 if local.x < 0.0 else 1.0
 	var points: Array = AWAY.map(func(away) -> Vector2: return tower.to_global(local + Vector2(away.x * side, away.y)))
@@ -292,9 +449,8 @@ func _step_off(item, tower: Node2D) -> bool:
 	for point in points:
 		if _by_a_spot(point, towers, AWAY_CLEAR) or walks._aside_min_distance(item, point) < AWAY_CLEAR: continue
 		if not walks.ground_clear(point) or not walks.open_ground(from, point, item): continue
-		item.walk_to(item.get_parent().to_local(point), clampf(from.distance_to(point) / walks.WALK_SPEED, 0.3, 4.0))
-		return true
-	return false
+		return point
+	return Vector2.INF
 
 
 func _by_a_spot(point: Vector2, towers: Array, reach: float) -> bool:
@@ -306,6 +462,7 @@ func _by_a_spot(point: Vector2, towers: Array, reach: float) -> bool:
 
 ## Every frame while somebody looks up; the time of the look stands still in a pause.
 func step(delta: float) -> void:
+	_let_out(delta)
 	if _visits.is_empty(): return
 	var world = walks.world
 	for visit in _visits.duplicate():
