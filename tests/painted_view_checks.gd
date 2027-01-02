@@ -228,6 +228,10 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	# The subject is the far thinning alone; the small-tree canopy hides inner trees too.
 	var previous_canopy: float = view.options.hlod_distance
 	view.options.hlod_distance = 0.0
+	# A whole pass per call: a sliced one writes the thinned counts only at its end,
+	# which on a busy machine is not reached by this single update.
+	var previous_sliced: bool = view.model_lod.sliced
+	view.model_lod.sliced = false
 	var drawn_trunks := {}
 	for thin in [0.0, 0.7]:
 		view.options.far_thin = thin
@@ -242,6 +246,7 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 				if node.get_meta("scenery_kind", "") != "trunk": continue
 				trunks += node.multimesh.visible_instance_count if node.multimesh.visible_instance_count >= 0 else node.multimesh.instance_count
 			drawn_trunks[[thin, place]] = trunks
+	view.model_lod.sliced = previous_sliced
 	view.options.far_thin = previous_thin
 	view.options.hlod_distance = previous_canopy
 	for x in range(60, 70):

@@ -756,7 +756,7 @@ func rebuild(state: State, cold := false) -> void:
 	# A build in slices must not be restarted or synced while half done.
 	if build_running: return
 	build_running = true
-	var started := Time.get_ticks_usec()
+	var started := _ticks()
 	var world_changed: bool = source != state or state.generation != _built_generation
 	if source != state:
 		if source != null and source.edited.is_connected(_on_edited): source.edited.disconnect(_on_edited)
@@ -1060,21 +1060,26 @@ func rebuild(state: State, cold := false) -> void:
 	wash_foam.warm_up(self, vehicle_mud.material(1, false, season == "winter", 0.4, false, source.day_phase if source != null else "day"))
 	_warm_wish_cloud()
 	await _phase("sync")
-	last_build_wall_ms = (Time.get_ticks_usec() - started) / 1000.0
+	last_build_wall_ms = (_ticks() - started) / 1000.0
 	last_build_ms = last_build_wall_ms - _build_waited / 1000.0
 	build_running = false
 
 
+## The clock of a build and its slices, in us; a test can put its own in.
+func _ticks() -> int:
+	return Time.get_ticks_usec()
+
+
 ## Closes a phase with its own work in ms; frames it waited for are left out.
 func _phase(name: String) -> void:
-	build_phases[name] = (Time.get_ticks_usec() - _phase_started - (_build_waited - _phase_waited)) / 1000.0
+	build_phases[name] = (_ticks() - _phase_started - (_build_waited - _phase_waited)) / 1000.0
 	if _PHASE_PROGRESS.has(name):
 		var target := float(_PHASE_PROGRESS[name])
 		if target > build_progress:
 			build_progress = target
 			build_progress_changed.emit(build_progress)
 	await yield_if_due()
-	_phase_started = Time.get_ticks_usec()
+	_phase_started = _ticks()
 	_phase_waited = _build_waited
 
 
@@ -1102,11 +1107,11 @@ const LONG_STEP_USEC := 3000
 ## gives a longer step that cannot be divided (nearly) a frame of its own.
 func yield_if_due(spent := slice_usec) -> void:
 	if not incremental_build: return
-	var now := Time.get_ticks_usec()
+	var now := _ticks()
 	if now - _slice_started < spent: return
 	longest_slice_ms = maxf(longest_slice_ms, (now - _slice_started) / 1000.0)
 	await get_tree().process_frame
-	_slice_started = Time.get_ticks_usec()
+	_slice_started = _ticks()
 	_build_waited += _slice_started - now
 
 

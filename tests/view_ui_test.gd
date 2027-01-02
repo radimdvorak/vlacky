@@ -2741,11 +2741,12 @@ func _free_drive_bridge_camera_checks() -> void:
 	_world.set_process(false)
 	for chase in [true, false]:
 		_world.chase_camera = chase
-		var still := Transform3D()
-		for i in 240: # Until the camera has come to rest by itself.
-			still = view.view.camera.global_transform
-			await process_frame
-			if i > 20 and view.view.camera.global_transform.is_equal_approx(still): break
+		# Snap to the resting pose: one frame that barely changed does not mean the
+		# easing has ended, as its step shrinks with the length of the frame.
+		view._snap = true
+		view._free_chase_arm = INF
+		for i in 2: await process_frame
+		var still: Transform3D = view.view.camera.global_transform
 		car.susp_pitch = deg_to_rad(2.2)
 		car.susp_roll = deg_to_rad(2.5)
 		car.susp_bounce = 0.02
