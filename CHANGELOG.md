@@ -6,7 +6,7 @@ Přehled změn podle vydaných verzí pro Android, Windows a Linux. Nové polož
 
 ## [Nevydáno]
 
-- V nabídce Místa přibyla **Hvězdárna**: bílá kulatá věž s modrošedou kopulí, kterou postavíš, přesuneš a otočíš jako domek. V noci se její kopule velmi pomalu otáčí a okénka svítí; v zimě mají kopule i schod sníh. Ťuknutím Rukou se kopule otevře a podíváš se z hvězdárny na oblohu. Večer a v noci si ji postavičky mohou přát a dojdou k ní po chodníku, z dálky i vlakem nebo autobusem. Chvíli se dívají nahoru nebo vejdou dovnitř a za chvíli zase vyjdou; postavičku tam můžeš i sám položit.
+- V nabídce Místa přibyla **Hvězdárna**: bílá kulatá věž s modrošedou kopulí, kterou postavíš, přesuneš a otočíš jako domek. V noci se její kopule velmi pomalu otáčí a okénka svítí; v zimě mají kopule i schod sníh. Ťuknutím Rukou se kopule otevře a podíváš se z hvězdárny na oblohu. Večer a v noci si ji postavičky mohou přát a dojdou k ní po chodníku, z dálky i vlakem nebo autobusem. Můžeš je tam večer a v noci i svézt autem, když ti u silnice zamávají. Chvíli se dívají nahoru nebo vejdou dovnitř a za chvíli zase vyjdou; postavičku tam můžeš i sám položit.
 
 ## [0.59.0] – 2027-01-01
 

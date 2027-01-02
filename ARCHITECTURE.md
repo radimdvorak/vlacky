@@ -342,6 +342,11 @@ one put there by hand or loaded with the world gets a goal as well.
   load and reset end the drive first and `request_free_drive_stop` calls `stop()`. A figure on
   its way to the car is saved at its own place (`resting_place`). The goal is looked at once a
   second and again before boarding; once somebody else has the last place, the invitation ends.
+- *Observatory:* a goal only after dark (`gazing.dark()`), never by day; a ride under way at
+  daybreak ends there all the same. All towers together are one draw among the goals (`_places`),
+  the other towers come last. Room and places come from `gazing.goals(item)`. The circle needs open
+  ground to a free spot or to the ground before the door, never through the tower; this is looked
+  at again once a second and when getting out. If it is lost, another circle is tried, then another goal.
 - *Circles* (`circle_near`) lie on level road away from junctions, rails, water, zebras and the
   bays of buses and trucks, with open ground between the kerb and the figure or the entrance.
 - *Way:* `road_way.gd` runs one shortest-path search from the goal; the arrow then only reads

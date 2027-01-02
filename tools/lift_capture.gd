@@ -4,8 +4,10 @@ extends "res://tools/driving_assist_capture.gd"
 ## green circle, the passenger's portrait, the cab, and both circles on the map.
 ##   godot --path . --script res://tools/lift_capture.gd -- --out=%TEMP%/vlacky-lift-renders
 ## `--seasons=winter,summer`, `--phases=day,evening,night`, `--screen=narrow` and
-## `--shots=invite,ahead` choose the pictures (runs may go side by side).
+## `--shots=invite,ahead` choose the pictures (runs may go side by side). `--goal=observatory`
+## puts an observatory in place of the playground (with `--phases=evening` or `night`).
 const Playground := preload("res://scripts/playground.gd")
+const Observatory := preload("res://scripts/observatory.gd")
 const RailFeature := preload("res://scripts/rail_feature.gd")
 const Cargo := preload("res://scripts/cargo.gd")
 const SHOTS := "invite,ahead,turn,back,meadow,goal,cab_ahead,cab_turn,cab_goal,map_invite,map_goal"
@@ -52,11 +54,12 @@ func _run() -> void:
 func _build() -> void:
 	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(2100, 400)]), PackedVector2Array([Vector2(1100, 400), Vector2(1100, 1500)])])
 	_world._roads.prepare_network()
-	var yard := Playground.new()
-	_add(yard, Vector2(1300, 1000))
-	var house := RailFeature.new()
-	house.kind = "cottage"
-	_add(house, Vector2(880, 250))
+	if _argument("--goal", "playground") == "observatory": _add(Observatory.new(), Vector2(1250, 1040))
+	else:
+		_add(Playground.new(), Vector2(1300, 1000))
+		var house := RailFeature.new()
+		house.kind = "cottage"
+		_add(house, Vector2(880, 250))
 	for x in range(5, 45):
 		for y in [5, 6]: _world._landscape.cells[Vector2i(x, y)] = "forest" if x % 7 < 4 else "field"
 	_figure = Cargo.new()
