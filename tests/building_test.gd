@@ -597,6 +597,24 @@ func _hand_magnet_houses() -> void:
 	_check(_world._features.size() == 2, "Undo restores trashed house")
 
 
+## Drags the selected building's rotation handle by `angle` through the
+## real press path (which captures the history frame).
+func _drag_rotate(tower: Node2D, angle: float) -> void:
+	var handle = _world._house_rotation
+	var grip: Vector2 = handle.handle_position()
+	var target: Vector2 = tower.position + (grip - tower.position).rotated(angle)
+	_touch(0, true, _screen(grip))
+	_touch_drag(0, _screen(target))
+	_touch(0, false, _screen(target))
+
+
+## Taps the rotation handle: one eighth turn.
+func _tap_rotate() -> void:
+	var grip: Vector2 = _world._house_rotation.handle_position()
+	_touch(0, true, _screen(grip))
+	_touch(0, false, _screen(grip))
+
+
 func _observatory() -> void:
 	_world = await TestSupport.fresh_world(self, _world, true, true)
 	_check(Main.Toolbar.FEATURE_ACTIONS.get(Action.OBSERVATORY) == "observatory", "Observatory action maps to the observatory kind")
@@ -612,6 +630,11 @@ func _observatory() -> void:
 	_world._finish_feature()
 	var obs: Node2D = _world._features[-1] if not _world._features.is_empty() else null
 	_check(obs != null and obs.kind == "observatory" and _world._feature_preview == null, "Observatory finishes placement like other buildings")
+	if obs != null:
+		var obstacle_entry: Array = []
+		for entry in _world._walks._build_obstacles():
+			if entry[0] == obs: obstacle_entry = entry
+		_check(obstacle_entry.size() == 5 and obstacle_entry[1] == obs.placement_footprint(), "Figures route around the tower's ground footprint, not its artwork bounds")
 	if obs == null: return
 	_world._cancel_feature()
 	# Collisions: roads, rails, water, footpaths and other buildings refuse it.
@@ -744,17 +767,32 @@ func _observatory() -> void:
 		handle.select_house(tower)
 		var before_rotation: float = tower.rotation
 		var history_before: int = _world._history.size()
-		# Through the real press path (which captures the history frame),
-		# swung nearly half a turn so the footprint clears the footpath.
-		_touch(0, true, _screen(handle.handle_position()))
-		_touch_drag(0, _screen(tower.position + Vector2(0, -120).rotated(3.0)))
-		_touch(0, false, _screen(tower.position + Vector2(0, -120).rotated(3.0)))
-		_check(not is_equal_approx(tower.rotation, before_rotation) and tower.can_place(), "Rotation handle turns the magnet-placed observatory past its entrance footpath")
-		_check(_world._history.size() == history_before + 1, "Rotation is one history step like a house")
+		# Small turns both ways, then eighth-turn taps in a row: the entrance
+		# path captured at turn start must survive every live-rotated step.
+		_drag_rotate(tower, deg_to_rad(5.0))
+		_check(absf(angle_difference(tower.rotation, before_rotation + deg_to_rad(5.0))) < 0.03, "A 5 degree turn works past the tower's own entrance footpath")
+		_drag_rotate(tower, deg_to_rad(-5.0))
+		_check(absf(angle_difference(tower.rotation, before_rotation)) < 0.03 and tower.can_place(), "A 5 degree turn back works past the entrance footpath")
+		_drag_rotate(tower, deg_to_rad(10.0))
+		_check(absf(angle_difference(tower.rotation, before_rotation + deg_to_rad(10.0))) < 0.03, "A 10 degree turn works past the entrance footpath")
+		_drag_rotate(tower, deg_to_rad(-10.0))
+		_check(absf(angle_difference(tower.rotation, before_rotation)) < 0.03 and tower.can_place(), "A 10 degree turn back works past the entrance footpath")
+		_tap_rotate()
+		_tap_rotate()
+		_check(absf(angle_difference(tower.rotation, before_rotation + PI / 2.0)) < 0.03, "Two eighth-turn taps in a row work past the entrance footpath")
+		_check(_world._history.size() == history_before + 6, "Each finished turn is one history step like a house")
+		# A cancelled drag restores the heading and adds no history step.
+		var grip_now: Vector2 = handle.handle_position()
+		_touch(0, true, _screen(grip_now))
+		_touch_drag(0, _screen(tower.position + (grip_now - tower.position).rotated(deg_to_rad(10.0))))
+		_world._house_rotation.cancel()
+		_touch(0, false, _screen(tower.position + Vector2(0, -120).rotated(deg_to_rad(10.0))))
+		_check(absf(angle_difference(tower.rotation, before_rotation + PI / 2.0)) < 0.03, "Cancelling a turn restores the heading")
+		_check(_world._history.size() == history_before + 6, "A cancelled turn adds no history step")
 		await _click_tool(Action.UNDO)
-		_check(is_equal_approx(tower.rotation, before_rotation), "Undo restores the pre-rotation heading")
+		_check(absf(angle_difference(tower.rotation, before_rotation + PI / 4.0)) < 0.03, "Undo restores the pre-tap heading")
 		await _click_tool(Action.REDO)
-		_check(not is_equal_approx(tower.rotation, before_rotation), "Redo rotates the observatory again")
+		_check(absf(angle_difference(tower.rotation, before_rotation + PI / 2.0)) < 0.03, "Redo rotates the observatory again")
 
 
 func _initialize() -> void:

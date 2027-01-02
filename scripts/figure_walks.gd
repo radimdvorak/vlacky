@@ -803,7 +803,8 @@ func _build_obstacles() -> Array:
 		if not is_instance_valid(feature): continue
 		var bounds := Rect2()
 		if feature.is_house(): bounds = feature.HouseArt.footprint(feature.kind)
-		elif feature.kind in ["bus_stop", "bus_terminal", "warehouse", "parking", "fuel", "depot", "garden", "playground", "observatory", "pier"]: bounds = feature.BOUNDS
+		elif feature.kind in ["bus_stop", "bus_terminal", "warehouse", "parking", "fuel", "depot", "garden", "playground", "pier"]: bounds = feature.BOUNDS
+		elif feature.kind == "observatory": bounds = feature.placement_footprint()
 		elif feature.kind == "rocks": bounds = feature.placement_footprint()
 		if bounds.has_area(): obstacles.append(_obstacle_entry(feature, bounds))
 	return obstacles
@@ -1691,7 +1692,8 @@ func _aside_spot_clear(item, parent, candidate: Vector2, check_figures := true, 
 		if feature == parent or feature == start_yard or feature == candidate_yard or not is_instance_valid(feature): continue
 		var bounds := Rect2()
 		if feature.is_house(): bounds = feature.HouseArt.footprint(feature.kind)
-		elif feature.kind in ["bus_stop", "bus_terminal", "warehouse", "parking", "fuel", "depot", "garden", "playground", "observatory", "pier"]: bounds = feature.BOUNDS
+		elif feature.kind in ["bus_stop", "bus_terminal", "warehouse", "parking", "fuel", "depot", "garden", "playground", "pier"]: bounds = feature.BOUNDS
+		elif feature.kind == "observatory": bounds = feature.placement_footprint()
 		elif feature.kind == "rocks": bounds = feature.placement_footprint()
 		if bounds.has_area() and bounds.has_point(feature.to_local(at)): return false
 	for station in world._all_stations():
