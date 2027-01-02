@@ -1504,7 +1504,10 @@ func _arrive(item, spot: Dictionary) -> void:
 			_halt(item)
 			return
 		var free = world._helpers.free_spot(dest)
-		if free == null: return
+		if free == null:
+			# The last place went on the way: the journey is over, as with a cancelled walk.
+			_halt(item)
+			return
 		item.place(dest, free, false)
 		if spot.get("transfer", false) or not item.journey_wish.is_empty():
 			var next_hop = spot.get("next_hop")

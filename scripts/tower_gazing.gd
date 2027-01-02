@@ -283,11 +283,13 @@ func take_dropped(item, goal: Dictionary) -> void:
 
 ## While a figure is carried, a tower with room shows the ring a free door shows.
 func update_hints(carried) -> void:
+	begin_pass()
 	for tower in _towers():
 		var hint := 0
 		if carried != null and not carried.character_kind.is_empty() and not drop_goal(carried, tower.door_global()).is_empty():
 			hint = 2 if tower_under(carried.global_position) == tower else 1
 		tower.set_door_hint(hint)
+	end_pass()
 
 
 ## The walk goal of one spot of `tower`, or {} while another figure has it.
@@ -403,13 +405,21 @@ func _fulfil(item) -> void:
 	item.set_wish("")
 
 
-## The figure walks the last steps to the door and disappears inside, as into a house.
+## The clear point in front of the step: every way in and out of the door leads over it,
+## so that none goes through the wall.
+func front(tower: Node2D) -> Vector2:
+	return tower.to_global(Vector2(0, SPOT_Y))
+
+
+## The figure walks from in front of the step to the door and disappears inside, as into a
+## house; one that is elsewhere (let go on the tower, sent from 3D) is put there first.
 ## `by_child`: see the pause contract in Cargo.
 func _enter(item, tower: Node2D, by_child: bool) -> void:
 	var world = walks.world
 	# Only a figure, and only into a tower: a house would take it for a second resident.
 	if item.character_kind.is_empty() or not _is_tower(tower): return
-	item.place(tower, tower.to_local(item.global_position), false)
+	var from: Vector2 = front(tower) if walks.ground_clear(front(tower)) else tower.door_global()
+	item.place(tower, tower.to_local(from), false)
 	item.play_slot = Cargo.TOWER
 	_stay.erase(item.get_instance_id())
 	_fulfil(item)
@@ -444,8 +454,9 @@ func _let_out(delta: float) -> void:
 
 func _come_out(item, tower: Node2D) -> bool:
 	var world = walks.world
-	var from: Vector2 = tower.door_global()
-	if walks._aside_min_distance(item, from) < TAKEN_REACH: return false
+	var door: Vector2 = tower.door_global()
+	var from: Vector2 = front(tower)
+	if not walks.ground_clear(from) or walks._aside_min_distance(item, door) < TAKEN_REACH or walks._aside_min_distance(item, from) < TAKEN_REACH: return false
 	var id: int = item.get_instance_id()
 	walks._begin_session_for(id)
 	var point := _away_point(item, tower, from)
@@ -454,8 +465,10 @@ func _come_out(item, tower: Node2D) -> bool:
 	_stay.erase(id)
 	item.play_slot = ""
 	item.show()
-	item.place(world._cargo_layer, world._cargo_layer.to_local(from), false)
-	_walk_to(item, point)
+	var layer: Node2D = world._cargo_layer
+	item.place(layer, layer.to_local(door), false)
+	item.walk_to(layer.to_local(from), door.distance_to(from) / walks.WALK_SPEED, func() -> void:
+		if is_instance_valid(item) and item.get_parent() == layer: _walk_to(item, point))
 	world.world_state.notify_edited()
 	return true
 
@@ -495,14 +508,23 @@ func _walk_to(item, point: Vector2) -> void:
 	item.walk_to(item.get_parent().to_local(point), clampf(item.global_position.distance_to(point) / walks.WALK_SPEED, 0.3, 4.0))
 
 
+## Whether the straight way leads through the body of a tower. The walks' own check leaves
+## out the building a figure is still a child of.
+func _through_a_tower(from: Vector2, to: Vector2, towers: Array) -> bool:
+	for tower in towers:
+		var a: Vector2 = tower.to_local(from)
+		if not Art.BOUNDS.has_point(a) and walks._segment_hits_rect(a, tower.to_local(to), Art.BOUNDS): return true
+	return false
+
+
 ## Free ground off the spots that `from` leads to straight, or `Vector2.INF`.
 func _away_point(item, tower: Node2D, from: Vector2) -> Vector2:
 	var world = walks.world
 	var local := tower.to_local(from)
 	var side := -1.0 if local.x < 0.0 else 1.0
 	var points: Array = AWAY.map(func(away) -> Vector2: return tower.to_global(local + Vector2(away.x * side, away.y)))
-	if from == tower.door_global():
-		points = OUT.map(func(away) -> Vector2: return tower.to_global(local + away)) + points
+	if from == front(tower):
+		points = OUT.map(func(away) -> Vector2: return tower.to_global(tower.door_local() + away)) + points
 	var nodes: Array = []
 	for i in world._walkways._nodes_near_buckets(from, AWAY_NODES_REACH):
 		nodes.append(world._walkways._nodes[i])
@@ -510,7 +532,7 @@ func _away_point(item, tower: Node2D, from: Vector2) -> Vector2:
 	points.append_array(nodes)
 	var towers := _towers()
 	for point in points:
-		if _by_a_spot(point, towers, AWAY_CLEAR) or walks._aside_min_distance(item, point) < AWAY_CLEAR: continue
+		if _by_a_spot(point, towers, AWAY_CLEAR) or walks._aside_min_distance(item, point) < AWAY_CLEAR or _through_a_tower(from, point, towers): continue
 		if not walks.ground_clear(point) or not walks.open_ground(from, point, item): continue
 		return point
 	return Vector2.INF
