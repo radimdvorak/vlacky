@@ -1683,11 +1683,11 @@ func sync_observatories(observatories: Array = []) -> void:
 		var shutter: Node3D = built.shutter
 		var slide: float = open_amount * 0.65
 		if not is_equal_approx(shutter.rotation.y, slide): shutter.rotation.y = slide
-		var telescope: Node3D = built.telescope
+		# Closed, the dome is one mesh and the hidden inside costs nothing.
 		var shown := open_amount > 0.02
-		if telescope.visible != shown: telescope.visible = shown
-		var inner_node: MeshInstance3D = built.inner
-		if inner_node.visible != shown: inner_node.visible = shown
+		if built.open.visible != shown:
+			built.open.visible = shown
+			built.closed.visible = not shown
 		var glass: MeshInstance3D = built.glass
 		if glass.material_override != wanted_glass: glass.material_override = wanted_glass
 		var inner: MeshInstance3D = built.inner
@@ -2168,7 +2168,8 @@ func _observatory(feature) -> void:
 	if view.painted_shadows:
 		var points := PackedVector3Array()
 		for part in root.get_children():
-			if not part is MeshInstance3D: continue
+			# The dome's shadow hull is no part of the painted body shadow.
+			if not part is MeshInstance3D or part.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY: continue
 			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var vertices: PackedVector3Array = part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 			for vertex in vertices: points.append(root.transform * part.transform * vertex)

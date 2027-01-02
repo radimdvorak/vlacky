@@ -2333,6 +2333,7 @@ func _observatory_entry_checks() -> void:
 	await _until(func(): return not explorer.approaching, 10.0)
 	var eye: Vector3 = view.view.point(first.transform * first.Art.GROUND_CENTER) + Vector3.UP * Visit.EYE_HEIGHT
 	_check(view.view.camera.global_position.is_equal_approx(eye), "The eye stands just above the tapped dome")
+	_tower_budget_checks(view, first)
 	_check(_dome_holes(view, first) == 0, "The dome around the slit has no hole the inner glow could show through")
 	var scans: int = explorer.balloon_height_scans
 	# A landscape tap below the horizon flies no balloon from a tower.
@@ -2549,13 +2550,8 @@ func _observatory_entry_checks() -> void:
 ## Directions over the upper half-ball, outside the slit, in which nothing of
 ## the static dome stands between the outside and the inner shell.
 func _dome_holes(view, feature: Node2D) -> int:
-	var dome: Node3D = view.view.scenery._observatories[feature.get_instance_id()].dome
-	var still: Node3D = dome.get_child(0)
-	var faces := PackedVector3Array()
-	for node in still.find_children("*", "MeshInstance3D", true, false):
-		var to_dome: Transform3D = still.transform * node.transform
-		for vertex in node.mesh.get_faces():
-			faces.append(to_dome * vertex)
+	var shell: MeshInstance3D = view.view.scenery._observatories[feature.get_instance_id()].shell
+	var faces: PackedVector3Array = shell.transform * shell.mesh.get_faces()
 	var holes := 0
 	for azimuth in range(-85, 86, 10):
 		for elevation in range(8, 178, 13):
@@ -2571,6 +2567,37 @@ func _dome_holes(view, feature: Node2D) -> int:
 					break
 			if not covered: holes += 1
 	return holes
+
+
+## Triangles one closed tower sends to the GPU from `distance`: everything drawn plus one shadow pass.
+func _tower_triangles(view, feature: Node2D, season: String, distance: float) -> int:
+	var world_view = view.view
+	var lod_before: bool = world_view.model_lod_enabled
+	world_view.model_lod_enabled = true
+	var standing: Array = world_view.static_root.get_children()
+	world_view.scenery.ObservatoryModel.build(world_view, feature, season)
+	world_view.model_lod_enabled = lod_before
+	var total := 0
+	for top in world_view.static_root.get_children():
+		if top in standing: continue
+		var nodes: Array = top.find_children("*", "MeshInstance3D", true, false)
+		if top is MeshInstance3D: nodes.append(top)
+		for node: MeshInstance3D in nodes:
+			if node.is_queued_for_deletion() or not node.is_visible_in_tree(): continue
+			if distance < node.visibility_range_begin or (node.visibility_range_end > 0.0 and distance >= node.visibility_range_end): continue
+			var passes := 1 if node.cast_shadow in [GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY] else 2
+			total += node.mesh.get_faces().size() / 3 * passes
+		top.free()
+	return total
+
+
+## Keeps the round tower affordable on a weak tablet (it once cost 40 cottages).
+func _tower_budget_checks(view, feature: Node2D) -> void:
+	for season in ["summer", "winter"]:
+		var near := _tower_triangles(view, feature, season, 9.0)
+		var far := _tower_triangles(view, feature, season, 60.0)
+		_check(near > 500 and near <= 2400, "A closed %s observatory up close stays within its triangle budget (%d)" % [season, near])
+		_check(far > 200 and far <= 900, "A closed %s observatory far away stays within its triangle budget (%d)" % [season, far])
 
 
 func _press_on(finger: String, at: Vector2) -> void:
