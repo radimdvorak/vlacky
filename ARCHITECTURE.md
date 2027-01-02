@@ -328,7 +328,7 @@ vehicle only (`driven`).
   Without a slider of their own both also follow the volume and mute of game sounds.
 
 `tools/driving_feel_capture.gd` renders all of it in four seasons;
-`play_roads_test.gd -- --feel-only` runs just its checks.
+`play_free_drive_test.gd -- --feel-only` runs just its checks.
 
 **Giving a figure a lift.** `lift_wishes.gd` (`Main._lifts`, stepped after `FreeDrive.step`,
 only for a driven car) owns the whole transient state: the figure asking by the road
@@ -363,7 +363,7 @@ one put there by hand or loaded with the world gets a goal as well.
   `view3d/passenger_portrait.gd` is the picture in the driving HUD.
 
 `tools/lift_capture.gd` renders all of it in the complete game;
-`play_roads_test.gd -- --lift-only` runs just its checks.
+`play_free_drive_test.gd -- --lift-only` runs just its checks.
 
 **Mud and the wash.** `car_wash.gd` (`Main._car_wash`, stepped once a frame, not while paused)
 is the only writer of `RoadCar.mud` (0..1), `foam`, `shine` and `wash_clock`.
@@ -393,7 +393,7 @@ is the only writer of `RoadCar.mud` (0..1), `foam`, `shine` and `wash_clock`.
 - *Sound:* a bubbling loop of `free_drive_audio.gd` on the `Ambient` bus, only for the driven vehicle.
 
 `tools/wash_capture.gd` renders all of it in the complete game;
-`play_roads_test.gd -- --wash-only` runs just its checks.
+`play_free_drive_test.gd -- --wash-only` runs just its checks.
 
 ## Planetarium and telescope (orientation)
 

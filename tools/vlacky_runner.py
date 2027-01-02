@@ -64,7 +64,7 @@ import vlacky  # noqa: E402  (sibling tool module: doctor + Godot resolution)
 
 PROFILES: Dict[str, List[str]] = {
     "Quick": ["world_store", "advanced_play", "continuous_erasing", "building", "world_input"],
-    "Full": ["play_traffic", "play_roads", "play_world", "view_models", "building",
+    "Full": ["play_traffic", "play_roads", "play_free_drive", "play_world", "view_models", "building",
              "world_store", "advanced_play", "world_input", "view_core", "astronomy",
              "view_ui", "view_cache", "zoom", "erasing", "track_connections",
              "continuous_erasing", "loading", "station_placement"],
@@ -74,7 +74,7 @@ PROFILES: Dict[str, List[str]] = {
     "Saving": ["world_store"],
     "UI": ["view_models", "building", "world_input", "view_core", "astronomy",
            "view_ui", "view_cache"],
-    "Play": ["play_traffic", "play_roads", "play_world", "advanced_play"],
+    "Play": ["play_traffic", "play_roads", "play_free_drive", "play_world", "advanced_play"],
     "Astronomy": ["astronomy"],
     "Performance": ["perf_timing"],
     "Simulation": ["building_simulation"],
@@ -84,7 +84,7 @@ PROFILES: Dict[str, List[str]] = {
 KNOWN_SUITES: Tuple[str, ...] = (
     "world_input", "building", "loading", "station_placement", "track_connections",
     "erasing", "zoom", "continuous_erasing", "world_store", "advanced_play",
-    "play_world", "play_roads", "play_traffic", "building_simulation",
+    "play_world", "play_roads", "play_free_drive", "play_traffic", "building_simulation",
     "story_simulation", "view_core", "view_ui", "astronomy", "view_models",
     "view_cache", "perf_timing",
 )
@@ -93,6 +93,7 @@ DEFAULT_SUITE_TIMEOUT = 30
 SUITE_TIMEOUTS: Dict[str, int] = {
     "play_traffic": 600,
     "play_roads": 600,
+    "play_free_drive": 600,
     "advanced_play": 150,
     "play_world": 450,
     "advanced_play:smoke": 30,
