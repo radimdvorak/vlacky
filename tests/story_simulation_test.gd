@@ -381,7 +381,8 @@ func _full_chain() -> void:
 	_check(person.get_parent() == park, "The resident walks back to the playground")
 
 
-## The crate that was taken comes back when the child undoes it.
+## Taking a crate is no undo step: Undo takes back the child's own laying of it, even after
+## somebody has taken it, and Redo lays it on the platform again.
 func _crate_undo() -> void:
 	await _fresh()
 	_scenario = "crate_undo"
@@ -401,7 +402,9 @@ func _crate_undo() -> void:
 	await _simulate(20.0)
 	_check(not crate.visible and crate not in _world._cargo, "A person on the platform takes the crate of apples")
 	_world._undo_last_track()
-	_check(crate in _world._cargo and crate.get_parent() == station, "Undo puts the crate back on the platform")
+	_check(_world._cargo.count(crate) == 1 and crate.get_parent() == _world._cargo_layer and crate.visible and crate.global_position.distance_to(Vector2(600, 600)) < 0.01, "Undo puts the crate back on the meadow where the child picked it up")
+	_world._redo_last_action()
+	_check(_world._cargo.count(crate) == 1 and crate.get_parent() == station and crate.visible, "Redo lays the crate on the platform again")
 
 
 ## Finishes the short animations of the world, as a real frame would.
