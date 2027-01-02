@@ -552,6 +552,8 @@ static func snowman_tap_clear(world, point: Vector2, snowman) -> bool:
 	for junction in world._switches:
 		if junction.area_hit(point, world._screen_radius(26.0), true) and world._train_at(point) == null: return false
 	if world._train_at(point) != null or world._road_car_at(point) != null: return false
+	# The Hand asks for a tunnel under the finger before any other place (main.gd `_begin_interaction`).
+	if world._hand_tunnel_at(point) != null: return false
 	if world._cargo_at(point) != null: return false
 	for station in world._all_stations():
 		if station.hit_test(point): return false
