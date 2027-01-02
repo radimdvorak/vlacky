@@ -2302,7 +2302,8 @@ func _sound_and_music() -> void:
 	_check(is_equal_approx(sound._level, -18.0), "Music level is independent of scene light")
 	var ending = sound.player
 	sound.player.play(sound.player.stream.get_length() - 0.04)
-	await create_timer(0.14).timeout
+	# The next piece loads on a thread and may arrive well after the old one has ended.
+	await _wait_until(func(): return sound.player != ending)
 	_check(sound.player != ending and sound.player.playing and sound.player.get_playback_position() < 0.5, "Actual playback completion advances instead of looping even when clock was bypassed")
 	_world._reset_world()
 	_check(sound.enabled and sound.player.playing, "Reset preserves music preference and playback")
@@ -2537,6 +2538,9 @@ func _music_transitions() -> void:
 	Support.advance_animations(self, 1.2)
 	var blend: float = sound._mix
 	_check(blend > 0.2 and blend < 0.8 and incoming.volume_db > -50 and outgoing.volume_db > -50, "The crossfade blends two audible recordings instead of cutting or leaving silence")
+	# Well into the incoming piece, so that a restart from its beginning cannot pass for a resume.
+	incoming.seek(10.0)
+	await _wait_until(func(): return incoming.get_playback_position() >= 10.0)
 	_world.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	var incoming_position: float = incoming.get_playback_position()
 	var outgoing_position: float = outgoing.get_playback_position()
@@ -2547,8 +2551,13 @@ func _music_transitions() -> void:
 	_check(incoming.stream_paused and outgoing.stream_paused, "Foreground leaves both sides of an interrupted crossfade paused until play")
 	_world.set_simulation_paused(false)
 	_check(not incoming.stream_paused and not outgoing.stream_paused, "Explicit play resumes both sides of the crossfade")
-	await create_timer(0.15).timeout
-	_check(incoming.get_playback_position() > incoming_position + 0.05 and outgoing.get_playback_position() > outgoing_position + 0.05, "Resuming continues both pieces from where they paused instead of starting over")
+	# The mixer may lag behind the clock: wait for both to move on, watching that
+	# neither is ever heard from before the place where it paused.
+	var behind := [false]
+	var moved_on := await _wait_until(func():
+		behind[0] = behind[0] or incoming.get_playback_position() < incoming_position - 0.03 or outgoing.get_playback_position() < outgoing_position - 0.03
+		return incoming.get_playback_position() > incoming_position + 0.05 and outgoing.get_playback_position() > outgoing_position + 0.05)
+	_check(moved_on and not behind[0], "Resuming continues both pieces from where they paused instead of starting over")
 	_world.set_simulation_paused(true)
 	blend = sound._mix
 	incoming_position = incoming.get_playback_position()
@@ -2560,7 +2569,8 @@ func _music_transitions() -> void:
 	_world._set_music(false)
 	blend = sound._mix
 	sound._process(600)
-	await create_timer(0.32).timeout
+	# The fade pauses the players at its end; a long frame can expire a fixed wait first.
+	await _wait_until(func(): return incoming.stream_paused and outgoing.stream_paused)
 	_check(incoming.stream_paused and outgoing.stream_paused and sound._mix == blend, "Music off fades both pieces out and then freezes the crossfade")
 	_world._set_music(true)
 	_world._reset_world()
@@ -2601,6 +2611,16 @@ func _music_transitions() -> void:
 func _pump_music(sound, done: Callable, frames := 300) -> bool:
 	for frame in frames:
 		if not sound.is_processing(): sound._process(0.0)
+		if done.call(): return true
+		await process_frame
+	return done.call()
+
+
+## Frames until `done`, limited by real time: audio and threaded loads follow the clock,
+## not the number of frames.
+func _wait_until(done: Callable, msec := 10000) -> bool:
+	var deadline := Time.get_ticks_msec() + msec
+	while Time.get_ticks_msec() < deadline:
 		if done.call(): return true
 		await process_frame
 	return done.call()
