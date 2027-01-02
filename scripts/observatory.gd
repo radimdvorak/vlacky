@@ -124,3 +124,9 @@ func _draw() -> void:
 	var christmas: bool = world != null and world.christmas_active()
 	Art.draw(canvas, season, evening, christmas, dome_open, dome_turn)
 	canvas.finish()
+	# The same ring a free door shows while a figure is carried.
+	if door_hint > 0:
+		var strong := door_hint > 1
+		var at := door_local()
+		draw_circle(at, 25.0 if strong else 21.0, Color(1, 0.94, 0.7, 0.34 if strong else 0.18))
+		draw_arc(at, 25.0 if strong else 21.0, 0.0, TAU, 32, Color("c48a32", 1.0 if strong else 0.6), 3.0 if strong else 2.0, true)

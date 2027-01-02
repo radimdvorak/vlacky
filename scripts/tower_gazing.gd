@@ -1,9 +1,11 @@
 extends RefCounted
 ## Now and then a figure walks to an observatory, looks up at it for a while and goes on.
-## This only chooses who goes when and times the look; the way there is an ordinary walk of
-## `figure_walks.gd`. Nothing is reserved or saved: a spot is taken while a figure stands on
-## it or walks to it, and a visit ends as soon as anything else moves the figure or the tower.
-## When the look is over the figure steps off the spot, so that it is free for the next one.
+## This only chooses who goes when and times the look. After dark the chosen figure just gets
+## the wish "observatory" and walks there like to any other place, by train and bus too; the
+## rare visits by day are walked without a bubble. Nothing is reserved or saved: a spot is
+## taken while a figure stands on it or walks to it, and a visit ends as soon as anything
+## else moves the figure or the tower. When the look is over the figure steps off the spot,
+## so that it is free for the next one.
 const Art := preload("res://scripts/observatory_art.gd")
 ## Just past the step's front edge (and the tower's bounds, so no walk to a spot leads
 ## through the tower), left and right of the step so that the door stays free.
@@ -19,6 +21,12 @@ const DARK_PHASES := ["evening", "night"]
 const RETRY_WAIT := 5.0
 const LOOK_MIN := 15.0
 const LOOK_MAX := 30.0
+## The wish after dark (see `FigureWalks.WISHES`).
+const WISH := "observatory"
+## A figure let go this near a spot (screen pixels, at most `DROP_MAX`) or on the tower
+## takes a free spot.
+const DROP_SCREEN := 30.0
+const DROP_MAX := 38.0
 ## Another figure this near a spot holds it.
 const TAKEN_REACH := 18.0
 ## Where a figure that has looked enough may step to: away from its spot, in the tower's
@@ -53,7 +61,10 @@ func _init(owner_walks) -> void:
 
 ## Whether the figure is on its way to a tower or looking up at it.
 func holds(item) -> bool:
-	if item.walk_goal.get("slot", "") in SPOTS: return true
+	return item.walk_goal.get("slot", "") in SPOTS or looking(item)
+
+
+func looking(item) -> bool:
 	for visit in _visits:
 		if is_instance_valid(visit.item) and visit.item == item: return true
 	return false
@@ -101,6 +112,62 @@ func _towers() -> Array:
 
 
 
+func dark() -> bool:
+	return walks.world._day_phase in DARK_PHASES
+
+
+## The free spots of all observatories for `item`, nearest first: walk goals shaped like
+## those of `Main.play_spots`.
+func free_spots(item) -> Array:
+	var spots: Array = []
+	for tower in _towers():
+		for slot in SPOTS:
+			var free := spot(tower, slot, item)
+			if not free.is_empty(): spots.append(free)
+	spots.sort_custom(func(a, b) -> bool: return a.point.distance_squared_to(item.global_position) < b.point.distance_squared_to(item.global_position))
+	return spots
+
+
+func has_free_spot(item) -> bool:
+	for tower in _towers():
+		for slot in SPOTS:
+			if not spot(tower, slot, item).is_empty(): return true
+	return false
+
+
+## The tower a figure carried to `at` is over or close to, or null.
+func tower_under(at: Vector2) -> Node2D:
+	var reach := minf(DROP_MAX, walks.world._screen_radius(DROP_SCREEN))
+	for tower in _towers():
+		if tower.house_hit(at) or _by_a_spot(at, [tower], reach): return tower
+	return null
+
+
+## The free spot a figure let go at `at` takes, the nearest one first, or {}.
+func drop_spot(item, at: Vector2) -> Dictionary:
+	var tower := tower_under(at)
+	if tower == null: return {}
+	var best := {}
+	for slot in SPOTS:
+		var free := spot(tower, slot, item)
+		if not free.is_empty() and (best.is_empty() or at.distance_squared_to(free.point) < at.distance_squared_to(best.point)): best = free
+	return best
+
+
+## The child has put the figure on a spot (see `drop_spot`): it looks up, by day too.
+func take_dropped(item, goal: Dictionary) -> void:
+	_look(item, instance_from_id(goal.feature))
+
+
+## While a figure is carried, a tower with a free spot shows the ring a free door shows.
+func update_hints(carried) -> void:
+	for tower in _towers():
+		var hint := 0
+		if carried != null and not carried.character_kind.is_empty() and not drop_spot(carried, tower.door_global()).is_empty():
+			hint = 2 if tower_under(carried.global_position) == tower else 1
+		tower.set_door_hint(hint)
+
+
 ## The walk goal of one spot of `tower`, or {} while another figure has it.
 func spot(tower: Node2D, slot: String, item) -> Dictionary:
 	var point := tower.to_global(SPOTS[slot])
@@ -140,19 +207,22 @@ func _send(towers: Array) -> bool:
 	if people.is_empty(): return false
 	# One figure a try: a route search is the costly part.
 	var item = people[_rng.randi() % people.size()]
-	var spots: Array = []
-	for tower in towers:
-		for slot in SPOTS:
-			var free := spot(tower, slot, item)
-			if not free.is_empty(): spots.append(free)
+	var spots := free_spots(item)
 	if spots.is_empty(): return false
 	# One route search a try, so any free spot may be the one: an unreachable one does
 	# not stand in the way of the others for good.
 	var free: Dictionary = spots[_rng.randi() % spots.size()]
 	var planned: Dictionary = walks._plan_route(item, free, item.global_position, walks.REACH_APPROACH, instance_from_id(free.feature), {})
-	if planned.is_empty(): return false
-	item.set_wish("")
-	walks._set_off(item, planned.spot, planned.route)
+	if not dark():
+		if planned.is_empty(): return false
+		item.set_wish("")
+		walks._set_off(item, planned.spot, planned.route)
+		return true
+	# After dark the figure only wishes for it, when there is a way on foot or by train
+	# and bus; the walks take it from there, after their usual patience.
+	if planned.is_empty() and walks.plan_transit(item, WISH).is_empty(): return false
+	item.set_wish(WISH, maxf(1.0, 1.0 / world._wish_zoom))
+	walks.be_patient(item)
 	return true
 
 
@@ -161,7 +231,7 @@ func _send(towers: Array) -> bool:
 func _may_go(item, towers: Array) -> bool:
 	var world = walks.world
 	if not is_instance_valid(item) or item.character_kind.is_empty() or not item.visible or item.inside(): return false
-	if item.is_moving() or item == world._dragged_cargo or item == world._lifts.waiting or holds(item): return false
+	if item.is_moving() or item == world._dragged_cargo or item == world._lifts.waiting or holds(item) or item.wish == WISH: return false
 	if not item.walk_goal.is_empty() or not item.journey_wish.is_empty() or is_instance_valid(item.trip_to): return false
 	if item.get_parent() != world._cargo_layer:
 		if not (world._in_yard(item) and item.play_time >= world.PLAY_WISH_SECONDS): return false
@@ -191,6 +261,9 @@ func _take_spot(item, tower: Node2D) -> void:
 func _look(item, tower: Node2D) -> void:
 	_visits.append({"item": item, "tower": tower, "transform": tower.global_transform,
 		"stamp": item.movement_stamp(), "left": _rng.randf_range(LOOK_MIN, LOOK_MAX), "faced": false, "tries": 0})
+	# The wish, and a journey to it, are fulfilled.
+	item.journey_wish = ""
+	item.trip_to = null
 	item.set_wish("")
 
 

@@ -31,7 +31,7 @@ const START_EXIT_RAIL := 27.0
 const WALK_SPEED := 70.0
 const Boat := preload("res://scripts/boat.gd")
 const FeatureKinds := preload("res://scripts/feature_kinds.gd")
-const WISHES := ["playground", "garden", "house", "boat"]
+const WISHES := ["playground", "garden", "house", "boat", "observatory"]
 const Station := preload("res://scripts/station.gd")
 const TowerGazing := preload("res://scripts/tower_gazing.gd")
 var world
@@ -190,6 +190,14 @@ func _fingerprint(item, world_fp = null) -> Array:
 		item.global_position, avail, fp["buses"]]
 
 
+## A new wish gets the usual patience before the figure sets off, so that it is seen.
+func be_patient(item) -> void:
+	var id: int = item.get_instance_id()
+	_waiting.erase(id)
+	_retry.erase(id)
+	_ready_to_walk.erase(item)
+
+
 ## Figures that are walking a route right now; the road traffic only yields to them.
 func moving_figures() -> Array:
 	return _walkers
@@ -209,7 +217,7 @@ func _can_start(item) -> bool:
 	var wishes_place: bool = item.wish in WISHES or item.wish in ["trip", "bus"]
 	var wishes_trip: bool = _is_trip(item) and is_instance_valid(item.trip_to)
 	if not (wishes_place or wishes_trip) or item.is_moving() or item in _walkers or item == world._dragged_cargo: return false
-	if not item.play_slot.is_empty() and item.wish != "house": return false
+	if not item.play_slot.is_empty() and item.wish not in ["house", TowerGazing.WISH]: return false
 	var parent = item.get_parent()
 	return parent != null and not "load_item" in parent and not parent is Boat
 
@@ -236,6 +244,8 @@ func _goals(item) -> Array:
 
 
 func _goals_for_wish(item, wish_name: String, piers = null) -> Array:
+	# The observatory's spots are no places of `play_spots`: 3D rings and lifts leave them be.
+	if wish_name == TowerGazing.WISH: return gazing.free_spots(item)
 	var all_spots: Array = _session_play_spots(item, piers)
 	var spots: Array = []
 	if wish_name == "boat":

@@ -23,6 +23,10 @@ static func run(t) -> void:
 	await _blocked_visitor_leaves_later(t)
 	await _built_across_the_way(t)
 	await _restored_on_bad_ground(t)
+	await _wish(t)
+	await _wish_and_history(t)
+	await _by_hand(t)
+	await _from_far_away(t)
 
 
 ## A world with a tower at `AT`, a footpath from its door to the left, and figures along it.
@@ -95,7 +99,7 @@ static func _whole_visit(t) -> void:
 	for i in 2000:
 		await t.process_frame
 		if not person.walk_goal.is_empty(): break
-	t._check(person.walk_goal.get("node") == tower and person.is_moving() and person.wish.is_empty(), "By itself a figure sets off for the observatory, without a bubble")
+	t._check(person.walk_goal.get("node") == tower and person.is_moving() and person.wish == "observatory", "By itself a figure sets off for the observatory, showing where it goes")
 	for i in 4000:
 		await t.process_frame
 		if not gazing._visits.is_empty() and gazing._visits[0].faced: break
@@ -541,3 +545,286 @@ static func _restored_on_bad_ground(t) -> void:
 			t._check(there.is_empty() and gazing._visits.is_empty(), "A restored figure under a building starts no look and steps out")
 		else:
 			t._check(there.size() == 1 and gazing._visits.size() == 1, "Of two restored figures on one spot only one looks, the other steps off")
+
+
+## An evening world with a wisher: the visit is due and handed out.
+static func _wishing(t, people := 1) -> Array:
+	var setup: Array = await _world_with_tower(t, people)
+	var world = setup[0]
+	world._walks.set_process(false)
+	world._set_day_phase("evening")
+	_send(world)
+	var wishers: Array = world._cargo.filter(func(item): return item.wish == "observatory")
+	return [world, setup[1], wishers[0] if not wishers.is_empty() else null]
+
+
+static func _wish(t) -> void:
+	var setup: Array = await _wishing(t)
+	var world = setup[0]
+	var tower = setup[1]
+	var person = setup[2]
+	t._check(person != null and not person.is_moving() and person.walk_goal.is_empty(), "In the evening a figure first wishes for the observatory")
+	if person == null: return
+	var walks = world._walks
+	world._refresh_wishes()
+	t._check(person.wish == "observatory", "The wish holds while it is dark and a spot is free")
+	t._walk_clock(walks, 1.0)
+	t._check(not person.is_moving(), "The bubble is there a while before the figure sets off")
+	world.set_simulation_paused(true)
+	t._walk_clock(walks, 10.0)
+	world._refresh_wishes()
+	t._check(not person.is_moving() and person.wish == "observatory", "A paused game keeps the wish and starts no walk")
+	world.set_simulation_paused(false)
+	t._walk_clock(walks, 4.0)
+	world._refresh_wishes()
+	t._check(person.is_moving() and person.walk_goal.get("node") == tower and person.wish == "observatory" and person.wish_alpha() < 1.0, "On the way the bubble stays, fainter")
+	world._set_day_phase("day")
+	world._refresh_wishes()
+	t._check(person.is_moving() and person.wish == "observatory", "Daybreak does not turn a figure back")
+	_walk_out(t, world)
+	world._refresh_wishes()
+	t._check(walks.gazing.looking(person) and person.wish.is_empty() and person.journey_wish.is_empty(), "It arrives, looks up and wishes for nothing")
+
+	# No wish by day, and a standing wisher lets it go at daybreak.
+	setup = await _wishing(t)
+	world = setup[0]
+	person = setup[2]
+	world._set_day_phase("day")
+	world._refresh_wishes()
+	t._check(person.wish != "observatory", "By day nobody wishes for the observatory")
+	_send(world)
+	t._check(person.wish != "observatory" and person.walk_goal.get("slot", "") in Gazing.SPOTS, "A visit by day stays silent")
+	world._refresh_wishes()
+	t._check(person.wish.is_empty(), "and shows no bubble on the way")
+
+	# No footpath, no free spot.
+	setup = await _world_with_tower(t)
+	world = setup[0]
+	tower = setup[1]
+	world._walks.set_process(false)
+	world._set_day_phase("night")
+	world._walkways.paths.clear()
+	world._walkways.refresh()
+	_send(world)
+	t._check(world._cargo[0].wish != "observatory", "Without a footpath there is no observatory wish")
+	setup = await _wishing(t, 3)
+	world = setup[0]
+	tower = setup[1]
+	person = setup[2]
+	var others: Array = world._cargo.filter(func(item): return item != person)
+	for i in 2: others[i].place(world._cargo_layer, world._cargo_layer.to_local(tower.to_global(Gazing.SPOTS.values()[i])), false)
+	world._refresh_wishes()
+	t._check(person.wish != "observatory", "With both spots taken the wish is gone")
+	person.set_wish("")
+	_send(world)
+	t._check(person.wish != "observatory", "and no new one is handed out")
+
+	# From a playground after playing long enough.
+	setup = await _world_with_tower(t, 1)
+	world = setup[0]
+	tower = setup[1]
+	world._walks.set_process(false)
+	world._set_day_phase("evening")
+	person = world._cargo[0]
+	t._tool(Action.PLAYGROUND)
+	t._stroke([Vector2(1000, 280)])
+	var park = world._features.filter(func(feature): return feature.kind == "playground")[0]
+	world._walkways.paths.append(PackedVector2Array([Vector2(700, tower.door_global().y + 40), Vector2(800, 450), park.to_global(Vector2(0, 170)), park.to_global(Vector2(0, 115))]))
+	world._walkways.refresh()
+	world._walkways.refresh()
+	park.attach(person, park.Art.SLOTS.keys()[0])
+	person.play_time = Main.PLAY_WISH_SECONDS + 1.0
+	_send(world)
+	world._refresh_wishes()
+	t._check(person.wish == "observatory" and person.get_parent() == park, "A figure that has played enough can wish for the observatory")
+	t._walk_clock(world._walks, 5.0)
+	world._refresh_wishes()
+	_walk_out(t, world)
+	t._check(world._walks.gazing.looking(person), "and walks there from the playground")
+
+
+static func _wish_and_history(t) -> void:
+	# The tower goes or moves under a wished walk, and before it.
+	for walking in [false, true]:
+		var setup: Array = await _wishing(t)
+		var world = setup[0]
+		var tower = setup[1]
+		var person = setup[2]
+		if walking: t._walk_clock(world._walks, 5.0)
+		_trash(t, tower)
+		Support.settle_animations(t)
+		world._refresh_wishes()
+		t._check(person.wish != "observatory" and person.walk_goal.is_empty() and not person.is_moving(), "Erasing the tower ends the wish (%s)" % ("walking" if walking else "standing"))
+		world._undo_last_track()
+		Support.settle_animations(t)
+		world._refresh_wishes()
+		t._check(world._walks.gazing._visits.is_empty(), "Undo of the erasing leaves no visit")
+	var setup: Array = await _wishing(t)
+	var world = setup[0]
+	var tower = setup[1]
+	var person = setup[2]
+	t._walk_clock(world._walks, 5.0)
+	tower.position += Vector2(40, 0)
+	world._walkways.paths[0] = PackedVector2Array([Vector2(250, tower.door_global().y + 40), Vector2(tower.door_global().x, tower.door_global().y + 40), tower.door_global()])
+	world._walkways.refresh()
+	world._walks.reroute_feature(tower)
+	world._refresh_wishes()
+	_walk_out(t, world)
+	t._check(world._walks.gazing.looking(person) and not _at_spot(person, tower).is_empty(), "A tower moved under a wished walk is visited where it stands")
+	# Saved on the way with its bubble.
+	setup = await _wishing(t)
+	world = setup[0]
+	person = setup[2]
+	t._walk_clock(world._walks, 5.0)
+	var data := Main.WorldStore.capture(world)
+	await t._fresh()
+	world = t._world
+	world._walks.set_process(false)
+	Main.WorldStore.restore(world, data)
+	person = world._cargo[0]
+	world._refresh_wishes()
+	t._check(person.is_moving() and person.wish == "observatory", "A loaded walk to the observatory shows its bubble")
+
+
+static func _by_hand(t) -> void:
+	var setup: Array = await _world_with_tower(t, 4)
+	var world = setup[0]
+	var tower = setup[1]
+	var gazing = world._walks.gazing
+	world._walks.set_process(false)
+	var person = world._cargo[0]
+	var start: Vector2 = person.global_position
+	var history: int = world._history.size()
+	var drop: Vector2 = tower.to_global(Vector2(-20, 20))
+	t._mouse(true, t._screen(start))
+	var motion := InputEventMouseMotion.new()
+	motion.position = t._screen(Vector2(450, 150))
+	t.root.push_input(motion, true)
+	t._check(tower.door_hint == 1, "A carried figure makes a free observatory show its ring")
+	motion = InputEventMouseMotion.new()
+	motion.position = t._screen(drop)
+	t.root.push_input(motion, true)
+	t._check(tower.door_hint == 2, "Over the observatory the ring is strong")
+	t._mouse(false, t._screen(drop))
+	Support.settle_animations(t)
+	t._check(tower.door_hint == 0 and _at_spot(person, tower) == "look_left" and gazing.looking(person), "Let go at the tower by day, it takes the nearer spot and looks up")
+	t._check(world._history.size() == history + 1, "The drop is one Undo step")
+	world._undo_last_track()
+	Support.settle_animations(t)
+	person = world._cargo.filter(func(item): return item.global_position.distance_to(start) < 1.0)
+	t._check(person.size() == 1 and gazing._visits.is_empty(), "Undo puts it back where it was")
+	world._redo_last_action()
+	Support.settle_animations(t)
+	gazing.step(0.1)
+	t._check(gazing._visits.size() == 1, "Redo puts it back to look")
+	if gazing._visits.size() != 1: return
+	person = gazing._visits[0].item
+	# A tap on a visitor moves it nowhere and it looks on.
+	var at: Vector2 = person.global_position
+	t._tap_world(at)
+	Support.settle_animations(t)
+	gazing.step(0.1)
+	t._check(person.global_position.distance_to(at) < 0.5 and gazing.looking(person), "A tapped visitor keeps looking")
+	# The second takes the other spot, the third stays where it is let go.
+	var second = world._cargo.filter(func(item): return item != person)[0]
+	t._stroke([second.global_position, tower.to_global(Vector2(0, 30))])
+	Support.settle_animations(t)
+	t._check(_at_spot(second, tower) == "look_right" and gazing.looking(second), "The second takes the other spot")
+	var third = world._cargo.filter(func(item): return item != person and item != second)[0]
+	var there: Vector2 = tower.to_global(Vector2(0, 10))
+	t._mouse(true, t._screen(third.global_position))
+	motion = InputEventMouseMotion.new()
+	motion.position = t._screen(there)
+	t.root.push_input(motion, true)
+	t._check(tower.door_hint == 0, "A full observatory shows no ring")
+	t._mouse(false, t._screen(there))
+	Support.settle_animations(t)
+	t._check(third.global_position.distance_to(there) < 1.0 and not gazing.looking(third), "With both spots taken the figure stays where it was let go")
+	# Carrying a visitor away.
+	var spot := _at_spot(person, tower)
+	t._stroke([person.global_position, Vector2(250, 600)])
+	Support.settle_animations(t)
+	gazing.step(0.1)
+	t._check(not gazing.looking(person) and person.global_position.distance_to(Vector2(250, 600)) < 1.0 and not gazing.spot(tower, spot, third).is_empty(), "A visitor can be carried away")
+	# Close to a spot is enough, away from the tower is not.
+	var fourth = world._cargo.filter(func(item): return item != person and item != second and item != third)[0]
+	t._check(gazing.tower_under(tower.to_global(Gazing.SPOTS["look_left"] + Vector2(-20, 10))) == tower and gazing.tower_under(tower.to_global(Vector2(-90, 110))) == null and fourth != null, "The reach of a drop is the tower and a little around its spots")
+
+
+## The bus journey: a footpath to a stop, the ride, and the last walk to the tower.
+static func _from_far_away(t) -> void:
+	await t._fresh()
+	var world = t._world
+	world._traffic.set_process(false)
+	world._walks.set_process(false)
+	t._tool(Action.ROAD)
+	t._stroke([Vector2(200, 350), Vector2(1100, 350)])
+	for x in [380, 900]:
+		t._control_tap(Action.ROADS, true)
+		await t.process_frame
+		t._control_tap(Action.BUS_STOP, true)
+		t._stroke([Vector2(x, 410)])
+	var stops: Array = world._features.filter(func(f): return f.kind == "bus_stop")
+	for stop in stops:
+		for child in stop.get_children().duplicate():
+			if "character_kind" in child:
+				world._cargo.erase(child)
+				child.queue_free()
+	t._tool(Action.BUS)
+	t._mouse(true, t._screen(Vector2(260, 363)))
+	t._mouse(false, t._screen(Vector2(260, 363)))
+	var bus = world._cars[0]
+	await t._loose_to_hub(stops[0], "bus")
+	t._tool(Action.OBSERVATORY)
+	t._stroke([Vector2(1040, 560)])
+	var tower = world._features.filter(func(f): return f.kind == "observatory")[0]
+	var stop0: Vector2 = stops[0].to_global(stops[0].helper_spots()[0])
+	var stop1: Vector2 = stops[1].to_global(stops[1].helper_spots()[0])
+	world._walkways.paths.clear()
+	world._walkways.paths.append(PackedVector2Array([Vector2(240, 590), Vector2(310, 520), stop0 + Vector2(0, 10)]))
+	world._walkways.paths.append(PackedVector2Array([stop1 + Vector2(0, 10), Vector2(880, 700), tower.door_global() + Vector2(0, 40), tower.door_global()]))
+	world._walkways.refresh()
+	var person = t._walker_at(Vector2(240, 590))
+	world._set_day_phase("evening")
+	_send(world)
+	world._refresh_wishes()
+	t._check(person.wish == "observatory", "A figure across the water of footpaths wishes for the distant observatory")
+	t._check(world._walks.start(person) and person.journey_wish == "observatory", "It sets off to the bus stop with the observatory in mind")
+	var data := Main.WorldStore.capture(world)
+	t._check(Main.WorldStore.validate(data), "A journey to the observatory saves a valid world")
+	var history = Main.HistoryState.capture(world)
+	for i in 80:
+		Support.advance_animations(t, 0.5)
+		if person.get_parent() == stops[0]: break
+	world._refresh_wishes()
+	t._check(person.get_parent() == stops[0] and person.trip_to == stops[1] and person.wish == "bus%d" % stops[1].flag, "At the stop it waits for the bus towards the tower")
+	# Daybreak on the way changes nothing.
+	world._set_day_phase("day")
+	for i in 1200:
+		world._traffic.step(1.0 / 60)
+		if bus.waiting_stop == stops[0]: break
+	t._run_helpers()
+	for i in 3000:
+		world._traffic.step(1.0 / 60)
+		world._helpers._process(1.0 / 60)
+		if bus.waiting_stop == stops[1]: break
+	t._run_helpers()
+	world._refresh_wishes()
+	t._check(person.get_parent() == stops[1] and person.wish == "observatory", "Off the bus it wishes to walk on to the observatory")
+	t._check(world._walks.start(person), "It walks from the stop to the tower")
+	for i in 80:
+		Support.advance_animations(t, 0.5)
+		if world._walks.gazing.looking(person): break
+	t._check(world._walks.gazing.looking(person) and not _at_spot(person, tower).is_empty() and person.journey_wish.is_empty(), "It arrives at its spot and the journey is over")
+	# Undo to the journey under way, then the tower goes.
+	Main.HistoryState.apply(world, history)
+	Support.settle_animations(t)
+	var traveller: Array = world._cargo.filter(func(item): return item.journey_wish == "observatory")
+	t._check(traveller.size() == 1 and world._walks.gazing._visits.is_empty(), "History puts the journey back")
+	if traveller.size() != 1: return
+	person = traveller[0]
+	person.place(stops[1], stops[1].helper_spots()[0], false)
+	person.journey_wish = "observatory"
+	world._features.filter(func(f): return f.kind == "observatory")[0].visible = false
+	world._refresh_wishes()
+	t._check(person.journey_wish.is_empty() and person.wish != "observatory", "Without the observatory the journey is given up")
