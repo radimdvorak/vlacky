@@ -49,6 +49,9 @@ const TAKEN_REACH := 18.0
 ## frame, `x` outwards from the door. Footpath nodes around are the further choices.
 const AWAY := [Vector2(28, 24), Vector2(46, 2), Vector2(56, 40), Vector2(26, 60), Vector2(82, 16), Vector2(80, 66), Vector2(44, 90), Vector2(112, 40)]
 const AWAY_NODES_REACH := 170.0
+## Where a figure coming out of the door heads first, from the door in the tower's frame:
+## forward between the spots, clear of the wall. `AWAY` follows when that is taken.
+const OUT := [Vector2(12, 76), Vector2(-12, 76), Vector2(0, 94), Vector2(30, 100), Vector2(-30, 100)]
 ## Room kept to other figures and to the spots when stepping away.
 const AWAY_CLEAR := 24.0
 const AWAY_TRIES := 3
@@ -71,6 +74,10 @@ var inside_share := 0.5
 var _lean: Dictionary = {}
 ## Per figure inside: after how many seconds it comes out.
 var _stay: Dictionary = {}
+## While a wish pass or a planning session runs, who holds which place is listed once
+## (`begin_pass`/`end_pass`); outside one it is read live.
+var _pass_depth := 0
+var _pass: Dictionary = {}
 ## Per tower: seconds until the next figure may come out.
 var _door_busy: Dictionary = {}
 ## The observatories, listed anew only when the world has changed; see `_towers`.
@@ -81,6 +88,51 @@ var _listed_key := Vector3i(-1, -1, -1)
 func _init(owner_walks) -> void:
 	walks = owner_walks
 	_rng.seed = SEED
+
+
+func begin_pass() -> void:
+	_pass_depth += 1
+
+
+func end_pass() -> void:
+	_pass_depth -= 1
+	if _pass_depth <= 0:
+		_pass_depth = 0
+		_pass = {}
+
+
+## `heading`: figures walking to each [tower id, slot]; `staying`: [figure, point] of the
+## figures that stay somewhere; `clear`: whether the ground of a place is free.
+func _occupancy() -> Dictionary:
+	if _pass_depth > 0 and not _pass.is_empty(): return _pass
+	var heading_to := {}
+	var staying: Array = []
+	for item in walks.world._cargo:
+		if not item.walk_goal.is_empty():
+			var slot = item.walk_goal.get("slot")
+			var node = item.walk_goal.get("node")
+			if (slot in SPOTS or slot == ENTER) and is_instance_valid(node):
+				var key := [node.get_instance_id(), slot]
+				if not heading_to.has(key): heading_to[key] = []
+				heading_to[key].append(item)
+		elif not item.character_kind.is_empty() and item.visible:
+			staying.append([item, walks._aside_target_global(item)])
+	var listed := {"heading": heading_to, "staying": staying, "clear": {}}
+	if _pass_depth > 0: _pass = listed
+	return listed
+
+
+## How many others than `item` walk to `slot` of `tower`.
+func _heading_to(tower: Node2D, slot: String, item) -> int:
+	var others: Array = _occupancy().heading.get([tower.get_instance_id(), slot], [])
+	return others.size() - others.count(item)
+
+
+## Whether the ground at a place is free.
+func _clear(point: Vector2) -> bool:
+	var known: Dictionary = _occupancy().clear
+	if not known.has(point): known[point] = walks.ground_clear(point)
+	return known[point]
 
 
 ## Whether the figure is on its way to a tower or looking up at it.
@@ -164,7 +216,8 @@ func free_spots(item) -> Array:
 ## Whether some tower can take the figure, outside or inside.
 func can_visit(item) -> bool:
 	for tower in _towers():
-		if not door(tower, item).is_empty(): return true
+		var entry := door(tower, item)
+		if not entry.is_empty() and _clear(entry.point): return true
 		for slot in SPOTS:
 			if not spot(tower, slot, item).is_empty(): return true
 	return false
@@ -176,7 +229,7 @@ func goals(item) -> Array:
 	var doors: Array = []
 	for tower in _towers():
 		var goal := door(tower, item)
-		if not goal.is_empty(): doors.append(goal)
+		if not goal.is_empty() and _clear(goal.point): doors.append(goal)
 	doors.sort_custom(func(a, b) -> bool: return a.point.distance_squared_to(item.global_position) < b.point.distance_squared_to(item.global_position))
 	var spots := free_spots(item)
 	return doors + spots if _lean.get(item.get_instance_id(), false) else spots + doors
@@ -190,13 +243,12 @@ func inside_count(tower: Node2D) -> int:
 	return count
 
 
-## The walk goal at the door of `tower`, or {} when it is full, those on their way counted.
+## The walk goal of the door of `tower`, or {} when it is full, those on their way counted.
+## A walk ends clear in front of the step, like one to a spot, so that it cannot link to
+## the door through the wall; the last steps through the door are `_enter`.
 func door(tower: Node2D, item) -> Dictionary:
-	var taken := inside_count(tower)
-	for other in walks.world._cargo:
-		if other != item and other.walk_goal.get("node") == tower and other.walk_goal.get("slot") == ENTER: taken += 1
-	if taken >= INSIDE_MAX: return {}
-	return {"feature": tower.get_instance_id(), "slot": ENTER, "point": tower.door_global(), "free": true}
+	if inside_count(tower) + _heading_to(tower, ENTER, item) >= INSIDE_MAX: return {}
+	return {"feature": tower.get_instance_id(), "slot": ENTER, "point": tower.to_global(Vector2(0, SPOT_Y)), "free": true}
 
 
 ## The tower a figure carried to `at` is over or close to, or null.
@@ -241,19 +293,15 @@ func update_hints(carried) -> void:
 ## The walk goal of one spot of `tower`, or {} while another figure has it.
 func spot(tower: Node2D, slot: String, item) -> Dictionary:
 	var point := tower.to_global(SPOTS[slot])
-	if not walks.ground_clear(point): return {}
-	if _stayed_on(item, point): return {}
-	for other in walks.world._cargo:
-		if other != item and other.walk_goal.get("node") == tower and other.walk_goal.get("slot") == slot: return {}
+	if not _clear(point) or _stayed_on(item, point) or _heading_to(tower, slot, item) > 0: return {}
 	return {"feature": tower.get_instance_id(), "slot": slot, "point": point, "free": true}
 
 
 ## Whether another figure stays at `point`. One only passing by on its own walk does not
 ## hold it; one heading for a spot is known by its walk goal.
 func _stayed_on(item, point: Vector2) -> bool:
-	for other in walks.world._cargo:
-		if other == item or other.character_kind.is_empty() or not other.visible or not other.walk_goal.is_empty(): continue
-		if walks._aside_target_global(other).distance_to(point) < TAKEN_REACH: return true
+	for stayer in _occupancy().staying:
+		if stayer[0] != item and stayer[1].distance_to(point) < TAKEN_REACH: return true
 	return false
 
 
@@ -316,12 +364,19 @@ func _may_go(item, towers: Array) -> bool:
 ## The walk has reached its spot.
 func arrive(item, goal: Dictionary) -> void:
 	var tower = instance_from_id(goal.feature)
-	if tower == null:
+	if tower == null or not _is_tower(tower):
+		item.journey_wish = ""
 		walks.step_aside(item)
 		return
 	if goal.slot != ENTER: _take_spot(item, tower)
 	elif not door(tower, item).is_empty(): _enter(item, tower, false)
-	else: walks.step_aside(item)
+	else:
+		item.journey_wish = ""
+		walks.step_aside(item)
+
+
+func _is_tower(node) -> bool:
+	return "kind" in node and node.kind == "observatory"
 
 
 ## A figure on a spot looks up, unless somebody stays there or the world was built over it:
@@ -352,6 +407,8 @@ func _fulfil(item) -> void:
 ## `by_child`: see the pause contract in Cargo.
 func _enter(item, tower: Node2D, by_child: bool) -> void:
 	var world = walks.world
+	# Only a figure, and only into a tower: a house would take it for a second resident.
+	if item.character_kind.is_empty() or not _is_tower(tower): return
 	item.place(tower, tower.to_local(item.global_position), false)
 	item.play_slot = Cargo.TOWER
 	_stay.erase(item.get_instance_id())
@@ -371,6 +428,10 @@ func _let_out(delta: float) -> void:
 		var id: int = tower.get_instance_id()
 		var busy: float = _door_busy.get(id, 0.0) - delta
 		_door_busy[id] = busy
+		# The stay is timed here: `Main` counts no time for a hidden figure. While it still
+		# walks in, visible, `Main` does.
+		for item in tower.get_children():
+			if "play_slot" in item and item.play_slot == Cargo.TOWER and not item.visible: item.play_time += delta
 		if busy > 0.0: continue
 		for item in tower.get_children():
 			if not "play_slot" in item or item.play_slot != Cargo.TOWER or item.is_moving(): continue
@@ -440,6 +501,8 @@ func _away_point(item, tower: Node2D, from: Vector2) -> Vector2:
 	var local := tower.to_local(from)
 	var side := -1.0 if local.x < 0.0 else 1.0
 	var points: Array = AWAY.map(func(away) -> Vector2: return tower.to_global(local + Vector2(away.x * side, away.y)))
+	if from == tower.door_global():
+		points = OUT.map(func(away) -> Vector2: return tower.to_global(local + away)) + points
 	var nodes: Array = []
 	for i in world._walkways._nodes_near_buckets(from, AWAY_NODES_REACH):
 		nodes.append(world._walkways._nodes[i])

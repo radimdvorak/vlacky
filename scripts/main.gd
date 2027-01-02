@@ -4203,6 +4203,8 @@ func _refresh_wishes() -> void:
 	# figure's house is computed once here (the assignment below cannot change
 	# _house_in_front_of() inside _wish_for, which reads no wish/home state).
 	var ctx := _wish_pass_context()
+	# Who holds which place at an observatory is listed once for the pass.
+	if _walks != null: _walks.gazing.begin_pass()
 	for item in _cargo:
 		# A figure standing in front of a free house belongs to it from then on;
 		# a house that already has its resident is not taken over.
@@ -4210,6 +4212,7 @@ func _refresh_wishes() -> void:
 		if house != null and house.resident() == null: item.home = house
 		ctx["house"] = house
 		item.set_wish(_wish_for(item, places, piers, ctx), size)
+	if _walks != null: _walks.gazing.end_pass()
 	_refresh_wish_crowding()
 	if _crate_wishes != null:
 		_crate_wishes.set_view(_wish_zoom, christmas_active())
@@ -4899,7 +4902,7 @@ func _drop_cargo(dragged := true) -> void:
 		if parent == _cargo_layer and playground_target == null and _walks != null and not _dragged_cargo.character_kind.is_empty():
 			var at: Vector2 = _dragged_cargo.global_position
 			tower_spot = _walks.gazing.drop_goal(_dragged_cargo, at)
-			if not dragged and not tower_spot.is_empty() and tower_spot.point.distance_to(at) >= _walks.gazing.ON_SPOT: tower_spot = {}
+			if not dragged and not tower_spot.is_empty() and (tower_spot.slot == _walks.gazing.ENTER or tower_spot.point.distance_to(at) >= _walks.gazing.ON_SPOT): tower_spot = {}
 			if not tower_spot.is_empty() and tower_spot.slot != _walks.gazing.ENTER: drop_local = parent.to_local(tower_spot.point)
 		_dragged_cargo.place(parent, drop_local)
 		if playground_target != null: playground_target.attach(_dragged_cargo, playground_slot.slot)
@@ -9464,6 +9467,12 @@ func play_spots(item, piers = null) -> Array:
 	return result
 
 
+## The places of the observatories a figure may be sent to: the free spots and the doors
+## with room (see `tower_gazing.gd`).
+func observatory_goals(item) -> Array:
+	return _walks.gazing.goals(item) if _walks != null else []
+
+
 ## A figure standing in a slide exit steps aside (Playground asks here
 ## instead of reaching into the walks node).
 func step_figure_aside(item) -> bool:
@@ -9480,6 +9489,22 @@ func request_figure_move(figure_id: int, feature_id: int, slot: String, by_child
 		if candidate.get_instance_id() == figure_id: item = candidate
 	if item == null or item.character_kind.is_empty() or item.inside() or item.get_parent() == null: return false
 	if "load_item" in item.get_parent() or item.get_parent() is Boat: return false  # Riding a wagon, a bus or a boat.
+	for goal in observatory_goals(item):
+		if goal.feature != feature_id or goal.slot != slot: continue
+		if by_child: _action_before = _capture_history_state() if record_object_history else {}
+		item.journey_wish = ""
+		item.trip_to = null
+		item.walk_goal = {}
+		# A spot is stepped onto, through the door the figure walks in.
+		if slot != _walks.gazing.ENTER:
+			item.play_slot = ""
+			item.place(_cargo_layer, _cargo_layer.to_local(goal.point), true)
+			item.hop(by_child)
+		_walks.gazing.take_dropped(item, goal)
+		if slot == _walks.gazing.ENTER: item.hop(by_child)
+		_clack.play()
+		_finish_figure_move(by_child)
+		return true
 	for spot in play_spots(item):
 		if spot.feature != feature_id or spot.slot != slot: continue
 		var park: Node2D = instance_from_id(feature_id)

@@ -1,6 +1,7 @@
 extends Node3D
 ## Moving a figure in the 3D view without dragging: the first tap picks it (a ring
-## under it), golden rings show the free swing, slide, bench and bed places, and
+## under it), golden rings show the free swing, slide, bench and bed places, the house doors and
+## the places at an observatory, and
 ## a tap near one sends the figure there.
 
 const RING_COLOR := Color("e8b64a")
@@ -54,10 +55,11 @@ func select(id: int) -> void:
 	if item == null: return
 	selected = id
 	_spots = mode.world.play_spots(item).filter(func(spot): return spot.free)
+	_spots.append_array(mode.world.observatory_goals(item))
 	for spot in _spots:
 		# The door of the figure's own house is marked with a bigger ring.
 		var ring := _ring(RING_COLOR, 1.4 if spot.get("own", false) else 1.0)
-		ring.position = mode.view.point(spot.point, spot.height + 0.05)
+		ring.position = mode.view.point(spot.point, spot.get("height", 0.0) + 0.05)
 		_hints.append(ring)
 	_pick_ring = _ring(PICK_COLOR, 0.8)
 	set_process(true)
@@ -86,7 +88,7 @@ func send_to(screen: Vector2) -> bool:
 	var best: Dictionary = {}
 	var nearest: float = mode.viewport.size.y * REACH
 	for spot in _spots:
-		var at: Vector2 = mode.view.camera.unproject_position(mode.view.point(spot.point, spot.height + 0.05))
+		var at: Vector2 = mode.view.camera.unproject_position(mode.view.point(spot.point, spot.get("height", 0.0) + 0.05))
 		var distance := at.distance_to(screen)
 		if distance < nearest:
 			nearest = distance
