@@ -80,6 +80,8 @@ var _pass_depth := 0
 var _pass: Dictionary = {}
 ## Per tower: seconds until the next figure may come out.
 var _door_busy: Dictionary = {}
+## Per tower: how many times in a row the next figure found its way out taken.
+var _held_back: Dictionary = {}
 ## The observatories, listed anew only when the world has changed; see `_towers`.
 var _listed: Array = []
 var _listed_key := Vector3i(-1, -1, -1)
@@ -163,6 +165,7 @@ func reset() -> void:
 	_lean.clear()
 	_stay.clear()
 	_door_busy.clear()
+	_held_back.clear()
 	_due = -1.0
 	_rng.seed = SEED
 	_listed_key = Vector3i(-1, -1, -1)
@@ -182,6 +185,10 @@ func resume_visits() -> void:
 		for tower in towers:
 			for slot in SPOTS:
 				if tower.to_global(SPOTS[slot]).distance_to(at) < ON_SPOT: _take_spot(item, tower)
+			# One saved on its way out is restored in the doorway: it steps off at once.
+			if at.distance_to(front(tower)) < TAKEN_REACH or at.distance_to(tower.door_global()) < TAKEN_REACH:
+				_look(item, tower)
+				_visits.back().left = 0.0
 
 
 func _towers() -> Array:
@@ -216,8 +223,7 @@ func free_spots(item) -> Array:
 ## Whether some tower can take the figure, outside or inside.
 func can_visit(item) -> bool:
 	for tower in _towers():
-		var entry := door(tower, item)
-		if not entry.is_empty() and _clear(entry.point): return true
+		if not door(tower, item).is_empty(): return true
 		for slot in SPOTS:
 			if not spot(tower, slot, item).is_empty(): return true
 	return false
@@ -229,7 +235,7 @@ func goals(item) -> Array:
 	var doors: Array = []
 	for tower in _towers():
 		var goal := door(tower, item)
-		if not goal.is_empty() and _clear(goal.point): doors.append(goal)
+		if not goal.is_empty(): doors.append(goal)
 	doors.sort_custom(func(a, b) -> bool: return a.point.distance_squared_to(item.global_position) < b.point.distance_squared_to(item.global_position))
 	var spots := free_spots(item)
 	return doors + spots if _lean.get(item.get_instance_id(), false) else spots + doors
@@ -243,12 +249,14 @@ func inside_count(tower: Node2D) -> int:
 	return count
 
 
-## The walk goal of the door of `tower`, or {} when it is full, those on their way counted.
+## The walk goal of the door of `tower`, or {} when it is full, those on their way counted,
+## or the ground in front of the step is not free: nobody goes in who could not come out.
 ## A walk ends clear in front of the step, like one to a spot, so that it cannot link to
 ## the door through the wall; the last steps through the door are `_enter`.
 func door(tower: Node2D, item) -> Dictionary:
 	if inside_count(tower) + _heading_to(tower, ENTER, item) >= INSIDE_MAX: return {}
-	return {"feature": tower.get_instance_id(), "slot": ENTER, "point": tower.to_global(Vector2(0, SPOT_Y)), "free": true}
+	if not _clear(front(tower)): return {}
+	return {"feature": tower.get_instance_id(), "slot": ENTER, "point": front(tower), "free": true}
 
 
 ## The tower a figure carried to `at` is over or close to, or null.
@@ -418,8 +426,7 @@ func _enter(item, tower: Node2D, by_child: bool) -> void:
 	var world = walks.world
 	# Only a figure, and only into a tower: a house would take it for a second resident.
 	if item.character_kind.is_empty() or not _is_tower(tower): return
-	var from: Vector2 = front(tower) if walks.ground_clear(front(tower)) else tower.door_global()
-	item.place(tower, tower.to_local(from), false)
+	item.place(tower, tower.to_local(front(tower)), false)
 	item.play_slot = Cargo.TOWER
 	_stay.erase(item.get_instance_id())
 	_fulfil(item)
@@ -430,7 +437,9 @@ func _enter(item, tower: Node2D, by_child: bool) -> void:
 
 
 ## Those who have stayed long enough come out, one after another. With the door blocked
-## or somebody standing in it, they wait inside and try again.
+## or somebody standing in it, they wait inside and try again; after `AWAY_TRIES` whoever
+## stands idle in the doorway is asked to step aside, and after as many again they walk
+## out past it, so that nobody is ever locked in.
 func _let_out(delta: float) -> void:
 	var world = walks.world
 	if world.simulation_paused: return
@@ -448,15 +457,33 @@ func _let_out(delta: float) -> void:
 			var key: int = item.get_instance_id()
 			if not _stay.has(key): _stay[key] = _rng.randf_range(STAY_MIN, STAY_MAX)
 			if item.play_time < _stay[key]: continue
-			_door_busy[id] = OUT_GAP if _come_out(item, tower) else RETRY_WAIT
+			var held: int = _held_back.get(id, 0)
+			if _come_out(item, tower, held >= 2 * AWAY_TRIES):
+				_held_back.erase(id)
+				_door_busy[id] = OUT_GAP
+			else:
+				_held_back[id] = held + 1
+				if held + 1 >= AWAY_TRIES: _clear_doorway(tower)
+				_door_busy[id] = RETRY_WAIT
 			break
 
 
-func _come_out(item, tower: Node2D) -> bool:
+func _clear_doorway(tower: Node2D) -> void:
+	var world = walks.world
+	for other in world._cargo:
+		if other.character_kind.is_empty() or not other.visible or other.get_parent() != world._cargo_layer: continue
+		if other == world._dragged_cargo or other.is_moving() or not other.walk_goal.is_empty() or looking(other): continue
+		if other.global_position.distance_to(tower.door_global()) < TAKEN_REACH or other.global_position.distance_to(front(tower)) < TAKEN_REACH:
+			_leave(other, tower)
+
+
+## `insist`: walk out even past somebody in the doorway.
+func _come_out(item, tower: Node2D, insist: bool) -> bool:
 	var world = walks.world
 	var door: Vector2 = tower.door_global()
 	var from: Vector2 = front(tower)
-	if not walks.ground_clear(from) or walks._aside_min_distance(item, door) < TAKEN_REACH or walks._aside_min_distance(item, from) < TAKEN_REACH: return false
+	if not walks.ground_clear(from): return false
+	if not insist and (walks._aside_min_distance(item, door) < TAKEN_REACH or walks._aside_min_distance(item, from) < TAKEN_REACH): return false
 	var id: int = item.get_instance_id()
 	walks._begin_session_for(id)
 	var point := _away_point(item, tower, from)
@@ -508,12 +535,16 @@ func _walk_to(item, point: Vector2) -> void:
 	item.walk_to(item.get_parent().to_local(point), clampf(item.global_position.distance_to(point) / walks.WALK_SPEED, 0.3, 4.0))
 
 
-## Whether the straight way leads through the body of a tower. The walks' own check leaves
+## Whether the straight way leads through the body of a tower; one starting inside its
+## bounds (a figure in the doorway) may only leave forward. The walks' own check leaves
 ## out the building a figure is still a child of.
 func _through_a_tower(from: Vector2, to: Vector2, towers: Array) -> bool:
 	for tower in towers:
 		var a: Vector2 = tower.to_local(from)
-		if not Art.BOUNDS.has_point(a) and walks._segment_hits_rect(a, tower.to_local(to), Art.BOUNDS): return true
+		var b: Vector2 = tower.to_local(to)
+		if Art.BOUNDS.has_point(a):
+			if b.y < Art.BOUNDS.end.y: return true
+		elif walks._segment_hits_rect(a, b, Art.BOUNDS): return true
 	return false
 
 
