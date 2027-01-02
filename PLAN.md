@@ -25,7 +25,7 @@ Only open tasks and ideas. Finished features are in the [README](README.md), rel
      - physical touch controls including Android Back in observation and telescope;
      - readability of the Moon's crescent on the phone.
   2. **Planetarium voice:** the user listens to the narrated names (samples in `%TEMP%\vlacky-asky4-voice-samples\`, produced via `tools/astronomy/build_voice.py`). Based on that, regenerate individual recordings if needed. The voice remains optional and off by default.
-  3. **IV-F Observatory:** a small observatory in Místa (Places) (2D and 3D, four seasons, LOD, a destination for figures, entry into observation). A separate stage; will most likely require a new building type in the saved world.
+  3. **Observatory, remaining checks** (building, observation and visits are done, save version 46): smoothness with several towers on Galaxy Tab A7 (3D P95 ≤ 40 ms) and the tap-to-sky transition by hand; needs a benchmark built on the PC, because the installed one is signed with its key. Known limits: a figure already on its last steps to the tower can cross a road finished at that moment; the on-screen return button waits while a static 3D rebuild runs during observation (Android Back works).
   4. **Telescope and planetarium details:**
      - phases of Venus and Mercury in the `standard` fallback;
      - occultation of planets by the Moon;
