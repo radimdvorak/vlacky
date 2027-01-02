@@ -809,6 +809,37 @@ func _turned(tower: Node2D, from: float, angle: float) -> bool:
 	return absf(angle_difference(tower.rotation, from + angle)) < 0.03
 
 
+func _carry(tower: Node2D, to: Vector2, magnet := false) -> void:
+	_world._select_tool(Action.HAND)
+	_world._toolbar.magnet_enabled = magnet
+	_world._begin_feature(tower.position, tower)
+	_world._update_feature(to)
+	_world._finish_feature()
+
+
+## A footpath drawn by hand near the tower is never removed or taken for its entrance.
+func _observatory_hand_drawn_paths() -> void:
+	for side in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP]:
+		var tower := await _turning_tower()
+		var drawn := PackedVector2Array([tower.position + side * 31.0, tower.position + side * 61.0])
+		_world._walkways.replace(_world._walkways.paths + [drawn])
+		var start: float = tower.rotation
+		for degrees in [45.0, 90.0, -90.0, 180.0]:
+			_world._house_rotation.select_house(tower)
+			_drag_rotate(tower, deg_to_rad(degrees))
+			_check(_turned(tower, start, 0.0) and drawn in _world._walkways.paths, "The tower does not turn over a short footpath drawn at its %s" % str(side))
+		_carry(tower, Vector2(600, 200))
+		_check(tower.position.is_equal_approx(Vector2(600, 200)) and drawn in _world._walkways.paths, "Carrying the tower keeps the footpath drawn at its %s" % str(side))
+	# A turned tower can be carried a short way, still over its old entrance, which stays as a turned house's does.
+	for magnet in [false, true]:
+		var turned := await _turning_tower()
+		_drag_rotate(turned, deg_to_rad(45.0))
+		var laid: Array = _world._walkways.paths.duplicate(true)
+		var from: Vector2 = turned.position
+		_carry(turned, from + Vector2(30, 0), magnet)
+		_check(absf(turned.position.x - from.x - 30.0) < 1.0 and absf(turned.position.y - from.y) < 1.0 and _world._walkways.paths.slice(0, 2) == laid, "A turned tower is carried a short way and leaves its old entrance footpath (magnet %s)" % str(magnet))
+
+
 ## Only the tower's own entrance footpath is exempt while the rotation handle turns it.
 func _observatory_turns() -> void:
 	var tower := await _turning_tower()
@@ -860,15 +891,15 @@ func _observatory_turns() -> void:
 	tower = _world._features[-1]
 	_world._select_tool(Action.HAND)
 	_world._house_rotation.select_house(tower)
-	_check(_turned(tower, start, deg_to_rad(45.0)) and BuildingAids.own_entrance_paths(_world, tower).keys() == [1], "A loaded turned tower still knows its entrance footpath")
+	_check(_turned(tower, start, deg_to_rad(45.0)) and BuildingAids.unblocking_entrance_paths(_world, tower).keys() == [1], "A loaded turned tower still knows its entrance footpath")
 	_drag_rotate(tower, deg_to_rad(10.0))
 	_check(_turned(tower, start, deg_to_rad(55.0)), "A loaded tower turns past its entrance footpath")
-	# The Hand takes the turned tower along the footpath: the old entrance goes, the new one is its own.
+	# The Hand takes the turned tower along the footpath: like a turned house it leaves the old entrance and gets a new one.
 	_world._toolbar.magnet_enabled = true
 	_touch(0, true, _screen(tower.position))
 	_touch_drag(0, _screen(Vector2(560, 340)))
 	_touch(0, false, _screen(Vector2(560, 340)))
-	_check(tower.position.distance_to(Vector2(560, 321.5)) < 2.0 and _world._walkways.paths.size() == 2 and BuildingAids.own_entrance_paths(_world, tower).keys() == [1], "A carried turned tower swaps its entrance footpath for a new one")
+	_check(tower.position.distance_to(Vector2(560, 321.5)) < 2.0 and _world._walkways.paths.size() == 3 and _world._walkways.paths.slice(0, 2) == laid and BuildingAids.own_entrance_paths(_world, tower).keys() == [2], "A carried turned tower leaves its old entrance footpath and gets a new one")
 	_world._house_rotation.select_house(tower)
 	var carried: float = tower.rotation
 	_drag_rotate(tower, deg_to_rad(45.0))
@@ -888,6 +919,7 @@ func _observatory_turns() -> void:
 		_check(_turned(tower, start, 0.0) and _world._history.size() == history and tower.modulate == Color.WHITE, "An unrelated footpath %s the tower refuses the turn" % case[0])
 		_drag_rotate(tower, deg_to_rad(-5.0 * signf(case[3])))
 		_check(_turned(tower, start, deg_to_rad(-5.0 * signf(case[3]))), "A turn clear of the footpath %s still works" % case[0])
+	await _observatory_hand_drawn_paths()
 	# Houses keep turning over any footpath, and their turned door no longer owns the entrance footpath.
 	await _walkway_world()
 	_drag_place(Action.COTTAGE, Vector2(330, 340))

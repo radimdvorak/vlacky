@@ -38,7 +38,7 @@ func can_place() -> bool:
 	var turn = world._house_rotation
 	var skip: Dictionary
 	if turn != null and turn.rotating and turn.house == self: skip = turn.entrance_skip_paths()
-	else: skip = BuildingAids.own_entrance_paths(world, world._feature_original if preview else self)
+	else: skip = BuildingAids.unblocking_entrance_paths(world, world._feature_original if preview else self)
 	return not _body_on_walkway(skip)
 
 

@@ -79,7 +79,7 @@ func begin(point: Vector2) -> void:
 	rotating = true
 	_remaining = SELECTION_SECONDS
 	_before = house.rotation
-	_entrance_skip = BuildingAids.own_entrance_paths(world, house) if house != null else {}
+	_entrance_skip = BuildingAids.unblocking_entrance_paths(world, house) if house != null else {}
 	_grab_angle = (point - house.position).angle()
 	_origin = point
 	_pointer = point

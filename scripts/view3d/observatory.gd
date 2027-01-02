@@ -1,11 +1,13 @@
 extends RefCounted
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const Art2D := preload("res://scripts/observatory_art.gd")
-## The observatory tower in 3D: a white round wall, stone base and a slit
-## dome whose shutter and telescope are live nodes (never merged). Static
-## parts pack into one mesh; the dome group, shutter, inner shell, telescope
-## and porthole glass stay separate so `Scenery.sync_observatories` can move
-## them without a rebuild. Geometry follows the approved prototype A.
+## The observatory tower in 3D: a white round wall, stone base and a slit dome.
+## The body merges into the static world. The dome turns live under its own
+## pivot: closed it is one mesh (a coarser one beyond `FAR`), and only an open
+## dome shows its separate parts (shell, sliding shutter, inner wall and
+## telescope), so `Scenery.sync_observatories` moves everything without a
+## rebuild. Coarse inner hulls cast the shadows for all of them.
+## Geometry follows the approved prototype A.
 const WALL := Color("eee6d3")
 const STONE := Color("b3aa98")
 const CORNICE := Color("d8c9a8")
@@ -26,10 +28,19 @@ const SLIT_TOP := 1.4
 const SNOW_E := 0.62
 ## Elevation rows of the dome lathe; SNOW_E is a row, so the snow edge is clean.
 const ROWS := [0.0, 0.16, 0.4, 0.62, 0.9, 1.15, 1.4, 1.65, 1.95, 2.3, 2.7, PI]
+## Coarse rows for the far dome and the shadow hull (both are closed, so no row at SLIT_TOP).
+const COARSE_ROWS := [0.0, SNOW_E, 1.1, 1.57, 2.04, 2.52, PI]
+## Azimuth columns over the half-ball, near and coarse.
+const COLUMNS := 24
+const COARSE_COLUMNS := 8
+## From this distance the closed dome is the coarse mesh: its facets leave the round outline by under a pixel.
+const FAR := 32.0
 ## Lathe meshes are identical for every observatory; build each variant once.
 static var _lathe_cache: Dictionary = {}
 static var _rails_cache: ArrayMesh
 static var _glass_cache: ArrayMesh
+## Packed dome parts by name and season, shared by every observatory and rebuild.
+static var _packed_cache: Dictionary = {}
 
 
 static func build(view, feature, season: String, christmas := false, evening := false) -> Dictionary:
@@ -44,57 +55,46 @@ static func build(view, feature, season: String, christmas := false, evening := 
 	var ground_dark: Color = view.Palette.ground(season).darkened(0.25)
 	_cylinder(root, 0.80, 0.03, Vector3(0, 0.015, 0), ground_dark, view)
 	_cylinder(root, 0.70, 0.16, Vector3(0, 0.08, 0), STONE, view)
-	_cylinder(root, WALL_R, WALL_H, Vector3(0, WALL_H * 0.5, 0), WALL, view)
-	# The cornice cap sits above the wall cap: no two horizontal faces share a height.
-	_cylinder(root, 0.69, 0.08, Vector3(0, 0.96, 0), CORNICE, view)
+	# The cornice hides the wall's top and the dome ring hides the cornice's.
+	_cylinder(root, WALL_R, WALL_H, Vector3(0, WALL_H * 0.5, 0), WALL, view).mesh.cap_top = false
+	_cylinder(root, 0.69, 0.08, Vector3(0, 0.96, 0), CORNICE, view).mesh.cap_top = false
 	# Door on the front (+Z) with its cream frame and the step.
 	view.box(root, Vector3(0.34, 0.54, 0.05), Vector3(0, 0.39, 0.655), CREAM)
 	var door: MeshInstance3D = view.box(root, Vector3(0.27, 0.5, 0.05), Vector3(0, 0.37, 0.675), DOOR)
 	door.set_meta("detail_style", "wood")
 	view.box(root, Vector3(0.46, 0.12, 0.24), Vector3(0, 0.06, Art2D.STEP_FRONT_M - 0.12), SNOW if winter else STONE)
-	for angle in [0.85, -0.85]:
-		var dir := Vector3(sin(angle), 0, cos(angle))
-		_tube(view, root, dir * (WALL_R - 0.03) + Vector3(0, 0.56, 0), dir * (WALL_R + 0.02) + Vector3(0, 0.56, 0), 0.11, 0.11, CREAM)
 	view.pack_meshes(root, view.textured_details)
+	for part in root.get_children(): part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_shadow_hulls(root, view)
+	# The porthole frames and the brass door handle only show from close by.
+	var detail: MeshInstance3D = view._add_detail_node(_packed("details", view, _details), root.transform)
+	detail.material_override = view.vertex_material()
+	detail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Porthole glass as one fan mesh under its own material (lit warm at night).
-	var glass := MeshInstance3D.new()
 	# Live nodes stay out of the static merge after a rebuild (like depot leaves).
+	var glass := _live(root, _porthole_glass(), view.material(Color("86b8c1")))
 	glass.set_meta("animated", true)
-	glass.mesh = _porthole_glass()
-	glass.material_override = view.material(Color("86b8c1"))
-	root.add_child(glass)
-	# The brass door handle is a distance detail, never merged.
-	var handle: MeshInstance3D = view.box(root, Vector3(0.035, 0.035, 0.035), Vector3(0.09, 0.37, 0.71), BRASS)
-	handle.set_meta("unmerged", true)
-	handle.set_meta("distance_detail", true)
-	handle.visibility_range_end = view.detail_range
-	# The live dome group: one merged static dome (ring, shell, snow cap and
-	# rails never move separately), the inner shell, shutter and telescope.
 	var dome := Node3D.new()
 	dome.set_meta("animated", true)
 	dome.position = Vector3(0, DOME_Y, 0)
 	root.add_child(dome)
-	var dome_static := Node3D.new()
-	dome.add_child(dome_static)
-	# The base ring spans the shell rim: the shell crosses its top cap well
-	# inside the edge, so no surface grazes another along the silhouette.
-	_cylinder(dome_static, DOME_R * 1.06, 0.12, Vector3(0, -0.01, 0), DOME.darkened(0.22), view)
-	# Azimuths of a half-range are exactly the upper half-ball, so the shell
-	# closes down to the rim at the back and nothing curves under the cornice.
-	var shell_node := MeshInstance3D.new()
-	shell_node.mesh = _lathe_mesh(DOME_R, true, false, -PI * 0.5, PI * 0.5)
-	shell_node.material_override = view.material(DOME)
-	dome_static.add_child(shell_node)
-	if winter:
-		var cap := MeshInstance3D.new()
-		cap.mesh = _lathe_mesh(DOME_R * 1.02, true, true, -PI * 0.5, PI * 0.5, 0.0, 2.35)
-		cap.material_override = view.material(SNOW)
-		dome_static.add_child(cap)
-	var rails := MeshInstance3D.new()
-	rails.mesh = _rails_mesh()
-	rails.material_override = view.material(SNOW if winter else DOME.lightened(0.28))
-	dome_static.add_child(rails)
-	view.pack_meshes(dome_static)
+	var material: Material = view.vertex_material()
+	# Closed, the whole dome is one mesh.
+	var closed := Node3D.new()
+	dome.add_child(closed)
+	var near := _live(closed, _packed("closed", view, _closed_parts, winter), material)
+	if view.model_lod_enabled:
+		near.visibility_range_end = FAR
+		_live(closed, _packed("far", view, _far_parts, winter), material).visibility_range_begin = FAR
+	# Up close the ring and the shutter draw their own fine shadow lines.
+	var fine := _live(closed, _packed("fine_shadow", view, _fine_shadow_parts), material)
+	fine.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	fine.visibility_range_end = view.DETAIL_RANGE
+	# Open, the shutter slides off the slit and the inside shows.
+	var open := Node3D.new()
+	open.visible = false
+	dome.add_child(open)
+	var shell := _live(open, _packed("shell", view, _shell_parts, winter), material)
 	# The inner shell has the slit cut too, so the telescope stands in front
 	# of the glowing far wall instead of behind a flat panel; its vertex
 	# gradient keeps the lower part darker (see `_lathe_mesh`).
@@ -103,42 +103,125 @@ static func build(view, feature, season: String, christmas := false, evening := 
 	inner_mat.vertex_color_use_as_albedo = true
 	inner_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	inner_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var inner := MeshInstance3D.new()
 	# The whole far wall: a half-range of azimuths is the upper half-ball only,
 	# so it reaches down to the rim at the back without teeth under the cornice.
-	inner.mesh = _lathe_mesh(DOME_R * 0.955, true, false, -PI * 0.5, PI * 0.5, 0.0, PI, true)
-	inner.material_override = inner_mat
-	inner.visible = false
-	dome.add_child(inner)
-	var shutter := Node3D.new()
-	dome.add_child(shutter)
-	var shutter_mesh := MeshInstance3D.new()
-	shutter_mesh.mesh = _lathe_mesh(DOME_R * 1.045, false, false, -SLIT, SLIT)
-	shutter_mesh.material_override = view.material(DOME.lightened(0.12))
-	shutter.add_child(shutter_mesh)
-	if winter:
-		# Snow on the shutter only above the same line as on the dome.
-		var shutter_snow := MeshInstance3D.new()
-		shutter_snow.mesh = _lathe_mesh(DOME_R * 1.055, false, false, -SLIT, SLIT, SNOW_E)
-		shutter_snow.material_override = view.material(SNOW)
-		shutter.add_child(shutter_snow)
-	view.pack_meshes(shutter)
-	var telescope := Node3D.new()
+	var inner := _live(open, _lathe_mesh(DOME_R * 0.955, true, false, -PI * 0.5, PI * 0.5, 0.0, PI, true), inner_mat)
+	var shutter := _live(open, _packed("shutter", view, _shutter_parts, winter), material)
+	var telescope := _live(open, _packed("telescope", view, _telescope), material)
 	telescope.position = Vector3(0, DOME_R * 0.16, 0)
-	dome.add_child(telescope)
-	_telescope(view, telescope)
-	view.pack_meshes(telescope)
-	telescope.visible = false
+	# An open tower is rare and looked at: the slid shutter and the telescope reaching out show in its shadow.
+	for part in [shell, shutter, telescope]: part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	if christmas:
 		# A short garland over the door and the wreath itself, like the houses.
 		var cord = ChristmasModels.garland(Vector3(-0.3, 0.7, 0.68), Vector3(0.3, 0.7, 0.68), 0.04, 5, null, evening)
 		view.add_christmas_decor(ChristmasModels.wreath(Vector3(0, 0.72, 0.69), 0.1, cord), root.transform)
-	return {"root": root, "dome": dome, "shutter": shutter, "telescope": telescope, "inner": inner, "glass": glass, "center2d": feature.transform * Art2D.GROUND_CENTER}
+	return {"root": root, "dome": dome, "closed": closed, "open": open, "shell": shell, "shutter": shutter, "inner": inner, "glass": glass, "center2d": feature.transform * Art2D.GROUND_CENTER}
+
+
+## A live part; its shadow comes from the hulls.
+static func _live(parent: Node3D, mesh: Mesh, material: Material) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(node)
+	return node
+
+
+## The parts `fill` builds, packed into one vertex-coloured mesh once per season look.
+static func _packed(part: String, view, fill: Callable, winter := false) -> Mesh:
+	var key := [part, winter]
+	if not _packed_cache.has(key):
+		var holder := Node3D.new()
+		fill.call(holder, view, winter)
+		view.pack_meshes(holder)
+		_packed_cache[key] = (holder.get_child(0) as MeshInstance3D).mesh
+		holder.free()
+	return _packed_cache[key]
+
+
+static func _part(parent: Node3D, mesh: Mesh, color: Color, view) -> void:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = view.material(color)
+	parent.add_child(node)
+
+
+## Shell, base ring, snow cap and rails: everything of the dome but the shutter.
+static func _shell_parts(parent: Node3D, view, winter: bool) -> void:
+	# The base ring spans the shell rim: the shell crosses its top cap well
+	# inside the edge, so no surface grazes another along the silhouette.
+	_cylinder(parent, DOME_R * 1.06, 0.12, Vector3(0, -0.01, 0), DOME.darkened(0.22), view)
+	# Azimuths of a half-range are exactly the upper half-ball, so the shell
+	# closes down to the rim at the back and nothing curves under the cornice.
+	_part(parent, _lathe_mesh(DOME_R, true, false, -PI * 0.5, PI * 0.5), DOME, view)
+	if winter: _part(parent, _lathe_mesh(DOME_R * 1.02, true, true, -PI * 0.5, PI * 0.5, 0.0, 2.35), SNOW, view)
+	_part(parent, _rails_mesh(), SNOW if winter else DOME.lightened(0.28), view)
+
+
+static func _shutter_parts(parent: Node3D, view, winter: bool) -> void:
+	_part(parent, _lathe_mesh(DOME_R * 1.045, false, false, -SLIT, SLIT, 0.0, PI, false, 6), DOME.lightened(0.12), view)
+	# Snow on the shutter only above the same line as on the dome.
+	if winter: _part(parent, _lathe_mesh(DOME_R * 1.055, false, false, -SLIT, SLIT, SNOW_E, PI, false, 6), SNOW, view)
+
+
+static func _closed_parts(parent: Node3D, view, winter: bool) -> void:
+	_shell_parts(parent, view, winter)
+	_shutter_parts(parent, view, winter)
+
+
+static func _fine_shadow_parts(parent: Node3D, view, _winter: bool) -> void:
+	# The ring and the cornice under it (the pivot stands at DOME_Y).
+	_cylinder(parent, 0.70, 0.155, Vector3(0, 1.0025 - DOME_Y, 0), DOME, view).mesh.cap_top = false
+	_shutter_parts(parent, view, false)
+
+
+## The closed dome seen from afar: a coarse ball with the shutter stripe.
+static func _far_parts(parent: Node3D, view, winter: bool) -> void:
+	_cylinder(parent, DOME_R * 1.06, 0.12, Vector3(0, -0.01, 0), DOME.darkened(0.22), view).mesh.radial_segments = 18
+	_part(parent, _lathe_mesh(DOME_R, false, false, -PI * 0.5, PI * 0.5, 0.0, PI, false, COARSE_COLUMNS, COARSE_ROWS), DOME, view)
+	_part(parent, _lathe_mesh(DOME_R * 1.045, false, false, -SLIT, SLIT, 0.0, PI, false, 2, COARSE_ROWS), DOME.lightened(0.12), view)
+	if winter:
+		_part(parent, _lathe_mesh(DOME_R * 1.02, false, true, -PI * 0.5, PI * 0.5, 0.0, 2.35, false, COARSE_COLUMNS, COARSE_ROWS), SNOW, view)
+		_part(parent, _lathe_mesh(DOME_R * 1.055, false, false, -SLIT, SLIT, SNOW_E, PI, false, 2, COARSE_ROWS), SNOW, view)
+
+
+static func _details(parent: Node3D, view, _winter: bool) -> void:
+	for angle in [0.85, -0.85]:
+		var dir := Vector3(sin(angle), 0, cos(angle))
+		_tube(view, parent, dir * (WALL_R - 0.03) + Vector3(0, 0.56, 0), dir * (WALL_R + 0.02) + Vector3(0, 0.56, 0), 0.11, 0.11, CREAM).mesh.cap_bottom = false
+	view.box(parent, Vector3(0.035, 0.035, 0.035), Vector3(0.09, 0.37, 0.71), BRASS)
+
+
+## Shadow-only hulls just inside the visible surfaces: a few coarse faces that
+## merge over all towers, instead of every visible part again in each shadow
+## split. A turned or open dome keeps the same round shadow. Painted ground
+## shadows take the body from its own mesh, so only the dome needs one there.
+static func _shadow_hulls(root: Node3D, view) -> void:
+	var hulls: Array[MeshInstance3D] = []
+	if not view.painted_shadows:
+		hulls.append(_cylinder(root, WALL_R - 0.01, WALL_H, Vector3(0, WALL_H * 0.5, 0), WALL, view))
+		hulls.append(view.box(root, Vector3(0.34, 0.54, 0.05), Vector3(0, 0.39, 0.655), CREAM))
+		hulls.append(view.box(root, Vector3(0.44, 0.11, 0.3), Vector3(0, 0.055, Art2D.STEP_FRONT_M - 0.16), STONE))
+	hulls.append(_cylinder(root, DOME_R * 1.06 - 0.01, 0.14, Vector3(0, 1.01, 0), DOME, view))
+	for hull in hulls:
+		if hull.mesh is CylinderMesh:
+			hull.mesh.radial_segments = 14
+			hull.mesh.cap_top = false
+	var ball := MeshInstance3D.new()
+	ball.mesh = _lathe_mesh(DOME_R * 0.985, false, false, -PI * 0.5, PI * 0.5, 0.0, PI, false, COARSE_COLUMNS, COARSE_ROWS)
+	ball.material_override = view.material(DOME)
+	ball.position.y = DOME_Y
+	root.add_child(ball)
+	hulls.append(ball)
+	for hull in hulls: hull.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
 
 static func _cylinder(parent: Node3D, radius: float, height: float, at: Vector3, color: Color, view) -> MeshInstance3D:
 	var node: MeshInstance3D = view.cylinder(parent, radius, height, at, color)
 	node.mesh.radial_segments = 36
+	# A straight wall needs no height bands (the default is four extra ones).
+	node.mesh.rings = 0
 	# No underside cap: its fan triangles peeked past the silhouette where
 	# ring, cornice and wall meet, as dark jagged teeth.
 	node.mesh.cap_bottom = false
@@ -155,28 +238,32 @@ static func _on_dome(radius: float, azimuth: float, elevation: float) -> Vector3
 ## elevations 0.16..SLIT_TOP) is left out; with `snow` only the cap above the
 ## SNOW_E row is built, its edge one clean latitude. With `graded` each
 ## vertex carries a brightness rising with height (the inner shell).
-static func _lathe_mesh(radius: float, slit: bool, snow: bool, a0 := -PI, a1 := PI, e_min := 0.0, e_max := PI, graded := false) -> ArrayMesh:
-	var key := "%s|%s|%s|%s|%s|%s|%s|%s" % [radius, slit, snow, a0, a1, e_min, e_max, graded]
+static func _lathe_mesh(radius: float, slit: bool, snow: bool, a0 := -PI, a1 := PI, e_min := 0.0, e_max := PI, graded := false, columns := COLUMNS, rows: Array = ROWS) -> ArrayMesh:
+	var key := [radius, slit, snow, a0, a1, e_min, e_max, graded, columns, rows.size()]
 	if _lathe_cache.has(key): return _lathe_cache[key]
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var azimuths: Array[float] = []
-	for i in 37: azimuths.append(lerpf(a0, a1, float(i) / 36.0))
-	if a0 < -SLIT and a1 > SLIT:
+	for i in columns + 1: azimuths.append(lerpf(a0, a1, float(i) / float(columns)))
+	if slit:
 		# The slit edges get their own columns so the opening stays crisp.
 		for edge in [-SLIT, SLIT]:
 			if not azimuths.has(edge): azimuths.append(edge)
 		azimuths.sort()
 	for i in azimuths.size() - 1:
-		for j in ROWS.size() - 1:
-			var b0: float = ROWS[j]
-			var b1: float = ROWS[j + 1]
+		for j in rows.size() - 1:
+			var b0: float = rows[j]
+			var b1: float = rows[j + 1]
 			if b0 < e_min - 0.001 or b1 > e_max + 0.001: continue
 			if snow and b0 < SNOW_E - 0.001: continue
 			var amid := (azimuths[i] + azimuths[i + 1]) * 0.5
 			if slit and absf(amid) < SLIT and b0 >= 0.16 - 0.001 and b1 <= SLIT_TOP + 0.001: continue
 			var quad := [_on_dome(radius, azimuths[i], b0), _on_dome(radius, azimuths[i + 1], b0), _on_dome(radius, azimuths[i + 1], b1), _on_dome(radius, azimuths[i], b1)]
-			for k in [0, 2, 1, 0, 3, 2]:
+			# At the two side poles one half of the quad has no area.
+			var corners: Array[int] = []
+			if not quad[1].is_equal_approx(quad[2]): corners.append_array([0, 2, 1])
+			if not quad[0].is_equal_approx(quad[3]): corners.append_array([0, 3, 2])
+			for k in corners:
 				surface.set_normal(quad[k].normalized())
 				if graded:
 					var shade := lerpf(0.32, 1.0, smoothstep(0.0, 0.85, quad[k].y / radius))
@@ -247,15 +334,17 @@ static func _porthole_glass() -> ArrayMesh:
 	return _glass_cache
 
 
-static func _tube(view, parent: Node3D, a: Vector3, b: Vector3, r0: float, r1: float, color: Color) -> void:
+static func _tube(view, parent: Node3D, a: Vector3, b: Vector3, r0: float, r1: float, color: Color) -> MeshInstance3D:
 	var node: MeshInstance3D = view.cylinder(parent, r0, a.distance_to(b), (a + b) * 0.5, color)
 	node.mesh.top_radius = r1
 	node.mesh.radial_segments = 18
+	node.mesh.rings = 0
 	node.quaternion = Quaternion(Vector3.UP, (b - a).normalized())
+	return node
 
 
 ## The telescope tube with its brass rings, pointing up through the slit.
-static func _telescope(view, parent: Node3D) -> void:
+static func _telescope(parent: Node3D, view, _winter: bool) -> void:
 	var length := DOME_R * 1.72
 	var radius := DOME_R * 0.15
 	var elevation := 0.85
