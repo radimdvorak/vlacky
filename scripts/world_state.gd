@@ -685,7 +685,7 @@ func scan_live_features() -> FeatureScan:
 			"garden":
 				scan.gardens.append({"id": feature.get_instance_id(), "growth": feature.growth})
 			"observatory":
-				scan.observatories.append({"id": feature.get_instance_id(), "dome_open": feature.dome_open, "dome_turn": feature.dome_turn, "inside": feature.inside_count()})
+				scan.observatories.append({"id": feature.get_instance_id(), "dome_open": feature.dome_open, "dome_turn": feature.dome_turn, "occupied": feature.is_occupied()})
 	for feature in road_crossings:
 		if is_instance_valid(feature) and feature.kind == "crossing" and not feature.crossing_suppressed:
 			scan.crossings.append(_feature(feature))
@@ -752,7 +752,7 @@ func read_observatories() -> Array:
 	var result: Array = []
 	for feature in features:
 		if is_instance_valid(feature) and feature.kind == "observatory":
-			result.append({"id": feature.get_instance_id(), "dome_open": feature.dome_open, "dome_turn": feature.dome_turn, "inside": feature.inside_count()})
+			result.append({"id": feature.get_instance_id(), "dome_open": feature.dome_open, "dome_turn": feature.dome_turn, "occupied": feature.is_occupied()})
 	return result
 
 

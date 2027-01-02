@@ -37,6 +37,7 @@ static func run(t) -> void:
 	await _review_findings(t)
 	await _second_review(t)
 	await _last_remainders(t)
+	await _occupancy_sign(t)
 
 
 ## A world with a tower at `AT`, a footpath from its door to the left, and figures along it.
@@ -1298,3 +1299,79 @@ static func _last_remainders(t) -> void:
 	var at: Vector2 = tower.to_global(Vector2(0, 5))
 	_drop_on(t, person, tower)
 	t._check(not person.inside() and person.visible, "Let go on a tower with a blocked front nobody goes in")
+
+
+## Occupancy door window sign: empty -> first enters -> one of two leaves -> last leaves,
+## across save/load and Undo, and in 3D without triggering a static rebuild.
+static func _occupancy_sign(t) -> void:
+	const View3D := preload("res://scripts/view3d/world_view.gd")
+	var setup: Array = await _world_with_tower(t, 2)
+	var world = setup[0]
+	var tower = setup[1]
+	world._walks.set_process(false)
+	world._walks.gazing._due = 1000.0
+	var people: Array = world._cargo.duplicate()
+
+	t._check(not tower.is_occupied(), "Empty observatory has occupancy sign off")
+	var view = View3D.new()
+	view.model_lod_enabled = true
+	t.root.add_child(view)
+	await view.rebuild(world.world_state)
+	view.sync()
+	var sig_empty: String = str(View3D.signature(world.world_state.read_geometry(), world.world_state.read_crossings(), view.options))
+	var builds_before: int = view.geometry_builds
+	var built: Dictionary = view.scenery._observatories.get(tower.get_instance_id(), {})
+	t._check(not built.is_empty() and not built.occ_door_spill.visible, "3D starts with door spill hidden when empty")
+	t._check(built.occ_door_win.material_override == view.scenery._obs_door_empty_mat, "3D starts with unlit door window when empty")
+
+	# First figure enters.
+	_drop_on(t, people[0], tower)
+	Support.settle_animations(t)
+	t._check(tower.is_occupied(), "First figure inside turns occupancy sign on")
+	view.sync()
+	t._check(str(View3D.signature(world.world_state.read_geometry(), world.world_state.read_crossings(), view.options)) == sig_empty and view.geometry_builds == builds_before, "Occupancy turning on does not change signature or rebuild 3D")
+	t._check(built.occ_door_spill.visible and built.occ_door_win.material_override == view.scenery._obs_door_occ_mat, "3D shows lit door window and spill when occupied")
+
+	# Second figure enters; then one leaves -> sign must remain on.
+	_drop_on(t, people[1], tower)
+	Support.settle_animations(t)
+	var stay_map: Dictionary = world._walks.gazing._stay
+	stay_map[people[0].get_instance_id()] = 1.0
+	stay_map[people[1].get_instance_id()] = 999.0
+	_live(t, world, 3.0)
+	t._check(_inside_of(world).size() == 1 and tower.is_occupied(), "Sign stays on while one of two leaves")
+	view.sync()
+	t._check(built.occ_door_spill.visible and built.occ_door_win.material_override == view.scenery._obs_door_occ_mat, "3D keeps door window lit while one visitor remains")
+
+	# Save/load preserves occupied sign state without rebuilding on sync.
+	var saved_occ := Main.WorldStore.capture(world)
+	var snap_occ := Main.HistoryState.capture(world)
+	# Last figure leaves.
+	stay_map[people[1].get_instance_id()] = 1.0
+	_live(t, world, 5.0)
+	t._check(_inside_of(world).is_empty() and not tower.is_occupied(), "Sign turns off when the last figure leaves")
+	view.sync()
+	t._check(view.geometry_builds == builds_before and not built.occ_door_spill.visible and built.occ_door_win.material_override == view.scenery._obs_door_empty_mat, "3D turns door window off without rebuilding when last leaves")
+
+	# Undo back to occupied state restores the sign immediately.
+	Main.HistoryState.apply(world, snap_occ)
+	t._check(tower.is_occupied(), "Undo restores occupied sign state")
+	view.sync()
+	t._check(built.occ_door_spill.visible and built.occ_door_win.material_override == view.scenery._obs_door_occ_mat, "3D reflects Undo back to occupied state")
+	view.queue_free()
+
+	# Fresh world load while occupied opens 3D directly in occupied state.
+	await t._fresh()
+	world = t._world
+	world._walks.set_process(false)
+	Main.WorldStore.restore(world, saved_occ)
+	tower = world._features.filter(func(feature): return feature.kind == "observatory")[0]
+	t._check(tower.is_occupied(), "Load restores occupied sign state")
+	var view2 = View3D.new()
+	view2.model_lod_enabled = true
+	t.root.add_child(view2)
+	await view2.rebuild(world.world_state)
+	view2.sync()
+	var built2: Dictionary = view2.scenery._observatories.get(tower.get_instance_id(), {})
+	t._check(not built2.is_empty() and built2.occ_door_spill.visible and built2.occ_door_win.material_override == view2.scenery._obs_door_occ_mat, "Opening 3D while already occupied immediately shows lit door window")
+	view2.queue_free()

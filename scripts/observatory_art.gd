@@ -43,13 +43,17 @@ const SLIT := 0.27
 const SHUTTER_SLIDE := 0.65
 ## Elevation of the winter snow line, the same across dome and shutter.
 const SNOW_E := 0.60
-## PROTOTYPE SWITCH (choose occupancy sign variant for visual comparison):
-## "none" | "door_window" | "dome_band" | "visitor_pips"
-static var occupancy_variant := "door_window"
-## Shared azimuths (rad from front +Y/+Z) for the 6 visitor indicator pips.
-const PIP_ANGLES := [-0.95, -0.57, -0.19, 0.19, 0.57, 0.95]
-const OCCUPANCY_WARM := Color("ffd162")
-const OCCUPANCY_UNLIT := Color("3b515e")
+## Door occupancy window geometry & palette (shared by 2D, Atmosphere night glow, and 3D).
+const DOOR_WINDOW_POS := Vector2(0, -4.5)
+const DOOR_RIM_R := 4.7
+const DOOR_WINDOW_R := 3.6
+const DOOR_LIT := Color("ffd162")
+const DOOR_LIT_DAY := Color("f6bf42")
+const DOOR_UNLIT := Color("3b515e")
+const DOOR_UNLIT_NIGHT := Color("293a45")
+const DOOR_SIL := Color("4f3319")
+const STEP_SPILL_POS := Vector2(0, 23.0)
+const STEP_SPILL_R := Vector2(13.5, 4.5)
 
 
 static func _ellipse_points(center: Vector2, radius: Vector2, from_a := 0.0, to_a := TAU, steps := 24) -> PackedVector2Array:
@@ -99,20 +103,16 @@ static func draw(canvas, season := "summer", evening := false, christmas := fals
 	# Cornice ring under the dome.
 	canvas.draw_colored_polygon(_ellipse_points(Vector2(0, RIM_Y), Vector2(36, 10)), CORNICE)
 	canvas.draw_colored_polygon(_ellipse_points(Vector2(0, RIM_Y + 2), Vector2(36, 9), 0.0, PI, 20), CORNICE.darkened(0.12))
-	if occupancy_variant == "dome_band" and occupied:
-		_draw_dome_band(canvas, evening)
 	_draw_dome(canvas, winter, evening, open_amount, dome_turn)
-	if occupancy_variant == "visitor_pips":
-		_draw_visitor_pips(canvas, evening, inside_count)
 	# Step in front of the door.
 	var step_color := SNOW if winter else STONE
 	canvas.draw_colored_polygon(PackedVector2Array([Vector2(-15, 20), Vector2(15, 20), Vector2(19, 31), Vector2(-19, 31)]), step_color)
 	if winter:
 		canvas.draw_line(Vector2(-19, 31), Vector2(19, 31), Color.WHITE, 2.0, true)
-	if occupancy_variant == "door_window" and occupied:
-		var spill_alpha := 0.34 if evening else 0.20
-		canvas.draw_colored_polygon(_ellipse_points(Vector2(0, 23.0), Vector2(13.5, 4.5), 0.0, TAU, 16), Color(1.0, 0.78, 0.32, spill_alpha))
-	_draw_door(canvas, evening, christmas, occupancy_variant == "door_window", occupied)
+	if occupied:
+		var spill_alpha := 0.30 if evening else (0.18 if winter else 0.22)
+		canvas.draw_colored_polygon(_ellipse_points(STEP_SPILL_POS, STEP_SPILL_R, 0.0, TAU, 16), Color(1.0, 0.78, 0.32, spill_alpha))
+	_draw_door(canvas, evening, christmas, occupied)
 	# Portholes glow in the house-window colour after dark.
 	for side in [-1.0, 1.0]:
 		var at := Vector2(side * 19.0, -24.0)
@@ -162,31 +162,7 @@ static func _draw_dome(canvas, winter: bool, evening: bool, dome_open: float, do
 		canvas.draw_circle(tip, 2.6, Color(BRASS, alpha))
 
 
-static func _draw_dome_band(canvas, evening: bool) -> void:
-	var upper := _ellipse_points(Vector2(0, RIM_Y + 2.5), Vector2(35.8, 9.5), 0.0, PI, 20)
-	var lower := _ellipse_points(Vector2(0, RIM_Y + 7.0), Vector2(35.2, 9.5), 0.0, PI, 20)
-	if evening:
-		canvas.draw_polyline(lower, Color(1.0, 0.78, 0.30, 0.30), 10.0, true)
-	var band := PackedVector2Array()
-	for i in upper.size(): band.append(upper[i])
-	for i in range(lower.size() - 1, -1, -1): band.append(lower[i])
-	canvas.draw_colored_polygon(band, OCCUPANCY_WARM if evening else Color("f3ba40"))
-	canvas.draw_polyline(upper, Color("c48520"), 1.0, true)
-
-
-static func _draw_visitor_pips(canvas, evening: bool, inside_count: int) -> void:
-	var lit_n := clampi(inside_count, 0, PIP_ANGLES.size())
-	for i in PIP_ANGLES.size():
-		var a: float = PIP_ANGLES[i]
-		var at := Vector2(33.5 * sin(a), RIM_Y + 1.0 + 8.8 * cos(a))
-		var is_lit := i < lit_n
-		if is_lit and evening:
-			canvas.draw_circle(at, 5.8, Color(1.0, 0.80, 0.32, 0.28))
-		canvas.draw_circle(at, 3.3, CREAM if is_lit else CORNICE.darkened(0.28))
-		canvas.draw_circle(at, 2.3, (OCCUPANCY_WARM if evening else Color("f3b838")) if is_lit else OCCUPANCY_UNLIT)
-
-
-static func _draw_door(canvas, evening: bool, christmas: bool, show_window := false, occupied := false) -> void:
+static func _draw_door(canvas, evening: bool, christmas: bool, occupied := false) -> void:
 	var frame := Rect2(-8, -14, 16, 31)
 	var door := Rect2(-6, -12, 12, 29)
 	var style := StyleBoxFlat.new()
@@ -196,22 +172,45 @@ static func _draw_door(canvas, evening: bool, christmas: bool, show_window := fa
 	canvas.draw_style_box(style, frame)
 	style.bg_color = DOOR
 	canvas.draw_style_box(style, door)
-	if show_window:
-		var win_at := Vector2(0, -4.5)
-		if occupied and evening:
-			canvas.draw_circle(win_at, 8.2, Color(1.0, 0.80, 0.34, 0.26))
-		canvas.draw_circle(win_at, 4.7, CREAM)
-		if occupied:
-			canvas.draw_circle(win_at, 3.6, OCCUPANCY_WARM if evening else Color("f6bf42"))
-			# Tiny calm silhouette of a visitor peeking out.
-			var sil := Color("4f3319")
-			canvas.draw_circle(Vector2(0, -4.3), 1.4, sil)
-			canvas.draw_colored_polygon(_ellipse_points(Vector2(0, -1.7), Vector2(2.4, 1.5), PI, TAU, 10), sil)
-		else:
-			canvas.draw_circle(win_at, 3.6, Color("293a45") if evening else OCCUPANCY_UNLIT)
+	if occupied and evening:
+		canvas.draw_circle(DOOR_WINDOW_POS, 8.2, Color(1.0, 0.80, 0.34, 0.26))
+	canvas.draw_circle(DOOR_WINDOW_POS, DOOR_RIM_R, CREAM)
+	if occupied:
+		canvas.draw_circle(DOOR_WINDOW_POS, DOOR_WINDOW_R, DOOR_LIT if evening else DOOR_LIT_DAY)
+		# Tiny calm silhouette of a visitor peeking out.
+		canvas.draw_circle(Vector2(0, -4.3), 1.4, DOOR_SIL)
+		canvas.draw_colored_polygon(_ellipse_points(Vector2(0, -1.7), Vector2(2.4, 1.5), PI, TAU, 10), DOOR_SIL)
+	else:
+		canvas.draw_circle(DOOR_WINDOW_POS, DOOR_WINDOW_R, DOOR_UNLIT_NIGHT if evening else DOOR_UNLIT)
 	canvas.draw_circle(Vector2(3.5, 3), 1.5, BRASS)
 	if christmas:
 		ChristmasArt.wreath(canvas, Vector2(0, -21), 4.5, evening)
+
+
+## Draws the occupied observatory's door window glow, silhouette, soft halo
+## and step spill above the 2D evening/night veil (called by Atmosphere.EveningPaint).
+static func draw_door_window_glow(canvas, xform: Transform2D, zoom: float, glow: float) -> void:
+	var g := clampf(glow, 0.0, 1.0)
+	if g <= 0.01: return
+	var win_at := xform * DOOR_WINDOW_POS
+	# Warm outer halo so it reads clearly at usual map zoom too.
+	canvas.draw_circle(win_at, 13.5 * zoom, Color(1.0, 0.78, 0.30, 0.16 * g))
+	canvas.draw_circle(win_at, 8.2 * zoom, Color(1.0, 0.82, 0.38, 0.34 * g))
+	# Soft warm threshold spill on the stone/snow step.
+	var spill := PackedVector2Array()
+	for p in _ellipse_points(STEP_SPILL_POS, STEP_SPILL_R, 0.0, TAU, 14):
+		spill.append(xform * p)
+	canvas.draw_colored_polygon(spill, Color(1.0, 0.78, 0.30, 0.34 * g))
+	# Crisp lit cream rim + glowing amber pane above the night tint.
+	canvas.draw_circle(win_at, DOOR_RIM_R * zoom, Color(CREAM, 0.45 + 0.55 * g))
+	canvas.draw_circle(win_at, DOOR_WINDOW_R * zoom, Color(DOOR_LIT, 0.55 + 0.45 * g))
+	# Small visitor silhouette peeking out inside the lit pane.
+	var sil_col := Color(DOOR_SIL, 0.65 + 0.35 * g)
+	canvas.draw_circle(xform * Vector2(0, -4.3), 1.45 * zoom, sil_col)
+	var shoulders := PackedVector2Array()
+	for p in _ellipse_points(Vector2(0, -1.7), Vector2(2.4, 1.5), PI, TAU, 10):
+		shoulders.append(xform * p)
+	canvas.draw_colored_polygon(shoulders, sil_col)
 
 
 static func draw_icon(canvas) -> void:

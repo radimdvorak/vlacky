@@ -103,8 +103,6 @@ var _obs_glass_tex: ImageTexture
 var _obs_door_empty_mat: StandardMaterial3D
 var _obs_door_occ_mat: StandardMaterial3D
 var _obs_door_spill_mat: StandardMaterial3D
-var _obs_band_mat: StandardMaterial3D
-var _obs_pips_mat: StandardMaterial3D
 
 func extend_bounds(area: Rect2, data) -> Rect2:
 	_refresh_options()
@@ -1701,27 +1699,21 @@ func sync_observatories(observatories: Array = []) -> void:
 		var warm: Color = view.window_warm_color() if view != null else Color(0.98, 0.82, 0.54)
 		var tint: Color = Color("7c6a58").lerp(warm * 0.72, glow)
 		if inner_mat.albedo_color != tint: inner_mat.albedo_color = tint
-		_sync_observatory_occupancy(built, int(entry.get("inside", 0)), intensity)
+		_sync_observatory_occupancy(built, bool(entry.get("occupied", false)), intensity > 0.02)
 
 
-func _sync_observatory_occupancy(built: Dictionary, inside: int, intensity: float) -> void:
-	var variant: String = ObservatoryModel.Art2D.occupancy_variant
-	var occupied := inside > 0
-	var evening := intensity > 0.02
+func _sync_observatory_occupancy(built: Dictionary, occupied: bool, evening: bool) -> void:
+	var key := (1 if occupied else 0) | (2 if evening else 0)
+	if built.get("occ_state", -1) == key: return
+	built["occ_state"] = key
 	var door_win: MeshInstance3D = built.get("occ_door_win")
-	var door_spill: MeshInstance3D = built.get("occ_door_spill")
-	var dome_band: MeshInstance3D = built.get("occ_dome_band")
-	var pips: MeshInstance3D = built.get("occ_pips")
 	if door_win != null:
-		var show_door := variant == "door_window"
-		door_win.visible = show_door
-		if show_door:
-			var mat := _get_obs_door_mat(occupied)
-			if door_win.material_override != mat: door_win.material_override = mat
+		var mat := _get_obs_door_mat(occupied)
+		if door_win.material_override != mat: door_win.material_override = mat
+	var door_spill: MeshInstance3D = built.get("occ_door_spill")
 	if door_spill != null:
-		var show_spill := variant == "door_window" and occupied
-		door_spill.visible = show_spill
-		if show_spill:
+		door_spill.visible = occupied
+		if occupied:
 			if _obs_door_spill_mat == null:
 				_obs_door_spill_mat = StandardMaterial3D.new()
 				_obs_door_spill_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1730,28 +1722,6 @@ func _sync_observatory_occupancy(built: Dictionary, inside: int, intensity: floa
 				_obs_door_spill_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 			_obs_door_spill_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.85 if evening else 0.48)
 			if door_spill.material_override != _obs_door_spill_mat: door_spill.material_override = _obs_door_spill_mat
-	if dome_band != null:
-		var show_band := variant == "dome_band" and occupied
-		dome_band.visible = show_band
-		if show_band:
-			if _obs_band_mat == null:
-				_obs_band_mat = StandardMaterial3D.new()
-				_obs_band_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-				_obs_band_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-			_obs_band_mat.albedo_color = ObservatoryModel.Art2D.OCCUPANCY_WARM if evening else Color("f3ba40")
-			if dome_band.material_override != _obs_band_mat: dome_band.material_override = _obs_band_mat
-	if pips != null:
-		var show_pips := variant == "visitor_pips"
-		pips.visible = show_pips
-		if show_pips:
-			if _obs_pips_mat == null:
-				_obs_pips_mat = StandardMaterial3D.new()
-				_obs_pips_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-				_obs_pips_mat.vertex_color_use_as_albedo = true
-				_obs_pips_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-			if pips.material_override != _obs_pips_mat: pips.material_override = _obs_pips_mat
-			var mesh: ArrayMesh = ObservatoryModel.pips_mesh(inside)
-			if pips.mesh != mesh: pips.mesh = mesh
 
 
 func _get_obs_door_mat(occupied: bool) -> StandardMaterial3D:

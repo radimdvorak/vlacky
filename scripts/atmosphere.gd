@@ -1,4 +1,5 @@
 extends CanvasLayer
+const ObservatoryArt := preload("res://scripts/observatory_art.gd")
 const RoadKind := preload("res://scripts/road_kind.gd")
 ## 2D evening/night light: a palette veil (scripts/day_palette_2d.gd) over
 ## the world canvas plus warm pools above it (lamps, house windows, train
@@ -253,6 +254,13 @@ class EveningPaint extends Node2D:
 				var centre: Vector2 = world.get_canvas_transform() * feature.to_global(Vector2(0, -14) if tower else Vector2(0, -4))
 				if not view.has_point(centre): continue
 				draw_texture_rect(atmosphere._halo_texture, Rect2(centre - halo_size * 0.5, halo_size), false, tint)
+			# Occupied observatories shine a crisp lit door window and silhouette above the night veil.
+			for feature in world._features:
+				if feature.kind != "observatory" or not feature.is_occupied(): continue
+				var xform: Transform2D = world.get_canvas_transform() * feature.global_transform
+				var win_pt: Vector2 = xform * ObservatoryArt.DOOR_WINDOW_POS
+				if not view.has_point(win_pt): continue
+				ObservatoryArt.draw_door_window_glow(self, xform, zoom, window_glow)
 		for train in world._trains:
 			var lamp: Vector2 = train.cars[0].to_global(Vector2(28, 0))
 			var covered := false

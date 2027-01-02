@@ -41,11 +41,9 @@ static var _rails_cache: ArrayMesh
 static var _glass_cache: ArrayMesh
 ## Packed dome parts by name and season, shared by every observatory and rebuild.
 static var _packed_cache: Dictionary = {}
-## Prototype occupancy sign caches (one mesh per count/part, shared across towers).
+## Live door occupancy window caches (shared across towers).
 static var _occ_door_disc_cache: ArrayMesh
 static var _occ_door_spill_cache: ArrayMesh
-static var _occ_dome_band_cache: ArrayMesh
-static var _occ_pips_cache: Dictionary = {}
 
 
 static func build(view, feature, season: String, christmas := false, evening := false) -> Dictionary:
@@ -125,20 +123,13 @@ static func build(view, feature, season: String, christmas := false, evening := 
 		# A short garland over the door and the wreath itself, like the houses.
 		var cord = ChristmasModels.garland(Vector3(-0.3, 0.7, 0.68), Vector3(0.3, 0.7, 0.68), 0.04, 5, null, evening)
 		view.add_christmas_decor(ChristmasModels.wreath(Vector3(0, 0.72, 0.69), 0.1, cord), root.transform)
-	# Prototype live occupancy signs (only the active `Art2D.occupancy_variant` shows).
+	# Live door occupancy window (outside the static rebuild signature).
 	var occ_door_win := _live(root, _occ_door_disc(), null)
 	occ_door_win.set_meta("animated", true)
-	occ_door_win.visible = false
 	var occ_door_spill := _live(root, _occ_door_spill(), null)
 	occ_door_spill.set_meta("animated", true)
 	occ_door_spill.visible = false
-	var occ_dome_band := _live(root, _occ_dome_band(), null)
-	occ_dome_band.set_meta("animated", true)
-	occ_dome_band.visible = false
-	var occ_pips := _live(root, pips_mesh(0), null)
-	occ_pips.set_meta("animated", true)
-	occ_pips.visible = false
-	return {"root": root, "dome": dome, "closed": closed, "open": open, "shell": shell, "shutter": shutter, "inner": inner, "glass": glass, "center2d": feature.transform * Art2D.GROUND_CENTER, "occ_door_win": occ_door_win, "occ_door_spill": occ_door_spill, "occ_dome_band": occ_dome_band, "occ_pips": occ_pips}
+	return {"root": root, "dome": dome, "closed": closed, "open": open, "shell": shell, "shutter": shutter, "inner": inner, "glass": glass, "center2d": feature.transform * Art2D.GROUND_CENTER, "occ_door_win": occ_door_win, "occ_door_spill": occ_door_spill}
 
 
 ## A live part; its shadow comes from the hulls.
@@ -379,7 +370,7 @@ static func _telescope(parent: Node3D, view, _winter: bool) -> void:
 	_tube(view, parent, -dir * length * 0.48, -dir * length * 0.33, radius * 0.4, radius * 0.5, BRASS)
 
 
-## Prototype occupancy sign: round door window disc (18 tris, 1 draw).
+## Door occupancy sign: round door window disc (18 tris, 1 draw).
 static func _occ_door_disc() -> ArrayMesh:
 	if _occ_door_disc_cache != null: return _occ_door_disc_cache
 	var surface := SurfaceTool.new()
@@ -400,7 +391,7 @@ static func _occ_door_disc() -> ArrayMesh:
 	return _occ_door_disc_cache
 
 
-## Prototype occupancy sign: soft warm light spill quad on the step (2 tris, 1 draw).
+## Door occupancy sign: soft warm light spill quad on the step (2 tris, 1 draw).
 static func _occ_door_spill() -> ArrayMesh:
 	if _occ_door_spill_cache != null: return _occ_door_spill_cache
 	var surface := SurfaceTool.new()
@@ -421,67 +412,3 @@ static func _occ_door_spill() -> ArrayMesh:
 		surface.add_vertex(q[k][0])
 	_occ_door_spill_cache = surface.commit()
 	return _occ_door_spill_cache
-
-
-## Prototype occupancy sign: 360-degree band tucked under the dome cornice (48 tris, 1 draw).
-static func _occ_dome_band() -> ArrayMesh:
-	if _occ_dome_band_cache != null: return _occ_dome_band_cache
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var r := 0.698
-	var y0 := 0.885
-	var y1 := 0.955
-	var segs := 24
-	for i in segs:
-		var a0 := float(i) / float(segs) * TAU
-		var a1 := float(i + 1) / float(segs) * TAU
-		var n0 := Vector3(sin(a0), 0.0, cos(a0))
-		var n1 := Vector3(sin(a1), 0.0, cos(a1))
-		var p00 := n0 * r + Vector3(0.0, y0, 0.0)
-		var p10 := n1 * r + Vector3(0.0, y0, 0.0)
-		var p11 := n1 * r + Vector3(0.0, y1, 0.0)
-		var p01 := n0 * r + Vector3(0.0, y1, 0.0)
-		for v in [[p00, n0], [p11, n1], [p10, n1], [p00, n0], [p01, n0], [p11, n1]]:
-			surface.set_normal(v[1])
-			surface.add_vertex(v[0])
-	_occ_dome_band_cache = surface.commit()
-	return _occ_dome_band_cache
-
-
-## Prototype occupancy sign: 6 tiny round pips along the dome base ring (120 tris, 1 draw).
-static func pips_mesh(lit_count: int) -> ArrayMesh:
-	var n := clampi(lit_count, 0, Art2D.PIP_ANGLES.size())
-	if _occ_pips_cache.has(n): return _occ_pips_cache[n]
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var steps := 10
-	var r_outer := 0.722
-	var y := 0.985
-	for i in Art2D.PIP_ANGLES.size():
-		var a: float = Art2D.PIP_ANGLES[i]
-		var dir := Vector3(sin(a), 0.0, cos(a))
-		var side := dir.cross(Vector3.UP).normalized()
-		var up := Vector3.UP
-		var is_lit := i < n
-		var rim_col := CREAM if is_lit else CORNICE.darkened(0.28)
-		var fill_col := Art2D.OCCUPANCY_WARM if is_lit else Art2D.OCCUPANCY_UNLIT
-		var c_rim := dir * (r_outer - 0.002) + Vector3(0.0, y, 0.0)
-		var c_fill := dir * (r_outer + 0.002) + Vector3(0.0, y, 0.0)
-		for s in steps:
-			var t0 := float(s) / float(steps) * TAU
-			var t1 := float(s + 1) / float(steps) * TAU
-			var o0 := (side * cos(t0) + up * sin(t0)) * 0.056
-			var o1 := (side * cos(t1) + up * sin(t1)) * 0.056
-			for v in [c_rim, c_rim + o0, c_rim + o1]:
-				surface.set_normal(dir)
-				surface.set_color(rim_col)
-				surface.add_vertex(v)
-			var f0 := (side * cos(t0) + up * sin(t0)) * 0.040
-			var f1 := (side * cos(t1) + up * sin(t1)) * 0.040
-			for v in [c_fill, c_fill + f0, c_fill + f1]:
-				surface.set_normal(dir)
-				surface.set_color(fill_col)
-				surface.add_vertex(v)
-	var mesh := surface.commit()
-	_occ_pips_cache[n] = mesh
-	return mesh
