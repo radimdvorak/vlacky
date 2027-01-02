@@ -33,6 +33,7 @@ const Boat := preload("res://scripts/boat.gd")
 const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const WISHES := ["playground", "garden", "house", "boat"]
 const Station := preload("res://scripts/station.gd")
+const TowerGazing := preload("res://scripts/tower_gazing.gd")
 var world
 var _clock := 0.0
 var _waiting: Dictionary = {}  # figure id -> seconds it has had its wish
@@ -50,9 +51,12 @@ var _session: Dictionary = {}
 var _fence_state := {"key": [], "blocked": {}, "areas": PackedInt32Array()}
 var _session_yards_token: Dictionary = {}
 var _session_stack: Array = []
+## Visits of the observatory (see tower_gazing.gd).
+var gazing := TowerGazing.new(self)
 
 
 func _process(delta: float) -> void:
+	gazing.step(delta)
 	_clock += delta
 	if world._walkways == null or world._walkways.paths.is_empty() or world.simulation_paused or _busy():
 		_waiting.clear()
@@ -66,6 +70,7 @@ func _process(delta: float) -> void:
 		var elapsed := _clock
 		_clock = 0.0
 		_walkers = _walkers.filter(func(item) -> bool: return is_instance_valid(item) and item.is_moving())
+		gazing.tick(elapsed)
 		var live: Dictionary = {}
 		var world_fp: Dictionary = {}
 		for item in world._cargo.duplicate():
@@ -1364,7 +1369,7 @@ func _reach_goal(spot: Dictionary) -> float:
 	if spot.slot == "pier_entry": return REACH_GOAL
 	# Leaving a house reaches 240 px to the footpath, so returning to its door
 	# reaches just as far; the goal link still checks every obstacle between.
-	if spot.slot == "door": return REACH_APPROACH
+	if spot.slot == "door" or spot.slot in TowerGazing.SPOTS: return REACH_APPROACH
 	var feature = instance_from_id(spot.feature)
 	return REACH_GROUNDS if feature != null and feature.kind in ["garden", "playground"] else REACH_GOAL
 
@@ -1479,6 +1484,9 @@ func _arrive(item, spot: Dictionary) -> void:
 		item.hop()
 		if not item.arrived: world._refresh_wishes()
 		return
+	if spot.slot in TowerGazing.SPOTS:
+		gazing.arrive(item, spot)
+		return
 	if world.request_figure_move(item.get_instance_id(), spot.feature, spot.slot): return
 	# Somebody was quicker and the place is taken: try the other free places of the
 	# same playground or garden, and otherwise step aside.
@@ -1522,6 +1530,7 @@ func resume_all() -> void:
 	_fail_count.clear()
 	_fail_fp.clear()
 	_ready_to_walk.clear()
+	gazing.forget_visits()
 	for item in world._cargo:
 		if item.walk_goal.is_empty(): continue
 		var goal: Dictionary = item.walk_goal
@@ -1606,6 +1615,7 @@ func _spot_of(item, goal: Dictionary) -> Dictionary:
 		var place = world._helpers.free_spot(node)
 		if place == null: return {}
 		return {"feature": node.get_instance_id(), "slot": "platform", "point": node.to_global(place), "dest": node, "local": place, "free": true, "boarding": goal.slot == "boarding"}
+	if goal.slot in TowerGazing.SPOTS: return gazing.spot(node, goal.slot, item)
 	for spot in world.play_spots(item):
 		if spot.feature == node.get_instance_id() and spot.slot == goal.slot and spot.free: return spot
 	return {}

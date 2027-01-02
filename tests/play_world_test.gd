@@ -13,7 +13,7 @@ func _run() -> void:
 	await _fresh()
 	var scenarios := [
 		_landscape_painting, _landscape_clearance_index, _streams_and_bridges, _manual_road_bridges, _generated_world, _finished_worlds, _lake_building,
-		_roads_and_junctions, _road_crossings, _road_protection, _gardens, _playgrounds, _house_doors, _walkways, _walkway_anchors, _walkway_geometry,
+		_roads_and_junctions, _road_crossings, _road_protection, _gardens, _playgrounds, _house_doors, _observatory_visits, _walkways, _walkway_anchors, _walkway_geometry,
 		_walkway_graph_regressions, _walkway_goal_preference, _walkway_limits, _walkway_cell_walks, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings,
 		_walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips,
 		_transit_journeys, _transit_interchange, _full_transfer_preserves_journey, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _bus_fingerprint_stability, _fingerprint_availability, _session_isolation, _fences_follow_edits, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _pause_holds_figures, _pause_keeps_child_actions, _produce_takers, _automatic_events_keep_history,
@@ -26,6 +26,7 @@ func _run() -> void:
 	if "--garden-only" in OS.get_cmdline_user_args(): scenarios = [_gardens]
 	if "--playground-only" in OS.get_cmdline_user_args(): scenarios = [_playgrounds]
 	if "--house-doors-only" in OS.get_cmdline_user_args(): scenarios = [_house_doors]
+	if "--observatory-only" in OS.get_cmdline_user_args(): scenarios = [_observatory_visits]
 	if "--transit-only" in OS.get_cmdline_user_args(): scenarios = [_transit_journeys]
 	if "--walkway-crossings-only" in OS.get_cmdline_user_args(): scenarios = [_walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority]
 	if "--pause-only" in OS.get_cmdline_user_args(): scenarios = [_pause_holds_figures, _pause_keeps_child_actions]
@@ -4974,6 +4975,10 @@ func _gardens() -> void:
 func _playgrounds() -> void:
 	await _fresh()
 	await preload("res://tests/playground_checks.gd").run(self)
+
+
+func _observatory_visits() -> void:
+	await preload("res://tests/observatory_figures_checks.gd").run(self)
 
 
 func _house_doors() -> void:

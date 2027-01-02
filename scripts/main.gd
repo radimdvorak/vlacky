@@ -4375,6 +4375,8 @@ func _nearest_free_house(item: Cargo) -> RailFeature:
 func _wish_for(item: Cargo, places: Array[String], piers: Array, ctx = null) -> String:
 	if item.character_kind.is_empty() or item == _dragged_cargo or item.inside() or not item.visible: return ""
 	if item == _lifts.waiting: return _lifts.wish()
+	# On its way to an observatory or looking up at it, a figure wishes for nothing else.
+	if _walks != null and _walks.gazing.holds(item): return ""
 	# A passenger on a pier wishes for a boat to the other pier; one already
 	# aboard keeps its destination quietly.
 	if item.get_parent() is Boat: return ""

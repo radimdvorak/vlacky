@@ -334,6 +334,11 @@ func set_wish(value: String, size := 1.0) -> void:
 	queue_redraw()
 
 
+## Changes with every lift, placing, walk and slide: equal values mean nothing has moved it since.
+func movement_stamp() -> int:
+	return _walk_generation
+
+
 ## Whether the figure is walking somewhere right now.
 func is_moving() -> bool:
 	return _settle != null and _settle.is_valid() and _settle.is_running()
