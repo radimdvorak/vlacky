@@ -14,9 +14,8 @@ var _pointer := Vector2.ZERO
 var _travel := 0.0
 var _last_view: Array = []
 var _remaining := 0.0
-## The selected object's own entrance footpaths, captured when a turn starts:
-## ownership is looked up from the door, which this handle rotates live, so
-## the lookup must happen before the first move or the path is lost.
+## The selected object's own entrance footpaths, determined once when a turn
+## starts and valid for all its steps.
 var _entrance_skip: Dictionary = {}
 
 

@@ -30,26 +30,38 @@ func _ready() -> void:
 
 
 ## The plot rules (water, roads, rails, other buildings) plus no footpath
-## through the solid tower. The tower's own entrance footpath never blocks
-## it, whichever node carries the pose: the preview, a Hand move or the
-## rotation handle (where `_feature_original` is the tower itself).
+## through the solid tower. Only the tower's own entrance footpath is exempt:
+## during a turn the one the handle captured when the turn started, during a
+## Hand move the one of the tower being moved.
 func can_place() -> bool:
 	if not super.can_place(): return false
-	# While this tower itself turns, footpaths do not block it (houses turn
-	# over footpaths too): at the magnet margin even 5 degrees would swing
-	# a footprint corner into the path the tower faces. Rails, roads,
-	# water and buildings above still block the turn.
-	if world._house_rotation != null and world._house_rotation.house == self and world._house_rotation.rotating:
-		return true
-	var skip: Dictionary = BuildingAids.own_entrance_paths(world, self)
-	for path in BuildingAids.own_entrance_paths(world, world._feature_original):
-		skip[path] = true
-	# While this tower itself turns, the handle captured its entrance paths
-	# at turn start; the door has already rotated, so only that capture works.
-	if world._house_rotation != null and world._house_rotation.house == self:
-		for path in world._house_rotation.entrance_skip_paths():
-			skip[path] = true
-	return not world._walkways.footprint_blocked(self, placement_footprint(), skip)
+	var turn = world._house_rotation
+	var skip: Dictionary
+	if turn != null and turn.rotating and turn.house == self: skip = turn.entrance_skip_paths()
+	else: skip = BuildingAids.own_entrance_paths(world, world._feature_original if preview else self)
+	return not _body_on_walkway(skip)
+
+
+## Whether a footpath ribbon touches the round wall or the step. The corners
+## of the square placement footprint are empty ground: counting them would
+## refuse every turn past about 5 degrees beside the footpath that the Magnet
+## placed the tower at, while the body itself clears it at any angle.
+func _body_on_walkway(skip_paths: Dictionary) -> bool:
+	var walkways = world._walkways
+	var clearance: float = BuildingAids.Walkways.WIDTH * 0.5 + 2.0
+	var wall := to_global(Art.GROUND_CENTER)
+	var wall_reach: float = BLOCK.size.x * 0.5 + clearance
+	var step_a := to_global(Vector2(-Art.STEP_HALF_PX, BLOCK.end.y))
+	var step_b := to_global(Vector2(Art.STEP_HALF_PX, BLOCK.end.y))
+	var box := Rect2(wall, Vector2.ZERO).grow(wall_reach).merge(Rect2(step_a, Vector2.ZERO).expand(step_b).grow(clearance))
+	for id in walkways.candidates(box.position, box.end):
+		if skip_paths.has(walkways._segment_paths[id]): continue
+		var a: Vector2 = walkways._segment_points[id * 2]
+		var b: Vector2 = walkways._segment_points[id * 2 + 1]
+		if Geometry2D.get_closest_point_to_segment(wall, a, b).distance_to(wall) <= wall_reach: return true
+		var near := Geometry2D.get_closest_points_between_segments(a, b, step_a, step_b)
+		if near[0].distance_to(near[1]) <= clearance: return true
+	return false
 
 
 func can_rotate() -> bool: return true

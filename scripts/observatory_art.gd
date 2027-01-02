@@ -17,6 +17,8 @@ const GROUND_CENTER := Vector2(0, 16)
 ## Where the drawn step's front edge sits in this drawing (local y); the
 ## door anchor for magnet entrances, so the path meets the drawn step.
 const STEP_FRONT_PX := 31.0
+## Half the ground width of the step (the 3D step is 0.46 m wide).
+const STEP_HALF_PX := 12.0
 const FOOTPRINT := Rect2(-36, -17, 72, 79.5)
 const BOUNDS := Rect2(-44, -86, 88, 150)
 const BLOCK := FOOTPRINT

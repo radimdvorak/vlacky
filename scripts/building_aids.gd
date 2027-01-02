@@ -685,15 +685,23 @@ static func _entrance_clear(world, start: Vector2, end: Vector2) -> bool:
 ## Short two-point footpaths that start at the entrance of `feature` (keyed by their index), i.e. the ones laid by
 ## `entrance_walkway_path`. A longer footpath drawn by hand from the door is never counted, so it is never removed.
 ## A move of the object ignores these, because they start inside the footprint and would block the object's move.
+## Turning a building leaves its entrance footpath where it was laid. Footpaths block an observatory's turn, so it must
+## still know its own one afterwards: a turn keeps the centre, so the start stays at the door's distance from it and the
+## footpath leads outward. That needs no saved field and holds after Undo, Redo and loading.
 static func own_entrance_paths(world, feature) -> Dictionary:
 	var found := {}
 	if feature == null or not is_instance_valid(feature): return found
 	if not (feature.is_house() or feature.kind in ["garden", "playground", "observatory"]): return found
 	var start := entrance_start(feature)
+	var turned: bool = feature.kind == "observatory"
+	var center: Vector2 = feature.to_global(Vector2.ZERO)
+	var door_reach := start.distance_to(center)
 	var paths: Array = world._walkways.paths
 	for index in paths.size():
 		var points: PackedVector2Array = paths[index]
-		if points.size() == 2 and points[0].distance_to(start) < 1.0 and points[0].distance_to(points[1]) <= ENTRANCE_MAX: found[index] = true
+		if points.size() != 2 or points[0].distance_to(points[1]) > ENTRANCE_MAX: continue
+		var reach := points[0].distance_to(center)
+		if points[0].distance_to(start) < 1.0 or (turned and absf(reach - door_reach) < 1.0 and points[1].distance_to(center) > reach): found[index] = true
 	return found
 
 
