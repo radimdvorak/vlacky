@@ -53,7 +53,7 @@ func _run() -> void:
 	preload("res://tests/celestial_ui_checks.gd").run(_check)
 	_group_end()
 	_group_begin("_day_clock_checks")
-	_day_clock_checks(_world._toolbar)
+	await _day_clock_checks(_world._toolbar)
 	_group_end()
 
 	await _prepare_fixture_s1_in_place()
