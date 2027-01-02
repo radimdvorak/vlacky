@@ -348,7 +348,9 @@ one put there by hand or loaded with the world gets a goal as well.
   daybreak ends there all the same. All towers together are one draw among the goals (`_places`),
   the other towers come last. Room and places come from `gazing.goals(item)`. The circle needs open
   ground to a free spot or to the ground before the door, never through the tower; this is looked
-  at again once a second and when getting out. If it is lost, another circle is tried, then another goal.
+  at again once a second and when getting out, with the reach measured from the same point
+  (`_approach`). If it is lost, another circle is tried, never the refused one, then another goal.
+  Darkness is checked again when a goal is taken; an invitation already waving outlasts dawn.
 - *Circles* (`circle_near`) lie on level road away from junctions, rails, water, zebras and the
   bays of buses and trucks, with open ground between the kerb and the figure or the entrance.
 - *Way:* `road_way.gd` runs one shortest-path search from the goal; the arrow then only reads
