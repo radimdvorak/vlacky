@@ -85,7 +85,12 @@ static func build(view, feature, season: String, christmas := false, evening := 
 	var near := _live(closed, _packed("closed", view, _closed_parts, winter), material)
 	if view.model_lod_enabled:
 		near.visibility_range_end = FAR
-		_live(closed, _packed("far", view, _far_parts, winter), material).visibility_range_begin = FAR
+		var far := _live(closed, _packed("far", view, _far_parts, winter), material)
+		far.visibility_range_begin = FAR
+		# Ranges are measured from the centre of the bounds: sharing them, exactly one of the two shows at any distance.
+		var bounds := near.mesh.get_aabb().merge(far.mesh.get_aabb())
+		near.custom_aabb = bounds
+		far.custom_aabb = bounds
 	# Up close the ring and the shutter draw their own fine shadow lines.
 	var fine := _live(closed, _packed("fine_shadow", view, _fine_shadow_parts), material)
 	fine.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY

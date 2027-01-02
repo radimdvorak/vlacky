@@ -2334,6 +2334,7 @@ func _observatory_entry_checks() -> void:
 	var eye: Vector3 = view.view.point(first.transform * first.Art.GROUND_CENTER) + Vector3.UP * Visit.EYE_HEIGHT
 	_check(view.view.camera.global_position.is_equal_approx(eye), "The eye stands just above the tapped dome")
 	_tower_budget_checks(view, first)
+	_tower_range_checks(view, first)
 	_check(_dome_holes(view, first) == 0, "The dome around the slit has no hole the inner glow could show through")
 	var scans: int = explorer.balloon_height_scans
 	# A landscape tap below the horizon flies no balloon from a tower.
@@ -2598,6 +2599,38 @@ func _tower_budget_checks(view, feature: Node2D) -> void:
 		var far := _tower_triangles(view, feature, season, 60.0)
 		_check(near > 500 and near <= 2400, "A closed %s observatory up close stays within its triangle budget (%d)" % [season, near])
 		_check(far > 200 and far <= 900, "A closed %s observatory far away stays within its triangle budget (%d)" % [season, far])
+
+
+## Visibility ranges count from the centre of the world bounds, so a near and a far mesh that replace each other need
+## the same centre: otherwise both or neither show around the limit.
+func _tower_range_checks(view, feature: Node2D) -> void:
+	var world_view = view.view
+	var lod_before: bool = world_view.model_lod_enabled
+	world_view.model_lod_enabled = true
+	for season in ["spring", "summer", "autumn", "winter"]:
+		var standing: Array = world_view.static_root.get_children()
+		var built: Dictionary = world_view.scenery.ObservatoryModel.build(world_view, feature, season)
+		var pairs := 0
+		var matched := true
+		for far: MeshInstance3D in built.root.find_children("*", "MeshInstance3D", true, false):
+			if far.visibility_range_begin <= 0.0: continue
+			var partners := 0
+			for near in far.get_parent().get_children():
+				if near == far or not near is MeshInstance3D or near.visibility_range_end != far.visibility_range_begin: continue
+				partners += 1
+				var centers: Array[Vector3] = []
+				for node: MeshInstance3D in [near, far]:
+					var mesh_bounds: AABB = node.mesh.get_aabb()
+					var bounds: AABB = node.custom_aabb if node.custom_aabb.has_volume() else mesh_bounds
+					centers.append((node.global_transform * bounds).get_center())
+					matched = matched and bounds.grow(0.0001).encloses(mesh_bounds)
+				matched = matched and centers[0].is_equal_approx(centers[1]) and near.visibility_range_end_margin == far.visibility_range_begin_margin
+			matched = matched and partners == 1
+			pairs += 1
+		_check(pairs > 0 and matched, "The near and far dome of a %s observatory switch at the same distance" % season)
+		for top in world_view.static_root.get_children():
+			if top not in standing: top.free()
+	world_view.model_lod_enabled = lod_before
 
 
 func _press_on(finger: String, at: Vector2) -> void:
