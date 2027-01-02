@@ -9467,6 +9467,12 @@ func play_spots(item, piers = null) -> Array:
 	return result
 
 
+## The places of the observatories a figure may be sent to: the free spots and the doors
+## with room (see `tower_gazing.gd`).
+func observatory_goals(item) -> Array:
+	return _walks.gazing.goals(item) if _walks != null else []
+
+
 ## A figure standing in a slide exit steps aside (Playground asks here
 ## instead of reaching into the walks node).
 func step_figure_aside(item) -> bool:
@@ -9483,6 +9489,22 @@ func request_figure_move(figure_id: int, feature_id: int, slot: String, by_child
 		if candidate.get_instance_id() == figure_id: item = candidate
 	if item == null or item.character_kind.is_empty() or item.inside() or item.get_parent() == null: return false
 	if "load_item" in item.get_parent() or item.get_parent() is Boat: return false  # Riding a wagon, a bus or a boat.
+	for goal in observatory_goals(item):
+		if goal.feature != feature_id or goal.slot != slot: continue
+		if by_child: _action_before = _capture_history_state() if record_object_history else {}
+		item.journey_wish = ""
+		item.trip_to = null
+		item.walk_goal = {}
+		# A spot is stepped onto, through the door the figure walks in.
+		if slot != _walks.gazing.ENTER:
+			item.play_slot = ""
+			item.place(_cargo_layer, _cargo_layer.to_local(goal.point), true)
+			item.hop(by_child)
+		_walks.gazing.take_dropped(item, goal)
+		if slot == _walks.gazing.ENTER: item.hop(by_child)
+		_clack.play()
+		_finish_figure_move(by_child)
+		return true
 	for spot in play_spots(item):
 		if spot.feature != feature_id or spot.slot != slot: continue
 		var park: Node2D = instance_from_id(feature_id)

@@ -32,6 +32,7 @@ static func run(t) -> void:
 	await _from_far_away(t)
 	await _inside(t)
 	await _inside_kept(t)
+	await _sent_from_3d(t)
 	await _stay_on_the_clock(t)
 	await _review_findings(t)
 
@@ -983,6 +984,27 @@ static func _inside_kept(t) -> void:
 	world._undo_last_track()
 	Support.settle_animations(t)
 	t._check(_inside_of(world).size() == 3 and world._cargo.size() == 3, "Undo of the erasing puts them back")
+
+
+## The 3D view sends a picked figure to a spot or through the door, as to a playground.
+static func _sent_from_3d(t) -> void:
+	for slot in ["look_left", "enter"]:
+		var setup: Array = await _world_with_tower(t)
+		var world = setup[0]
+		var tower = setup[1]
+		world._walks.set_process(false)
+		var person = world._cargo[0]
+		var goals: Array = world.observatory_goals(person)
+		t._check(goals.size() == 3, "A picked figure is offered both spots and the door")
+		var history: int = world._history.size()
+		t._check(world.request_figure_move(person.get_instance_id(), tower.get_instance_id(), slot, true), "It can be sent to %s" % slot)
+		Support.settle_animations(t)
+		world._walks.gazing.step(0.1)
+		if slot == "enter":
+			t._check(person.inside() and not person.visible, "Sent to the door it goes in")
+		else:
+			t._check(_at_spot(person, tower) == slot and world._walks.gazing.looking(person), "Sent to a spot it looks up")
+		t._check(world._history.size() == history + 1, "Being sent is one Undo step")
 
 
 ## The game's own clock: `Main._process`, the walks and the figures' steps.
