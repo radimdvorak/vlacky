@@ -7477,6 +7477,11 @@ static func _2d_picture_cache_checks(check: Callable) -> void:
 				bubble_cases += 1
 				if cached_b == direct_b and again_b == direct_b: same_bubbles += 1
 	check.call(same_bubbles == bubble_cases, "The cached wish bubbles add the same triangles as drawing them (%d/%d)" % [same_bubbles, bubble_cases])
+	var observatory_tris := WishArt.bubble_triangles("observatory", 1.0, true)
+	var fallback_tris := WishArt.bubble_triangles("__unknown_wish__", 1.0, true)
+	var house_tris := WishArt.bubble_triangles("house", 1.0, true)
+	check.call(observatory_tris != fallback_tris and observatory_tris != house_tris,
+		"The observatory wish bubble differs from the fallback icon and from house")
 	# The bubble cache is bounded: the entry past the limit clears it and only the new
 	# drawing remains.
 	var counter := 0
