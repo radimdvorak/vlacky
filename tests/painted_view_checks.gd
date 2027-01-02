@@ -878,6 +878,7 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	check.call(view.ground_shadows.batch_hits == 0 and view.ground_shadows.batch_misses > 0 and view.ground_shadows.misses > 0 and view.ground_shadows.hits == 0, "A cleared cache projects and rasterizes every tile again")
 	var sync_masks := _shadow_masks(view)
 	view.ground_shadows.clear_cache()
+	# Not awaited: the loop below watches the background build.
 	view.ground_shadows.build_later(view)
 	while view.ground_shadows.pending: await tree.process_frame
 	check.call(view.ground_shadows.batch_misses > 0 and view.ground_shadows._house_cache.has("rev") and _same_masks(sync_masks, _shadow_masks(view)), "A background build projects and draws on worker threads the same masks as a build in one go")

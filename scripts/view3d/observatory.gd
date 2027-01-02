@@ -41,6 +41,9 @@ static var _rails_cache: ArrayMesh
 static var _glass_cache: ArrayMesh
 ## Packed dome parts by name and season, shared by every observatory and rebuild.
 static var _packed_cache: Dictionary = {}
+## Live door occupancy window caches (shared across towers).
+static var _occ_door_disc_cache: ArrayMesh
+static var _occ_door_spill_cache: ArrayMesh
 
 
 static func build(view, feature, season: String, christmas := false, evening := false) -> Dictionary:
@@ -120,7 +123,13 @@ static func build(view, feature, season: String, christmas := false, evening := 
 		# A short garland over the door and the wreath itself, like the houses.
 		var cord = ChristmasModels.garland(Vector3(-0.3, 0.7, 0.68), Vector3(0.3, 0.7, 0.68), 0.04, 5, null, evening)
 		view.add_christmas_decor(ChristmasModels.wreath(Vector3(0, 0.72, 0.69), 0.1, cord), root.transform)
-	return {"root": root, "dome": dome, "closed": closed, "open": open, "shell": shell, "shutter": shutter, "inner": inner, "glass": glass, "center2d": feature.transform * Art2D.GROUND_CENTER}
+	# Live door occupancy window (outside the static rebuild signature).
+	var occ_door_win := _live(root, _occ_door_disc(), null)
+	occ_door_win.set_meta("animated", true)
+	var occ_door_spill := _live(root, _occ_door_spill(), null)
+	occ_door_spill.set_meta("animated", true)
+	occ_door_spill.visible = false
+	return {"root": root, "dome": dome, "closed": closed, "open": open, "shell": shell, "shutter": shutter, "inner": inner, "glass": glass, "center2d": feature.transform * Art2D.GROUND_CENTER, "occ_door_win": occ_door_win, "occ_door_spill": occ_door_spill}
 
 
 ## A live part; its shadow comes from the hulls.
@@ -359,3 +368,47 @@ static func _telescope(parent: Node3D, view, _winter: bool) -> void:
 	_tube(view, parent, dir * length * 0.18, dir * length * 0.23, radius * 1.1, radius * 1.1, BRASS)
 	_tube(view, parent, dir * length * 0.715, dir * length * 0.725, radius * 0.95, radius * 0.95, Color("35546b"))
 	_tube(view, parent, -dir * length * 0.48, -dir * length * 0.33, radius * 0.4, radius * 0.5, BRASS)
+
+
+## Door occupancy sign: round door window disc (18 tris, 1 draw).
+static func _occ_door_disc() -> ArrayMesh:
+	if _occ_door_disc_cache != null: return _occ_door_disc_cache
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var center := Vector3(0.0, 0.48, 0.706)
+	var steps := 18
+	var r := 0.092
+	for i in steps:
+		var a0 := float(i) / float(steps) * TAU
+		var a1 := float(i + 1) / float(steps) * TAU
+		var p0 := center + Vector3(cos(a0) * r, sin(a0) * r, 0.0)
+		var p1 := center + Vector3(cos(a1) * r, sin(a1) * r, 0.0)
+		for pair in [[center, Vector2(0.5, 0.5)], [p0, Vector2(0.5 + cos(a0) * 0.5, 0.5 - sin(a0) * 0.5)], [p1, Vector2(0.5 + cos(a1) * 0.5, 0.5 - sin(a1) * 0.5)]]:
+			surface.set_normal(Vector3.BACK)
+			surface.set_uv(pair[1])
+			surface.add_vertex(pair[0])
+	_occ_door_disc_cache = surface.commit()
+	return _occ_door_disc_cache
+
+
+## Door occupancy sign: soft warm light spill quad on the step (2 tris, 1 draw).
+static func _occ_door_spill() -> ArrayMesh:
+	if _occ_door_spill_cache != null: return _occ_door_spill_cache
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var y := 0.125
+	var z0 := 0.695
+	var z1 := 0.91
+	var hx := 0.21
+	var q := [
+		[Vector3(-hx, y, z0), Vector2(0.0, 0.0)],
+		[Vector3(hx, y, z0), Vector2(1.0, 0.0)],
+		[Vector3(hx, y, z1), Vector2(1.0, 1.0)],
+		[Vector3(-hx, y, z1), Vector2(0.0, 1.0)],
+	]
+	for k in [0, 2, 1, 0, 3, 2]:
+		surface.set_normal(Vector3.UP)
+		surface.set_uv(q[k][1])
+		surface.add_vertex(q[k][0])
+	_occ_door_spill_cache = surface.commit()
+	return _occ_door_spill_cache

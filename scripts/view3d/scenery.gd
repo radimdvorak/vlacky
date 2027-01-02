@@ -100,6 +100,10 @@ var _garden_roots: Dictionary = {}
 var _observatories: Dictionary = {}
 var _obs_glass_warm: StandardMaterial3D
 var _obs_glass_tex: ImageTexture
+var _obs_door_empty_mat: StandardMaterial3D
+var _obs_door_occ_mat: StandardMaterial3D
+var _obs_door_spill_mat: StandardMaterial3D
+var _obs_spill_intensity := -1.0
 
 func extend_bounds(area: Rect2, data) -> Rect2:
 	_refresh_options()
@@ -1696,6 +1700,92 @@ func sync_observatories(observatories: Array = []) -> void:
 		var warm: Color = view.window_warm_color() if view != null else Color(0.98, 0.82, 0.54)
 		var tint: Color = Color("7c6a58").lerp(warm * 0.72, glow)
 		if inner_mat.albedo_color != tint: inner_mat.albedo_color = tint
+		_sync_observatory_occupancy(built, bool(entry.get("occupied", false)), intensity)
+
+
+func _sync_observatory_occupancy(built: Dictionary, occupied: bool, intensity: float) -> void:
+	if occupied:
+		if _obs_door_spill_mat == null:
+			_obs_door_spill_mat = StandardMaterial3D.new()
+			_obs_door_spill_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_obs_door_spill_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_obs_door_spill_mat.albedo_texture = _obs_spill_texture()
+			_obs_door_spill_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if not is_equal_approx(_obs_spill_intensity, intensity):
+			_obs_spill_intensity = intensity
+			_obs_door_spill_mat.albedo_color = Color(1.0, 1.0, 1.0, lerpf(0.48, 0.85, clampf(intensity, 0.0, 1.0)))
+	var state := 1 if occupied else 0
+	if built.get("occ_state", -1) == state: return
+	built["occ_state"] = state
+	var door_win: MeshInstance3D = built.get("occ_door_win")
+	if door_win != null:
+		var mat := _get_obs_door_mat(occupied)
+		if door_win.material_override != mat: door_win.material_override = mat
+	var door_spill: MeshInstance3D = built.get("occ_door_spill")
+	if door_spill != null:
+		door_spill.visible = occupied
+		if occupied and door_spill.material_override != _obs_door_spill_mat:
+			door_spill.material_override = _obs_door_spill_mat
+
+
+func _get_obs_door_mat(occupied: bool) -> StandardMaterial3D:
+	if occupied:
+		if _obs_door_occ_mat == null:
+			_obs_door_occ_mat = StandardMaterial3D.new()
+			_obs_door_occ_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_obs_door_occ_mat.albedo_texture = _obs_door_texture(true)
+			_obs_door_occ_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		return _obs_door_occ_mat
+	if _obs_door_empty_mat == null:
+		_obs_door_empty_mat = StandardMaterial3D.new()
+		_obs_door_empty_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_obs_door_empty_mat.albedo_texture = _obs_door_texture(false)
+		_obs_door_empty_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return _obs_door_empty_mat
+
+
+func _obs_door_texture(occupied: bool) -> ImageTexture:
+	var size := 64
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var center := Vector2(31.5, 31.5)
+	var cream := Color("f4ecd8")
+	var brass := Color("c99a4b")
+	var bg := Color("ffd162") if occupied else Color("30434f")
+	var sil := Color("4f3319")
+	for y in size:
+		for x in size:
+			var p := Vector2(x, y)
+			var d := p.distance_to(center)
+			var col := cream
+			if d > 25.5:
+				col = brass if d > 29.0 else cream
+			elif occupied:
+				var glow := clampf(1.0 - d / 26.0, 0.0, 1.0)
+				col = Color("f2a936").lerp(bg.lightened(0.18), glow)
+				# Head and shoulders silhouette peeking through the door porthole.
+				var head_d := p.distance_to(Vector2(31.5, 33.5))
+				var body_dx := (p.x - 31.5) / 15.5
+				var body_dy := (p.y - 54.0) / 13.5
+				if head_d < 8.5 or (p.y >= 41.0 and body_dx * body_dx + body_dy * body_dy < 1.0):
+					col = sil
+			else:
+				var v := float(y) / float(size)
+				col = bg.lightened(0.16 * (1.0 - v))
+			image.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(image)
+
+
+func _obs_spill_texture() -> ImageTexture:
+	var size := 64
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		var v := float(y) / float(size - 1)
+		for x in size:
+			var u := (float(x) / float(size - 1)) * 2.0 - 1.0
+			var radial := clampf(1.0 - (u * u * 1.15 + v * v * 0.95), 0.0, 1.0)
+			var alpha := radial * radial * (1.0 - v * 0.55) * 0.62
+			image.set_pixel(x, y, Color(1.0, 0.80, 0.34, alpha))
+	return ImageTexture.create_from_image(image)
 
 
 ## Gentle radial + vertical gradient for the porthole glass, like the house

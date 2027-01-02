@@ -53,7 +53,7 @@ func _run() -> void:
 	preload("res://tests/celestial_ui_checks.gd").run(_check)
 	_group_end()
 	_group_begin("_day_clock_checks")
-	_day_clock_checks(_world._toolbar)
+	await _day_clock_checks(_world._toolbar)
 	_group_end()
 
 	await _prepare_fixture_s1_in_place()
@@ -2481,6 +2481,7 @@ func _observatory_entry_checks() -> void:
 		_tap(at)
 		first.step(3.0)
 		await _until(func(): return explorer.active, 10.0)
+		# Not awaited: the press lands while the rebuild runs.
 		view._prepare(view.mode, view.subject_id)
 		_check(view.preparing and explorer.approaching, "A rebuild runs during the glide (%s)" % way)
 		if way == "Back": TestSupport.press_back(_world)

@@ -19,6 +19,10 @@ const AnimalWalk := preload("res://scripts/view3d/animal_walk.gd")
 const WorldState := preload("res://scripts/world_state.gd")
 const WishArt := preload("res://scripts/wish_art.gd")
 
+## Budget for a preparation that must finish in one call: the budget is real time, and 100 ms
+## can run out on a busy machine.
+const WHOLE_PASS_US := 60_000_000
+
 
 ## A tiny canvas double for the 2D portrait: counts calls and keeps a colour/method
 ## signature, so a catalogue look can be compared with look 0 without a real renderer.
@@ -182,7 +186,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	view.dress_swap_budget_usec = 0
 	view.christmas = true
 	var progress_dress: int = Outfits.dress_for(view.season, true)
-	view.model_lod.prepare_person_shapes(view.source.read_payloads(), progress_dress, 100000)
+	view.model_lod.prepare_person_shapes(view.source.read_payloads(), progress_dress, WHOLE_PASS_US)
 	var progress_total := 0
 	var progress_swapped := 0
 	for payload_look in view._payload_looks.values():
@@ -853,14 +857,14 @@ static func _cache_retention_checks(view, check: Callable) -> void:
 	if first_person == null:
 		return
 	var look: int = Looks.normalize(first_person.look)
-	cache.prepare_person_shapes(poses, 4, 100000)
+	cache.prepare_person_shapes(poses, 4, WHOLE_PASS_US)
 	check.call(cache.person_shapes_ready(look, 4), "Winter shapes prepare for look %d" % look)
 	# A variant of the winter dress exists now; it must survive one dress change
 	# (it is the previous dress then) and go at the next.
 	cache.mesh("person", Color("cf825b"), 0, look, 4)
-	cache.prepare_person_shapes(poses, 3, 100000)
+	cache.prepare_person_shapes(poses, 3, WHOLE_PASS_US)
 	check.call(cache.person_shapes_ready(look, 4) and cache.person_shapes_ready(look, 3), "The previous dress stays retained after one change")
-	cache.prepare_person_shapes(poses, 2, 100000)
+	cache.prepare_person_shapes(poses, 2, WHOLE_PASS_US)
 	var kept_winter_shape := false
 	var kept_winter_variant := false
 	for key in cache.shapes.keys():
@@ -876,9 +880,9 @@ static func _cache_retention_checks(view, check: Callable) -> void:
 	var rapid := ModelLOD.new()
 	rapid.configure(view)
 	rapid.prepare_person_shapes(poses, 4, 1)
-	rapid.prepare_person_shapes(poses, 3, 100000)
+	rapid.prepare_person_shapes(poses, 3, WHOLE_PASS_US)
 	check.call(not rapid.person_shapes_ready(look, 4), "An abandoned partial preparation does not count as ready")
-	rapid.prepare_person_shapes(poses, 4, 100000)
+	rapid.prepare_person_shapes(poses, 4, WHOLE_PASS_US)
 	check.call(rapid.person_shapes_ready(look, 4), "Returning to a dress completes its preparation")
 	rapid.release_world_cache()
 	check.call(rapid.person_shape_count() == 0 and rapid.pending_person_shapes(poses, 4) > 0, "A world reset clears the seasonal shapes too")
@@ -968,8 +972,8 @@ static func _cache_scenario_checks(view, check: Callable) -> void:
 		if mask_cache.pending_person_shapes(poses, 4) == 0:
 			break
 		mask_cache.prepare_person_shapes(poses, 4)
-	mask_cache.prepare_person_shapes(poses, 3, 100000)
-	mask_cache.prepare_person_shapes(poses, 2, 100000)
+	mask_cache.prepare_person_shapes(poses, 3, WHOLE_PASS_US)
+	mask_cache.prepare_person_shapes(poses, 2, WHOLE_PASS_US)
 	var winter_bits := 0
 	var winter_mask: PackedByteArray = mask_cache._ready_masks[4]
 	for look in Looks.count():
@@ -991,8 +995,8 @@ static func _cache_scenario_checks(view, check: Callable) -> void:
 	var partial := ModelLOD.new()
 	partial.configure(view)
 	partial.prepare_person_shapes(poses, 5, 1)
-	partial.prepare_person_shapes(poses, 4, 100000)
-	partial.prepare_person_shapes(poses, 3, 100000)
+	partial.prepare_person_shapes(poses, 4, WHOLE_PASS_US)
+	partial.prepare_person_shapes(poses, 3, WHOLE_PASS_US)
 	var partial_mask: PackedByteArray = partial._ready_masks[5]
 	var partial_bits: int = partial_mask[0] if partial_mask.size() > 0 else 0
 	check.call(partial_bits == 0 and not partial.person_shapes_ready(0, 5),
@@ -1037,8 +1041,8 @@ static func _cache_scenario_checks(view, check: Callable) -> void:
 			break
 		shown_cache.prepare_person_shapes(poses, 4)
 	shown_cache.set_displayed_dresses({0: 4, 1: 4})
-	shown_cache.prepare_person_shapes(poses, 5, 100000)
-	shown_cache.prepare_person_shapes(poses, 3, 100000)
+	shown_cache.prepare_person_shapes(poses, 5, WHOLE_PASS_US)
+	shown_cache.prepare_person_shapes(poses, 3, WHOLE_PASS_US)
 	var shown_winter := {0: 0, 1: 0, 2: 0}
 	for key in shown_cache.shapes.keys():
 		if key[2] == 4 and shown_winter.has(key[0]):
@@ -1052,7 +1056,7 @@ static func _cache_scenario_checks(view, check: Callable) -> void:
 	shown_cache.mesh("person", Color("cf825b"), 1, 0, 4)
 	check.call(shown_cache.shapes_built == built_before, "An LOD change on a still-displayed dress builds no shape synchronously")
 	shown_cache.set_displayed_dresses({})
-	shown_cache.prepare_person_shapes(poses, 2, 100000)
+	shown_cache.prepare_person_shapes(poses, 2, WHOLE_PASS_US)
 	var left_winter := 0
 	for key in shown_cache.shapes.keys():
 		if key[2] == 4:

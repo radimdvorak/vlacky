@@ -1735,11 +1735,13 @@ func _preset_restore_checks() -> void:
 	_world._undo_last_track()
 	_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(original), "One Undo brings the populated world back exactly")
 	_world._request_world_reset(false, "town")
+	# Not awaited: the request changes during its waiting frames.
 	_world._replace_world()
 	_world._toolbar.cancel_reset()
 	for i in 3: await process_frame
 	_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(original), "A replace cancelled during its waiting frames keeps the world")
 	_world._request_world_reset(false, "town")
+	# Not awaited: the request changes during its waiting frames.
 	_world._replace_world()
 	_world._preset_pending = "village"
 	for i in 3: await process_frame
