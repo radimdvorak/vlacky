@@ -5,6 +5,17 @@ const TrafficLights := preload("res://scripts/traffic_lights.gd")
 
 
 func _run() -> void:
+	var moved_flags := ["--service-bays-only", "--free-drive-only", "--feel-only", "--piles-only", "--wash-only", "--lift-only"]
+	var known_flags := ["--junctions-only", "--fastpath-only", "--signs-only", "--left-turns-only", "--tangent-only"]
+	for arg in OS.get_cmdline_user_args():
+		if arg in moved_flags or arg == "--assist-only" or arg.begins_with("--assist-only="):
+			push_error("Flag %s moved to play_free_drive_test.gd; run: --script res://tests/play_free_drive_test.gd -- %s" % [arg, arg])
+			quit(2)
+			return
+		if arg not in known_flags:
+			push_error("Unknown play_roads_test.gd flag: %s" % arg)
+			quit(2)
+			return
 	_saved_buses = _bus_levels()
 	_suite_label = "Play roads"
 	await _fresh()
