@@ -79,7 +79,7 @@ Nic se nedá pokazit: **Zpět** vrátí každou úpravu a hra nemá body, časov
 
 Tlačítkem nového světa vlevo od nabídky ☰ můžeš místo prázdné louky nebo náhodné krajiny založit hotový svět. Každý vznikne z náhodného semene, takže pokaždé vypadá trochu jinak, a všechno v něm jde dál přestavět, přesunout nebo smazat jako v každém jiném světě.
 
-- **Vesnička:** dvě podoby vesnice – kruhová ulice s hlavní ulicí přes zelený střed a statkem, nebo náves s dlouhou klikatící se ulicí mezi poli. Obě mají železniční okruh se stanicí a depem a lesní cestu přes koleje a zpět.
+- **Vesnička:** dvě podoby vesnice – kruhová ulice s hlavní ulicí přes zelený střed a statkem, nebo náves s dlouhou klikatící se ulicí mezi poli. Obě mají železniční okruh se stanicí a depem a lesní cestu přes koleje a zpět. Na klidném okraji, dál od pouličních lamp, stojí u chodníku hvězdárna.
 - **Městečko:** dvě podoby města – mřížka čtyř bloků se semafory uprostřed, nebo delší město z pěti bloků se semafory u strany. Obě mají železnici se dvěma stanicemi, depem a slepou kolejí za skladem, autobusové nádraží a lesní okruh kolem celého městečka.
 - **U vody:** řeka s řetězem tůněk mezi dvěma polovinami vesnice teče do jezera; přes vodu vedou silniční mosty a železniční okruh, lesní cesta krajinu objíždí a promenáda vede k molům a plachetnici.
 
