@@ -15,6 +15,11 @@ static func run(t) -> void:
 	await _rotated(t)
 	await _child_in_charge(t)
 	await _save_and_load(t)
+	await _everybody_gets_a_turn(t)
+	await _clear_ground(t)
+	await _passer_by(t)
+	await _left_alone(t)
+	await _replays(t)
 
 
 ## A world with a tower at `AT`, a footpath from its door to the left, and figures along it.
@@ -272,7 +277,7 @@ static func _child_in_charge(t) -> void:
 		t._check(person.walk_goal.is_empty() and not person.is_moving() and not gazing.holds(person) and person.visible, "Erasing the tower leaves an ordinary standing figure (%s)" % ("looking" if looking else "walking"))
 		world._undo_last_track()
 		Support.settle_animations(t)
-		t._check(world._features.any(func(feature): return feature.kind == "observatory") and gazing._visits.is_empty(), "Undo brings the tower back without a stale visit")
+		t._check(world._features.any(func(feature): return feature.kind == "observatory") and gazing._visits.all(gazing._lasts), "Undo brings the tower back without a stale visit")
 		world._redo_last_action()
 		Support.settle_animations(t)
 		t._check(not world._features.any(func(feature): return feature.kind == "observatory") and gazing._visits.is_empty(), "Redo erases it again")
@@ -308,7 +313,10 @@ static func _save_and_load(t) -> void:
 		tower = world._features.filter(func(feature): return feature.kind == "observatory")[0]
 		var person = world._cargo[0]
 		if looking:
-			t._check(person.global_position.distance_to(where) < 1.0 and person.walk_goal.is_empty() and world._walks.gazing._visits.is_empty(), "A figure saved during a look loads as an ordinary figure on its spot")
+			t._check(person.global_position.distance_to(where) < 1.0 and person.walk_goal.is_empty() and world._walks.gazing._visits.size() == 1, "A figure saved during a look loads on its spot and goes on looking")
+			world._walks.gazing.step(Gazing.LOOK_MAX + 1.0)
+			Support.settle_animations(t)
+			t._check(world._walks.gazing._visits.is_empty() and _at_spot(person, tower).is_empty(), "A loaded visitor steps off its spot too")
 		else:
 			t._check(person.walk_goal.get("node") == tower and person.is_moving(), "A figure saved on its way goes on to the observatory")
 			_walk_out(t, world)
@@ -321,3 +329,138 @@ static func _trash(t, tower) -> void:
 	world._select_tool(Action.HAND)
 	var bin: Vector2 = world.get_canvas_transform().affine_inverse() * world._toolbar._remove.get_global_rect().get_center()
 	t._stroke([tower.global_position, tower.global_position + Vector2(40, 60), bin])
+
+
+## One pass of the walks in simulated time, as the frame loop would make it.
+static func _run_for(t, world, seconds: float, seen: Callable) -> void:
+	for i in int(seconds / 0.5):
+		world._walks._process(0.5)
+		Support.advance_animations(t, 0.5)
+		seen.call()
+
+
+## A bare world: a tower, a footpath and three figures with nowhere else to go.
+static func _everybody_gets_a_turn(t) -> void:
+	var setup: Array = await _world_with_tower(t, 3)
+	var world = setup[0]
+	var tower = setup[1]
+	world._walks.set_process(false)
+	world._set_day_phase("evening")
+	var turns := {}
+	var longest := {}
+	var on_spot := {}
+	_run_for(t, world, 3600.0, func() -> void:
+		for item in world._cargo:
+			if not _at_spot(item, tower).is_empty():
+				on_spot[item] = on_spot.get(item, 0.0) + 0.5
+				turns[item] = true
+				longest[item] = maxf(longest.get(item, 0.0), on_spot[item])
+			else: on_spot[item] = 0.0)
+	t._check(turns.size() == 3, "Every figure of a bare world gets its turn (%d)" % turns.size())
+	t._check(longest.values().all(func(value): return value <= Gazing.LOOK_MAX + 2.0), "No visitor stays on a spot after its look (%s)" % str(longest.values()))
+	t._check(world._cargo.all(func(item): return tower.BOUNDS.grow(-1.0).has_point(tower.to_local(item.global_position)) == false), "Figures that stepped away stand outside the tower")
+
+
+static func _clear_ground(t) -> void:
+	# A road between the only footpath and the spots: no visit across it.
+	var setup: Array = await _world_with_tower(t)
+	var world = setup[0]
+	var tower = setup[1]
+	world._walks.set_process(false)
+	var person = world._cargo[0]
+	var below: float = tower.to_global(Gazing.SPOTS["look_left"]).y
+	world._walkways.paths[0] = PackedVector2Array([Vector2(300, below + 110), Vector2(700, below + 110)])
+	world._walkways.refresh()
+	person.place(world._cargo_layer, Vector2(300, below + 110), false)
+	world._roads.replace([PackedVector2Array([Vector2(200, below + 55), Vector2(1200, below + 55)])])
+	_send(world)
+	t._check(person.walk_goal.is_empty() and not person.is_moving(), "No visitor crosses a road off the footpath to a spot")
+	# A road or a building on a spot takes it away.
+	world._roads.replace([PackedVector2Array([Vector2(200, below), Vector2(1200, below)])])
+	t._check(world._walks.gazing.spot(tower, "look_left", person).is_empty(), "A spot under a road is no spot")
+	world._roads.replace([])
+	t._check(not world._walks.gazing.spot(tower, "look_left", person).is_empty(), "The spot is back without the road")
+	t._tool(Action.COTTAGE)
+	t._stroke([Vector2(300, 150)])
+	var house = world._features.filter(func(feature): return feature.is_house())[0]
+	house.position = tower.to_global(Gazing.SPOTS["look_left"])
+	t._check(world._walks.gazing.spot(tower, "look_left", person).is_empty(), "A spot inside a building is no spot")
+	# Rails.
+	setup = await _world_with_tower(t)
+	world = setup[0]
+	tower = setup[1]
+	world._walks.set_process(false)
+	t._tool(Action.TRACK)
+	t._stroke([Vector2(200, 600), Vector2(1100, 600)])
+	tower.position.y += 600.0 - tower.to_global(Gazing.SPOTS["look_left"]).y
+	t._check(world._walks.gazing.spot(tower, "look_left", world._cargo[0]).is_empty(), "A spot on a rail bed is no spot")
+	# Built over while the figure is on its way: it does not stop there.
+	setup = await _world_with_tower(t)
+	world = setup[0]
+	tower = setup[1]
+	world._walks.set_process(false)
+	person = world._cargo[0]
+	_send(world)
+	var at: Vector2 = tower.to_global(Gazing.SPOTS[person.walk_goal.slot])
+	world._roads.replace([PackedVector2Array([Vector2(200, at.y), Vector2(1200, at.y)])])
+	_walk_out(t, world)
+	t._check(world._walks.gazing._visits.is_empty() and person.walk_goal.is_empty(), "Arriving at a built-over spot starts no look")
+
+
+static func _passer_by(t) -> void:
+	var setup: Array = await _world_with_tower(t, 2)
+	var world = setup[0]
+	var tower = setup[1]
+	world._walks.set_process(false)
+	var other = world._cargo[1]
+	other.place(world._cargo_layer, world._cargo_layer.to_local(tower.to_global(Gazing.SPOTS["look_left"])), false)
+	other.walk_goal = {"node": world._features[0], "slot": "elsewhere"}
+	t._check(not world._walks.gazing.spot(tower, "look_left", world._cargo[0]).is_empty(), "A passer-by does not take a spot")
+	other.walk_goal = {}
+	t._check(world._walks.gazing.spot(tower, "look_left", world._cargo[0]).is_empty(), "A figure standing there does")
+
+
+static func _left_alone(t) -> void:
+	var setup: Array = await _world_with_tower(t)
+	var world = setup[0]
+	var tower = setup[1]
+	world._walks.set_process(false)
+	var person = world._cargo[0]
+	_send(world)
+	_walk_out(t, world)
+	var lifts = world._lifts
+	t._check(not lifts._can_ask(person), "Free Drive invites no visitor by itself")
+	t._tool(Action.COTTAGE)
+	t._stroke([Vector2(300, 150)])
+	var house = world._features.filter(func(feature): return feature.is_house())[0]
+	house.position += person.global_position - house.door_global() - Vector2(0, 20)
+	world._refresh_wishes()
+	t._check(world._walks.gazing.holds(person) and person.home == null and person.wish.is_empty(), "A visitor takes no house for its home")
+	world._walks.gazing.forget_visits()
+	world._refresh_wishes()
+	t._check(person.home == house and lifts._can_ask(person), "Without the visit the same figure does both")
+
+
+static func _replays(t) -> void:
+	var setup: Array = await _world_with_tower(t, 3)
+	var world = setup[0]
+	var data := Main.WorldStore.capture(world)
+	var runs: Array = []
+	for run in 2:
+		await t._fresh()
+		world = t._world
+		# The generator of the second load has already been used.
+		for i in run * 3: world._walks.gazing._rng.randf()
+		Main.WorldStore.restore(world, data)
+		world._walks.set_process(false)
+		world._set_day_phase("evening")
+		var gazing = world._walks.gazing
+		var trace: Array = []
+		for i in 600:
+			world._walks._process(0.5)
+			Support.advance_animations(t, 0.5)
+			if i % 40 == 0: trace.append([snappedf(gazing._due, 0.001), world._cargo.map(func(item): return item.global_position.round())])
+		runs.append(trace)
+	t._check(runs[0] == runs[1], "A loaded world replays its visits alike")
+	world._reset_world()
+	t._check(world._walks.gazing._due < 0.0 and world._walks.gazing._rng.seed == Gazing.SEED and world._walks.gazing._visits.is_empty(), "A new world starts the visits afresh")

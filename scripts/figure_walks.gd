@@ -847,6 +847,9 @@ func _session_crossing_axes() -> Array:
 func _approach_clear(from: Vector2, to: Vector2, item, destination = null, full := false, goal_link := false) -> bool:
 	var distance := from.distance_to(to)
 	var parent = item.get_parent()
+	# The last link to a spot in front of an observatory is on open ground, not through a
+	# door: however short, it is checked against roads, rails and buildings.
+	if goal_link and destination != null and "kind" in destination and destination.kind == "observatory": full = true
 	# A garden or playground can be entered or left only through the gate in its
 	# front fence, whether the yard is where the figure stands or where it goes.
 	for yard in _yards():
@@ -1009,6 +1012,16 @@ func _road_hit(point: Vector2, reach: float, crossing_axes: Array) -> bool:
 	for axis in crossing_axes:
 		if Geometry2D.get_closest_point_to_segment(point, axis[0], axis[1]).distance_squared_to(point) <= reach_sq: return true
 	return false
+
+
+## Whether a figure may stand at `point`: not in water, on a road or a rail bed, nor inside
+## a building or a station.
+func ground_clear(point: Vector2) -> bool:
+	if world._streams.near_water(point) or world._landscape.near_rail(point, world.Track.BED_HALF): return false
+	if _road_hit(point, world._roads.Art.SHOULDER * 0.5, _session_crossing_axes()): return false
+	for entry in _session_obstacles() + _session_station_bounds():
+		if entry[3].has_point(point) and entry[1].has_point(_entry_inv(entry) * point): return false
+	return true
 
 
 ## Whether a short final step would touch water; the dry pier entry stays dry.
@@ -1531,6 +1544,7 @@ func resume_all() -> void:
 	_fail_fp.clear()
 	_ready_to_walk.clear()
 	gazing.forget_visits()
+	gazing.resume_visits()
 	for item in world._cargo:
 		if item.walk_goal.is_empty(): continue
 		var goal: Dictionary = item.walk_goal

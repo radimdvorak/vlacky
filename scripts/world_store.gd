@@ -446,6 +446,7 @@ static func restore(world, data: Dictionary) -> void:
 			parent.load_item = item
 		if record.parent == "ground": world._walks.restore_goal(item, record)
 		world._cargo.append(item)
+	world._walks.gazing.reset()
 	world._walks.resume_all()
 	world._traffic.adopt_network()
 	world._parking.adopt()
