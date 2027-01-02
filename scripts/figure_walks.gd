@@ -31,8 +31,9 @@ const START_EXIT_RAIL := 27.0
 const WALK_SPEED := 70.0
 const Boat := preload("res://scripts/boat.gd")
 const FeatureKinds := preload("res://scripts/feature_kinds.gd")
-const WISHES := ["playground", "garden", "house", "boat"]
+const WISHES := ["playground", "garden", "house", "boat", "observatory"]
 const Station := preload("res://scripts/station.gd")
+const TowerGazing := preload("res://scripts/tower_gazing.gd")
 var world
 var _clock := 0.0
 var _waiting: Dictionary = {}  # figure id -> seconds it has had its wish
@@ -50,9 +51,12 @@ var _session: Dictionary = {}
 var _fence_state := {"key": [], "blocked": {}, "areas": PackedInt32Array()}
 var _session_yards_token: Dictionary = {}
 var _session_stack: Array = []
+## Visits of the observatory (see tower_gazing.gd).
+var gazing := TowerGazing.new(self)
 
 
 func _process(delta: float) -> void:
+	gazing.step(delta)
 	_clock += delta
 	if world._walkways == null or world._walkways.paths.is_empty() or world.simulation_paused or _busy():
 		_waiting.clear()
@@ -66,6 +70,7 @@ func _process(delta: float) -> void:
 		var elapsed := _clock
 		_clock = 0.0
 		_walkers = _walkers.filter(func(item) -> bool: return is_instance_valid(item) and item.is_moving())
+		gazing.tick(elapsed)
 		var live: Dictionary = {}
 		var world_fp: Dictionary = {}
 		for item in world._cargo.duplicate():
@@ -185,6 +190,14 @@ func _fingerprint(item, world_fp = null) -> Array:
 		item.global_position, avail, fp["buses"]]
 
 
+## A new wish gets the usual patience before the figure sets off, so that it is seen.
+func be_patient(item) -> void:
+	var id: int = item.get_instance_id()
+	_waiting.erase(id)
+	_retry.erase(id)
+	_ready_to_walk.erase(item)
+
+
 ## Figures that are walking a route right now; the road traffic only yields to them.
 func moving_figures() -> Array:
 	return _walkers
@@ -204,7 +217,7 @@ func _can_start(item) -> bool:
 	var wishes_place: bool = item.wish in WISHES or item.wish in ["trip", "bus"]
 	var wishes_trip: bool = _is_trip(item) and is_instance_valid(item.trip_to)
 	if not (wishes_place or wishes_trip) or item.is_moving() or item in _walkers or item == world._dragged_cargo: return false
-	if not item.play_slot.is_empty() and item.wish != "house": return false
+	if not item.play_slot.is_empty() and item.wish not in ["house", TowerGazing.WISH]: return false
 	var parent = item.get_parent()
 	return parent != null and not "load_item" in parent and not parent is Boat
 
@@ -231,6 +244,8 @@ func _goals(item) -> Array:
 
 
 func _goals_for_wish(item, wish_name: String, piers = null) -> Array:
+	# The observatory's spots and door are no places of `play_spots`: 3D rings and lifts leave them be.
+	if wish_name == TowerGazing.WISH: return gazing.goals(item)
 	var all_spots: Array = _session_play_spots(item, piers)
 	var spots: Array = []
 	if wish_name == "boat":
@@ -272,6 +287,7 @@ func _doors(item, doors: Array) -> Array:
 ## figure's `start()` plans journeys for the others — pushes a fresh
 ## session and restores this one afterwards.
 func _begin_session_for(item_id: int) -> void:
+	gazing.begin_pass()
 	_session_stack.append([_session, _session_yards_token])
 	_session = {
 		"item_id": item_id,
@@ -297,6 +313,7 @@ func _begin_session_for(item_id: int) -> void:
 
 
 func _end_session_for(_item_id: int) -> void:
+	gazing.end_pass()
 	_end_yards(_session_yards_token)
 	if _session_stack.is_empty():
 		_session = {}
@@ -721,7 +738,7 @@ func _dest_bounds(destination) -> Rect2:
 		bounds = destination.bounds_rect()
 	elif "is_house" in destination and destination.is_house():
 		bounds = destination.HouseArt.footprint(destination.kind)
-	elif "kind" in destination and destination.kind in ["bus_stop", "bus_terminal", "warehouse", "parking", "fuel", "depot", "garden", "playground", "pier"]:
+	elif "kind" in destination and destination.kind in ["bus_stop", "bus_terminal", "warehouse", "parking", "fuel", "depot", "garden", "playground", "observatory", "pier"]:
 		bounds = destination.BOUNDS
 	elif "kind" in destination and destination.kind == "rocks":
 		bounds = destination.placement_footprint()
@@ -804,6 +821,7 @@ func _build_obstacles() -> Array:
 		var bounds := Rect2()
 		if feature.is_house(): bounds = feature.HouseArt.footprint(feature.kind)
 		elif feature.kind in ["bus_stop", "bus_terminal", "warehouse", "parking", "fuel", "depot", "garden", "playground", "pier"]: bounds = feature.BOUNDS
+		elif feature.kind == "observatory": bounds = feature.placement_footprint()
 		elif feature.kind == "rocks": bounds = feature.placement_footprint()
 		if bounds.has_area(): obstacles.append(_obstacle_entry(feature, bounds))
 	return obstacles
@@ -841,6 +859,9 @@ func _session_crossing_axes() -> Array:
 func _approach_clear(from: Vector2, to: Vector2, item, destination = null, full := false, goal_link := false) -> bool:
 	var distance := from.distance_to(to)
 	var parent = item.get_parent()
+	# The last link to a spot in front of an observatory is on open ground, not through a
+	# door: however short, it is checked against roads, rails and buildings.
+	if goal_link and destination != null and "kind" in destination and destination.kind == "observatory": full = true
 	# A garden or playground can be entered or left only through the gate in its
 	# front fence, whether the yard is where the figure stands or where it goes.
 	for yard in _yards():
@@ -1003,6 +1024,16 @@ func _road_hit(point: Vector2, reach: float, crossing_axes: Array) -> bool:
 	for axis in crossing_axes:
 		if Geometry2D.get_closest_point_to_segment(point, axis[0], axis[1]).distance_squared_to(point) <= reach_sq: return true
 	return false
+
+
+## Whether a figure may stand at `point`: not in water, on a road or a rail bed, nor inside
+## a building or a station.
+func ground_clear(point: Vector2) -> bool:
+	if world._streams.near_water(point) or world._landscape.near_rail(point, world.Track.BED_HALF): return false
+	if _road_hit(point, world._roads.Art.SHOULDER * 0.5, _session_crossing_axes()): return false
+	for entry in _session_obstacles() + _session_station_bounds():
+		if entry[3].has_point(point) and entry[1].has_point(_entry_inv(entry) * point): return false
+	return true
 
 
 ## Whether a short final step would touch water; the dry pier entry stays dry.
@@ -1363,7 +1394,7 @@ func _reach_goal(spot: Dictionary) -> float:
 	if spot.slot == "pier_entry": return REACH_GOAL
 	# Leaving a house reaches 240 px to the footpath, so returning to its door
 	# reaches just as far; the goal link still checks every obstacle between.
-	if spot.slot == "door": return REACH_APPROACH
+	if spot.slot in ["door", TowerGazing.ENTER] or spot.slot in TowerGazing.SPOTS: return REACH_APPROACH
 	var feature = instance_from_id(spot.feature)
 	return REACH_GROUNDS if feature != null and feature.kind in ["garden", "playground"] else REACH_GOAL
 
@@ -1403,6 +1434,15 @@ func _step(item, spot: Dictionary, points: Array, index: int) -> void:
 		_arrive(item, spot)
 		return
 	var target: Vector2 = world._cargo_layer.to_local(points[index])
+	# Something may have been built across the open ground before an observatory's spot
+	# since the way was planned: look once more before setting foot on it. A blocked
+	# visit ends here and the figure goes on like any other.
+	if index == points.size() - 1 and (spot.get("slot", "") in TowerGazing.SPOTS or spot.get("slot", "") == TowerGazing.ENTER) and not spot.has("checked"):
+		spot["checked"] = true
+		if not ground_clear(points[index]) or not _approach_clear(item.global_position, points[index], item, goal_node, false, true):
+			_walkers.erase(item)
+			_halt(item)
+			return
 	# A train near a board crossing: wait calmly before it, never on the rails.
 	if world._walkways != null and world._walkways.rail_wait(item.global_position, world._cargo_layer.to_global(target)):
 		item.walk_to(item.position, 0.15, func() -> void: _step(item, spot, points, index))
@@ -1464,7 +1504,10 @@ func _arrive(item, spot: Dictionary) -> void:
 			_halt(item)
 			return
 		var free = world._helpers.free_spot(dest)
-		if free == null: return
+		if free == null:
+			# The last place went on the way: the journey is over, as with a cancelled walk.
+			_halt(item)
+			return
 		item.place(dest, free, false)
 		if spot.get("transfer", false) or not item.journey_wish.is_empty():
 			var next_hop = spot.get("next_hop")
@@ -1477,6 +1520,9 @@ func _arrive(item, spot: Dictionary) -> void:
 		item.arrived = not spot.get("boarding", false)
 		item.hop()
 		if not item.arrived: world._refresh_wishes()
+		return
+	if spot.slot in TowerGazing.SPOTS or spot.slot == TowerGazing.ENTER:
+		gazing.arrive(item, spot)
 		return
 	if world.request_figure_move(item.get_instance_id(), spot.feature, spot.slot): return
 	# Somebody was quicker and the place is taken: try the other free places of the
@@ -1509,7 +1555,10 @@ func restore_goal(item, record: Dictionary) -> void:
 	var node = null
 	if feature >= 0 and feature < world._features.size(): node = world._features[feature]
 	elif station >= 0 and station < world._all_stations().size(): node = world._all_stations()[station]
+	# The observatory's goals only make sense for a figure at a tower (a damaged save).
+	if node != null and (slot in TowerGazing.SPOTS or slot == TowerGazing.ENTER) and (item.character_kind.is_empty() or not ("kind" in node and node.kind == "observatory")): node = null
 	if node != null: item.walk_goal = {"node": node, "slot": slot}
+	else: item.journey_wish = ""
 
 
 ## After a world or a history state was put back: figures that were walking set off again
@@ -1521,16 +1570,19 @@ func resume_all() -> void:
 	_fail_count.clear()
 	_fail_fp.clear()
 	_ready_to_walk.clear()
+	gazing.forget_visits()
+	gazing.resume_visits()
 	for item in world._cargo:
 		if item.walk_goal.is_empty(): continue
 		var goal: Dictionary = item.walk_goal
 		item.walk_goal = {}
 		if not is_instance_valid(item) or item.get_parent() != world._cargo_layer or not is_instance_valid(goal.node): continue
 		var spot := _spot_of(item, goal)
-		if spot.is_empty(): continue
-		if world._walkways == null: continue
-		var planned := _plan_route(item, spot, item.global_position, REACH_APPROACH, goal.node, {})
-		if planned.is_empty(): continue
+		var planned := _plan_route(item, spot, item.global_position, REACH_APPROACH, goal.node, {}) if not spot.is_empty() and world._walkways != null else {}
+		if planned.is_empty():
+			# The journey this walk belonged to is over.
+			item.journey_wish = ""
+			continue
 		_set_off(item, planned.spot, planned.route)
 
 
@@ -1585,6 +1637,8 @@ func _halt(item) -> void:
 	else:
 		item.place(world._cargo_layer, item.position, false)
 	item.walk_goal = {}
+	# A cancelled walk ends the journey it was the last leg of.
+	item.journey_wish = ""
 
 
 ## Whether `node` still belongs to the living world: valid, visible and still
@@ -1605,6 +1659,8 @@ func _spot_of(item, goal: Dictionary) -> Dictionary:
 		var place = world._helpers.free_spot(node)
 		if place == null: return {}
 		return {"feature": node.get_instance_id(), "slot": "platform", "point": node.to_global(place), "dest": node, "local": place, "free": true, "boarding": goal.slot == "boarding"}
+	if goal.slot in TowerGazing.SPOTS: return gazing.spot(node, goal.slot, item)
+	if goal.slot == TowerGazing.ENTER: return gazing.door(node, item)
 	for spot in world.play_spots(item):
 		if spot.feature == node.get_instance_id() and spot.slot == goal.slot and spot.free: return spot
 	return {}
@@ -1692,6 +1748,7 @@ func _aside_spot_clear(item, parent, candidate: Vector2, check_figures := true, 
 		var bounds := Rect2()
 		if feature.is_house(): bounds = feature.HouseArt.footprint(feature.kind)
 		elif feature.kind in ["bus_stop", "bus_terminal", "warehouse", "parking", "fuel", "depot", "garden", "playground", "pier"]: bounds = feature.BOUNDS
+		elif feature.kind == "observatory": bounds = feature.placement_footprint()
 		elif feature.kind == "rocks": bounds = feature.placement_footprint()
 		if bounds.has_area() and bounds.has_point(feature.to_local(at)): return false
 	for station in world._all_stations():

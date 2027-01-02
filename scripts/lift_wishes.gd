@@ -16,6 +16,7 @@ const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const WorldState := preload("res://scripts/world_state.gd")
 const Art := preload("res://scripts/lift_art.gd")
 const RoadWay := preload("res://scripts/road_way.gd")
+const TowerGazing := preload("res://scripts/tower_gazing.gd")
 
 ## Seconds of driving before the first invitation, between two of them, and after a
 ## look around that found nobody.
@@ -183,6 +184,8 @@ func _try_goal() -> void:
 ## Whether the car can take `item` to `place` from where the distances were searched.
 func _worth_a_ride(item, place) -> bool:
 	if not is_instance_valid(place): return false
+	# Day may have broken since the goals were listed.
+	if _is_tower(place) and not world._walks.gazing.dark(): return false
 	var circle := goal_circle_of(item, place)
 	if circle == null: return false
 	var ride := _way.distance_at(circle.road, circle.offset)
@@ -207,7 +210,8 @@ func _ask(item, circle: Circle, place: Node2D) -> void:
 
 func _can_ask(item) -> bool:
 	if not is_instance_valid(item) or item.character_kind.is_empty() or not item.visible or item.inside(): return false
-	return item.get_parent() == world._cargo_layer and item != world._dragged_cargo and not item.is_moving() and item.walk_goal.is_empty()
+	return item.get_parent() == world._cargo_layer and item != world._dragged_cargo and not item.is_moving() and item.walk_goal.is_empty() \
+			and not world._walks.gazing.holds(item) # Looking up at the observatory.
 
 
 ## Figures standing near a road not too far away, the best ones first: rather ahead of the
@@ -379,6 +383,8 @@ func _ride(drive, delta: float) -> void:
 			_goal_clock = 1.0
 			# Somebody was quicker, or the place is gone: another goal, calmly.
 			if not is_instance_valid(goal) or _spot_of(passenger, goal).is_empty(): _lose_goal()
+			# The way on foot to an observatory can be closed too: another circle there, or another goal.
+			elif _is_tower(goal) and _tower_goals(passenger, goal, goal_circle.kerb).is_empty(): _leave_circle()
 		if goal == null: return
 		if _stood >= STAND_SECONDS and drive.car.position.distance_to(goal_circle.position) <= INSIDE:
 			_get_out_at_goal()
@@ -388,6 +394,13 @@ func _ride(drive, delta: float) -> void:
 			_way_clock = WAY_SECONDS
 			_show_way(drive)
 	else: _choose_goal(drive)
+
+
+## Nobody can get out in the goal's circle any more: another circle there, or another goal,
+## but never the same circle again.
+func _leave_circle() -> void:
+	var refused := goal_circle.position
+	if not _go_to(goal) or goal_circle.position.is_equal_approx(refused): _lose_goal()
 
 
 func _lose_goal() -> void:
@@ -418,12 +431,22 @@ func _choose_goal(drive) -> void:
 func _get_out_at_goal() -> void:
 	var item := passenger
 	var spot := _spot_of(item, goal)
+	var kerb := goal_circle.kerb
+	var route := PackedVector2Array([kerb])
+	if not spot.is_empty() and _is_tower(goal):
+		var choices := _tower_goals(item, goal, kerb)
+		if choices.is_empty():
+			_leave_circle()
+			return
+		# In or beside the step, as often as on a visit on foot.
+		var inside: bool = rng.randf() < world._walks.gazing.inside_share
+		var liked := choices.filter(func(choice): return (choice.slot == TowerGazing.ENTER) == inside)
+		spot = choices[0] if liked.is_empty() else liked[0]
 	if spot.is_empty():
 		_lose_goal()
 		return
-	var kerb := goal_circle.kerb
 	_leave_seat(item)
-	world._walks._set_off(item, spot, PackedVector2Array([kerb]))
+	world._walks._set_off(item, spot, route)
 	item.hop()
 	world._request_save()
 
@@ -468,6 +491,10 @@ func _places(item, from: Vector2) -> Array:
 		all.append(feature)
 	all.append_array(world.riding_stations())
 	all.append_array(world.riding_bus_stops())
+	# After dark the observatories together are one goal among the others; the rest of them
+	# are tried last, when the roads lead to nothing else.
+	var towers := _open_towers(item) if world._walks.gazing.dark() else []
+	if not towers.is_empty(): all.append(towers.pop_at(rng.randi() % towers.size()))
 	var first: Array = []
 	var rest: Array = []
 	while not all.is_empty():
@@ -475,7 +502,48 @@ func _places(item, from: Vector2) -> Array:
 		if place.global_position.distance_to(from) < MIN_RIDE * 0.6: continue
 		if not item.wish.is_empty() and _icon_of(place).begins_with(item.wish.rstrip("0123456789")): first.append(place)
 		else: rest.append(place)
-	return first + rest
+	return first + rest + towers.filter(func(tower): return tower.global_position.distance_to(from) >= MIN_RIDE * 0.6)
+
+
+## The observatories with room for `item`, outside or inside.
+func _open_towers(item) -> Array:
+	var towers: Array = []
+	for spot in _all_tower_goals(item):
+		var tower = instance_from_id(spot.feature)
+		if tower not in towers: towers.append(tower)
+	return towers
+
+
+## The free places at all observatories; who holds which place is listed once for them.
+func _all_tower_goals(item) -> Array:
+	var gazing = world._walks.gazing
+	gazing.begin_pass()
+	var found: Array = gazing.goals(item)
+	gazing.end_pass()
+	return found
+
+
+static func _is_tower(place) -> bool:
+	return "kind" in place and place.kind == TowerGazing.WISH
+
+
+## The free places at `tower` with open ground from `kerb`, or all of them without one.
+func _tower_goals(item, tower: Node2D, kerb := Vector2.INF) -> Array:
+	var found: Array = _all_tower_goals(item).filter(func(spot): return spot.feature == tower.get_instance_id())
+	if not kerb.is_finite() or found.is_empty(): return found
+	# From the same point as the circle is chosen from (`goal_circle_of`), whose kerb lies
+	# at most `KERB` beside it.
+	if kerb.distance_to(_approach(tower)) > GOAL_REACH + KERB: return []
+	var walks = world._walks
+	walks._begin_session_for(item.get_instance_id())
+	found = found.filter(func(spot): return walks.open_ground(kerb, spot.point, item, tower))
+	walks._end_session_for(item.get_instance_id())
+	return found
+
+
+## The ground before the door of `tower`; the circle is looked for around it.
+static func _approach(tower: Node2D) -> Vector2:
+	return tower.to_global(Vector2(0, TowerGazing.SPOT_Y))
 
 
 static func _is_stop(place) -> bool:
@@ -496,6 +564,9 @@ func _spot_of(item, place) -> Dictionary:
 		var local = world._helpers.free_spot(place)
 		if local == null: return {}
 		return {"feature": place.get_instance_id(), "slot": "platform", "point": place.to_global(local), "dest": place, "local": local, "free": true, "boarding": true}
+	if _is_tower(place):
+		var free := _tower_goals(item, place)
+		return {} if free.is_empty() else free[0]
 	for spot in world.play_spots(item, []):
 		if spot.free and spot.feature == place.get_instance_id(): return spot
 	return {}
@@ -503,14 +574,18 @@ func _spot_of(item, place) -> Dictionary:
 
 ## The circle by the gate, door or platform of `place`, or null.
 func goal_circle_of(item, place) -> Circle:
+	if is_instance_valid(place) and _is_tower(place):
+		if place.is_queued_for_deletion(): return null
+		var points: Array = _tower_goals(item, place).map(func(free): return free.point)
+		return null if points.is_empty() else circle_near(item, _approach(place), GOAL_REACH, place, points)
 	var spot := _spot_of(item, place)
 	if spot.is_empty(): return null
 	return circle_near(item, spot.get("approach", spot.point), GOAL_REACH, place)
 
 
 ## The nearest good place for a circle on a road around `point`, from where a figure can
-## walk between the two over open ground, or null.
-func circle_near(item, point: Vector2, reach: float, destination: Node2D = null) -> Circle:
+## walk between the two over open ground, or null. With `points` any of them will do.
+func circle_near(item, point: Vector2, reach: float, destination: Node2D = null, points: Array = [point]) -> Circle:
 	var network = world._roads.network
 	var found: Array = []
 	for id in network.candidates(point - Vector2.ONE * reach, point + Vector2.ONE * reach):
@@ -536,7 +611,7 @@ func circle_near(item, point: Vector2, reach: float, destination: Node2D = null)
 		var side: Vector2 = entry[4].orthogonal()
 		var kerb := at + side * (KERB if side.dot(point - at) >= 0.0 else -KERB)
 		if world._roads.near_road(kerb) or not _circle_fits(at, entry[4]): continue
-		if not (walks.open_ground(point, kerb, item) if destination == null else walks.open_ground(kerb, point, item, destination)): continue
+		if not (walks.open_ground(point, kerb, item) if destination == null else points.any(func(at_goal): return walks.open_ground(kerb, at_goal, item, destination))): continue
 		result = Circle.new()
 		result.position = at
 		result.road = entry[2]

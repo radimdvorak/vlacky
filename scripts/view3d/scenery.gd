@@ -10,6 +10,7 @@ const PlaygroundModel := preload("res://scripts/view3d/playground.gd")
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const Christmas := preload("res://scripts/christmas.gd")
 const GardenModel := preload("res://scripts/view3d/garden.gd")
+const ObservatoryModel := preload("res://scripts/view3d/observatory.gd")
 const SnowmanModels := preload("res://scripts/view3d/snowman_models.gd")
 const Railside := preload("res://scripts/railside.gd")
 const RailsideBuilder := preload("res://scripts/railside_builder.gd")
@@ -95,6 +96,14 @@ var _playground_carousels: Dictionary = {}
 var _garden_groves: Dictionary = {}
 var _garden_carrots: Dictionary = {}
 var _garden_roots: Dictionary = {}
+## Observatories: feature id -> built live nodes (dome, shutter, telescope, inner, glass).
+var _observatories: Dictionary = {}
+var _obs_glass_warm: StandardMaterial3D
+var _obs_glass_tex: ImageTexture
+var _obs_door_empty_mat: StandardMaterial3D
+var _obs_door_occ_mat: StandardMaterial3D
+var _obs_door_spill_mat: StandardMaterial3D
+var _obs_spill_intensity := -1.0
 
 func extend_bounds(area: Rect2, data) -> Rect2:
 	_refresh_options()
@@ -158,6 +167,7 @@ func build(renderer, data) -> void:
 	_playground_carousels.clear()
 	_garden_groves.clear()
 	_garden_carrots.clear()
+	_observatories.clear()
 	_garden_roots.clear()
 	_tree_layout.begin(data)
 	for lake in data.lakes:
@@ -180,6 +190,7 @@ func build(renderer, data) -> void:
 		elif feature.kind == "bus_terminal": _bus_terminal(feature)
 		elif feature.kind == "playground": _playground(feature)
 		elif feature.kind == "garden": _garden(feature)
+		elif feature.kind == "observatory": _observatory(feature)
 		elif feature.kind == "snowman": _snowman(feature)
 		elif feature.kind == "depot": _depot(feature)
 		elif feature.kind == "parking": _parking(feature)
@@ -1639,6 +1650,162 @@ func sync_depots(depots: Array = []) -> void:
 			if leaf.position != wanted: leaf.position = wanted
 
 
+## Moves every observatory dome to its live state: the dome turn, the shutter
+## sliding off the slit, the telescope showing through the opening and the
+## gentle inner/porthole glow after dark. Never rebuilds the static world.
+func sync_observatories(observatories: Array = []) -> void:
+	if _observatories.is_empty(): return
+	# The portholes warm exactly like the house window batch: shaded day glass
+	# crossfading to the shared warm emission (multiply x pane gradient), so
+	# on screen they match the houses instead of clipping to lemon yellow.
+	var intensity: float = clampf(view._windows_intensity(), 0.0, 1.0) if view != null and view.has_method("_windows_intensity") else 0.0
+	if _obs_glass_warm == null:
+		_obs_glass_warm = StandardMaterial3D.new()
+		_obs_glass_warm.albedo_texture = _obs_glass_texture()
+		_obs_glass_warm.emission_enabled = true
+		_obs_glass_warm.emission = view.window_warm_color() if view != null else Color(0.98, 0.82, 0.54)
+		_obs_glass_warm.emission_texture = _obs_glass_warm.albedo_texture
+		_obs_glass_warm.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+		_obs_glass_warm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var day_glass: Material = view.material(window_day_color()) if view != null else null
+	var wanted_glass: Material = day_glass
+	if intensity > 0.02:
+		_obs_glass_warm.emission_energy_multiplier = intensity
+		_obs_glass_warm.albedo_color = window_day_color() * (view.window_albedo_factor(intensity) if view != null else 0.14)
+		wanted_glass = _obs_glass_warm
+	for entry in (observatories if not observatories.is_empty() else view.source.read_observatories()):
+		var built: Dictionary = _observatories.get(entry.id, {})
+		# A rebuild can free the previous dome while a sync from the lamp bake
+		# is still in flight; drop stale entries instead of touching them.
+		if built.is_empty() or not is_instance_valid(built.get("dome")):
+			_observatories.erase(entry.id)
+			continue
+		var dome: Node3D = built.dome
+		var turn: float = entry.dome_turn
+		if not is_equal_approx(dome.rotation.y, turn): dome.rotation.y = turn
+		var open_amount: float = entry.dome_open
+		var shutter: Node3D = built.shutter
+		var slide: float = open_amount * 0.65
+		if not is_equal_approx(shutter.rotation.y, slide): shutter.rotation.y = slide
+		# Closed, the dome is one mesh and the hidden inside costs nothing.
+		var shown := open_amount > 0.02
+		if built.open.visible != shown:
+			built.open.visible = shown
+			built.closed.visible = not shown
+		var glass: MeshInstance3D = built.glass
+		if glass.material_override != wanted_glass: glass.material_override = wanted_glass
+		var inner: MeshInstance3D = built.inner
+		var inner_mat: StandardMaterial3D = inner.material_override
+		var glow := open_amount * intensity
+		var warm: Color = view.window_warm_color() if view != null else Color(0.98, 0.82, 0.54)
+		var tint: Color = Color("7c6a58").lerp(warm * 0.72, glow)
+		if inner_mat.albedo_color != tint: inner_mat.albedo_color = tint
+		_sync_observatory_occupancy(built, bool(entry.get("occupied", false)), intensity)
+
+
+func _sync_observatory_occupancy(built: Dictionary, occupied: bool, intensity: float) -> void:
+	if occupied:
+		if _obs_door_spill_mat == null:
+			_obs_door_spill_mat = StandardMaterial3D.new()
+			_obs_door_spill_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_obs_door_spill_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_obs_door_spill_mat.albedo_texture = _obs_spill_texture()
+			_obs_door_spill_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if not is_equal_approx(_obs_spill_intensity, intensity):
+			_obs_spill_intensity = intensity
+			_obs_door_spill_mat.albedo_color = Color(1.0, 1.0, 1.0, lerpf(0.48, 0.85, clampf(intensity, 0.0, 1.0)))
+	var state := 1 if occupied else 0
+	if built.get("occ_state", -1) == state: return
+	built["occ_state"] = state
+	var door_win: MeshInstance3D = built.get("occ_door_win")
+	if door_win != null:
+		var mat := _get_obs_door_mat(occupied)
+		if door_win.material_override != mat: door_win.material_override = mat
+	var door_spill: MeshInstance3D = built.get("occ_door_spill")
+	if door_spill != null:
+		door_spill.visible = occupied
+		if occupied and door_spill.material_override != _obs_door_spill_mat:
+			door_spill.material_override = _obs_door_spill_mat
+
+
+func _get_obs_door_mat(occupied: bool) -> StandardMaterial3D:
+	if occupied:
+		if _obs_door_occ_mat == null:
+			_obs_door_occ_mat = StandardMaterial3D.new()
+			_obs_door_occ_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_obs_door_occ_mat.albedo_texture = _obs_door_texture(true)
+			_obs_door_occ_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		return _obs_door_occ_mat
+	if _obs_door_empty_mat == null:
+		_obs_door_empty_mat = StandardMaterial3D.new()
+		_obs_door_empty_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_obs_door_empty_mat.albedo_texture = _obs_door_texture(false)
+		_obs_door_empty_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return _obs_door_empty_mat
+
+
+func _obs_door_texture(occupied: bool) -> ImageTexture:
+	var size := 64
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var center := Vector2(31.5, 31.5)
+	var cream := Color("f4ecd8")
+	var brass := Color("c99a4b")
+	var bg := Color("ffd162") if occupied else Color("30434f")
+	var sil := Color("4f3319")
+	for y in size:
+		for x in size:
+			var p := Vector2(x, y)
+			var d := p.distance_to(center)
+			var col := cream
+			if d > 25.5:
+				col = brass if d > 29.0 else cream
+			elif occupied:
+				var glow := clampf(1.0 - d / 26.0, 0.0, 1.0)
+				col = Color("f2a936").lerp(bg.lightened(0.18), glow)
+				# Head and shoulders silhouette peeking through the door porthole.
+				var head_d := p.distance_to(Vector2(31.5, 33.5))
+				var body_dx := (p.x - 31.5) / 15.5
+				var body_dy := (p.y - 54.0) / 13.5
+				if head_d < 8.5 or (p.y >= 41.0 and body_dx * body_dx + body_dy * body_dy < 1.0):
+					col = sil
+			else:
+				var v := float(y) / float(size)
+				col = bg.lightened(0.16 * (1.0 - v))
+			image.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(image)
+
+
+func _obs_spill_texture() -> ImageTexture:
+	var size := 64
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		var v := float(y) / float(size - 1)
+		for x in size:
+			var u := (float(x) / float(size - 1)) * 2.0 - 1.0
+			var radial := clampf(1.0 - (u * u * 1.15 + v * v * 0.95), 0.0, 1.0)
+			var alpha := radial * radial * (1.0 - v * 0.55) * 0.62
+			image.set_pixel(x, y, Color(1.0, 0.80, 0.34, alpha))
+	return ImageTexture.create_from_image(image)
+
+
+## Gentle radial + vertical gradient for the porthole glass, like the house
+## pane texture without its mullion cross: brighter at the top, calm at the rim.
+func _obs_glass_texture() -> ImageTexture:
+	if _obs_glass_tex != null: return _obs_glass_tex
+	var size := 64
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		var v := (float(y) + 0.5) / float(size)
+		var grad := lerpf(1.0, 0.76, v)
+		for x in size:
+			var u := (float(x) + 0.5) / float(size)
+			var r := Vector2(u - 0.5, v - 0.5).length() * 2.0
+			var value := clampf(grad * lerpf(1.0, 0.82, r * r), 0.0, 1.0)
+			image.set_pixel(x, y, Color(value, value, value))
+	_obs_glass_tex = ImageTexture.create_from_image(image)
+	return _obs_glass_tex
+
+
 func _rocks(feature) -> void:
 	for stone in feature.stones:
 		var position: Vector2 = feature.transform * stone.center
@@ -2079,3 +2246,21 @@ func _warehouse(feature) -> void:
 	if geometry.christmas:
 		var cord := ChristmasModels.garland(Vector3(-48.0 * k, canopy_y + 0.01, -17.0 * k), Vector3(48.0 * k, canopy_y + 0.01, -17.0 * k), 0.04, 9, null, geometry.evening)
 		view.add_christmas_decor(ChristmasModels.wreath(Vector3(0.0, ramp_top + 0.56, door_z - 0.05), 0.11, cord), shell.transform)
+
+
+func _observatory(feature) -> void:
+	var built: Dictionary = ObservatoryModel.build(view, feature, geometry.season, geometry.christmas, geometry.evening)
+	_observatories[feature.id] = built
+	var root: Node3D = built.root
+	if view.fake_shadows and not view.painted_shadows:
+		var origin: Vector2 = built.get("center2d", feature.transform.origin)
+		_blob(Vector2i(floori(origin.x / CELL / 16.0), floori(origin.y / CELL / 16.0)), origin, 1.5, 1.7, -0.004, view.Palette.ground(geometry.season).darkened(0.32))
+	if view.painted_shadows:
+		var points := PackedVector3Array()
+		for part in root.get_children():
+			# The dome's shadow hull is no part of the painted body shadow.
+			if not part is MeshInstance3D or part.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY: continue
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var vertices: PackedVector3Array = part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			for vertex in vertices: points.append(root.transform * part.transform * vertex)
+		house_shadows.append(points)

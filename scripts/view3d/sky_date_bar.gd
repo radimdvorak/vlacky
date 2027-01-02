@@ -216,7 +216,7 @@ func refresh_entry() -> void:
 			# clean (Environment button + entry star); the date bar
 			# lives under the telescope slot inside the observation
 			# mode, where browsing Moon phases belongs.
-			if _vm._explorer_on():
+			if _vm._explorer_on() and not _vm._explorer.approaching:
 				show = not _vm._explorer._telescope_on()
 	var prev_visible := _entry_visible
 	var prev_rect := _entry_rect

@@ -3,7 +3,7 @@ extends RefCounted
 ## list is given up as a whole (see world_presets.gd).
 static var REQUIRED := {
 	"village": {"streets": 3, "forest tracks": 1, "zebras": 6, "signs": 1, "lamps": 7, "cottage": 1, "townhouse": 1, "farm": 1, "houses": 10, "playground": 1, "garden": 1,
-		"fuel": 1, "depot": 1, "stations": 1, "level crossings": 2, "trains": 1, "car": 3, "truck": 1, "people": 5, "animals": 3},
+		"fuel": 1, "depot": 1, "observatory": 1, "stations": 1, "level crossings": 2, "trains": 1, "car": 3, "truck": 1, "people": 5, "animals": 3},
 	"town": {"streets": 4, "forest tracks": 1, "forest ring": 1, "zebras": 9, "signs": 1, "traffic lights": 1, "lamps": 10, "cottage": 1, "townhouse": 1, "houses": 12, "playground": 1, "garden": 1,
 		"fuel": 1, "parking": 1, "depot": 1, "warehouse": 1, "warehouse sidings": 1, "stations": 2, "level crossings": 2, "bus_terminal": 1, "bus_stop": 2, "bus lines": 1,
 		"bus": 1, "trains": 2, "car": 4, "truck": 1, "people": 6, "animals": 3},
@@ -11,6 +11,8 @@ static var REQUIRED := {
 		"depot": 1, "stations": 2, "level crossings": 2, "lakes": 1, "pools": 6, "road bridges": 2, "railway bridges": 2, "footbridges": 1, "pier": 2, "boats": 1,
 		"trains": 2, "car": 4, "truck": 1, "people": 6, "animals": 4},
 }
+## How far an observatory stands from the light of every street lamp (the drawn pool at night reaches about 83).
+const OBSERVATORY_DARK := 200.0
 
 
 static func missing(world, kind: String) -> Array[String]:
@@ -18,6 +20,7 @@ static func missing(world, kind: String) -> Array[String]:
 	var result: Array[String] = []
 	for part in REQUIRED[kind]:
 		if have.get(part, 0) < REQUIRED[kind][part]: result.append("%d of %d %s" % [have.get(part, 0), REQUIRED[kind][part], part])
+	if _observatory_lit(world): result.append("observatory in lamp light")
 	return result
 
 
@@ -46,6 +49,11 @@ static func counts(world) -> Dictionary:
 		if item.character_kind == "person": have.people += 1
 		elif not item.character_kind.is_empty(): have.animals += 1
 	return have
+
+
+static func _observatory_lit(world) -> bool:
+	var towers: Array = world._features.filter(func(feature): return feature.kind == "observatory")
+	return world._features.any(func(lamp): return lamp.kind == "lamp" and towers.any(func(tower): return lamp.to_global(Vector2(18, 0)).distance_to(tower.position) < OBSERVATORY_DARK))
 
 
 ## The forest tracks reach beyond the streets' box on at least three sides: the track goes around

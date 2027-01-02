@@ -66,7 +66,7 @@ const VERTEX_REACH := 0.5
 const TOUCH_REACH := 2.0
 const MAX_TARGETS := 4
 const BUILDING_KINDS := FeatureKinds.ROAD_BUILDINGS
-const ENTRANCE_KINDS := ["garden", "playground"]
+const ENTRANCE_KINDS := ["garden", "playground", "observatory"]
 ## Largest distance of a feature's footprint from its origin, roughly.
 const FEATURE_REACH := 260.0
 ## Side of a bucket for the buildings, stations and entrances (see Context.buckets).

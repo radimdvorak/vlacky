@@ -20,6 +20,13 @@ extends Node
 ## while the mode is on (ViewMode routes every event here first and
 ## the game toolbar hides).
 ##
+## An observatory is the second way in (`enter` with an origin, see
+## observatory_visit.gd): the camera first glides from where it is to
+## just above that tower's dome, then the same observation begins.
+## The eye stays there (no balloon, no flight), and leaving tells the
+## origin, which closes the dome and may return to the map. A press
+## during the glide leaves at once.
+##
 ## Inactive cost: no _process of its own (ViewMode's loop drives
 ## `update_camera` only while active), one hidden overlay Control
 ## that redraws only when the entry visibility flips.
@@ -85,9 +92,25 @@ const BALLOON_MIN_HEIGHT := 4.0
 ## margin (3D units): taps near the horizon would otherwise fly away.
 const BALLOON_MARGIN := 8.0
 const SKY_FAR := 250.0
+## The glide to an observatory: calm, a little longer from far away.
+const APPROACH_MIN_SECONDS := 2.4
+const APPROACH_MAX_SECONDS := 3.6
+## Lower than the balloon's 35°: the horizon stays in the frame.
+const OBSERVATORY_EL_DEG := 18.0
+## Height of the tower's slit above its ground, the glide's first aim.
+const SLIT_HEIGHT := 1.45
 const _INERTIA_DECAY := 2.5
 
 var active := false
+## True while the camera still glides to an observatory: no HUD yet.
+var approaching := false
+## The observatory entered from ({} = the balloon), see `enter`.
+var _origin: Dictionary = {}
+var _approach_from := Transform3D.IDENTITY
+var _approach_control := Vector3.ZERO
+var _approach_elapsed := 0.0
+var _approach_duration := APPROACH_MIN_SECONDS
+var _approach_fov := 60.0
 ## True when the IV-A/B constellation API is present (set in build());
 ## the lines/pictures slots then cycle real layer modes (see header).
 var constellation_layer_available := false
@@ -609,7 +632,13 @@ func snapshot() -> Dictionary:
 
 ## --- Enter / leave ---
 
-func enter() -> bool:
+func from_observatory() -> bool:
+	return active and not _origin.is_empty()
+
+
+## `origin` ({} = the balloon): {"base": ground point of the tower,
+## "eye_height", "az_deg": first heading, "left": Callable(go_home)}.
+func enter(origin: Dictionary = {}) -> bool:
 	if active or _vm == null or _vm.mode == _vm.MAP or _vm.preparing:
 		return false
 	# Both refusals stand before the handoff, so a failed entry has
@@ -637,14 +666,19 @@ func enter() -> bool:
 	_vel_el = 0.0
 	_cancel_glide()
 	_atlas_restore_after_telescope = false
-	_balloon_height = compute_balloon_height()
-	var entry_xz := _entry_xz()
-	# The entry point clamps into the flight bounds already here
-	# (review P2-2): the overview focus or a cab subject can sit
-	# outside the ground plate, and the first flight must ease
-	# from inside with no jump. The exact return pose is already
-	# safe in the saved-camera snapshot above.
-	_eye = _clamp_balloon_xz(Vector3(entry_xz.x, _balloon_height, entry_xz.y))
+	_origin = origin
+	approaching = false
+	if origin.is_empty():
+		_balloon_height = compute_balloon_height()
+		var entry_xz := _entry_xz()
+		# The entry point clamps into the flight bounds already here
+		# (review P2-2): the overview focus or a cab subject can sit
+		# outside the ground plate, and the first flight must ease
+		# from inside with no jump. The exact return pose is already
+		# safe in the saved-camera snapshot above.
+		_eye = _clamp_balloon_xz(Vector3(entry_xz.x, _balloon_height, entry_xz.y))
+	else:
+		_start_approach(camera)
 	_balloon_from = _eye
 	_balloon_to = _eye
 	_balloon_flying = false
@@ -662,6 +696,16 @@ func enter() -> bool:
 	_style_forced = false
 	_pre_pick_style = ""
 	_selected_refresh_msec = 0
+	if not approaching:
+		_begin_observing()
+	if _overlay != null:
+		_overlay.queue_redraw()
+	return true
+
+
+## The observation itself: layers, art and telescope warm-up.
+func _begin_observing() -> void:
+	var sky = _vm.view.astronomical_sky
 	_apply_constellation_defaults()
 	_set_highlighted_layer("")
 	if sky.has_method("warm_up_constellation_art"):
@@ -669,9 +713,43 @@ func enter() -> bool:
 	if sky.sun_dir.y > 0.0:
 		# Day entry with the Sun up: decode the solar maps early.
 		_ensure_telescope().preload_solar_textures()
+
+
+func _start_approach(camera: Camera3D) -> void:
+	var base: Vector3 = _origin["base"]
+	az_deg = fposmod(float(_origin["az_deg"]), 360.0)
+	el_deg = OBSERVATORY_EL_DEG
+	_approach_fov = camera.fov
+	fov_deg = 60.0
+	_eye = base + Vector3.UP * float(_origin["eye_height"])
+	_approach_from = camera.global_transform
+	# The path bends to come in from the slit's side, above the roofs.
+	_approach_control = _eye - forward_of(az_deg, 0.0) * 4.0 + Vector3.UP * 1.6
+	_approach_elapsed = 0.0
+	_approach_duration = clampf(APPROACH_MIN_SECONDS + _approach_from.origin.distance_to(_eye) * 0.03, APPROACH_MIN_SECONDS, APPROACH_MAX_SECONDS)
+	approaching = true
+
+
+## One glide step: eased along a curve, first turning to the open slit,
+## then tilting up into the sky where the observation starts.
+func _step_approach(delta: float) -> void:
+	_vm.note_motion()
+	_approach_elapsed += maxf(0.0, delta)
+	var u := clampf(_approach_elapsed / _approach_duration, 0.0, 1.0)
+	var t := smoothstep(0.0, 1.0, u)
+	var at := _approach_from.origin.lerp(_approach_control, t).lerp(_approach_control.lerp(_eye, t), t)
+	var slit: Vector3 = Vector3(_origin["base"]) + Vector3.UP * SLIT_HEIGHT
+	var aim := slit.lerp(_eye + forward_of(az_deg, el_deg) * 6.0, smoothstep(0.5, 1.0, u))
+	var turn := Basis.looking_at(aim - at, Vector3.UP).get_rotation_quaternion()
+	var facing := _approach_from.basis.get_rotation_quaternion().slerp(turn, smoothstep(0.0, 0.4, u))
+	var pose := Transform3D(Basis(facing), at)
+	if u >= 1.0:
+		approaching = false
+		pose = Transform3D(basis_of(az_deg, el_deg), _eye)
+		_begin_observing()
+	_vm.apply_camera_override(pose, lerpf(_approach_fov, fov_deg, t), _vm.LANDSCAPE_NEAR, SKY_FAR)
 	if _overlay != null:
 		_overlay.queue_redraw()
-	return true
 
 
 ## Leaves the mode. With `restore` the saved 3D state comes back
@@ -682,9 +760,12 @@ func enter() -> bool:
 ## so its own restore cannot overwrite it): set_mode rebuilds the
 ## pose but never touches the FOV, and the eyepiece/pinch FOV
 ## would otherwise survive into the landscape view.
-func exit(restore := true) -> void:
+func exit(restore := true, go_home := true) -> void:
 	if not active:
 		return
+	var origin := _origin
+	_origin = {}
+	approaching = false
 	if _telescope != null and is_instance_valid(_telescope):
 		_telescope.close()
 	active = false
@@ -725,6 +806,8 @@ func exit(restore := true) -> void:
 	_vm.end_camera_override(saved_camera, restore)
 	if _overlay != null:
 		_overlay.queue_redraw()
+	if not origin.is_empty() and origin.has("left"):
+		origin["left"].call(restore and go_home)
 
 
 ## --- Camera ---
@@ -1002,6 +1085,9 @@ func landscape_destination(dir: Vector3) -> Dictionary:
 func update_camera(delta: float) -> void:
 	if not active:
 		return
+	if approaching:
+		_step_approach(delta)
+		return
 	var sky = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
 	_guide.advance_animations(delta)
 	if _guide.pump_finder(sky) and _atlas_panel != null and _atlas_panel.opened:
@@ -1026,7 +1112,8 @@ func update_camera(delta: float) -> void:
 			var decay := exp(-_INERTIA_DECAY * delta)
 			_vel_az *= decay
 			_vel_el *= decay
-	_step_balloon(delta)
+	if _origin.is_empty():
+		_step_balloon(delta)
 	# One near plane for every entry: the balloon never sits inside
 	# a vehicle, and LANDSCAPE_NEAR avoids the overview depth
 	# flicker (see view_mode.gd).
@@ -1108,6 +1195,12 @@ func handle_input(event: InputEvent) -> bool:
 		return active
 	if not active:
 		return _handle_entry(event)
+	if approaching:
+		# Nothing to tap yet. A press turns back, which observatory_visit.gd
+		# does before the event gets here; the rest is only swallowed.
+		return event is InputEventKey or event is InputEventMouseButton or event is InputEventMouseMotion \
+				or event is InputEventScreenTouch or event is InputEventScreenDrag \
+				or event is InputEventMagnifyGesture or event is InputEventPanGesture
 	if _telescope_on():
 		return _telescope.handle_input(event)
 	# While active the explorer owns the input stream (review
@@ -1724,7 +1817,8 @@ func tap_at(point: Vector2) -> Dictionary:
 	# ground point, clamped to the world. The sky selection and
 	# aim stay. A tap on empty sky (ray above the horizon, or the
 	# ground hit outside the clamped world) clears instead.
-	var dest := landscape_destination(dir)
+	# From an observatory the eye stays put: no flight, no ring.
+	var dest := landscape_destination(dir) if _origin.is_empty() else {"ok": false}
 	if bool(dest.get("ok", false)):
 		start_balloon_flight(dest["point"])
 		if _overlay != null:
@@ -2183,6 +2277,8 @@ const _NORTH := Color("d84a3a")
 
 
 func _paint() -> void:
+	if approaching:
+		return
 	if _overlay == null:
 		return
 	if not active:

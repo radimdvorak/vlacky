@@ -21,6 +21,8 @@ const ChristmasArt := preload("res://scripts/christmas_art.gd")
 const Boat := preload("res://scripts/boat.gd")
 ## `play_slot` of a character that is indoors: hidden, parented to its house.
 const HOME := "home"
+## The slot of a figure inside an observatory.
+const TOWER := "observatory"
 const CHARACTER_KINDS := CharacterArt.KINDS
 ## The wish bubble is fainter while the figure is already walking to it.
 const WISH_WALK_ALPHA := 0.65
@@ -334,6 +336,11 @@ func set_wish(value: String, size := 1.0) -> void:
 	queue_redraw()
 
 
+## Changes with every lift, placing, walk and slide: equal values mean nothing has moved it since.
+func movement_stamp() -> int:
+	return _walk_generation
+
+
 ## Whether the figure is walking somewhere right now.
 func is_moving() -> bool:
 	return _settle != null and _settle.is_valid() and _settle.is_running()
@@ -372,9 +379,9 @@ func wish_alpha() -> float:
 	return WISH_WALK_ALPHA if is_moving() else 1.0
 
 
-## Indoors: a resident waits hidden inside the house it is parented to.
+## Indoors: hidden inside the house or the observatory it is parented to.
 func inside() -> bool:
-	return play_slot == HOME
+	return play_slot == HOME or play_slot == TOWER
 
 
 ## Interpolated 3D height in metres while sliding between two heights (e.g.

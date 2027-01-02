@@ -40,8 +40,10 @@ const Lamp := preload("res://scripts/lamp.gd")
 const LampStroke := preload("res://scripts/lamp_stroke.gd")
 const Snowman := preload("res://scripts/snowman.gd")
 ## Objects that the Hand carries with Grid and Magnet in addition to houses.
-const HAND_AID_KINDS := ["garden", "playground", "lamp", "snowman"]
+const HAND_AID_KINDS := ["garden", "playground", "lamp", "snowman", "observatory"]
 const Garden := preload("res://scripts/garden.gd")
+const Observatory := preload("res://scripts/observatory.gd")
+const ObservatoryVisit := preload("res://scripts/observatory_visit.gd")
 const Playground := preload("res://scripts/playground.gd")
 const ParkingLot := preload("res://scripts/parking_lot.gd")
 const FuelStation := preload("res://scripts/fuel_station.gd")
@@ -566,6 +568,8 @@ var _gesture_span := 0.0
 var _mouse_pan_buttons := 0
 var _active_index := -1
 var _press_origin := Vector2.ZERO
+## The camera followed a vehicle when this press began.
+var _press_followed := false
 var _pressed_train: Train
 var _dragged_train: Train
 var _train_drag_before: Dictionary = {}
@@ -916,6 +920,8 @@ func _ready() -> void:
 	_apply_day_cli(OS.get_cmdline_user_args())
 	_apply_environment()
 	_sync_screen_awake()
+	observatory_visit = ObservatoryVisit.new(self)
+	add_child(observatory_visit)
 
 
 ## True when the command line carried an ACCEPTED sky override
@@ -1581,6 +1587,7 @@ func _mouse_button(event: InputEventMouseButton) -> void:
 func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 	if _active_index != -1:
 		return
+	_press_followed = _follow != null
 	_active_index = index
 	_press_origin = screen_pos
 	if _toolbar.picker_open() and not _toolbar.contains(screen_pos):
@@ -2225,6 +2232,10 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 			# A plain tap on a standing snowman leans it instead of carrying it.
 			_cancel_feature()
 			if tapped.has_snowman(): _greet_snowman(tapped)
+		elif tapped != null and tapped.kind == "observatory" and _tool == Toolbar.Action.HAND and _aid_hand_carry and not _aid_hand_moved and screen_pos.distance_to(_press_origin) <= TAP_SLOP:
+			# A plain tap opens the dome instead of carrying the tower.
+			_cancel_feature()
+			if not _press_followed: observatory_visit.tap(tapped)
 		elif _can_commit_displayed_feature(release_world):
 			# Stationary release: commit the pose the player sees, revalidated,
 			# instead of re-solving with the lock the press just acquired.
@@ -2440,6 +2451,7 @@ func _remove_carried() -> void:
 	elif target == _feature_original:
 		if target.kind == "warehouse" and _helpers != null: _helpers.cancel_station_visits(target)
 		if target.kind in ["playground", "garden", "pier"] or target.is_house(): target.release_passengers()
+		elif target.kind == "observatory" and _walks != null: _walks.gazing.leave_behind(target)
 		for item in _cargo.duplicate():
 			if item.get_parent() == target: _cargo.erase(item)
 		_feature_original.modulate = Color.WHITE
@@ -4191,6 +4203,8 @@ func _refresh_wishes() -> void:
 	# figure's house is computed once here (the assignment below cannot change
 	# _house_in_front_of() inside _wish_for, which reads no wish/home state).
 	var ctx := _wish_pass_context()
+	# Who holds which place at an observatory is listed once for the pass.
+	if _walks != null: _walks.gazing.begin_pass()
 	for item in _cargo:
 		# A figure standing in front of a free house belongs to it from then on;
 		# a house that already has its resident is not taken over.
@@ -4198,6 +4212,7 @@ func _refresh_wishes() -> void:
 		if house != null and house.resident() == null: item.home = house
 		ctx["house"] = house
 		item.set_wish(_wish_for(item, places, piers, ctx), size)
+	if _walks != null: _walks.gazing.end_pass()
 	_refresh_wish_crowding()
 	if _crate_wishes != null:
 		_crate_wishes.set_view(_wish_zoom, christmas_active())
@@ -4313,7 +4328,8 @@ func _refresh_wish_crowding() -> void:
 ## the houses are scanned live, with the same typed to_local() test either way.
 func _house_in_front_of(item: Cargo, houses = null) -> Node2D:
 	if item.character_kind.is_empty() or item == _dragged_cargo or item.inside() or not item.visible or item.is_moving(): return null
-	if item.get_parent() != _cargo_layer: return null
+	# A visitor of the observatory only passes the doors it may stand by; none becomes its home.
+	if item.get_parent() != _cargo_layer or (_walks != null and _walks.gazing.holds(item)): return null
 	if houses != null:
 		var at := item.global_position
 		for pair in houses:
@@ -4364,6 +4380,12 @@ func _nearest_free_house(item: Cargo) -> RailFeature:
 func _wish_for(item: Cargo, places: Array[String], piers: Array, ctx = null) -> String:
 	if item.character_kind.is_empty() or item == _dragged_cargo or item.inside() or not item.visible: return ""
 	if item == _lifts.waiting: return _lifts.wish()
+	# Looking up at an observatory a figure wishes for nothing; on its way there it shows
+	# where it is going after dark (a loaded walk too), and through daybreak.
+	if _walks != null:
+		if _walks.gazing.looking(item): return ""
+		if _walks.gazing.heading(item):
+			return _walks.gazing.WISH if _walks.gazing.dark() or item.wish == _walks.gazing.WISH else ""
 	# A passenger on a pier wishes for a boat to the other pier; one already
 	# aboard keeps its destination quietly.
 	if item.get_parent() is Boat: return ""
@@ -4377,6 +4399,11 @@ func _wish_for(item: Cargo, places: Array[String], piers: Array, ctx = null) -> 
 	if not (item.get_parent() is Train.Car or item.get_parent() is RoadCar.Seat):
 		item.trip_to = null
 		item.arrived = false
+	# The wish for the observatory is handed out by `tower_gazing.gd`; it holds while it is
+	# dark and a spot is free.
+	if _walks != null and item.wish == _walks.gazing.WISH and _walks.gazing.dark() and (item.get_parent() == _cargo_layer or _in_yard(item)) \
+			and _walks.gazing.can_visit(item):
+		return item.wish
 	# One riding in a wagon or a bus passing a house has no wish.
 	if item.get_parent() != _cargo_layer and item.play_slot.is_empty() and not _in_yard(item): return ""
 	# Playing at a playground or a garden: after a while the figure wants to
@@ -4576,6 +4603,9 @@ func _journey_wish_for(item: Cargo, places: Array[String], piers: Array, mode: S
 	var valid := false
 	if item.journey_wish == "house":
 		valid = _home_is_free(item)
+	elif item.journey_wish == "observatory":
+		# Not bound to the dark: a figure under way at daybreak arrives and looks.
+		valid = _walks.gazing.can_visit(item)
 	else:
 		valid = item.journey_wish in _open_places(item, places, piers, ctx)
 	if not valid:
@@ -4693,11 +4723,12 @@ func _update_door_hints() -> void:
 		if not feature.is_house(): continue
 		if not carrying or (feature.resident() != null and feature.resident() != _dragged_cargo): feature.set_door_hint(0)
 		else: feature.set_door_hint(2 if feature.house_hit(_dragged_cargo.global_position) else 1)
+	if _walks != null: _walks.gazing.update_hints(_dragged_cargo)
 
 
 func _clear_door_hints() -> void:
 	for feature in _features:
-		if feature.is_house(): feature.set_door_hint(0)
+		if feature.is_house() or feature.kind == "observatory": feature.set_door_hint(0)
 
 
 func _pick_up_cargo(item: Cargo, world_pos: Vector2) -> void:
@@ -4865,8 +4896,17 @@ func _drop_cargo(dragged := true) -> void:
 				_cancel_interaction()
 				return
 			drop_local = free_slot
+		# Let go at an observatory, a figure goes in or takes a free spot and looks up. A mere tap
+		# moves nobody there, except one already standing on a spot, which looks on.
+		var tower_spot := {}
+		if parent == _cargo_layer and playground_target == null and _walks != null and not _dragged_cargo.character_kind.is_empty():
+			var at: Vector2 = _dragged_cargo.global_position
+			tower_spot = _walks.gazing.drop_goal(_dragged_cargo, at)
+			if not dragged and not tower_spot.is_empty() and (tower_spot.slot == _walks.gazing.ENTER or tower_spot.point.distance_to(at) >= _walks.gazing.ON_SPOT): tower_spot = {}
+			if not tower_spot.is_empty() and tower_spot.slot != _walks.gazing.ENTER: drop_local = parent.to_local(tower_spot.point)
 		_dragged_cargo.place(parent, drop_local)
 		if playground_target != null: playground_target.attach(_dragged_cargo, playground_slot.slot)
+		if not tower_spot.is_empty(): _walks.gazing.take_dropped(_dragged_cargo, tower_spot)
 	if _drag_source_train != null:
 		_drag_source_train.release_loading()
 	if _drag_source_bus != null: _drag_source_bus.loading_holds = maxi(0, _drag_source_bus.loading_holds - 1)
@@ -6095,6 +6135,8 @@ func _set_appearance(value: String) -> void:
 
 ## 3D views exist only after the first request; the 2D map needs none.
 var view_mode: ViewMode
+## The pending tap on an observatory and the observation entered from it.
+var observatory_visit: ObservatoryVisit
 var shadows_3d := true
 ## Cab view from behind the vehicle (third person) instead of from inside.
 var chase_camera := false
@@ -6626,7 +6668,7 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 			if feature.kind == kind and (feature.house_hit(pos) if feature.can_rotate() else (feature.BOUNDS.has_point(feature.to_local(pos)) if kind in ["parking", "fuel", "depot", "bus_terminal", "warehouse", "pier"] else feature.position.distance_to(pos) < _screen_radius(40))):
 				_feature_original = feature
 				break
-	_feature_preview = Pier.new() if kind == "pier" else Garden.new() if kind == "garden" else Lamp.new() if kind == "lamp" else Snowman.new() if kind == "snowman" else Playground.new() if kind == "playground" else RockCluster.new() if kind == "rocks" else (Warehouse.new() if kind == "warehouse" else (BusTerminal.new() if kind == "bus_terminal" else (BusStop.new() if kind == "bus_stop" else (FuelStation.new() if kind == "fuel" else (ParkingLot.new() if kind == "parking" else (Depot.new() if kind == "depot" else RailFeature.new()))))))
+	_feature_preview = Observatory.new() if kind == "observatory" else Pier.new() if kind == "pier" else Garden.new() if kind == "garden" else Lamp.new() if kind == "lamp" else Snowman.new() if kind == "snowman" else Playground.new() if kind == "playground" else RockCluster.new() if kind == "rocks" else (Warehouse.new() if kind == "warehouse" else (BusTerminal.new() if kind == "bus_terminal" else (BusStop.new() if kind == "bus_stop" else (FuelStation.new() if kind == "fuel" else (ParkingLot.new() if kind == "parking" else (Depot.new() if kind == "depot" else RailFeature.new()))))))
 	if kind == "rocks": _feature_preview.variant = _feature_original.variant if _feature_original != null else _features.filter(func(feature): return feature.kind == "rocks").size() % 3
 	if kind == "snowman" and _feature_original != null: _feature_preview.variant = _feature_original.variant
 	_feature_preview.kind = kind
@@ -6649,6 +6691,10 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 		_feature_preview.attached_track = _feature_original.attached_track
 		_feature_preview.dock_offset = _feature_original.dock_offset
 		if _feature_original.kind == kind: _feature_preview.creates_water = _feature_original.creates_water
+		if kind == "observatory":
+			_feature_preview.preview_of = _feature_original
+			_feature_preview.dome_open = _feature_original.dome_open
+			_feature_preview.dome_turn = _feature_original.dome_turn
 	elif kind == "bridge": _bridge_anchor = _point_on_track(pos)
 	if house_tool or plot_tool or _aid_hand_carry:
 		_aid_base_rotation = BuildingAids.snap_rotation(_feature_preview.rotation, _aid_feature_grid_mode)
@@ -6675,7 +6721,7 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 ## solved, and only for the poses the magnet solver owns (houses, gardens
 ## and playgrounds). Anything else keeps the release solve.
 func _can_commit_displayed_feature(release_world: Vector2) -> bool:
-	return _aid_feature_magnet and _lamp_stroke == null and _feature_preview != null and release_world == _aid_last_preview_point and (_feature_preview.is_house() or _feature_preview.kind in ["garden", "playground"])
+	return _aid_feature_magnet and _lamp_stroke == null and _feature_preview != null and release_world == _aid_last_preview_point and (_feature_preview.is_house() or _feature_preview.kind in ["garden", "playground", "observatory"])
 
 
 ## Revalidation of the displayed magnet pose, with the same checks the
@@ -6777,8 +6823,13 @@ func _update_feature(pos: Vector2) -> void:
 		# Assisted plots use the exact footprints; free placement keeps its own rules.
 		_feature_valid = BuildingAids.plot_placement_valid(self, _feature_preview) if _aid_feature_grid else _feature_preview.can_place()
 	elif _feature_preview.can_rotate():
+		# One validation for the observatory: the house solver's pose is what
+		# preview, Grid and Magnet release all judge (free placement keeps
+		# the tower's full collision rules).
 		if _aid_feature_grid:
 			_feature_valid = BuildingAids.house_placement_valid(self, _feature_preview, true)
+		elif _feature_preview.kind == "observatory":
+			_feature_valid = _feature_preview.can_place()
 		else:
 			_feature_valid = not _streams.footprint_wet(_feature_preview, _feature_preview.placement_footprint()) and not _roads.footprint_blocked(_feature_preview, _feature_preview.placement_footprint())
 	if _feature_preview.kind not in ["animal", "bus_stop", "parking", "fuel", "depot", "bus_terminal", "warehouse", "pier"] and not _feature_preview.can_rotate():
@@ -7410,6 +7461,7 @@ func _apply_history_state(frame: Dictionary, target: Dictionary, restore_sky_clo
 
 
 func _redo_last_action() -> void:
+	observatory_visit.abort()
 	_end_free_drive_session()
 	if _active_index != -1 or _drawing != null or _erasing:
 		_cancel_interaction()
@@ -7866,6 +7918,7 @@ func _notification(what: int) -> void:
 		else: _sync_screen_awake()
 		if _soundscape != null: _soundscape.set_background(suspend)
 		if suspend and _free_drive_audio != null: _free_drive_audio.silence()
+		if observatory_visit.pending(): observatory_visit.cancel()
 		_reset_pointer_state(true)
 		_toolbar.music_controls().dismiss()
 		if _toolbar != null: _toolbar.cancel_reset()
@@ -7903,6 +7956,7 @@ func _back_step() -> bool:
 	elif _toolbar.parents_page_open(): _toolbar.activate(Toolbar.Action.MENU_BACK)
 	elif _toolbar.picker_open(): _toolbar.close_menus()
 	elif _cinema: _stop_cinema()
+	elif observatory_visit.cancel(): pass
 	else: return view_mode != null and is_instance_valid(view_mode) and view_mode.go_back_step()
 	return true
 
@@ -7943,6 +7997,7 @@ func _has_unfinished_work() -> bool:
 
 
 func _request_world_reset(generated := false, preset := "") -> void:
+	observatory_visit.abort()
 	set_view_mode(ViewMode.MAP)
 	_cancel_interaction()
 	_hover_endpoint = {}
@@ -7981,6 +8036,7 @@ func _upload_current_world(reason: String) -> void:
 
 ## `preset` names a finished settlement of world_presets/ ("" for none); it implies the generated country around it.
 func _reset_world(generated := false, preset := "") -> void:
+	observatory_visit.abort()
 	_end_free_drive_session()
 	_cancel_interaction()
 	_upload_current_world("generated" if generated else "reset")
@@ -8017,6 +8073,7 @@ func _reset_world(generated := false, preset := "") -> void:
 	# previous world happened to sit on the same fields (fix3 point 2).
 	sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	world_state.generation += 1
+	if _walks != null: _walks.gazing.reset()
 	_push_history({"kind": "state", "before": before, "after": target, "full_environment": true, "restore_sky_clock": true})
 	for player in find_children("*", "AudioStreamPlayer", true, false):
 		if player.get_parent() != _soundscape: player.stop()
@@ -8713,6 +8770,7 @@ func _train_space_available(train: Train, occupied: Array[Dictionary]) -> bool:
 # --- Vracení, opravy a odbočky trati ------------------------------------------
 
 func _undo_last_track() -> void:
+	observatory_visit.abort()
 	_end_free_drive_session()
 	if _drawing != null or _erasing or _dragged_train != null or _painting or _streaming or _walking_draw or _road_drawing or _dragged_car != null or _pressed_car != null or _placing_car or _house_rotation.rotating:
 		_cancel_interaction()
@@ -9262,7 +9320,7 @@ func _feature_obstacle_edit(kind: String, creates_water: bool) -> ObstacleEdit:
 	# A rail bridge changes heights and piers, with its own water or without.
 	if kind == "bridge": return ObstacleEdit.GEOMETRY
 	if kind in ["cottage", "townhouse", "farm", "depot", "parking", "fuel", "bus_terminal",
-			"bus_stop", "warehouse", "playground", "garden", "lamp", "snowman", "rocks"]:
+			"bus_stop", "warehouse", "playground", "garden", "observatory", "lamp", "snowman", "rocks"]:
 		return ObstacleEdit.GEOMETRY
 	return ObstacleEdit.NONE
 
@@ -9413,6 +9471,12 @@ func play_spots(item, piers = null) -> Array:
 	return result
 
 
+## The places of the observatories a figure may be sent to: the free spots and the doors
+## with room (see `tower_gazing.gd`).
+func observatory_goals(item) -> Array:
+	return _walks.gazing.goals(item) if _walks != null else []
+
+
 ## A figure standing in a slide exit steps aside (Playground asks here
 ## instead of reaching into the walks node).
 func step_figure_aside(item) -> bool:
@@ -9429,6 +9493,22 @@ func request_figure_move(figure_id: int, feature_id: int, slot: String, by_child
 		if candidate.get_instance_id() == figure_id: item = candidate
 	if item == null or item.character_kind.is_empty() or item.inside() or item.get_parent() == null: return false
 	if "load_item" in item.get_parent() or item.get_parent() is Boat: return false  # Riding a wagon, a bus or a boat.
+	for goal in observatory_goals(item):
+		if goal.feature != feature_id or goal.slot != slot: continue
+		if by_child: _action_before = _capture_history_state() if record_object_history else {}
+		item.journey_wish = ""
+		item.trip_to = null
+		item.walk_goal = {}
+		# A spot is stepped onto, through the door the figure walks in.
+		if slot != _walks.gazing.ENTER:
+			item.play_slot = ""
+			item.place(_cargo_layer, _cargo_layer.to_local(goal.point), true)
+			item.hop(by_child)
+		_walks.gazing.take_dropped(item, goal)
+		if slot == _walks.gazing.ENTER: item.hop(by_child)
+		_clack.play()
+		_finish_figure_move(by_child)
+		return true
 	for spot in play_spots(item):
 		if spot.feature != feature_id or spot.slot != slot: continue
 		var park: Node2D = instance_from_id(feature_id)

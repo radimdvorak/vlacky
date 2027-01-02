@@ -664,11 +664,11 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	await _click_tool(Action.CONFIRM_RESET)
-	await create_timer(0.4).timeout
+	await _await_autosaves()
 	var reset_data := Store.load_world(reset_path)
 	_check(reset_data.status == "loaded" and reset_data.data.tracks.is_empty() and reset_data.data.trains.is_empty(), "Confirmed reset autosaves an empty world")
 	_world._undo_last_track()
-	await create_timer(0.4).timeout
+	await _await_autosaves()
 	_check(Store.load_world(reset_path).data.trains.size() == 1, "Undo reset autosaves restored railway")
 	await _click_tool(Action.RESET)
 	await process_frame
@@ -1294,7 +1294,7 @@ func _warehouse_save() -> void:
 	var before_stations: int = before.stations.size()
 	_write_text(path + ".bak", Store.encode(before))
 	var migrated := Store.load_world(path + ".bak")
-	_check(migrated.status == "loaded" and migrated.data.version == 45 and Store.validate(migrated.data), "Rich v44 backup migrates cleanly to v45")
+	_check(migrated.status == "loaded" and migrated.data.version == Store.VERSION and Store.validate(migrated.data), "Rich v44 backup migrates cleanly to the current version")
 	_check(migrated.data.cars.size() == before_cars and migrated.data.features.size() == before_features and migrated.data.cargo.size() == before_cargo and migrated.data.tracks.size() == before_tracks and migrated.data.stations.size() == before_stations, "Rich v44 migration preserves vehicles, features, cargo, tracks, and stations")
 	var warehouse := Main.Warehouse.new()
 	warehouse.world = _world
@@ -1310,7 +1310,7 @@ func _warehouse_save() -> void:
 	if not _check(_world._save_world() == OK, "Save world with warehouse and ramp crates"): return
 	var snapshot: Dictionary = Store.load_world(path).data
 	var wh_index: int = snapshot.features.find(snapshot.features.filter(func(f): return f.kind == "warehouse")[0])
-	_check(snapshot.version == 45 and wh_index >= 0, "Warehouse saves at version 45")
+	_check(snapshot.version == Store.VERSION and wh_index >= 0, "Warehouse saves at the current world version")
 	var wh_crates: Array = snapshot.cargo.filter(func(item): return item.parent == "warehouse")
 	_check(wh_crates.size() == 2 and wh_crates.all(func(item): return int(item.feature) == wh_index), "Warehouse crates save with warehouse parent record")
 	var invalid := snapshot.duplicate(true)
@@ -1335,6 +1335,41 @@ func _warehouse_save() -> void:
 	var loaded_crates: Array = _world._cargo.filter(func(c): return not loaded_wh.is_empty() and c.get_parent() == loaded_wh[0])
 	_check(loaded_wh.size() == 1 and loaded_crates.size() == 2, "Reload restores warehouse and its ramp crates")
 	_check(loaded_crates.any(func(c): return c.produce == "apple") and loaded_crates.any(func(c): return c.produce == "carrot"), "Reload preserves produce on warehouse crates")
+	# The observatory saves like other buildings; its dome state stays live only.
+	var obs := Main.Observatory.new()
+	obs.world = _world
+	obs.position = Vector2(300, 700)
+	obs.rotation = 0.7
+	obs.dome_open = 1.0
+	obs.dome_turn = 2.0
+	_world.add_child(obs)
+	_world._features.append(obs)
+	if not _check(_world._save_world() == OK, "Save world with observatory"): return
+	var obs_snapshot: Dictionary = Store.load_world(path).data
+	var obs_records: Array = obs_snapshot.features.filter(func(f): return f.kind == "observatory")
+	_check(int(obs_snapshot.version) == 46 and obs_records.size() == 1, "Observatory saves at version 46")
+	_check(obs_records.size() == 1 and not obs_records[0].has("dome_open") and not obs_records[0].has("dome_turn") and not obs_records[0].has("open"), "Live dome state is never saved")
+	var old45 := obs_snapshot.duplicate(true)
+	old45["version"] = 45
+	old45["features"] = old45.features.filter(func(f): return f.kind != "observatory")
+	_write_text(path + ".v45", Store.encode(old45))
+	var old_loaded := Store.load_world(path + ".v45")
+	_check(old_loaded.status == "loaded" and int(old_loaded.data.version) == 46 and Store.validate(old_loaded.data), "A v45 world without observatories migrates cleanly")
+	var v45obs := obs_snapshot.duplicate(true)
+	v45obs["version"] = 45
+	_write_text(path + ".v45obs", Store.encode(v45obs))
+	var v45_loaded := Store.load_world(path + ".v45obs")
+	_check(v45_loaded.status == "loaded" and int(v45_loaded.data.version) == 46 and v45_loaded.data.features.any(func(f): return f.kind == "observatory"), "A v45-shaped file with an observatory upgrades to v46")
+	_check(obs_records.size() == 1 and is_equal_approx(float(obs_records[0].rotation), 0.7), "The saved observatory record carries its rotation")
+	var bad := obs_snapshot.duplicate(true)
+	for record in bad.features:
+		if record.get("kind") == "observatory":
+			record["rotation"] = "broken"
+	_check(not Store.validate(bad), "A malformed observatory record is rejected")
+	await _fresh_world(path)
+	var restored_obs: Array = _world._features.filter(func(f): return f.kind == "observatory")
+	_check(restored_obs.size() == 1 and is_equal_approx(float(restored_obs[0].rotation), 0.7) and restored_obs[0].position.is_equal_approx(Vector2(300, 700)), "Restored observatory keeps its rotated placement")
+	_check(restored_obs.size() == 1 and is_equal_approx(restored_obs[0].dome_open, 0.0) and is_equal_approx(restored_obs[0].dome_turn, 0.0), "Restored observatory starts with a closed dome")
 
 
 func _manual_bus_autosave() -> void:
@@ -1443,7 +1478,7 @@ func _service_bay_saves() -> void:
 		_world.finish_save_job()
 		var saved := Store.load_world(path)
 		var crates: Array = saved.data.cargo.filter(func(item): return item.character.is_empty())
-		_check(saved.status == "loaded" and saved.data.version == 45 and crates.size() == 2 and saved.data.cargo.size() == people + 2, "A save during %s holds every crate once" % round_name)
+		_check(saved.status == "loaded" and saved.data.version == Store.VERSION and crates.size() == 2 and saved.data.cargo.size() == people + 2, "A save during %s holds every crate once" % round_name)
 		_check(crates.filter(func(item): return item.parent == "warehouse").size() == (2 if round_name == "load" else 1)
 			and crates.filter(func(item): return item.parent == "warehouse").all(func(item): return ramp.SLOTS.any(func(slot): return slot.distance_to(Vector2(item.position[0], item.position[1])) < 0.1)),
 			"A crate sliding during %s is saved on a ramp place" % round_name)
@@ -1640,6 +1675,13 @@ func _background_saves() -> void:
 	await _fresh_world(path)
 
 
+## Waits until the scheduled autosave of the last edit has reached the disk.
+func _await_autosaves() -> void:
+	var deadline := Time.get_ticks_msec() + 5000
+	while (_world._save_dirty or _world._save_job.active()) and Time.get_ticks_msec() < deadline: await process_frame
+	_check(not _world._save_dirty and not _world._save_job.active(), "The scheduled autosave finishes within its time limit")
+
+
 func _autosave_frequency() -> void:
 	var path := _directory.path_join("frequency.json")
 	await _fresh_world(path, false)
@@ -1649,23 +1691,25 @@ func _autosave_frequency() -> void:
 	_world._autosave_min_interval = 0.3
 	_world._checkpoint_timer.stop()
 	_world.record_object_history = true
+	var edited := Time.get_ticks_msec()
 	_line(Vector2(200, 350), Vector2(900, 350))
-	await create_timer(0.02).timeout
-	_check(not FileAccess.file_exists(path), "Completed edit waits for a quiet period before saving")
-	await create_timer(0.10).timeout
-	# The debounce starts a worker; its atomic rename may finish just after
-	# this timer when other suites are running. Wait only for a started job,
-	# keeping the real quiet-period and scheduling assertions intact.
+	# The quiet period is read from the timer: on a busy machine a fixed short wait can outlast it.
+	_check(not _world._save_timer.is_stopped() and is_equal_approx(_world._save_timer.wait_time, 0.05) and not _world._save_job.active() and not FileAccess.file_exists(path), "Completed edit waits for a quiet period before saving")
+	# The debounce starts a worker; wait for its atomic rename.
 	var write_deadline := Time.get_ticks_msec() + 5000
-	while _world._save_job.active() and Time.get_ticks_msec() < write_deadline: await process_frame
+	while (not FileAccess.file_exists(path) or _world._save_job.active()) and Time.get_ticks_msec() < write_deadline: await process_frame
 	_check(Store.load_world(path).status == "loaded", "First batched edit is saved after the real debounce timer")
 	var initial := FileAccess.get_file_as_string(path)
-	var first_start: int = _world._last_autosave_msec
+	_check(_world._last_autosave_msec >= edited and _world._last_autosave_msec <= Time.get_ticks_msec(), "The first autosave records when it started")
+	# The minimum interval is measured from here, as if that snapshot had only just started.
+	var first_start := Time.get_ticks_msec()
+	_world._last_autosave_msec = first_start
 	_world._set_evening(true)
 	_world._set_season("autumn")
-	await create_timer(0.10).timeout
-	_check(_world._last_autosave_msec == first_start and FileAccess.get_file_as_string(path) == initial, "Rapid edits cannot start a second snapshot before the minimum interval")
-	await create_timer(0.25).timeout
+	write_deadline = first_start + 5000
+	while _world._last_autosave_msec == first_start and Time.get_ticks_msec() < write_deadline: await process_frame
+	_check(_world._last_autosave_msec - first_start >= 300, "Rapid edits cannot start a second snapshot before the minimum interval")
+	while _world._save_job.active() and Time.get_ticks_msec() < write_deadline: await process_frame
 	var saved := Store.load_world(path)
 	_check(saved.status == "loaded" and saved.data.evening and saved.data.season == "autumn", "A burst of edits coalesces into the newest completed world")
 	_check(_same(Store.load_world(path + ".bak").data, JSON.parse_string(initial)), "One edit burst produces a single replacement and preserves its previous backup")

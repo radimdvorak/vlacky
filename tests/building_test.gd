@@ -2,6 +2,7 @@ extends SceneTree
 ## Stavění přes skutečné události viewportu: lišta, dotyk, umístění a zpět.
 
 const Main := preload("res://scripts/main.gd")
+const WorldView := preload("res://scripts/view3d/world_view.gd")
 const TestSupport := preload("res://tests/test_support.gd")
 const CheckManifest := preload("res://tests/check_manifest.gd")
 const Action := Main.Toolbar.Action
@@ -596,6 +597,340 @@ func _hand_magnet_houses() -> void:
 	_check(_world._features.size() == 2, "Undo restores trashed house")
 
 
+## Drags the selected building's rotation handle by `angle` through the
+## real press path (which captures the history frame).
+func _drag_rotate(tower: Node2D, angle: float) -> void:
+	var handle = _world._house_rotation
+	var grip: Vector2 = handle.handle_position()
+	var target: Vector2 = tower.position + (grip - tower.position).rotated(angle)
+	_touch(0, true, _screen(grip))
+	_touch_drag(0, _screen(target))
+	_touch(0, false, _screen(target))
+
+
+## Taps the rotation handle: one eighth turn.
+func _tap_rotate() -> void:
+	var grip: Vector2 = _world._house_rotation.handle_position()
+	_touch(0, true, _screen(grip))
+	_touch(0, false, _screen(grip))
+
+
+func _observatory() -> void:
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_check(Main.Toolbar.FEATURE_ACTIONS.get(Action.OBSERVATORY) == "observatory", "Observatory action maps to the observatory kind")
+	_world._select_tool(Action.OBSERVATORY)
+	await process_frame
+	var toolbar = _world._toolbar
+	_check(toolbar._buttons[Action.GRID_AID].is_visible_in_tree() and toolbar._buttons[Action.MAGNET_AID].is_visible_in_tree(), "Both Grid and Magnet buttons appear for the observatory tool")
+	# Free placement on the meadow through the ordinary feature path.
+	_world._begin_feature(Vector2(400, 300))
+	_world._update_feature(Vector2(400, 300))
+	var preview = _world._feature_preview
+	_check(preview != null and preview.kind == "observatory" and _world._feature_valid, "Observatory preview is valid on free meadow")
+	_world._finish_feature()
+	var obs: Node2D = _world._features[-1] if not _world._features.is_empty() else null
+	_check(obs != null and obs.kind == "observatory" and _world._feature_preview == null, "Observatory finishes placement like other buildings")
+	if obs != null:
+		var obstacle_entry: Array = []
+		for entry in _world._walks._build_obstacles():
+			if entry[0] == obs: obstacle_entry = entry
+		_check(obstacle_entry.size() == 5 and obstacle_entry[1] == obs.placement_footprint(), "Figures route around the tower's ground footprint, not its artwork bounds")
+	if obs == null: return
+	_world._cancel_feature()
+	# Collisions: roads, rails, water, footpaths and other buildings refuse it.
+	_world._roads.replace([PackedVector2Array([Vector2(150, 520), Vector2(1050, 520)])])
+	_world._streams.replace([PackedVector2Array([Vector2(700, 180), Vector2(700, 480)])])
+	_world._walkways.replace([PackedVector2Array([Vector2(150, 640), Vector2(1050, 640)])])
+	var rail := Main.Track.new()
+	rail.add_point(Vector2(150, 180))
+	rail.add_point(Vector2(1050, 180))
+	rail.finalize()
+	_world._track_layer.add_child(rail)
+	_world._tracks.append(rail)
+	var cottage := Main.RailFeature.new()
+	cottage.kind = "cottage"
+	cottage.world = _world
+	cottage.position = Vector2(950, 320)
+	_world.add_child(cottage)
+	_world._features.append(cottage)
+	for spot in [Vector2(400, 520), Vector2(400, 180), Vector2(700, 320), Vector2(400, 640), Vector2(950, 320), Vector2(400, 300)]:
+		var probe := Main.Observatory.new()
+		probe.world = _world
+		probe.position = spot
+		_check(not probe.can_place(), "Observatory placement refused at %s" % str(spot))
+		probe.free()
+	# Move by Hand to a new free spot.
+	_world._select_tool(Action.HAND)
+	_world._begin_feature(obs.position, obs)
+	_world._update_feature(Vector2(420, 360))
+	_world._finish_feature()
+	_check(obs.position.is_equal_approx(Vector2(420, 360)) and _world._features.count(obs) == 1, "Hand moves the observatory")
+	# The dome is live state: it slides, turns only at night and stops on pause.
+	obs.set_dome_open(1.0)
+	obs.step(0.1)
+	_check(obs.dome_open > 0.0 and obs.dome_open < 1.0, "Dome shutter slides slowly toward open")
+	obs.step(2.0)
+	_check(is_equal_approx(obs.dome_open, 1.0), "Dome reaches fully open")
+	var turn_day: float = obs.dome_turn
+	obs.step(30.0)
+	_check(is_equal_approx(obs.dome_turn, turn_day), "Dome does not turn by day")
+	_world._set_day_phase("night")
+	obs.step(10.0)
+	_check(not is_equal_approx(obs.dome_turn, turn_day), "Dome turns very slowly at night")
+	_world._set_day_phase("day")
+	_world.set_simulation_paused(true)
+	var turn_paused: float = obs.dome_turn
+	obs.set_dome_open(0.0)
+	obs.step(5.0)
+	_check(is_equal_approx(obs.dome_open, 1.0) and is_equal_approx(obs.dome_turn, turn_paused), "Pause freezes the dome shutter and turn")
+	_world.set_simulation_paused(false)
+	# Through the real placement path and the frame loop (no direct step):
+	# the promoted preview node's processing must run, or the dome would
+	# stay still until a reload.
+	_world._set_day_phase("night")
+	var turn_before_frames: float = obs.dome_turn
+	for i in 90: await process_frame
+	_check(obs.dome_turn > turn_before_frames + 0.005, "A placed observatory's dome turns at night through the frame loop")
+	_world._set_day_phase("day")
+	# Live dome state never enters the 3D rebuild signature.
+	var signature_before: Array = WorldView.signature(_world.world_state.read_geometry(), _world.world_state.read_crossings())
+	obs.set_dome_open(0.0)
+	obs.step(5.0)
+	_world._set_day_phase("night")
+	obs.step(30.0)
+	_world._set_day_phase("day")
+	_check(WorldView.signature(_world.world_state.read_geometry(), _world.world_state.read_crossings()) == signature_before, "Dome opening and turning do not change the 3D rebuild signature")
+	_check(is_equal_approx(obs.dome_open, 0.0), "Dome closes again")
+	# Strokes through standing buildings, measured against the cottage:
+	# houses have no footprint gate for manual footpaths or track strokes,
+	# so the tower matches them there; only the rail-overlap gate (the
+	# plot features' blocks_segment) refuses the tower, like a garden.
+	var walks_before: int = _world._walkways.paths.size()
+	_world._select_tool(Action.WALKWAY)
+	_trace([Vector2(860, 320), Vector2(1040, 320)])
+	_check(_world._walkways.paths.size() == walks_before + 1, "A manual footpath may cross a cottage (houses have no footprint gate)")
+	var tracks_before: int = _world._tracks.size()
+	_world._select_tool(Action.TRACK)
+	_trace([Vector2(860, 320), Vector2(1040, 320)])
+	_check(_world._tracks.size() == tracks_before + 1, "A track stroke may cross a cottage (houses have no blocks_segment gate)")
+	_world._select_tool(Action.WALKWAY)
+	_trace([Vector2(330, 360), Vector2(510, 360)])
+	_check(_world._walkways.paths.size() == walks_before + 2, "A manual footpath may cross the observatory like a house")
+	var tracks_before_obs: int = _world._tracks.size()
+	_world._select_tool(Action.TRACK)
+	_trace([Vector2(330, 360), Vector2(510, 360)])
+	_check(_world._tracks.size() == tracks_before_obs, "A track stroke may not cross the observatory")
+	_check(_world._roads.rail_overlaps(PackedVector2Array([Vector2(330, 360), Vector2(510, 360)])), "Rails may not cross the standing observatory")
+	# Erase like other buildings: carry it to the trash bin in Hand, then Undo and Redo.
+	_world._select_tool(Action.HAND)
+	_touch(0, true, _screen(obs.position))
+	_touch_drag(0, _screen(Vector2(450, 350)))
+	var trash: Vector2 = _world._toolbar._remove.get_global_rect().get_center()
+	_touch_drag(0, trash)
+	_touch(0, false, trash)
+	_check(not _world._features.has(obs), "Trash bin removes the carried observatory")
+	await _click_tool(Action.UNDO)
+	_check(_world._features.has(obs) and obs.position.is_equal_approx(Vector2(420, 360)), "Undo restores the erased observatory where it stood")
+	await _click_tool(Action.REDO)
+	_check(not _world._features.has(obs), "Redo erases the observatory again")
+	# The toolbar label is translated.
+	TranslationServer.set_locale("en")
+	_check(tr("Hvězdárna") == "Observatory", "Observatory label translates to English")
+	TranslationServer.set_locale("cs")
+	_check(tr("Hvězdárna") == "Hvězdárna", "Observatory label stays Czech in Czech")
+	# No tapped crossing through a standing tower, like through a house.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 400), Vector2(1100, 400)])])
+	_world._walkways.replace([PackedVector2Array([Vector2(560, 315), Vector2(720, 315)]), PackedVector2Array([Vector2(560, 485), Vector2(720, 485)])])
+	var blocker := Main.Observatory.new()
+	blocker.world = _world
+	blocker.position = Vector2(640, 340)
+	_world.add_child(blocker)
+	_world._features.append(blocker)
+	_check(WalkCrossings.plan_auto_crossing(_world, Vector2(640, 400)).is_empty(), "No tapped crossing through the observatory")
+	_world._features.erase(blocker)
+	_check(not WalkCrossings.plan_auto_crossing(_world, Vector2(640, 400)).is_empty(), "The crossing appears once the observatory is gone")
+	# Magnet placement lays the entrance footpath, and the rotation handle
+	# turns the tower past its own entrance in one history step, like a house.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+	await process_frame
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = true
+	_drag_place(Action.OBSERVATORY, Vector2(330, 340))
+	var tower: Node2D = _world._features[-1] if not _world._features.is_empty() else null
+	_check(tower != null and tower.kind == "observatory" and _world._walkways.paths.size() == 2, "Magnet observatory on a footpath lays its entrance footpath with the tower")
+	if tower != null:
+		_check(tower.can_place(), "The tower's own entrance footpath does not block its placement")
+		var handle = _world._house_rotation
+		handle.select_house(tower)
+		var before_rotation: float = tower.rotation
+		var history_before: int = _world._history.size()
+		# Small turns both ways, then eighth-turn taps in a row: the entrance
+		# path captured at turn start must survive every live-rotated step.
+		_drag_rotate(tower, deg_to_rad(5.0))
+		_check(absf(angle_difference(tower.rotation, before_rotation + deg_to_rad(5.0))) < 0.03, "A 5 degree turn works past the tower's own entrance footpath")
+		_drag_rotate(tower, deg_to_rad(-5.0))
+		_check(absf(angle_difference(tower.rotation, before_rotation)) < 0.03 and tower.can_place(), "A 5 degree turn back works past the entrance footpath")
+		_drag_rotate(tower, deg_to_rad(10.0))
+		_check(absf(angle_difference(tower.rotation, before_rotation + deg_to_rad(10.0))) < 0.03, "A 10 degree turn works past the entrance footpath")
+		_drag_rotate(tower, deg_to_rad(-10.0))
+		_check(absf(angle_difference(tower.rotation, before_rotation)) < 0.03 and tower.can_place(), "A 10 degree turn back works past the entrance footpath")
+		_tap_rotate()
+		_tap_rotate()
+		_check(absf(angle_difference(tower.rotation, before_rotation + PI / 2.0)) < 0.03, "Two eighth-turn taps in a row work past the entrance footpath")
+		_check(_world._history.size() == history_before + 6, "Each finished turn is one history step like a house")
+		# A cancelled drag restores the heading and adds no history step.
+		var grip_now: Vector2 = handle.handle_position()
+		_touch(0, true, _screen(grip_now))
+		_touch_drag(0, _screen(tower.position + (grip_now - tower.position).rotated(deg_to_rad(10.0))))
+		_world._house_rotation.cancel()
+		_touch(0, false, _screen(tower.position + Vector2(0, -120).rotated(deg_to_rad(10.0))))
+		_check(absf(angle_difference(tower.rotation, before_rotation + PI / 2.0)) < 0.03, "Cancelling a turn restores the heading")
+		_check(_world._history.size() == history_before + 6, "A cancelled turn adds no history step")
+		await _click_tool(Action.UNDO)
+		_check(absf(angle_difference(tower.rotation, before_rotation + PI / 4.0)) < 0.03, "Undo restores the pre-tap heading")
+		await _click_tool(Action.REDO)
+		_check(absf(angle_difference(tower.rotation, before_rotation + PI / 2.0)) < 0.03, "Redo rotates the observatory again")
+	await _observatory_turns()
+
+
+## A Magnet tower facing the footpath y = 400, with its own entrance footpath, selected for turning.
+func _turning_tower() -> Node2D:
+	await _walkway_world()
+	_drag_place(Action.OBSERVATORY, Vector2(330, 340))
+	var tower: Node2D = _world._features[-1]
+	_world._house_rotation.select_house(tower)
+	return tower
+
+
+func _turned(tower: Node2D, from: float, angle: float) -> bool:
+	return absf(angle_difference(tower.rotation, from + angle)) < 0.03
+
+
+func _carry(tower: Node2D, to: Vector2, magnet := false) -> void:
+	_world._select_tool(Action.HAND)
+	_world._toolbar.magnet_enabled = magnet
+	_world._begin_feature(tower.position, tower)
+	_world._update_feature(to)
+	_world._finish_feature()
+
+
+## A footpath drawn by hand near the tower is never removed or taken for its entrance.
+func _observatory_hand_drawn_paths() -> void:
+	for side in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP]:
+		var tower := await _turning_tower()
+		var drawn := PackedVector2Array([tower.position + side * 31.0, tower.position + side * 61.0])
+		_world._walkways.replace(_world._walkways.paths + [drawn])
+		var start: float = tower.rotation
+		for degrees in [45.0, 90.0, -90.0, 180.0]:
+			_world._house_rotation.select_house(tower)
+			_drag_rotate(tower, deg_to_rad(degrees))
+			_check(_turned(tower, start, 0.0) and drawn in _world._walkways.paths, "The tower does not turn over a short footpath drawn at its %s" % str(side))
+		_carry(tower, Vector2(600, 200))
+		_check(tower.position.is_equal_approx(Vector2(600, 200)) and drawn in _world._walkways.paths, "Carrying the tower keeps the footpath drawn at its %s" % str(side))
+	# A turned tower can be carried a short way, still over its old entrance, which stays as a turned house's does.
+	for magnet in [false, true]:
+		var turned := await _turning_tower()
+		_drag_rotate(turned, deg_to_rad(45.0))
+		var laid: Array = _world._walkways.paths.duplicate(true)
+		var from: Vector2 = turned.position
+		_carry(turned, from + Vector2(30, 0), magnet)
+		_check(absf(turned.position.x - from.x - 30.0) < 1.0 and absf(turned.position.y - from.y) < 1.0 and _world._walkways.paths.slice(0, 2) == laid, "A turned tower is carried a short way and leaves its old entrance footpath (magnet %s)" % str(magnet))
+
+
+## Only the tower's own entrance footpath is exempt while the rotation handle turns it.
+func _observatory_turns() -> void:
+	var tower := await _turning_tower()
+	var start: float = tower.rotation
+	var laid: Array = _world._walkways.paths.duplicate(true)
+	_check(laid.size() == 2 and BuildingAids.own_entrance_paths(_world, tower).keys() == [1], "The Magnet tower owns exactly its entrance footpath")
+	for degrees in [5.0, 10.0, 45.0, 180.0]:
+		for side in [1.0, -1.0]:
+			var angle: float = deg_to_rad(degrees * side)
+			var history: int = _world._history.size()
+			_drag_rotate(tower, angle)
+			_check(_turned(tower, start, angle) and tower.can_place(), "The tower turns by %d degrees past its own entrance footpath" % int(degrees * side))
+			_check(_world._history.size() == history + 1 and _world._walkways.paths == laid, "A turn by %d degrees is one step and leaves the entrance footpath like a house" % int(degrees * side))
+			_drag_rotate(tower, -angle)
+			_check(_turned(tower, start, 0.0), "The tower turns back by %d degrees" % int(degrees * side))
+	# Every heading in a row, each from the previous one.
+	for i in 24:
+		_drag_rotate(tower, deg_to_rad(15.0))
+		_check(_turned(tower, start, deg_to_rad(15.0 * (i + 1))), "Turn %d of 24 in a row works" % (i + 1))
+	_tap_rotate()
+	_drag_rotate(tower, deg_to_rad(20.0))
+	_check(_turned(tower, start, deg_to_rad(65.0)), "A tap and a drag in a row work")
+	await _click_tool(Action.UNDO)
+	_check(_turned(tower, start, deg_to_rad(45.0)) and _world._walkways.paths == laid, "One Undo takes back one turn")
+	_world._select_tool(Action.HAND)
+	_world._house_rotation.select_house(tower)
+	_drag_rotate(tower, deg_to_rad(10.0))
+	_check(_turned(tower, start, deg_to_rad(55.0)), "The tower turns on after Undo")
+	await _click_tool(Action.UNDO)
+	await _click_tool(Action.REDO)
+	_check(_turned(tower, start, deg_to_rad(55.0)), "Redo restores the turn")
+	_world._select_tool(Action.HAND)
+	_world._house_rotation.select_house(tower)
+	_drag_rotate(tower, deg_to_rad(-10.0))
+	_check(_turned(tower, start, deg_to_rad(45.0)), "The tower turns on after Redo")
+	# Cancel restores the heading, the footpaths, the colour and the history.
+	var history: int = _world._history.size()
+	var handle = _world._house_rotation
+	var grip: Vector2 = handle.handle_position()
+	_touch(0, true, _screen(grip))
+	_touch_drag(0, _screen(tower.position + (grip - tower.position).rotated(deg_to_rad(30.0))))
+	_check(_turned(tower, start, deg_to_rad(75.0)), "The tower follows the drag before the cancel (precondition)")
+	handle.cancel()
+	_touch(0, false, _screen(grip))
+	_check(_turned(tower, start, deg_to_rad(45.0)) and tower.modulate == Color.WHITE and handle.entrance_skip_paths().is_empty(), "Cancel restores the tower")
+	_check(_world._history.size() == history and _world._walkways.paths == laid, "Cancel leaves history and footpaths alone")
+	# A saved and loaded world has the turned tower, whose door no longer meets its footpath.
+	await _walkway_world_from(JSON.parse_string(Main.WorldStore.encode(Main.WorldStore.capture(_world))))
+	tower = _world._features[-1]
+	_world._select_tool(Action.HAND)
+	_world._house_rotation.select_house(tower)
+	_check(_turned(tower, start, deg_to_rad(45.0)) and BuildingAids.unblocking_entrance_paths(_world, tower).keys() == [1], "A loaded turned tower still knows its entrance footpath")
+	_drag_rotate(tower, deg_to_rad(10.0))
+	_check(_turned(tower, start, deg_to_rad(55.0)), "A loaded tower turns past its entrance footpath")
+	# The Hand takes the turned tower along the footpath: like a turned house it leaves the old entrance and gets a new one.
+	_world._toolbar.magnet_enabled = true
+	_touch(0, true, _screen(tower.position))
+	_touch_drag(0, _screen(Vector2(560, 340)))
+	_touch(0, false, _screen(Vector2(560, 340)))
+	_check(tower.position.distance_to(Vector2(560, 321.5)) < 2.0 and _world._walkways.paths.size() == 3 and _world._walkways.paths.slice(0, 2) == laid and BuildingAids.own_entrance_paths(_world, tower).keys() == [2], "A carried turned tower leaves its old entrance footpath and gets a new one")
+	_world._house_rotation.select_house(tower)
+	var carried: float = tower.rotation
+	_drag_rotate(tower, deg_to_rad(45.0))
+	_check(_turned(tower, carried, deg_to_rad(45.0)), "A carried tower turns past its new entrance footpath")
+	# Unrelated footpaths: across the side and behind the tower, and a short one that starts under it.
+	for case in [
+		["beside", Vector2(58, -60), Vector2(58, 50), -90.0],
+		["beside", Vector2(-58, -60), Vector2(-58, 50), 90.0],
+		["behind", Vector2(-90, -40), Vector2(90, -40), 180.0],
+		["short behind", Vector2(0, -40), Vector2(0, -80), 180.0]]:
+		tower = await _turning_tower()
+		start = tower.rotation
+		_world._walkways.replace(_world._walkways.paths + [PackedVector2Array([tower.position + case[1], tower.position + case[2]])])
+		_check(tower.can_place(), "The footpath %s is clear of the tower as placed (precondition)" % case[0])
+		history = _world._history.size()
+		_drag_rotate(tower, deg_to_rad(case[3]))
+		_check(_turned(tower, start, 0.0) and _world._history.size() == history and tower.modulate == Color.WHITE, "An unrelated footpath %s the tower refuses the turn" % case[0])
+		_drag_rotate(tower, deg_to_rad(-5.0 * signf(case[3])))
+		_check(_turned(tower, start, deg_to_rad(-5.0 * signf(case[3]))), "A turn clear of the footpath %s still works" % case[0])
+	await _observatory_hand_drawn_paths()
+	# Houses keep turning over any footpath, and their turned door no longer owns the entrance footpath.
+	await _walkway_world()
+	_drag_place(Action.COTTAGE, Vector2(330, 340))
+	var house: Node2D = _world._features[-1]
+	start = house.rotation
+	laid = _world._walkways.paths.duplicate(true)
+	_world._house_rotation.select_house(house)
+	_drag_rotate(house, deg_to_rad(45.0))
+	_check(laid.size() == 2 and _turned(house, start, deg_to_rad(45.0)) and _world._walkways.paths == laid and BuildingAids.own_entrance_paths(_world, house).is_empty(), "A turned house leaves its entrance footpath in place")
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -781,6 +1116,7 @@ func _run() -> void:
 	await preload("res://tests/snowman_checks.gd").building(self, _check)
 	await preload("res://tests/snowman_checks.gd").christmas_overlap(self, _check)
 	await _station_tool_feature_guard()
+	await _observatory()
 	await _grid_houses()
 	await _magnet_houses()
 	await _hand_magnet_houses()

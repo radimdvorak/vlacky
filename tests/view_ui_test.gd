@@ -410,7 +410,7 @@ func _locale_checks() -> void:
 		var en_label: String = toolbar._buttons[action].display_label()
 		if en_label == cs_labels[action] and not cs_labels[action] in identical: untranslated += 1
 	_check(untranslated == 0, "Every in-scope button label differs in English unless the word is the same (%d stale)" % untranslated)
-	_locale_boundary_checks(en_translation)
+	await _locale_boundary_checks(en_translation)
 	_world.set_language("cs")
 	await process_frame
 	_check(toolbar.group_menu_open(Action.RAIL_TOOLS) and toolbar.active_tool() == Action.TRACK, "The still-open picker and tool survive switching back to Czech (never reopened)")
@@ -2741,11 +2741,12 @@ func _free_drive_bridge_camera_checks() -> void:
 	_world.set_process(false)
 	for chase in [true, false]:
 		_world.chase_camera = chase
-		var still := Transform3D()
-		for i in 240: # Until the camera has come to rest by itself.
-			still = view.view.camera.global_transform
-			await process_frame
-			if i > 20 and view.view.camera.global_transform.is_equal_approx(still): break
+		# Snap to the resting pose: one frame that barely changed does not mean the
+		# easing has ended, as its step shrinks with the length of the frame.
+		view._snap = true
+		view._free_chase_arm = INF
+		for i in 2: await process_frame
+		var still: Transform3D = view.view.camera.global_transform
 		car.susp_pitch = deg_to_rad(2.2)
 		car.susp_roll = deg_to_rad(2.5)
 		car.susp_bounce = 0.02
@@ -5634,6 +5635,7 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 	# ViewMode._input, so only Main's 3D guard can clean it.
 	_touch(1, true, pause_c)
 	_check(_world._touches.has(1), "Toolbar finger tracked again for the guard path")
+	# Not awaited: what follows happens while the rebuild runs.
 	view._prepare(ViewMode.CAB, view.subject_id)
 	_touch(1, true, Vector2(200, 300))
 	_check(_world._touches.is_empty() and _world._active_index == -1, "Guard path cleans the stale touch during prepare")
@@ -5722,6 +5724,7 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 	_tap(view._env_button.get_global_rect().get_center())
 	await process_frame
 	_check(view._env_open, "Environment popover open for the rebuild check")
+	# Not awaited: what follows happens while the rebuild runs.
 	view._prepare(ViewMode.CAB, view.subject_id)
 	_check(view.preparing and view._env_open, "Rebuild drops pointers but keeps the popover during the rebuild")
 	await process_frame
@@ -5739,6 +5742,7 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 	_tap(view._env_button.get_global_rect().get_center())
 	await process_frame
 	_check(view._env_open, "Environment popover open in landscape")
+	# Not awaited: what follows happens while the rebuild runs.
 	view._prepare(ViewMode.LANDSCAPE, 0)
 	for i in 900:
 		await process_frame

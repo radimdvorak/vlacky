@@ -4,6 +4,7 @@ const WorldScale := preload("res://scripts/world_scale.gd")
 const TerminalArt := preload("res://scripts/bus_terminal_art.gd")
 const PlaygroundArt := preload("res://scripts/playground_art.gd")
 const GardenArt := preload("res://scripts/garden_art.gd")
+const ObservatoryArt := preload("res://scripts/observatory_art.gd")
 const RockArt := preload("res://scripts/rock_art.gd")
 const CELL := 48.0
 const BUCKET := 128.0
@@ -94,6 +95,8 @@ func index_geometry() -> void:
 			_areas.append({"transform": feature.transform.affine_inverse(), "rect": Rect2(-12, -12, 24, 24)})
 		elif feature.kind == "garden":
 			_areas.append({"transform": feature.transform.affine_inverse(), "rect": GardenArt.FOOTPRINT})
+		elif feature.kind == "observatory":
+			_areas.append({"transform": feature.transform.affine_inverse(), "rect": ObservatoryArt.FOOTPRINT.grow(8.0)})
 		elif feature.kind == "rocks":
 			_areas.append({"transform": feature.transform.affine_inverse(), "rect": RockArt.FOOTPRINT})
 		elif feature.kind == "tunnel":

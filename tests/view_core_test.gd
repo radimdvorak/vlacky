@@ -298,7 +298,7 @@ func _shared_constant_checks() -> void:
 		"The Adreno (TM) spelling keeps its still factor and the view keeps its public factor tables")
 	var kinds := preload("res://scripts/feature_kinds.gd")
 	_check(kinds.ROAD_BUILDINGS == ["parking", "fuel", "depot", "bus_stop", "bus_terminal", "warehouse"] and kinds.BUS_STOPS == ["bus_stop", "bus_terminal"]
-		and kinds.LANDSCAPE_BUILDINGS == kinds.ROAD_BUILDINGS + ["playground", "garden"] and preload("res://scripts/road_sidewalks.gd").BUILDING_KINDS == kinds.ROAD_BUILDINGS,
+		and kinds.LANDSCAPE_BUILDINGS == kinds.ROAD_BUILDINGS + ["playground", "garden", "observatory"] and preload("res://scripts/road_sidewalks.gd").BUILDING_KINDS == kinds.ROAD_BUILDINGS,
 		"Shared feature kind groups keep their members")
 	var icons := preload("res://scripts/ui/icons.gd")
 	var named := {}

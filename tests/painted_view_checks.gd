@@ -228,6 +228,10 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	# The subject is the far thinning alone; the small-tree canopy hides inner trees too.
 	var previous_canopy: float = view.options.hlod_distance
 	view.options.hlod_distance = 0.0
+	# A whole pass per call: a sliced one writes the thinned counts only at its end,
+	# which on a busy machine is not reached by this single update.
+	var previous_sliced: bool = view.model_lod.sliced
+	view.model_lod.sliced = false
 	var drawn_trunks := {}
 	for thin in [0.0, 0.7]:
 		view.options.far_thin = thin
@@ -242,6 +246,7 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 				if node.get_meta("scenery_kind", "") != "trunk": continue
 				trunks += node.multimesh.visible_instance_count if node.multimesh.visible_instance_count >= 0 else node.multimesh.instance_count
 			drawn_trunks[[thin, place]] = trunks
+	view.model_lod.sliced = previous_sliced
 	view.options.far_thin = previous_thin
 	view.options.hlod_distance = previous_canopy
 	for x in range(60, 70):
@@ -873,6 +878,7 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	check.call(view.ground_shadows.batch_hits == 0 and view.ground_shadows.batch_misses > 0 and view.ground_shadows.misses > 0 and view.ground_shadows.hits == 0, "A cleared cache projects and rasterizes every tile again")
 	var sync_masks := _shadow_masks(view)
 	view.ground_shadows.clear_cache()
+	# Not awaited: the loop below watches the background build.
 	view.ground_shadows.build_later(view)
 	while view.ground_shadows.pending: await tree.process_frame
 	check.call(view.ground_shadows.batch_misses > 0 and view.ground_shadows._house_cache.has("rev") and _same_masks(sync_masks, _shadow_masks(view)), "A background build projects and draws on worker threads the same masks as a build in one go")

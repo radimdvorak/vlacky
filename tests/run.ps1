@@ -1,8 +1,8 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [ValidateSet('Quick', 'Full', 'Navigation', 'Railway', 'Cargo', 'Saving', 'UI', 'Play', 'Astronomy', 'Performance', 'Simulation', 'Story')]
     [string]$Profile = 'Quick',
-    [ValidateSet('world_input', 'building', 'loading', 'station_placement', 'track_connections', 'erasing', 'zoom', 'continuous_erasing', 'world_store', 'advanced_play', 'play_world', 'play_roads', 'play_traffic', 'building_simulation', 'story_simulation', 'view_core', 'view_ui', 'astronomy', 'view_models', 'view_cache', 'perf_timing')]
+    [ValidateSet('world_input', 'building', 'loading', 'station_placement', 'track_connections', 'erasing', 'zoom', 'continuous_erasing', 'world_store', 'advanced_play', 'play_world', 'play_roads', 'play_free_drive', 'play_traffic', 'building_simulation', 'story_simulation', 'view_core', 'view_ui', 'astronomy', 'view_models', 'view_cache', 'perf_timing')]
     [string[]]$Suite,
     [string]$Godot = $env:GODOT_CONSOLE,
     [ValidateRange(1, 4)]
@@ -23,15 +23,15 @@ $profiles = [ordered]@{
     # hodnota – po větší změně sad nebo časů je přeměř tools/measure-test-profiles.ps1.
     # Quick zůstává v původním pořadí, protože advanced_play v něm běží jako krátký smoke
     # a jeho profilová délka se samostatně neměřila. Play family = play_traffic, play_roads,
-    # advanced_play, play_world.
+    # play_free_drive, advanced_play, play_world.
     Quick = @('world_store', 'advanced_play', 'continuous_erasing', 'building', 'world_input')
-    Full = @('play_traffic', 'play_roads', 'play_world', 'view_models', 'building', 'world_store', 'advanced_play', 'world_input', 'view_core', 'astronomy', 'view_ui', 'view_cache', 'zoom', 'erasing', 'track_connections', 'continuous_erasing', 'loading', 'station_placement')
+    Full = @('play_traffic', 'play_roads', 'play_free_drive', 'play_world', 'view_models', 'building', 'world_store', 'advanced_play', 'world_input', 'view_core', 'astronomy', 'view_ui', 'view_cache', 'zoom', 'erasing', 'track_connections', 'continuous_erasing', 'loading', 'station_placement')
     Navigation = @('world_input', 'zoom')
     Railway = @('erasing', 'track_connections', 'continuous_erasing')
     Cargo = @('loading', 'station_placement')
     Saving = @('world_store')
     UI = @('view_models', 'building', 'world_input', 'view_core', 'astronomy', 'view_ui', 'view_cache')
-    Play = @('play_traffic', 'play_roads', 'play_world', 'advanced_play')
+    Play = @('play_traffic', 'play_roads', 'play_free_drive', 'play_world', 'advanced_play')
     Astronomy = @('astronomy')
     # Hardware/build-dependent performance timing checks stay outside Full, UI and Astronomy.
     Performance = @('perf_timing')
@@ -48,7 +48,8 @@ $profiles = [ordered]@{
 $defaultTimeout = 30
 $suiteTimeouts = @{
     play_traffic = 600        # measured 311.8 s alone on the slow PC (2026-12-22, jams4)
-    play_roads = 600          # 300 -> 600: 308 s alone on a slow night, before and after the change
+    play_roads = 600          # 300 -> 600: split from Free Drive in test/play-roads-time
+    play_free_drive = 600     # split from play_roads (Free Drive scenarios)
     advanced_play = 150       # measured ~67 s in Full/Play @3-4; ~106 s alone with the railway signal checks (73 checks, long simulated waits)
     play_world = 450          # 300 -> 450: 205-262 s with the finished worlds
     'advanced_play:smoke' = 30

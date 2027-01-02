@@ -1322,7 +1322,7 @@ func near_road(point: Vector2, margin := 0.0) -> bool:
 
 func footprint_blocked(node: Node2D, bounds: Rect2, indexed := false) -> bool:
 	for feature in world._features:
-		if feature.kind in ["bus_terminal", "playground", "garden"] and feature != node and feature != node.get("host") and feature != world._feature_original and feature.overlaps(node, bounds): return true
+		if feature.kind in ["bus_terminal", "playground", "garden", "observatory"] and feature != node and feature != node.get("host") and feature != world._feature_original and feature.overlaps(node, bounds): return true
 	var area := bounds.grow(Art.WIDTH * 0.5 + 2)
 	var corners := PackedVector2Array([area.position, Vector2(area.end.x, area.position.y), area.end, Vector2(area.position.x, area.end.y), area.position])
 	if indexed:
@@ -1436,7 +1436,7 @@ static func blocking_rect(feature: Node2D) -> Rect2:
 		var margin := Art.WIDTH * 0.5 + 2
 		var block: Rect2 = feature.BLOCK
 		return Rect2(block.position.x - margin, block.position.y, block.size.x + margin * 2, block.size.y + margin)
-	if feature.kind in ["parking", "fuel", "depot", "bus_terminal", "playground", "garden"]: return feature.BLOCK.grow(Art.WIDTH * 0.5 + 2)
+	if feature.kind in ["parking", "fuel", "depot", "bus_terminal", "playground", "garden", "observatory"]: return feature.BLOCK.grow(Art.WIDTH * 0.5 + 2)
 	if feature.is_house(): return feature.HouseArt.footprint(feature.kind).grow(Art.WIDTH * 0.5 + 2.01)
 	return Rect2()
 
@@ -1650,7 +1650,7 @@ func rail_conflicts(points: PackedVector2Array, first_only := false) -> Array[Ve
 
 func rail_overlaps(points: PackedVector2Array) -> bool:
 	for feature in world._features:
-		if feature.kind not in ["bus_terminal", "playground", "lamp", "garden", "snowman"]: continue
+		if feature.kind not in ["bus_terminal", "playground", "lamp", "garden", "snowman", "observatory"]: continue
 		for i in points.size() - 1:
 			if feature.blocks_segment(points[i], points[i + 1], 20): return true
 	for i in points.size() - 1:

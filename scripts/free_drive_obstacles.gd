@@ -13,6 +13,7 @@ const WarehouseArt := preload("res://scripts/warehouse_art.gd")
 const Terminal := preload("res://scripts/bus_terminal_art.gd")
 const Playground := preload("res://scripts/playground_art.gd")
 const Garden := preload("res://scripts/garden_art.gd")
+const ObservatoryArt := preload("res://scripts/observatory_art.gd")
 const RoadCarArt := preload("res://scripts/road_car_art.gd")
 const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
 const BridgeProfile := preload("res://scripts/bridge_profile.gd")
@@ -163,6 +164,8 @@ func _feature(feature, layout: TreeLayout, trunk_style: int) -> void:
 				_landmark(layout, frame * point, Garden.TREE_HEIGHT, trunk_style)
 		"parking":
 			_landmark(layout, frame * Vector2(-77, -10), 0.9, trunk_style)
+		"observatory":
+			_box(frame, ObservatoryArt.FOOTPRINT, Vector2(0, 1.75))
 		"lamp":
 			_lamp(frame, layout.geometry.season == "winter")
 		"snowman":
