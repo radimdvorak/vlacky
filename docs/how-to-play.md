@@ -96,7 +96,7 @@ A small panel above Undo and Redo:
 - **Houses:** cottage, town house and farm. Drag to move one, and use the round arrow to turn it. Carry a figure to the door and it moves in; tap the house and it comes out.
 - **Playground:** a slide, a swing, a roundabout and a bench. Put figures on them, or tap the swing and the roundabout.
 - **Garden:** carrots and fruit grow by themselves and faster with watering. Tap ripe ones to get a crate that you can send by train or truck.
-- **Observatory:** a round white tower with a blue-grey dome. Place, move and turn it like a house; at night the dome turns very slowly and its windows glow.
+- **Observatory:** a round white tower with a blue-grey dome. Place, move and turn it like a house; at night the dome turns very slowly and its windows glow. Tap it with the Hand to open the dome and watch the sky from the tower (from the map the 3D view is prepared first); the back arrow returns you where you came from and the dome closes. With nothing to see in the sky, the dome only opens a little and shuts again.
 - **Lamps** light up in the evening. Tap for one, or drag along a road or a track for a whole row.
 - **Snowman:** you can build one in winter. Tap it and it leans over and jingles. In spring only a puddle, a hat and a carrot are left.
 

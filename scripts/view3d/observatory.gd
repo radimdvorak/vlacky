@@ -90,7 +90,9 @@ static func build(view, feature, season: String, christmas := false, evening := 
 	inner_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	inner_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var inner := MeshInstance3D.new()
-	inner.mesh = _lathe_mesh(DOME_R * 0.955, true, false, -PI, PI, 0.0, 2.35, true)
+	# The whole far wall: a half-range of azimuths is the upper half-ball only,
+	# so it reaches down to the rim at the back without teeth under the cornice.
+	inner.mesh = _lathe_mesh(DOME_R * 0.955, true, false, -PI * 0.5, PI * 0.5, 0.0, PI, true)
 	inner.material_override = inner_mat
 	dome.add_child(inner)
 	var shutter := Node3D.new()
@@ -142,7 +144,7 @@ static func _lathe_mesh(radius: float, slit: bool, snow: bool, a0 := -PI, a1 := 
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var azimuths: Array[float] = []
 	for i in 37: azimuths.append(lerpf(a0, a1, float(i) / 36.0))
-	if a0 < -PI * 0.5:
+	if a0 < -SLIT and a1 > SLIT:
 		# The slit edges get their own columns so the opening stays crisp.
 		for edge in [-SLIT, SLIT]:
 			if not azimuths.has(edge): azimuths.append(edge)
@@ -159,11 +161,25 @@ static func _lathe_mesh(radius: float, slit: bool, snow: bool, a0 := -PI, a1 := 
 			for k in [0, 2, 1, 0, 3, 2]:
 				surface.set_normal(quad[k].normalized())
 				if graded:
-					var height01 := clampf(quad[k].y / radius * 0.5 + 0.5, 0.0, 1.0)
-					var shade := lerpf(0.38, 1.0, height01)
+					var shade := lerpf(0.32, 1.0, smoothstep(0.0, 0.85, quad[k].y / radius))
 					surface.set_color(Color(shade, shade * 0.96, shade * 0.9))
 				surface.add_vertex(quad[k])
+	if graded: _inner_floor(surface, radius)
 	return surface.commit()
+
+
+## The floor just above the base ring: from a child's camera it is most of
+## what shows through the slit. Warm toward the far side, darker in front.
+static func _inner_floor(surface: SurfaceTool, radius: float) -> void:
+	var steps := 24
+	for i in steps:
+		var a0 := float(i) / float(steps) * TAU
+		var a1 := float(i + 1) / float(steps) * TAU
+		for at: Vector3 in [Vector3.ZERO, Vector3(sin(a1), 0, cos(a1)) * radius, Vector3(sin(a0), 0, cos(a0)) * radius]:
+			var shade := lerpf(0.62, 0.22, smoothstep(-0.8, 0.8, at.z / radius))
+			surface.set_normal(Vector3.UP)
+			surface.set_color(Color(shade, shade * 0.96, shade * 0.9))
+			surface.add_vertex(at + Vector3.UP * 0.065)
 
 
 ## The two rails flanking the slit, as thin strips on the dome surface.

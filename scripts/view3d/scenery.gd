@@ -1692,7 +1692,7 @@ func sync_observatories(observatories: Array = []) -> void:
 		var inner_mat: StandardMaterial3D = inner.material_override
 		var glow := open_amount * intensity
 		var warm: Color = view.window_warm_color() if view != null else Color(0.98, 0.82, 0.54)
-		var tint: Color = Color("7c6a58").lerp(warm * 0.8, glow)
+		var tint: Color = Color("7c6a58").lerp(warm * 0.72, glow)
 		if inner_mat.albedo_color != tint: inner_mat.albedo_color = tint
 
 

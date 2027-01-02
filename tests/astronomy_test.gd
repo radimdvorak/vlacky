@@ -73,6 +73,9 @@ func _run() -> void:
 	_group_begin("_sky_explorer_checks")
 	await _sky_explorer_checks()
 	_group_end()
+	_group_begin("_observatory_entry_checks")
+	await _observatory_entry_checks()
+	_group_end()
 	_group_begin("_telescope_checks")
 	await _telescope_checks()
 	_group_end()
@@ -2282,6 +2285,220 @@ func _sky_explorer_checks() -> void:
 	if mode_before == ViewMode.MAP:
 		_world.set_view_mode(ViewMode.MAP)
 		await _settle()
+
+
+## A tap on an observatory (observatory_visit.gd): the dome, the glide, the
+## observation from above the tower and the way back, all by routed input.
+## Leaves the world as it found it (map, no observatory).
+
+func _observatory_entry_checks() -> void:
+	var view = _world.view_mode
+	var explorer = view._explorer
+	var visit = _world.observatory_visit
+	var state = _world.sky_state
+	var Visit = _world.ObservatoryVisit
+	var Action = Main.Toolbar.Action
+	var weather_before: String = _world._weather
+	var time_before: String = state.time_mode
+	var auto_before: bool = _world._day_auto
+	var auto_minutes_before: int = _world._day_auto_minutes
+	var phase_before: String = str(_world._day_phase)
+	var tool_before: int = _world._tool
+	var camera_before: Vector2 = _world._camera.position
+	var zoom_before: Vector2 = _world._camera.zoom
+	# The same deterministic night as the explorer checks, new Moon.
+	state.set_custom_datetime(2025, 1, 29, 21, 0, 0.0, 60)
+	_world._apply_sky_preference()
+	_world.set_day_auto(true, 20)
+	_world._refresh_day_light(true)
+	view.set_mode(ViewMode.MAP)
+	await _settle()
+	_world._select_tool(Action.HAND)
+	var first := _add_observatory(Vector2(420, 330))
+	var second := _add_observatory(Vector2(640, 330))
+	_world._camera.zoom = Vector2(1.5, 1.5)
+	_world._camera.position = first.position - _world.get_viewport_rect().size / 3.0
+	_world._camera.force_update_scroll()
+	var map_camera: Vector2 = _world._camera.position
+	var map_zoom: Vector2 = _world._camera.zoom
+
+	# From the map: the dome first, then 3D, the glide and the sky.
+	_tap(_map_point(first))
+	_check(visit.state == Visit.OPENING and first.dome_wanted == 1.0 and not _world.in_3d(), "A Hand tap on the map starts opening that dome before any view change")
+	_check(second.dome_wanted == 0.0, "Only the tapped observatory opens")
+	await _until(func(): return explorer.active, 30.0)
+	_check(explorer.active and explorer.approaching and explorer.from_observatory() and view.mode == ViewMode.LANDSCAPE, "The open dome leads into a glide in the landscape view")
+	await process_frame
+	_check(not view._sky_date_bar.snapshot().get("entry_visible", false) and not view._sky_date_bar._entry_visible, "No sky HUD shows during the glide")
+	await _until(func(): return not explorer.approaching, 10.0)
+	var eye: Vector3 = view.view.point(first.position) + Vector3.UP * Visit.EYE_HEIGHT
+	_check(view.view.camera.global_position.is_equal_approx(eye), "The eye stands just above the tapped dome")
+	var scans: int = explorer.balloon_height_scans
+	# A landscape tap below the horizon flies no balloon from a tower.
+	explorer.el_deg = -40.0
+	await process_frame
+	_tap(root.get_visible_rect().size * 0.5)
+	for i in 3: await process_frame
+	_check(explorer.active and not explorer._balloon_flying and explorer._balloon_ring_msec == 0 and view.view.camera.global_position.is_equal_approx(eye) and explorer.balloon_height_scans == scans, "A landscape tap neither flies nor draws a balloon ring")
+	_escape_key()
+	await process_frame
+	_check(not explorer.active and not _world.in_3d() and _world._camera.position.is_equal_approx(map_camera) and _world._camera.zoom.is_equal_approx(map_zoom), "One Escape returns to the map with the same camera and zoom")
+	_check(first.dome_wanted == 0.0 and visit.state == Visit.IDLE, "Returning shuts the dome")
+
+	# A drag carries the tower; another tool does not open it.
+	var home: Vector2 = first.position
+	_mouse(MOUSE_BUTTON_LEFT, true, _map_point(first))
+	var target := _map_point(first) + Vector2(0, 90)
+	_motion(target, Vector2(0, 90))
+	_mouse(MOUSE_BUTTON_LEFT, false, target)
+	_check(visit.state == Visit.IDLE and first.dome_wanted == 0.0 and not first.position.is_equal_approx(home), "Dragging carries the observatory and does not enter")
+	first.position = home
+	_world._select_tool(Action.TRACK)
+	_tap(_map_point(first))
+	_check(visit.state == Visit.IDLE and first.dome_wanted == 0.0, "A tap with another tool does not open the dome")
+	_world._select_tool(Action.HAND)
+	_world._follow = second
+	_tap(_map_point(first))
+	_check(visit.state == Visit.IDLE and first.dome_wanted == 0.0, "While following, the observatory does not react")
+	_world._follow = null
+
+	# Paused: the first tap only resumes, as everywhere.
+	_world.set_simulation_paused(true)
+	_tap(_map_point(first))
+	_check(not _world.simulation_paused and visit.state == Visit.IDLE and first.dome_wanted == 0.0, "A paused tap only resumes")
+	_tap(_map_point(first))
+	_check(visit.state == Visit.OPENING, "The next tap opens the observatory")
+
+	# Pending entry: Back, another press, Undo and removal all drop it.
+	_check(not TestSupport.press_back(_world) and visit.state == Visit.IDLE and first.dome_wanted == 0.0 and not _world.in_3d(), "One Back drops the pending entry on the map")
+	_tap(_map_point(first))
+	_escape_key()
+	_check(visit.state == Visit.IDLE and not _world.in_3d(), "One Escape drops the pending entry")
+	_tap(_map_point(first))
+	_tap(_map_point(first) + Vector2(0, 160))
+	_check(visit.state == Visit.IDLE and first.dome_wanted == 0.0, "Another press drops the pending entry")
+	_tap(_map_point(first))
+	_world._undo_last_track()
+	_check(visit.state == Visit.IDLE and first.dome_wanted == 0.0, "Undo drops the pending entry")
+
+	# While 3D is being prepared (a changed world forces it).
+	for way in ["Back", "tap", "mode"]:
+		var extra := _add_observatory(Vector2(900, 520))
+		_tap(_map_point(first))
+		first.step(3.0)
+		await _until(func(): return view.preparing, 5.0)
+		_check(view.preparing and visit.state == Visit.PREPARING, "A changed world is prepared while the entry waits (%s)" % way)
+		if way == "Back": TestSupport.press_back(_world)
+		elif way == "tap": _tap(root.get_visible_rect().size * 0.5)
+		else: visit.cancel(); view.set_mode(ViewMode.MAP)
+		_check(visit.state == Visit.IDLE and first.dome_wanted == 0.0, "%s during preparation cancels the entry" % way)
+		await _until(func(): return not view.preparing, 60.0)
+		for i in 10: await process_frame
+		_check(not _world.in_3d() and not explorer.active, "The cancelled preparation stays on the map (%s)" % way)
+		_remove_observatory(extra)
+
+	# From 3D: the same camera comes back, by Android Back and by the button.
+	view.set_mode(ViewMode.LANDSCAPE)
+	await _until(func(): return not view.preparing and view.mode == ViewMode.LANDSCAPE, 60.0)
+	view._focus = view.view.point(first.position)
+	view._distance = 12.0
+	view._yaw = 0.7
+	view._snap = true
+	await _settle()
+	var pose: Transform3D = view.view.camera.global_transform
+	var at: Vector2 = _tower_point(view, first)
+	for way in ["Back", "button", "glide press"]:
+		_tap(at)
+		_check(visit.state == Visit.OPENING, "A Hand tap on the tower in 3D opens its dome (%s)" % way)
+		first.step(3.0)
+		await _until(func(): return explorer.active, 10.0)
+		if way == "glide press":
+			_check(explorer.approaching, "The glide is under way")
+			_tap(root.get_visible_rect().size * 0.5)
+		else:
+			await _until(func(): return not explorer.approaching, 10.0)
+			if way == "Back": TestSupport.press_back(_world)
+			else: _tap(explorer._rects["back"].get_center())
+		await process_frame
+		_check(not explorer.active and view.mode == ViewMode.LANDSCAPE and view.view.camera.global_transform.is_equal_approx(pose), "Leaving returns to the same 3D camera (%s)" % way)
+		_check(first.dome_wanted == 0.0 and visit.state == Visit.IDLE, "The dome shuts after leaving (%s)" % way)
+		first.step(3.0)
+	_mouse(MOUSE_BUTTON_LEFT, true, at)
+	_motion(at + Vector2(60, 0), Vector2(60, 0))
+	_mouse(MOUSE_BUTTON_LEFT, false, at + Vector2(60, 0))
+	_check(visit.state == Visit.IDLE, "Panning the 3D view from the tower does not enter")
+
+	# A sky that cannot be observed: a third open, wait, shut; nothing else.
+	view.set_mode(ViewMode.MAP)
+	await _settle()
+	_world._set_weather("fog")
+	await process_frame
+	_check(not AstronomicalSky.observable(_world.world_state, state), "A foggy night with no Moon cannot be observed")
+	_tap(_map_point(first))
+	_check(visit.state == Visit.REFUSED and is_equal_approx(first.dome_wanted, Visit.REFUSED_OPEN), "The dome opens only a third")
+	await _until(func(): return visit.state == Visit.IDLE, 10.0)
+	_check(first.dome_wanted == 0.0 and not _world.in_3d() and not explorer.active and not view.preparing, "The refusal shuts again and stays on the map")
+	_world._set_weather(weather_before)
+	await process_frame
+
+	# The tower disappears during the observation: back to a valid view.
+	_tap(_map_point(first))
+	first.step(3.0)
+	await _until(func(): return explorer.active and not explorer.approaching, 30.0)
+	_remove_observatory(first)
+	await process_frame
+	await process_frame
+	_check(not explorer.active and not _world.in_3d() and visit.state == Visit.IDLE, "A removed observatory ends the observation on the map")
+	_tap(_map_point(second))
+	_remove_observatory(second)
+	await process_frame
+	await process_frame
+	_check(visit.state == Visit.IDLE and not _world.in_3d(), "A removed observatory drops its pending entry")
+
+	view.set_mode(ViewMode.LANDSCAPE)
+	await _until(func(): return not view.preparing and view.mode == ViewMode.LANDSCAPE, 60.0)
+	_check(explorer.enter() and not explorer.from_observatory() and not explorer.approaching, "The star still enters by balloon")
+	explorer.exit()
+	view.set_mode(ViewMode.MAP)
+	_world._select_tool(tool_before)
+	_world._camera.position = camera_before
+	_world._camera.zoom = zoom_before
+	_world._camera.force_update_scroll()
+	state.time_mode = time_before
+	_world._apply_sky_preference()
+	_world._set_day_phase(phase_before)
+	if auto_before: _world.set_day_auto(true, auto_minutes_before)
+	await _settle()
+
+
+func _add_observatory(at: Vector2) -> Node2D:
+	var feature: Node2D = _world.Observatory.new()
+	feature.world = _world
+	feature.position = at
+	_world.add_child(feature)
+	_world._features.append(feature)
+	return feature
+
+
+func _remove_observatory(feature: Node2D) -> void:
+	_world._features.erase(feature)
+	feature.queue_free()
+
+
+func _map_point(feature: Node2D) -> Vector2:
+	return _world.get_viewport().get_canvas_transform() * feature.position
+
+
+func _tower_point(view, feature: Node2D) -> Vector2:
+	var at: Vector2 = view.view.camera.unproject_position(view.view.point(feature.position) + Vector3.UP * 0.65)
+	return at * view.container.size * view.container.scale / Vector2(view.viewport.size) + view.container.position
+
+
+## Real frames until the condition holds or the time is up.
+func _until(condition: Callable, seconds: float) -> void:
+	var until := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while not condition.call() and Time.get_ticks_msec() < until:
+		await process_frame
 
 
 ## Sky Explorer from the cab (IV-C): the observer rides at the

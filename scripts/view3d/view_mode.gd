@@ -557,7 +557,7 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 	# return instead.
 	if _explorer_on():
 		if value == mode and value != CAB:
-			_explorer.exit(true)
+			_explorer.exit(true, false)
 			return
 		_explorer.exit(false)
 	if figure_move != null: figure_move.clear()
@@ -637,6 +637,15 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 	_refresh_cab_picker()
 	_update_env_panel(0.0)
 	changed.emit(mode, subject_id)
+
+
+## The observatory's way into the Sky Explorer (observatory_visit.gd).
+func enter_observation(origin: Dictionary) -> bool:
+	return _explorer != null and _explorer.enter(origin)
+
+
+func leave_observation() -> void:
+	if _explorer_on(): _explorer.exit()
 
 
 func _set_notice_progress(value: float) -> void:
@@ -2475,6 +2484,30 @@ func _gesture(event: InputEvent) -> bool:
 	return false
 
 
+## The observatory under a screen point with the Hand, or null; whatever
+## static scenery stands in front of the tower hides it.
+func _observatory_at(position: Vector2) -> Node2D:
+	if world._toolbar.active_tool() != ToolbarScript.Action.HAND: return null
+	var scale := Vector2(viewport.size) / (container.size * container.scale)
+	var at := (position - container.position) * scale
+	var origin: Vector3 = view.camera.project_ray_origin(at)
+	var direction: Vector3 = view.camera.project_ray_normal(at)
+	var found: Node2D = null
+	var nearest := INF
+	for feature in world._features:
+		if not is_instance_valid(feature) or feature.kind != "observatory": continue
+		var base: Vector3 = view.point(feature.global_position)
+		# The tower and dome as one upright capsule-like stack of spheres.
+		for height in [0.25, 0.65, 1.05, 1.3]:
+			var hit = Geometry3D.segment_intersects_sphere(origin, origin + direction * 1000.0, base + Vector3.UP * height, 0.68)
+			if hit.size() > 0 and origin.distance_to(hit[0]) < nearest:
+				nearest = origin.distance_to(hit[0])
+				found = feature
+	if found != null and VehiclePick.ray_static(view, origin, direction, nearest - 0.3) < nearest - 0.3:
+		return null
+	return found
+
+
 func _capture_tap(position: Vector2) -> void:
 	_tap_snapshot.clear()
 	if not _tap_possible: return
@@ -2519,6 +2552,8 @@ func _pick_cab(position: Vector2) -> void:
 		var play := VehiclePick.pick_play(view, at)
 		if play.is_empty():
 			figure_move.clear()
+			var observatory := _observatory_at(position)
+			if observatory != null: world.observatory_visit.tap(observatory)
 		else:
 			world.request_play_tap(play.kind, play.id, play.get("bed", 0))
 			if play.kind == "cargo": figure_move.select(play.id)

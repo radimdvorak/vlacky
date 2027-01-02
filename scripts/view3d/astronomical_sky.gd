@@ -1281,6 +1281,27 @@ func explorer_available() -> bool:
 	return _visibility > 0.02 or moon_alt_deg > 0.0 or sun_alt_deg > 0.0
 
 
+## `explorer_available()` for the world as it stands, without a built 3D
+## view (the observatory tapped on the map): the same bodies and visibility.
+static func observable(source, sky: SkyState) -> bool:
+	if source == null or sky == null or not sky.is_astronomical() or sky.sky_renderer_request == "off":
+		return false
+	var progress := 0.0
+	if source.season_auto:
+		var interval: float = float(source.season_auto_minutes) * 60.0 if source.season_auto_minutes in [5, 10, 20] else 600.0
+		progress = clampf(1.0 - source.season_auto_remaining / interval, 0.0, 1.0) if interval > 0.0 else 0.0
+	var jd: float = sky.resolve_jd_utc(source.season, source.season_auto, progress)
+	var sun: Dictionary = SunMoon.sun_state(jd, sky.latitude_deg, sky.longitude_deg)
+	var moon: Dictionary = SunMoon.moon_state(jd, sky.latitude_deg, sky.longitude_deg)
+	var sun_alt := float(sun["alt_apparent_deg"])
+	var moon_alt := float(moon["alt_apparent_deg"])
+	if sun_alt > 0.0 or moon_alt > 0.0:
+		return true
+	var day_auto := bool(source.get("day_auto")) if "day_auto" in source else false
+	var seen: Dictionary = SkyVisibility.evaluate(sun_alt, moon_alt, float(moon["k"]), source.weather, source.day_phase, day_auto, sky.style_preset)
+	return float(seen.get("star_visibility", 0.0)) > 0.02
+
+
 ## Sun/Moon descriptor in the uniform shape: ra_deg/dec_deg are the
 ## equinox of date (the celestial Basis without precession inverted),
 ## the J2000 pair comes from inverting the full refresh Basis

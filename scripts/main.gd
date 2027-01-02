@@ -43,6 +43,7 @@ const Snowman := preload("res://scripts/snowman.gd")
 const HAND_AID_KINDS := ["garden", "playground", "lamp", "snowman", "observatory"]
 const Garden := preload("res://scripts/garden.gd")
 const Observatory := preload("res://scripts/observatory.gd")
+const ObservatoryVisit := preload("res://scripts/observatory_visit.gd")
 const Playground := preload("res://scripts/playground.gd")
 const ParkingLot := preload("res://scripts/parking_lot.gd")
 const FuelStation := preload("res://scripts/fuel_station.gd")
@@ -567,6 +568,8 @@ var _gesture_span := 0.0
 var _mouse_pan_buttons := 0
 var _active_index := -1
 var _press_origin := Vector2.ZERO
+## The camera followed a vehicle when this press began.
+var _press_followed := false
 var _pressed_train: Train
 var _dragged_train: Train
 var _train_drag_before: Dictionary = {}
@@ -917,6 +920,8 @@ func _ready() -> void:
 	_apply_day_cli(OS.get_cmdline_user_args())
 	_apply_environment()
 	_sync_screen_awake()
+	observatory_visit = ObservatoryVisit.new(self)
+	add_child(observatory_visit)
 
 
 ## True when the command line carried an ACCEPTED sky override
@@ -1582,6 +1587,7 @@ func _mouse_button(event: InputEventMouseButton) -> void:
 func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 	if _active_index != -1:
 		return
+	_press_followed = _follow != null
 	_active_index = index
 	_press_origin = screen_pos
 	if _toolbar.picker_open() and not _toolbar.contains(screen_pos):
@@ -2226,6 +2232,10 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 			# A plain tap on a standing snowman leans it instead of carrying it.
 			_cancel_feature()
 			if tapped.has_snowman(): _greet_snowman(tapped)
+		elif tapped != null and tapped.kind == "observatory" and _tool == Toolbar.Action.HAND and _aid_hand_carry and not _aid_hand_moved and screen_pos.distance_to(_press_origin) <= TAP_SLOP:
+			# A plain tap opens the dome instead of carrying the tower.
+			_cancel_feature()
+			if not _press_followed: observatory_visit.tap(tapped)
 		elif _can_commit_displayed_feature(release_world):
 			# Stationary release: commit the pose the player sees, revalidated,
 			# instead of re-solving with the lock the press just acquired.
@@ -6096,6 +6106,8 @@ func _set_appearance(value: String) -> void:
 
 ## 3D views exist only after the first request; the 2D map needs none.
 var view_mode: ViewMode
+## The pending tap on an observatory and the observation entered from it.
+var observatory_visit: ObservatoryVisit
 var shadows_3d := true
 ## Cab view from behind the vehicle (third person) instead of from inside.
 var chase_camera := false
@@ -7411,6 +7423,7 @@ func _apply_history_state(frame: Dictionary, target: Dictionary, restore_sky_clo
 
 
 func _redo_last_action() -> void:
+	observatory_visit.abort()
 	_end_free_drive_session()
 	if _active_index != -1 or _drawing != null or _erasing:
 		_cancel_interaction()
@@ -7867,6 +7880,7 @@ func _notification(what: int) -> void:
 		else: _sync_screen_awake()
 		if _soundscape != null: _soundscape.set_background(suspend)
 		if suspend and _free_drive_audio != null: _free_drive_audio.silence()
+		observatory_visit.cancel()
 		_reset_pointer_state(true)
 		_toolbar.music_controls().dismiss()
 		if _toolbar != null: _toolbar.cancel_reset()
@@ -7904,6 +7918,7 @@ func _back_step() -> bool:
 	elif _toolbar.parents_page_open(): _toolbar.activate(Toolbar.Action.MENU_BACK)
 	elif _toolbar.picker_open(): _toolbar.close_menus()
 	elif _cinema: _stop_cinema()
+	elif observatory_visit.cancel(): pass
 	else: return view_mode != null and is_instance_valid(view_mode) and view_mode.go_back_step()
 	return true
 
@@ -7944,6 +7959,7 @@ func _has_unfinished_work() -> bool:
 
 
 func _request_world_reset(generated := false, preset := "") -> void:
+	observatory_visit.abort()
 	set_view_mode(ViewMode.MAP)
 	_cancel_interaction()
 	_hover_endpoint = {}
@@ -7982,6 +7998,7 @@ func _upload_current_world(reason: String) -> void:
 
 ## `preset` names a finished settlement of world_presets/ ("" for none); it implies the generated country around it.
 func _reset_world(generated := false, preset := "") -> void:
+	observatory_visit.abort()
 	_end_free_drive_session()
 	_cancel_interaction()
 	_upload_current_world("generated" if generated else "reset")
@@ -8714,6 +8731,7 @@ func _train_space_available(train: Train, occupied: Array[Dictionary]) -> bool:
 # --- Vracení, opravy a odbočky trati ------------------------------------------
 
 func _undo_last_track() -> void:
+	observatory_visit.abort()
 	_end_free_drive_session()
 	if _drawing != null or _erasing or _dragged_train != null or _painting or _streaming or _walking_draw or _road_drawing or _dragged_car != null or _pressed_car != null or _placing_car or _house_rotation.rotating:
 		_cancel_interaction()
