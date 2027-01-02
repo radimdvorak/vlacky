@@ -1212,14 +1212,6 @@ static func _crosses_wall(t, world, person, tower, seconds: float) -> bool:
 	return through
 
 
-## Real steps until the visitor shows again, then `more` seconds.
-static func _until_seen(t, world, person, more: float) -> void:
-	for i in 900:
-		if person.visible: break
-		_live(t, world, 0.1, 0.1)
-	_live(t, world, more, 0.1)
-
-
 static func _in_doorway(world, tower) -> int:
 	var front: Vector2 = tower.to_global(Vector2(0, Gazing.SPOT_Y))
 	return world._cargo.filter(func(item): return item.visible and item.global_position.distance_to(front) < Gazing.TAKEN_REACH).size()
@@ -1227,15 +1219,19 @@ static func _in_doorway(world, tower) -> int:
 
 ## Saved or undone half-way out, an idler on the front, and a blocked front.
 static func _last_remainders(t) -> void:
+	# One caught half-way out stands on the front like anybody; it locks nobody in.
 	for history in [false, true]:
 		var setup: Array = await _world_with_tower(t, 2)
 		var world = setup[0]
 		var tower = setup[1]
 		world._walks.set_process(false)
 		world._walks.gazing._due = 1000.0
-		var person = world._cargo[0]
-		_drop_on(t, person, tower)
-		_until_seen(t, world, person, 0.2)
+		_drop_on(t, world._cargo[0], tower)
+		_drop_on(t, world._cargo[1], tower)
+		for i in 900:
+			if _inside_of(world).size() < 2: break
+			_live(t, world, 0.1, 0.1)
+		_live(t, world, 0.2, 0.1)
 		var data = Main.HistoryState.capture(world) if history else Main.WorldStore.capture(world)
 		if history:
 			_live(t, world, 5.0)
@@ -1245,10 +1241,35 @@ static func _last_remainders(t) -> void:
 			world = t._world
 			world._walks.set_process(false)
 			Main.WorldStore.restore(world, data)
-			tower = world._features.filter(func(feature): return feature.kind == "observatory")[0]
 		world._walks.gazing._due = 1000.0
-		_live(t, world, 10.0)
-		t._check(_in_doorway(world, tower) == 0, "One %s half-way out steps off the front" % ("undone" if history else "loaded"))
+		var how := "undone" if history else "loaded"
+		t._check(_inside_of(world).size() == 1, "With one %s half-way out, the other is still inside" % how)
+		_live(t, world, Gazing.STAY_MAX + 60.0)
+		t._check(_inside_of(world).is_empty() and world._cargo.all(func(item): return item.visible), "and comes out in its time (%s)" % how)
+
+	# An ordinary figure the child put in front of the step is nobody's visitor.
+	for history in [false, true]:
+		var ahead: Array = await _world_with_tower(t, 1)
+		var there = ahead[0]
+		var tall = ahead[1]
+		there._walks.set_process(false)
+		there._walks.gazing._due = 1000.0
+		var idler = there._cargo[0]
+		var at: Vector2 = tall.to_global(Vector2(0, Gazing.SPOT_Y))
+		idler.place(there._cargo_layer, there._cargo_layer.to_local(at), false)
+		idler.journey_wish = "garden"
+		if history:
+			Main.HistoryState.apply(there, Main.HistoryState.capture(there))
+		else:
+			var data := Main.WorldStore.capture(there)
+			await t._fresh()
+			there = t._world
+			there._walks.set_process(false)
+			Main.WorldStore.restore(there, data)
+			there._walks.gazing._due = 1000.0
+		idler = there._cargo[0]
+		_live(t, there, 5.0)
+		t._check(idler.global_position.distance_to(at) < 0.5 and idler.journey_wish == "garden", "After %s an ordinary figure at the front stays, with its journey" % ("an Undo" if history else "a load"))
 
 	var setup: Array = await _world_with_tower(t, 2)
 	var world = setup[0]
@@ -1258,7 +1279,9 @@ static func _last_remainders(t) -> void:
 	var people: Array = world._cargo.duplicate()
 	_drop_on(t, people[0], tower)
 	people[1].place(world._cargo_layer, world._cargo_layer.to_local(tower.to_global(Vector2(0, Gazing.SPOT_Y))), false)
+	people[1].journey_wish = "garden"
 	_live(t, world, Gazing.STAY_MAX + 60.0)
+	t._check(people[1].journey_wish == "garden", "Being asked aside keeps the journey")
 	t._check(people[0].visible and not people[0].inside() and _in_doorway(world, tower) == 0, "An idle figure on the front locks nobody in")
 
 	setup = await _world_with_tower(t, 2)
