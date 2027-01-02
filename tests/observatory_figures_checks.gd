@@ -36,6 +36,7 @@ static func run(t) -> void:
 	await _stay_on_the_clock(t)
 	await _review_findings(t)
 	await _second_review(t)
+	await _last_remainders(t)
 
 
 ## A world with a tower at `AT`, a footpath from its door to the left, and figures along it.
@@ -913,10 +914,7 @@ static func _inside(t) -> void:
 	gazing._due = 1000.0
 	people[1].place(world._cargo_layer, world._cargo_layer.to_local(tower.door_global()), false)
 	_live(t, world, Gazing.STAY_MAX + 20.0)
-	t._check(people[0].inside(), "With somebody in the door it waits inside")
-	people[1].place(world._cargo_layer, Vector2(250, 600), false)
-	_live(t, world, Gazing.RETRY_WAIT + 1.0)
-	t._check(not people[0].inside() and people[0].visible, "and comes out once the door is free")
+	t._check(not people[0].inside() and people[1].global_position.distance_to(tower.door_global()) >= Gazing.TAKEN_REACH, "Whoever idles in the door is asked aside and the visitor comes out")
 
 	# A wished walk that ends inside.
 	setup = await _world_with_tower(t, 1)
@@ -1029,11 +1027,11 @@ static func _sent_from_3d(t) -> void:
 
 
 ## The game's own clock: `Main._process`, the walks and the figures' steps.
-static func _live(t, world, seconds: float) -> void:
-	for i in int(ceilf(seconds / 0.5)):
-		world._process(0.5)
-		world._walks._process(0.5)
-		Support.advance_animations(t, 0.5)
+static func _live(t, world, seconds: float, step := 0.5) -> void:
+	for i in int(ceilf(seconds / step - 0.001)):
+		world._process(step)
+		world._walks._process(step)
+		Support.advance_animations(t, step)
 
 
 ## Simulated seconds until nobody is inside, at most `limit`.
@@ -1212,3 +1210,68 @@ static func _crosses_wall(t, world, person, tower, seconds: float) -> bool:
 		if person.visible and absf(local.x) < 25.0 and local.y < 24.0 and local.y > -40.0: through = true
 		Support.advance_animations(t, 0.05)
 	return through
+
+
+## Real steps until the visitor shows again, then `more` seconds.
+static func _until_seen(t, world, person, more: float) -> void:
+	for i in 900:
+		if person.visible: break
+		_live(t, world, 0.1, 0.1)
+	_live(t, world, more, 0.1)
+
+
+static func _in_doorway(world, tower) -> int:
+	var front: Vector2 = tower.to_global(Vector2(0, Gazing.SPOT_Y))
+	return world._cargo.filter(func(item): return item.visible and item.global_position.distance_to(front) < Gazing.TAKEN_REACH).size()
+
+
+## Saved or undone half-way out, an idler on the front, and a blocked front.
+static func _last_remainders(t) -> void:
+	for history in [false, true]:
+		var setup: Array = await _world_with_tower(t, 2)
+		var world = setup[0]
+		var tower = setup[1]
+		world._walks.set_process(false)
+		world._walks.gazing._due = 1000.0
+		var person = world._cargo[0]
+		_drop_on(t, person, tower)
+		_until_seen(t, world, person, 0.2)
+		var data = Main.HistoryState.capture(world) if history else Main.WorldStore.capture(world)
+		if history:
+			_live(t, world, 5.0)
+			Main.HistoryState.apply(world, data)
+		else:
+			await t._fresh()
+			world = t._world
+			world._walks.set_process(false)
+			Main.WorldStore.restore(world, data)
+			tower = world._features.filter(func(feature): return feature.kind == "observatory")[0]
+		world._walks.gazing._due = 1000.0
+		_live(t, world, 10.0)
+		t._check(_in_doorway(world, tower) == 0, "One %s half-way out steps off the front" % ("undone" if history else "loaded"))
+
+	var setup: Array = await _world_with_tower(t, 2)
+	var world = setup[0]
+	var tower = setup[1]
+	world._walks.set_process(false)
+	world._walks.gazing._due = 1000.0
+	var people: Array = world._cargo.duplicate()
+	_drop_on(t, people[0], tower)
+	people[1].place(world._cargo_layer, world._cargo_layer.to_local(tower.to_global(Vector2(0, Gazing.SPOT_Y))), false)
+	_live(t, world, Gazing.STAY_MAX + 60.0)
+	t._check(people[0].visible and not people[0].inside() and _in_doorway(world, tower) == 0, "An idle figure on the front locks nobody in")
+
+	setup = await _world_with_tower(t, 2)
+	world = setup[0]
+	tower = setup[1]
+	world._walks.set_process(false)
+	world._walks.gazing._due = 1000.0
+	# A road just in front of the step, clear of the spots beside it.
+	var y: float = tower.to_global(Vector2(0, Gazing.SPOT_Y)).y
+	world._roads.replace([PackedVector2Array([Vector2(tower.position.x, y), Vector2(tower.position.x, y + 250)])])
+	var front: Vector2 = tower.to_global(Vector2(0, Gazing.SPOT_Y))
+	t._check(not world._walks.ground_clear(front), "The front of the step is blocked")
+	var person = world._cargo[0]
+	var at: Vector2 = tower.to_global(Vector2(0, 5))
+	_drop_on(t, person, tower)
+	t._check(not person.inside() and person.visible, "Let go on a tower with a blocked front nobody goes in")
