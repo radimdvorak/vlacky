@@ -185,10 +185,6 @@ func resume_visits() -> void:
 		for tower in towers:
 			for slot in SPOTS:
 				if tower.to_global(SPOTS[slot]).distance_to(at) < ON_SPOT: _take_spot(item, tower)
-			# One saved on its way out is restored in the doorway: it steps off at once.
-			if at.distance_to(front(tower)) < TAKEN_REACH or at.distance_to(tower.door_global()) < TAKEN_REACH:
-				_look(item, tower)
-				_visits.back().left = 0.0
 
 
 func _towers() -> Array:
