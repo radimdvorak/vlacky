@@ -988,6 +988,26 @@ static func _inside_kept(t) -> void:
 
 ## The 3D view sends a picked figure to a spot or through the door, as to a playground.
 static func _sent_from_3d(t) -> void:
+	# Between two lookers a figure comes out forward, and 3D shows it walking in.
+	var ahead: Array = await _world_with_tower(t, 3)
+	var around = ahead[0]
+	var tall = ahead[1]
+	around._walks.set_process(false)
+	around._walks.gazing._due = 1000.0
+	var three: Array = around._cargo.duplicate()
+	around.request_figure_move(three[0].get_instance_id(), tall.get_instance_id(), "enter", true)
+	var shown := func() -> int: return around.world_state.read_payloads().size()
+	t._check(three[0].inside() and shown.call() == 3, "Walking through the door it is still shown in 3D")
+	Support.settle_animations(t)
+	t._check(shown.call() == 2, "Once inside it is not")
+	around.request_figure_move(three[1].get_instance_id(), tall.get_instance_id(), "look_left", true)
+	around.request_figure_move(three[2].get_instance_id(), tall.get_instance_id(), "look_right", true)
+	Support.settle_animations(t)
+	three[0].play_time = Gazing.STAY_MAX + 1.0
+	around._walks.gazing.step(0.1)
+	Support.settle_animations(t)
+	var out_at: Vector2 = tall.to_local(three[0].global_position)
+	t._check(not three[0].inside() and out_at.y > Gazing.SPOT_Y, "Between two lookers it comes out forward, not along the wall (%s)" % out_at)
 	for slot in ["look_left", "enter"]:
 		var setup: Array = await _world_with_tower(t)
 		var world = setup[0]

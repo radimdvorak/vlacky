@@ -832,7 +832,8 @@ func _fill_payloads(result: Array[PayloadPose], pool: Dictionary, use_pool: bool
 	var out_idx := 0
 	var out_size := result.size()
 	for item in cargo:
-		if item.inside(): continue
+		# Through an observatory's door a figure is seen walking, as on the map.
+		if item.inside() and not (item.play_slot == Cargo.TOWER and item.visible): continue
 		var parent: Node = item.get_parent()
 		var parent_cat := _PARENT_PLAIN
 		var parent_id := 0

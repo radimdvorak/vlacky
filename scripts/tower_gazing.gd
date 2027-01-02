@@ -49,6 +49,9 @@ const TAKEN_REACH := 18.0
 ## frame, `x` outwards from the door. Footpath nodes around are the further choices.
 const AWAY := [Vector2(28, 24), Vector2(46, 2), Vector2(56, 40), Vector2(26, 60), Vector2(82, 16), Vector2(80, 66), Vector2(44, 90), Vector2(112, 40)]
 const AWAY_NODES_REACH := 170.0
+## Where a figure coming out of the door heads first, from the door in the tower's frame:
+## forward between the spots, clear of the wall. `AWAY` follows when that is taken.
+const OUT := [Vector2(12, 76), Vector2(-12, 76), Vector2(0, 94), Vector2(30, 100), Vector2(-30, 100)]
 ## Room kept to other figures and to the spots when stepping away.
 const AWAY_CLEAR := 24.0
 const AWAY_TRIES := 3
@@ -498,6 +501,8 @@ func _away_point(item, tower: Node2D, from: Vector2) -> Vector2:
 	var local := tower.to_local(from)
 	var side := -1.0 if local.x < 0.0 else 1.0
 	var points: Array = AWAY.map(func(away) -> Vector2: return tower.to_global(local + Vector2(away.x * side, away.y)))
+	if from == tower.door_global():
+		points = OUT.map(func(away) -> Vector2: return tower.to_global(local + away)) + points
 	var nodes: Array = []
 	for i in world._walkways._nodes_near_buckets(from, AWAY_NODES_REACH):
 		nodes.append(world._walkways._nodes[i])
