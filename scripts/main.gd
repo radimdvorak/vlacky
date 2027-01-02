@@ -6692,7 +6692,7 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 		_feature_preview.dock_offset = _feature_original.dock_offset
 		if _feature_original.kind == kind: _feature_preview.creates_water = _feature_original.creates_water
 		if kind == "observatory":
-			_feature_preview.preview_occupied = _feature_original.is_occupied()
+			_feature_preview.preview_of = _feature_original
 			_feature_preview.dome_open = _feature_original.dome_open
 			_feature_preview.dome_turn = _feature_original.dome_turn
 	elif kind == "bridge": _bridge_anchor = _point_on_track(pos)

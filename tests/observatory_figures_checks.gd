@@ -1402,11 +1402,65 @@ static func _occupancy_sign(t) -> void:
 	t._check(not rec_twilight.colors.is_empty() and rec_twilight.max_alpha() <= 0.06, "Night overlay fades smoothly from zero at twilight")
 	t._check(rec_full.has_color(Art.DOOR_LIT) and rec_full.has_color(Art.DOOR_SIL), "Night overlay draws full lit pane and silhouette at night")
 
-	# Dragging an occupied tower copies occupancy onto the preview and dims the original.
+	# EveningPaint owns a single glow per occupied tower: before, during, and after drag,
+	# none for an empty tower in the same scene, and turns off when the last visitor leaves mid-drag.
+	const Atmosphere := preload("res://scripts/atmosphere.gd")
+	var empty_tower := preload("res://scripts/observatory.gd").new()
+	empty_tower.world = world
+	empty_tower.position = AT + Vector2(220, 0)
+	world.add_child(empty_tower)
+	world._features.append(empty_tower)
+	var paint := Atmosphere.EveningPaint.new()
+	paint.world = world
+	var view_rect := Rect2(-2000, -2000, 6000, 6000)
+
+	var rec_before := _DrawRecorder.new()
+	paint.draw_observatory_glows(rec_before, view_rect, 1.0, 1.0)
+	t._check(rec_before.count_color(Art.DOOR_LIT) == 1, "EveningPaint draws exactly one glow before drag (none for empty tower)")
+
 	world._select_tool(Action.HAND)
 	world._begin_feature(tower.door_global(), tower)
-	t._check(world._feature_preview != null and world._feature_preview.is_occupied() and world._feature_original.modulate.a < 0.5, "Dragging an occupied tower carries occupancy to the preview and dims the original")
+	var preview = world._feature_preview
+	t._check(preview != null and preview.preview_of == tower and preview.is_occupied(), "Dragging an occupied tower links preview to original live occupancy")
+	preview.position += Vector2(100, 0)
+	preview.step(0.016)
+	var rec_drag := _DrawRecorder.new()
+	paint.draw_observatory_glows(rec_drag, view_rect, 1.0, 1.0)
+	var expected_pos: Vector2 = (world.get_canvas_transform() * preview.global_transform) * Art.DOOR_WINDOW_POS
+	t._check(rec_drag.count_rgb(Art.DOOR_LIT) == 1 and rec_drag.has_rgb_circle_at(Art.DOOR_LIT, expected_pos) and is_equal_approx(rec_drag.count_rgb_max_alpha(Art.DOOR_LIT), preview.modulate.a), "EveningPaint draws exactly one glow during drag, at the preview")
+
+	# Invalid drag dims the glow via the preview's own modulate.a.
+	preview.modulate.a = 0.5
+	var rec_dim := _DrawRecorder.new()
+	paint.draw_observatory_glows(rec_dim, view_rect, 1.0, 1.0)
+	t._check(rec_dim.count_rgb_max_alpha(Art.DOOR_LIT) <= 0.51, "EveningPaint dims the preview glow by preview modulate.a")
+	preview.modulate.a = 1.0
+
+	# Last visitor leaves during the drag -> preview goes dark and redraws.
+	var visitors := _inside_of(world)
+	for v in visitors:
+		v.place(world._cargo_layer, Vector2(0, 0), false)
+		v.play_slot = ""
+		v.show()
+	preview.step(0.016)
+	t._check(not preview.is_occupied() and not preview._was_occupied, "Preview updates live occupancy when last visitor leaves during drag")
+	var rec_left := _DrawRecorder.new()
+	paint.draw_observatory_glows(rec_left, view_rect, 1.0, 1.0)
+	t._check(rec_left.count_color(Art.DOOR_LIT) == 0, "EveningPaint draws no glow when last visitor leaves during drag")
+
+	# Restore visitor and cancel drag -> glow returns cleanly to the original (still 1).
+	for v in visitors:
+		v.place(tower, tower.door_local(), false)
+		v.play_slot = Cargo.TOWER
+		v.hide()
 	world._cancel_interaction()
+	var rec_after := _DrawRecorder.new()
+	paint.draw_observatory_glows(rec_after, view_rect, 1.0, 1.0)
+	var orig_pos: Vector2 = (world.get_canvas_transform() * tower.global_transform) * Art.DOOR_WINDOW_POS
+	t._check(rec_after.count_color(Art.DOOR_LIT) == 1 and rec_after.has_circle_at(Art.DOOR_LIT, orig_pos), "EveningPaint draws one glow at the original after cancelling drag")
+	paint.free()
+	world._features.erase(empty_tower)
+	empty_tower.free()
 
 	# Paused game still updates the 2D occupancy dirty flag in step() (e.g. after Undo/load).
 	var psetup: Array = await _world_with_tower(t, 1)
@@ -1425,6 +1479,7 @@ static func _occupancy_sign(t) -> void:
 
 class _DrawRecorder extends RefCounted:
 	var colors: Array[Color] = []
+	var circles: Array = []
 
 	func draw_colored_polygon(_pts: PackedVector2Array, color: Color) -> void:
 		colors.append(color)
@@ -1435,8 +1490,9 @@ class _DrawRecorder extends RefCounted:
 	func draw_polyline(_pts: PackedVector2Array, color: Color, _w := -1.0, _aa := false) -> void:
 		colors.append(color)
 
-	func draw_circle(_pos: Vector2, _r: float, color: Color, _filled := true, _w := -1.0, _aa := false) -> void:
+	func draw_circle(pos: Vector2, _r: float, color: Color, _filled := true, _w := -1.0, _aa := false) -> void:
 		colors.append(color)
+		circles.append([pos, color])
 
 	func draw_style_box(_box: StyleBox, _rect: Rect2) -> void:
 		pass
@@ -1445,6 +1501,36 @@ class _DrawRecorder extends RefCounted:
 		for c in colors:
 			if c.is_equal_approx(target): return true
 		return false
+
+	func count_rgb(target: Color) -> int:
+		var n := 0
+		for c in colors:
+			if is_equal_approx(c.r, target.r) and is_equal_approx(c.g, target.g) and is_equal_approx(c.b, target.b): n += 1
+		return n
+
+	func has_rgb_circle_at(target: Color, pos: Vector2) -> bool:
+		for entry in circles:
+			var c: Color = entry[1]
+			if is_equal_approx(c.r, target.r) and is_equal_approx(c.g, target.g) and is_equal_approx(c.b, target.b) and entry[0].distance_to(pos) < 0.5: return true
+		return false
+
+	func count_color(target: Color) -> int:
+		var n := 0
+		for c in colors:
+			if c.is_equal_approx(target): n += 1
+		return n
+
+	func has_circle_at(target: Color, pos: Vector2) -> bool:
+		for entry in circles:
+			if entry[1].is_equal_approx(target) and entry[0].distance_to(pos) < 0.5: return true
+		return false
+
+	func count_rgb_max_alpha(target: Color) -> float:
+		var m := 0.0
+		for c in colors:
+			if is_equal_approx(c.r, target.r) and is_equal_approx(c.g, target.g) and is_equal_approx(c.b, target.b):
+				m = maxf(m, c.a)
+		return m
 
 	func max_alpha() -> float:
 		var m := 0.0
