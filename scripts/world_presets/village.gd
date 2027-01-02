@@ -88,9 +88,8 @@ static func _ring(p: Plan, seed_value: int) -> void:
 	p.field(-60, lane + 180, 6, 4)
 	p.field(-460, lane + 170, 6, 4)
 	# At the quiet corner outside the ring, beside its footpath and out of the street lamps' light (light pollution
-	# does not suit an observatory). The farther spots are fallbacks.
-	p.place(p.plots, "observatory", [Vector2(west - 10, 90), Vector2(west, 95), Vector2(west - 15, 105), Vector2(west + 10, 90),
-		Vector2(west + 145, -119), Vector2(west + 20, north - 85), Vector2(east - 20, north - 85)])
+	# does not suit an observatory). All spots are in that corner; with none of them free the next variant is built.
+	p.place(p.plots, "observatory", [Vector2(west - 10, 90), Vector2(west, 95), Vector2(west - 15, 105), Vector2(west + 10, 90)])
 	p.view = p.box(west - 60, rail - 20, east - west + 120, lane - rail + 60)
 
 
@@ -160,7 +159,8 @@ static func _green(p: Plan, seed_value: int) -> void:
 	p.field(120, south + 170, 5, 4)
 	p.field(west + 40, 230, 5, 4)
 	# On the quiet meadow north of the lane, beside the footpath of the green's street and out of the street lamps'
-	# light (light pollution does not suit an observatory). The farther spots are fallbacks.
+	# light (light pollution does not suit an observatory). The last spot is farther along the meadow, still short of
+	# the lamps of the lane; with none of them free the next variant is built.
 	p.place(p.plots, "observatory", [Vector2(17, -165), Vector2(17, -185), Vector2(20, -140), Vector2(25, -115),
-		Vector2(330, -115), Vector2(100, -115), Vector2(460, -115)].map(func(shift): return Vector2(0, bend) + shift))
+		Vector2(330, -115)].map(func(shift): return Vector2(0, bend) + shift))
 	p.view = p.box(west - 40, rail - 20, east - west + 100, south - rail + 60)
