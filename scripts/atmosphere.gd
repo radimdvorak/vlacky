@@ -260,7 +260,12 @@ class EveningPaint extends Node2D:
 				var xform: Transform2D = world.get_canvas_transform() * feature.global_transform
 				var win_pt: Vector2 = xform * ObservatoryArt.DOOR_WINDOW_POS
 				if not view.has_point(win_pt): continue
-				ObservatoryArt.draw_door_window_glow(self, xform, zoom, window_glow)
+				ObservatoryArt.draw_door_window_glow(self, xform, zoom, window_glow * feature.modulate.a)
+			var dragged = world._feature_preview
+			if is_instance_valid(dragged) and dragged.kind == "observatory" and dragged.is_occupied():
+				var dxform: Transform2D = world.get_canvas_transform() * dragged.global_transform
+				if view.has_point(dxform * ObservatoryArt.DOOR_WINDOW_POS):
+					ObservatoryArt.draw_door_window_glow(self, dxform, zoom, window_glow)
 		for train in world._trains:
 			var lamp: Vector2 = train.cars[0].to_global(Vector2(28, 0))
 			var covered := false

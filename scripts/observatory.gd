@@ -16,6 +16,8 @@ var dome_open := 0.0
 var dome_wanted := 0.0
 ## Dome azimuth in radians; turns very slowly at night. Live state.
 var dome_turn := 0.0
+## Transient mirror of the original tower's occupancy while dragged as a preview.
+var preview_occupied := false
 var _was_occupied := false
 
 
@@ -91,6 +93,7 @@ func inside_count() -> int:
 
 ## Whether at least one figure is inside (live state, never saved).
 func is_occupied() -> bool:
+	if preview and preview_occupied: return true
 	for child in get_children():
 		if "play_slot" in child and child.play_slot == "observatory": return true
 	return false
@@ -122,6 +125,10 @@ func _process(delta: float) -> void: step(delta)
 ## tests can drive this directly with fixed deltas.
 func step(delta: float) -> void:
 	if preview or not is_visible_in_tree(): return
+	var occupied := is_occupied()
+	if occupied != _was_occupied:
+		_was_occupied = occupied
+		queue_redraw()
 	if world != null and world.simulation_paused: return
 	var changed := false
 	if not is_equal_approx(dome_open, dome_wanted):
@@ -129,10 +136,6 @@ func step(delta: float) -> void:
 		changed = true
 	if world != null and world._day_phase == "night":
 		dome_turn = fposmod(dome_turn + TURN_SPEED * delta, TAU)
-		changed = true
-	var occupied := is_occupied()
-	if occupied != _was_occupied:
-		_was_occupied = occupied
 		changed = true
 	if changed: queue_redraw()
 

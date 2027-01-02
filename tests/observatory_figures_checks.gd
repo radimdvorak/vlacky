@@ -1374,4 +1374,80 @@ static func _occupancy_sign(t) -> void:
 	view2.sync()
 	var built2: Dictionary = view2.scenery._observatories.get(tower.get_instance_id(), {})
 	t._check(not built2.is_empty() and built2.occ_door_spill.visible and built2.occ_door_win.material_override == view2.scenery._obs_door_occ_mat, "Opening 3D while already occupied immediately shows lit door window")
+
+	# Verify actual 3D door window textures differ and the lit one contains the silhouette.
+	var occ_img: Image = view2.scenery._obs_door_occ_mat.albedo_texture.get_image()
+	var emp_img: Image = view2.scenery._get_obs_door_mat(false).albedo_texture.get_image()
+	var lit_px := occ_img.get_pixel(20, 20)
+	var emp_px := emp_img.get_pixel(20, 20)
+	var sil_px := occ_img.get_pixel(31, 33)
+	t._check(lit_px.r > emp_px.r + 0.35 and lit_px.g > emp_px.g + 0.25, "Lit 3D door window texture is clearly warmer and brighter than empty texture")
+	t._check(sil_px.r < 0.45 and sil_px.g < 0.35 and sil_px.b < 0.25, "Lit 3D door window texture contains the dark visitor silhouette")
 	view2.queue_free()
+
+	# Verify 2D drawing and night overlay fade (occupied vs empty in the same scene).
+	var rec_occ := _DrawRecorder.new()
+	var rec_emp := _DrawRecorder.new()
+	Art.draw(rec_occ, "summer", false, false, 0.0, 0.0, 1)
+	Art.draw(rec_emp, "summer", false, false, 0.0, 0.0, 0)
+	t._check(rec_occ.has_color(Art.DOOR_LIT_DAY) and rec_occ.has_color(Art.DOOR_SIL), "2D occupied tower draws lit pane and silhouette")
+	t._check(not rec_emp.has_color(Art.DOOR_LIT_DAY) and not rec_emp.has_color(Art.DOOR_SIL) and rec_emp.has_color(Art.DOOR_UNLIT), "2D empty tower draws unlit glass without silhouette")
+	var rec_zero := _DrawRecorder.new()
+	var rec_twilight := _DrawRecorder.new()
+	var rec_full := _DrawRecorder.new()
+	Art.draw_door_window_glow(rec_zero, Transform2D.IDENTITY, 1.0, 0.0)
+	Art.draw_door_window_glow(rec_twilight, Transform2D.IDENTITY, 1.0, 0.05)
+	Art.draw_door_window_glow(rec_full, Transform2D.IDENTITY, 1.0, 1.0)
+	t._check(rec_zero.colors.is_empty(), "Night overlay draws nothing at zero glow")
+	t._check(not rec_twilight.colors.is_empty() and rec_twilight.max_alpha() <= 0.06, "Night overlay fades smoothly from zero at twilight")
+	t._check(rec_full.has_color(Art.DOOR_LIT) and rec_full.has_color(Art.DOOR_SIL), "Night overlay draws full lit pane and silhouette at night")
+
+	# Dragging an occupied tower copies occupancy onto the preview and dims the original.
+	world._select_tool(Action.HAND)
+	world._begin_feature(tower.door_global(), tower)
+	t._check(world._feature_preview != null and world._feature_preview.is_occupied() and world._feature_original.modulate.a < 0.5, "Dragging an occupied tower carries occupancy to the preview and dims the original")
+	world._cancel_interaction()
+
+	# Paused game still updates the 2D occupancy dirty flag in step() (e.g. after Undo/load).
+	var psetup: Array = await _world_with_tower(t, 1)
+	world = psetup[0]
+	tower = psetup[1]
+	var paused_fig = world._cargo[0]
+	world.set_simulation_paused(true)
+	tower.step(0.016)
+	t._check(not tower._was_occupied, "Paused empty tower tracks unoccupied state")
+	paused_fig.place(tower, tower.door_local(), false)
+	paused_fig.play_slot = Cargo.TOWER
+	paused_fig.hide()
+	tower.step(0.016)
+	t._check(tower.is_occupied() and tower._was_occupied, "Paused tower updates 2D occupancy state immediately when a figure enters")
+
+
+class _DrawRecorder extends RefCounted:
+	var colors: Array[Color] = []
+
+	func draw_colored_polygon(_pts: PackedVector2Array, color: Color) -> void:
+		colors.append(color)
+
+	func draw_line(_a: Vector2, _b: Vector2, color: Color, _w := -1.0, _aa := false) -> void:
+		colors.append(color)
+
+	func draw_polyline(_pts: PackedVector2Array, color: Color, _w := -1.0, _aa := false) -> void:
+		colors.append(color)
+
+	func draw_circle(_pos: Vector2, _r: float, color: Color, _filled := true, _w := -1.0, _aa := false) -> void:
+		colors.append(color)
+
+	func draw_style_box(_box: StyleBox, _rect: Rect2) -> void:
+		pass
+
+	func has_color(target: Color) -> bool:
+		for c in colors:
+			if c.is_equal_approx(target): return true
+		return false
+
+	func max_alpha() -> float:
+		var m := 0.0
+		for c in colors:
+			m = maxf(m, c.a)
+		return m
