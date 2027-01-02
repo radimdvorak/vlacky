@@ -16,6 +16,9 @@ var dome_open := 0.0
 var dome_wanted := 0.0
 ## Dome azimuth in radians; turns very slowly at night. Live state.
 var dome_turn := 0.0
+## Transient reference to the original tower while dragged as a preview.
+var preview_of: Node2D = null
+var _was_occupied := false
 
 
 func _init() -> void: kind = "observatory"
@@ -80,6 +83,22 @@ func door_local() -> Vector2: return Vector2(0, Art.STEP_FRONT_PX)
 func door_global() -> Vector2: return to_global(door_local())
 
 
+## Number of figures currently inside (matches `Cargo.TOWER` / `TowerGazing.inside_count`).
+func inside_count() -> int:
+	var count := 0
+	for child in get_children():
+		if "play_slot" in child and child.play_slot == "observatory": count += 1
+	return count
+
+
+## Whether at least one figure is inside (live state, never saved).
+func is_occupied() -> bool:
+	if preview and is_instance_valid(preview_of): return preview_of.is_occupied()
+	for child in get_children():
+		if "play_slot" in child and child.play_slot == "observatory": return true
+	return false
+
+
 func refresh() -> void:
 	queue_redraw()
 
@@ -105,7 +124,12 @@ func _process(delta: float) -> void: step(delta)
 ## very slowly. A paused world, a preview and a hidden tower stay still, so
 ## tests can drive this directly with fixed deltas.
 func step(delta: float) -> void:
-	if preview or not is_visible_in_tree(): return
+	if not is_visible_in_tree(): return
+	var occupied := is_occupied()
+	if occupied != _was_occupied:
+		_was_occupied = occupied
+		queue_redraw()
+	if preview: return
 	if world != null and world.simulation_paused: return
 	var changed := false
 	if not is_equal_approx(dome_open, dome_wanted):
@@ -122,7 +146,7 @@ func _draw() -> void:
 	var season: String = world._season if world != null else "summer"
 	var evening: bool = world != null and world._evening
 	var christmas: bool = world != null and world.christmas_active()
-	Art.draw(canvas, season, evening, christmas, dome_open, dome_turn)
+	Art.draw(canvas, season, evening, christmas, dome_open, dome_turn, 1 if is_occupied() else 0)
 	canvas.finish()
 	# The same ring a free door shows while a figure is carried.
 	if door_hint > 0:

@@ -37,6 +37,7 @@ static func run(t) -> void:
 	await _review_findings(t)
 	await _second_review(t)
 	await _last_remainders(t)
+	await _occupancy_sign(t)
 
 
 ## A world with a tower at `AT`, a footpath from its door to the left, and figures along it.
@@ -1298,3 +1299,241 @@ static func _last_remainders(t) -> void:
 	var at: Vector2 = tower.to_global(Vector2(0, 5))
 	_drop_on(t, person, tower)
 	t._check(not person.inside() and person.visible, "Let go on a tower with a blocked front nobody goes in")
+
+
+## Occupancy door window sign: empty -> first enters -> one of two leaves -> last leaves,
+## across save/load and Undo, and in 3D without triggering a static rebuild.
+static func _occupancy_sign(t) -> void:
+	const View3D := preload("res://scripts/view3d/world_view.gd")
+	var setup: Array = await _world_with_tower(t, 2)
+	var world = setup[0]
+	var tower = setup[1]
+	world._walks.set_process(false)
+	world._walks.gazing._due = 1000.0
+	var people: Array = world._cargo.duplicate()
+
+	t._check(not tower.is_occupied(), "Empty observatory has occupancy sign off")
+	var view = View3D.new()
+	view.model_lod_enabled = true
+	t.root.add_child(view)
+	await view.rebuild(world.world_state)
+	view.sync()
+	var sig_empty: String = str(View3D.signature(world.world_state.read_geometry(), world.world_state.read_crossings(), view.options))
+	var builds_before: int = view.geometry_builds
+	var built: Dictionary = view.scenery._observatories.get(tower.get_instance_id(), {})
+	t._check(not built.is_empty() and not built.occ_door_spill.visible, "3D starts with door spill hidden when empty")
+	t._check(built.occ_door_win.material_override == view.scenery._obs_door_empty_mat, "3D starts with unlit door window when empty")
+
+	# First figure enters.
+	_drop_on(t, people[0], tower)
+	Support.settle_animations(t)
+	t._check(tower.is_occupied(), "First figure inside turns occupancy sign on")
+	view.sync()
+	t._check(str(View3D.signature(world.world_state.read_geometry(), world.world_state.read_crossings(), view.options)) == sig_empty and view.geometry_builds == builds_before, "Occupancy turning on does not change signature or rebuild 3D")
+	t._check(built.occ_door_spill.visible and built.occ_door_win.material_override == view.scenery._obs_door_occ_mat, "3D shows lit door window and spill when occupied")
+
+	# Second figure enters; then one leaves -> sign must remain on.
+	_drop_on(t, people[1], tower)
+	Support.settle_animations(t)
+	var stay_map: Dictionary = world._walks.gazing._stay
+	stay_map[people[0].get_instance_id()] = 1.0
+	stay_map[people[1].get_instance_id()] = 999.0
+	_live(t, world, 3.0)
+	t._check(_inside_of(world).size() == 1 and tower.is_occupied(), "Sign stays on while one of two leaves")
+	view.sync()
+	t._check(built.occ_door_spill.visible and built.occ_door_win.material_override == view.scenery._obs_door_occ_mat, "3D keeps door window lit while one visitor remains")
+
+	# Save/load preserves occupied sign state without rebuilding on sync.
+	var saved_occ := Main.WorldStore.capture(world)
+	var snap_occ := Main.HistoryState.capture(world)
+	# Last figure leaves.
+	stay_map[people[1].get_instance_id()] = 1.0
+	_live(t, world, 5.0)
+	t._check(_inside_of(world).is_empty() and not tower.is_occupied(), "Sign turns off when the last figure leaves")
+	view.sync()
+	t._check(view.geometry_builds == builds_before and not built.occ_door_spill.visible and built.occ_door_win.material_override == view.scenery._obs_door_empty_mat, "3D turns door window off without rebuilding when last leaves")
+
+	# Undo back to occupied state restores the sign immediately.
+	Main.HistoryState.apply(world, snap_occ)
+	t._check(tower.is_occupied(), "Undo restores occupied sign state")
+	view.sync()
+	t._check(built.occ_door_spill.visible and built.occ_door_win.material_override == view.scenery._obs_door_occ_mat, "3D reflects Undo back to occupied state")
+	view.queue_free()
+
+	# Fresh world load while occupied opens 3D directly in occupied state.
+	await t._fresh()
+	world = t._world
+	world._walks.set_process(false)
+	Main.WorldStore.restore(world, saved_occ)
+	tower = world._features.filter(func(feature): return feature.kind == "observatory")[0]
+	t._check(tower.is_occupied(), "Load restores occupied sign state")
+	var view2 = View3D.new()
+	view2.model_lod_enabled = true
+	t.root.add_child(view2)
+	await view2.rebuild(world.world_state)
+	view2.sync()
+	var built2: Dictionary = view2.scenery._observatories.get(tower.get_instance_id(), {})
+	t._check(not built2.is_empty() and built2.occ_door_spill.visible and built2.occ_door_win.material_override == view2.scenery._obs_door_occ_mat, "Opening 3D while already occupied immediately shows lit door window")
+
+	# Verify actual 3D door window textures differ and the lit one contains the silhouette.
+	var occ_img: Image = view2.scenery._obs_door_occ_mat.albedo_texture.get_image()
+	var emp_img: Image = view2.scenery._get_obs_door_mat(false).albedo_texture.get_image()
+	var lit_px := occ_img.get_pixel(20, 20)
+	var emp_px := emp_img.get_pixel(20, 20)
+	var sil_px := occ_img.get_pixel(31, 33)
+	t._check(lit_px.r > emp_px.r + 0.35 and lit_px.g > emp_px.g + 0.25, "Lit 3D door window texture is clearly warmer and brighter than empty texture")
+	t._check(sil_px.r < 0.45 and sil_px.g < 0.35 and sil_px.b < 0.25, "Lit 3D door window texture contains the dark visitor silhouette")
+	view2.queue_free()
+
+	# Verify 2D drawing and night overlay fade (occupied vs empty in the same scene).
+	var rec_occ := _DrawRecorder.new()
+	var rec_emp := _DrawRecorder.new()
+	Art.draw(rec_occ, "summer", false, false, 0.0, 0.0, 1)
+	Art.draw(rec_emp, "summer", false, false, 0.0, 0.0, 0)
+	t._check(rec_occ.has_color(Art.DOOR_LIT_DAY) and rec_occ.has_color(Art.DOOR_SIL), "2D occupied tower draws lit pane and silhouette")
+	t._check(not rec_emp.has_color(Art.DOOR_LIT_DAY) and not rec_emp.has_color(Art.DOOR_SIL) and rec_emp.has_color(Art.DOOR_UNLIT), "2D empty tower draws unlit glass without silhouette")
+	var rec_zero := _DrawRecorder.new()
+	var rec_twilight := _DrawRecorder.new()
+	var rec_full := _DrawRecorder.new()
+	Art.draw_door_window_glow(rec_zero, Transform2D.IDENTITY, 1.0, 0.0)
+	Art.draw_door_window_glow(rec_twilight, Transform2D.IDENTITY, 1.0, 0.05)
+	Art.draw_door_window_glow(rec_full, Transform2D.IDENTITY, 1.0, 1.0)
+	t._check(rec_zero.colors.is_empty(), "Night overlay draws nothing at zero glow")
+	t._check(not rec_twilight.colors.is_empty() and rec_twilight.max_alpha() <= 0.06, "Night overlay fades smoothly from zero at twilight")
+	t._check(rec_full.has_color(Art.DOOR_LIT) and rec_full.has_color(Art.DOOR_SIL), "Night overlay draws full lit pane and silhouette at night")
+
+	# EveningPaint owns a single glow per occupied tower: before, during, and after drag,
+	# none for an empty tower in the same scene, and turns off when the last visitor leaves mid-drag.
+	const Atmosphere := preload("res://scripts/atmosphere.gd")
+	var empty_tower := preload("res://scripts/observatory.gd").new()
+	empty_tower.world = world
+	empty_tower.position = AT + Vector2(220, 0)
+	world.add_child(empty_tower)
+	world._features.append(empty_tower)
+	var paint := Atmosphere.EveningPaint.new()
+	paint.world = world
+	var view_rect := Rect2(-2000, -2000, 6000, 6000)
+
+	var rec_before := _DrawRecorder.new()
+	paint.draw_observatory_glows(rec_before, view_rect, 1.0, 1.0)
+	t._check(rec_before.count_color(Art.DOOR_LIT) == 1, "EveningPaint draws exactly one glow before drag (none for empty tower)")
+
+	world._select_tool(Action.HAND)
+	world._begin_feature(tower.door_global(), tower)
+	var preview = world._feature_preview
+	t._check(preview != null and preview.preview_of == tower and preview.is_occupied(), "Dragging an occupied tower links preview to original live occupancy")
+	preview.position += Vector2(100, 0)
+	preview.step(0.016)
+	var rec_drag := _DrawRecorder.new()
+	paint.draw_observatory_glows(rec_drag, view_rect, 1.0, 1.0)
+	var expected_pos: Vector2 = (world.get_canvas_transform() * preview.global_transform) * Art.DOOR_WINDOW_POS
+	t._check(rec_drag.count_rgb(Art.DOOR_LIT) == 1 and rec_drag.has_rgb_circle_at(Art.DOOR_LIT, expected_pos) and is_equal_approx(rec_drag.count_rgb_max_alpha(Art.DOOR_LIT), preview.modulate.a), "EveningPaint draws exactly one glow during drag, at the preview")
+
+	# Invalid drag dims the glow via the preview's own modulate.a.
+	preview.modulate.a = 0.5
+	var rec_dim := _DrawRecorder.new()
+	paint.draw_observatory_glows(rec_dim, view_rect, 1.0, 1.0)
+	t._check(rec_dim.count_rgb_max_alpha(Art.DOOR_LIT) <= 0.51, "EveningPaint dims the preview glow by preview modulate.a")
+	preview.modulate.a = 1.0
+
+	# Last visitor leaves during the drag -> preview goes dark and redraws.
+	var visitors := _inside_of(world)
+	for v in visitors:
+		v.place(world._cargo_layer, Vector2(0, 0), false)
+		v.play_slot = ""
+		v.show()
+	preview.step(0.016)
+	t._check(not preview.is_occupied() and not preview._was_occupied, "Preview updates live occupancy when last visitor leaves during drag")
+	var rec_left := _DrawRecorder.new()
+	paint.draw_observatory_glows(rec_left, view_rect, 1.0, 1.0)
+	t._check(rec_left.count_color(Art.DOOR_LIT) == 0, "EveningPaint draws no glow when last visitor leaves during drag")
+
+	# Restore visitor and cancel drag -> glow returns cleanly to the original (still 1).
+	for v in visitors:
+		v.place(tower, tower.door_local(), false)
+		v.play_slot = Cargo.TOWER
+		v.hide()
+	world._cancel_interaction()
+	var rec_after := _DrawRecorder.new()
+	paint.draw_observatory_glows(rec_after, view_rect, 1.0, 1.0)
+	var orig_pos: Vector2 = (world.get_canvas_transform() * tower.global_transform) * Art.DOOR_WINDOW_POS
+	t._check(rec_after.count_color(Art.DOOR_LIT) == 1 and rec_after.has_circle_at(Art.DOOR_LIT, orig_pos), "EveningPaint draws one glow at the original after cancelling drag")
+	paint.free()
+	world._features.erase(empty_tower)
+	empty_tower.free()
+
+	# Paused game still updates the 2D occupancy dirty flag in step() (e.g. after Undo/load).
+	var psetup: Array = await _world_with_tower(t, 1)
+	world = psetup[0]
+	tower = psetup[1]
+	var paused_fig = world._cargo[0]
+	world.set_simulation_paused(true)
+	tower.step(0.016)
+	t._check(not tower._was_occupied, "Paused empty tower tracks unoccupied state")
+	paused_fig.place(tower, tower.door_local(), false)
+	paused_fig.play_slot = Cargo.TOWER
+	paused_fig.hide()
+	tower.step(0.016)
+	t._check(tower.is_occupied() and tower._was_occupied, "Paused tower updates 2D occupancy state immediately when a figure enters")
+
+
+class _DrawRecorder extends RefCounted:
+	var colors: Array[Color] = []
+	var circles: Array = []
+
+	func draw_colored_polygon(_pts: PackedVector2Array, color: Color) -> void:
+		colors.append(color)
+
+	func draw_line(_a: Vector2, _b: Vector2, color: Color, _w := -1.0, _aa := false) -> void:
+		colors.append(color)
+
+	func draw_polyline(_pts: PackedVector2Array, color: Color, _w := -1.0, _aa := false) -> void:
+		colors.append(color)
+
+	func draw_circle(pos: Vector2, _r: float, color: Color, _filled := true, _w := -1.0, _aa := false) -> void:
+		colors.append(color)
+		circles.append([pos, color])
+
+	func draw_style_box(_box: StyleBox, _rect: Rect2) -> void:
+		pass
+
+	func has_color(target: Color) -> bool:
+		for c in colors:
+			if c.is_equal_approx(target): return true
+		return false
+
+	func count_rgb(target: Color) -> int:
+		var n := 0
+		for c in colors:
+			if is_equal_approx(c.r, target.r) and is_equal_approx(c.g, target.g) and is_equal_approx(c.b, target.b): n += 1
+		return n
+
+	func has_rgb_circle_at(target: Color, pos: Vector2) -> bool:
+		for entry in circles:
+			var c: Color = entry[1]
+			if is_equal_approx(c.r, target.r) and is_equal_approx(c.g, target.g) and is_equal_approx(c.b, target.b) and entry[0].distance_to(pos) < 0.5: return true
+		return false
+
+	func count_color(target: Color) -> int:
+		var n := 0
+		for c in colors:
+			if c.is_equal_approx(target): n += 1
+		return n
+
+	func has_circle_at(target: Color, pos: Vector2) -> bool:
+		for entry in circles:
+			if entry[1].is_equal_approx(target) and entry[0].distance_to(pos) < 0.5: return true
+		return false
+
+	func count_rgb_max_alpha(target: Color) -> float:
+		var m := 0.0
+		for c in colors:
+			if is_equal_approx(c.r, target.r) and is_equal_approx(c.g, target.g) and is_equal_approx(c.b, target.b):
+				m = maxf(m, c.a)
+		return m
+
+	func max_alpha() -> float:
+		var m := 0.0
+		for c in colors:
+			m = maxf(m, c.a)
+		return m

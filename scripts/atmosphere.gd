@@ -1,4 +1,5 @@
 extends CanvasLayer
+const ObservatoryArt := preload("res://scripts/observatory_art.gd")
 const RoadKind := preload("res://scripts/road_kind.gd")
 ## 2D evening/night light: a palette veil (scripts/day_palette_2d.gd) over
 ## the world canvas plus warm pools above it (lamps, house windows, train
@@ -219,6 +220,20 @@ class EveningPaint extends Node2D:
 	var atmosphere  # The Atmosphere CanvasLayer (untyped: params() is its own).
 
 
+	func draw_observatory_glows(canvas, view: Rect2, zoom: float, window_glow: float) -> void:
+		var dragged = world._feature_preview
+		var orig = world._feature_original if is_instance_valid(dragged) and dragged.kind == "observatory" else null
+		for feature in world._features:
+			if feature.kind != "observatory" or feature == orig or not feature.is_occupied(): continue
+			var xform: Transform2D = world.get_canvas_transform() * feature.global_transform
+			if not view.has_point(xform * ObservatoryArt.DOOR_WINDOW_POS): continue
+			ObservatoryArt.draw_door_window_glow(canvas, xform, zoom, window_glow * feature.modulate.a)
+		if orig != null and dragged.is_occupied():
+			var dxform: Transform2D = world.get_canvas_transform() * dragged.global_transform
+			if view.has_point(dxform * ObservatoryArt.DOOR_WINDOW_POS):
+				ObservatoryArt.draw_door_window_glow(canvas, dxform, zoom, window_glow * dragged.modulate.a)
+
+
 	func _draw() -> void:
 		if world.in_3d(): return  # A redraw queued just before switching views.
 		# The mix veil rides in this node (legacy single-item path, one
@@ -253,6 +268,8 @@ class EveningPaint extends Node2D:
 				var centre: Vector2 = world.get_canvas_transform() * feature.to_global(Vector2(0, -14) if tower else Vector2(0, -4))
 				if not view.has_point(centre): continue
 				draw_texture_rect(atmosphere._halo_texture, Rect2(centre - halo_size * 0.5, halo_size), false, tint)
+			# Occupied observatories shine a crisp lit door window and silhouette above the night veil.
+			draw_observatory_glows(self, view, zoom, window_glow)
 		for train in world._trains:
 			var lamp: Vector2 = train.cars[0].to_global(Vector2(28, 0))
 			var covered := false
