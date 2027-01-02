@@ -1536,6 +1536,8 @@ func _finished_worlds() -> void:
 			drawings[built.plan.drawing] = true
 			if kind == "town" and WorldPresets.Checklist.counts(_world).get("forest ring", 0) == 1: ring_drawings[built.plan.drawing] = true
 			_check(faults.is_empty(), "%s of seed %d is a complete, sound world %s" % [kind, seed_value, faults])
+			var tower_faults := _observatory_faults(kind)
+			_check(tower_faults.is_empty(), "%s of seed %d has its observatory as it should %s" % [kind, seed_value, tower_faults])
 			if seed_value > 1: continue
 			_check(_interior_share(_world._landscape.cells) > 0.5, "%s stands among coherent woods (%.2f)" % [kind, _interior_share(_world._landscape.cells)])
 			var saved := Main.WorldStore.encode(data)
@@ -1543,6 +1545,7 @@ func _finished_worlds() -> void:
 			Main.WorldStore.restore(_world, JSON.parse_string(saved))
 			var loaded := Main.WorldStore.capture(_world)
 			for car in loaded.cars: car.stopped = false  # Every loaded world waits for the first tap.
+			_check(_observatory_faults(kind).is_empty(), "The observatory of %s is the same after saving and loading %s" % [kind, _observatory_faults(kind)])
 			_check(_finished_world_faults(kind).is_empty() and JSON.stringify(JSON.parse_string(Main.WorldStore.encode(loaded)), "", true) == JSON.stringify(JSON.parse_string(saved), "", true), "%s is the same world after saving and loading" % kind)
 			WorldPresets.build(_world, kind, seed_value, empty)
 			_check(Main.WorldStore.encode(Main.WorldStore.capture(_world)) == saved, "%s of one seed is built the same twice" % kind)
@@ -1553,12 +1556,66 @@ func _finished_worlds() -> void:
 		var fallback = WorldPresets.build(_world, kind, 99, empty, 0)
 		var standing := Main.WorldStore.encode(Main.WorldStore.capture(_world))
 		_check(encoded.has(standing.md5_text()) and fallback.failed.is_empty() and _finished_world_faults(kind).is_empty(), "The fallback of %s is a complete world %s" % [kind, fallback.failed])
+		if kind == "village":
+			for tower in _world._features.filter(func(feature): return feature.kind == "observatory"):
+				_world._features.erase(tower)
+				_check(WorldPresets.Checklist.missing(_world, kind) == ["0 of 1 observatory"], "A village without its observatory is not complete")
+				_world._features.append(tower)
 		if kind == "town":
 			await _bus_line()
 			_world._roads.set("traffic_lights", [])
 			_check(WorldPresets.Checklist.missing(_world, kind) == ["0 of 1 traffic lights"], "A town without its traffic lights is not complete")
 			await _town_variants(empty)
+	await _village_saved_without_observatory()
 	await _finished_world_menu()
+
+
+## Only the village has an observatory: exactly one, validly placed, out of the street lamps'
+## light, with a way from a house to a spot and to the door, and a road for the child's car.
+func _observatory_faults(kind: String) -> Array[String]:
+	var faults: Array[String] = []
+	var towers: Array = _world._features.filter(func(feature): return feature.kind == "observatory")
+	if towers.size() != (1 if kind == "village" else 0): faults.append("%d observatories" % towers.size())
+	if kind != "village" or towers.is_empty(): return faults
+	var tower = towers[0]
+	if not tower.can_place(): faults.append("it does not fit")
+	# The drawn pool at night reaches about 83 from a point in front of the lamp; the tower keeps well beyond it.
+	for lamp in _world._features:
+		if lamp.kind == "lamp" and lamp.to_global(Vector2(18, 0)).distance_to(tower.position) < 200.0: faults.append("a lamp at %s" % lamp.position.round())
+	var builder := WorldPresets.Builder.new(_world, null)
+	var walks = _world._walks
+	var reached := {}
+	var car := false
+	for house in _world._features.filter(func(feature): return feature.is_house()):
+		var item = builder._item("person", _world._cargo_layer, _world._cargo_layer.to_local(house.door_global()))
+		for goal in walks.gazing.goals(item):
+			var way: String = "door" if goal.slot == "enter" else "spot"
+			if not reached.has(way) and not walks._plan_route(item, goal, item.global_position, walks.REACH_APPROACH, tower, {}).is_empty(): reached[way] = true
+		car = _world._lifts.circle_near(item, _world._lifts._approach(tower), _world._lifts.GOAL_REACH, tower) != null
+		_world._cargo.erase(item)
+		item.free()
+		if reached.size() == 2: break
+	for way in ["spot", "door"]:
+		if not reached.has(way): faults.append("no way from a house to the %s" % way)
+	if not car: faults.append("no road for the child's car")
+	return faults
+
+
+## A village saved before it had an observatory stays as it was: loading adds nothing.
+func _village_saved_without_observatory() -> void:
+	await _fresh()
+	_world._reset_world()
+	var empty := Main.HistoryState.capture(_world)
+	var plan = WorldPresets.LAYOUTS.village.plan(1)
+	plan.plots = plan.plots.filter(func(record): return record.kind != "observatory")
+	Main.HistoryState.apply(_world, empty.merged(plan.ground, true))
+	WorldPresets.Builder.new(_world, plan).build()
+	var saved := Main.WorldStore.encode(Main.WorldStore.capture(_world))
+	await _fresh()
+	Main.WorldStore.restore(_world, JSON.parse_string(saved))
+	var loaded := Main.WorldStore.capture(_world)
+	for car in loaded.cars: car.stopped = false
+	_check(not _world._features.any(func(feature): return feature.kind == "observatory") and JSON.stringify(JSON.parse_string(Main.WorldStore.encode(loaded)), "", true) == JSON.stringify(JSON.parse_string(saved), "", true), "A village saved without an observatory loads unchanged")
 
 
 ## Twenty-four town seeds: how many variants they need, and that the fallback is (almost) never used.

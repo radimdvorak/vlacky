@@ -3,7 +3,7 @@ extends RefCounted
 ## list is given up as a whole (see world_presets.gd).
 static var REQUIRED := {
 	"village": {"streets": 3, "forest tracks": 1, "zebras": 6, "signs": 1, "lamps": 7, "cottage": 1, "townhouse": 1, "farm": 1, "houses": 10, "playground": 1, "garden": 1,
-		"fuel": 1, "depot": 1, "stations": 1, "level crossings": 2, "trains": 1, "car": 3, "truck": 1, "people": 5, "animals": 3},
+		"fuel": 1, "depot": 1, "observatory": 1, "stations": 1, "level crossings": 2, "trains": 1, "car": 3, "truck": 1, "people": 5, "animals": 3},
 	"town": {"streets": 4, "forest tracks": 1, "forest ring": 1, "zebras": 9, "signs": 1, "traffic lights": 1, "lamps": 10, "cottage": 1, "townhouse": 1, "houses": 12, "playground": 1, "garden": 1,
 		"fuel": 1, "parking": 1, "depot": 1, "warehouse": 1, "warehouse sidings": 1, "stations": 2, "level crossings": 2, "bus_terminal": 1, "bus_stop": 2, "bus lines": 1,
 		"bus": 1, "trains": 2, "car": 4, "truck": 1, "people": 6, "animals": 3},
