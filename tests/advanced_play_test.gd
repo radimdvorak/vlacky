@@ -2540,7 +2540,7 @@ func _music_transitions() -> void:
 	_check(blend > 0.2 and blend < 0.8 and incoming.volume_db > -50 and outgoing.volume_db > -50, "The crossfade blends two audible recordings instead of cutting or leaving silence")
 	# Well into the incoming piece, so that a restart from its beginning cannot pass for a resume.
 	incoming.seek(10.0)
-	await _wait_until(func(): return incoming.get_playback_position() >= 10.0)
+	_check(await _wait_until(func(): return incoming.get_playback_position() >= 10.0), "The incoming piece reaches the place it was moved to")
 	_world.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	var incoming_position: float = incoming.get_playback_position()
 	var outgoing_position: float = outgoing.get_playback_position()
