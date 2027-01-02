@@ -4324,7 +4324,8 @@ func _refresh_wish_crowding() -> void:
 ## the houses are scanned live, with the same typed to_local() test either way.
 func _house_in_front_of(item: Cargo, houses = null) -> Node2D:
 	if item.character_kind.is_empty() or item == _dragged_cargo or item.inside() or not item.visible or item.is_moving(): return null
-	if item.get_parent() != _cargo_layer: return null
+	# A visitor of the observatory only passes the doors it may stand by; none becomes its home.
+	if item.get_parent() != _cargo_layer or (_walks != null and _walks.gazing.holds(item)): return null
 	if houses != null:
 		var at := item.global_position
 		for pair in houses:
@@ -8042,6 +8043,7 @@ func _reset_world(generated := false, preset := "") -> void:
 	# previous world happened to sit on the same fields (fix3 point 2).
 	sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	world_state.generation += 1
+	if _walks != null: _walks.gazing.reset()
 	_push_history({"kind": "state", "before": before, "after": target, "full_environment": true, "restore_sky_clock": true})
 	for player in find_children("*", "AudioStreamPlayer", true, false):
 		if player.get_parent() != _soundscape: player.stop()

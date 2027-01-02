@@ -207,7 +207,8 @@ func _ask(item, circle: Circle, place: Node2D) -> void:
 
 func _can_ask(item) -> bool:
 	if not is_instance_valid(item) or item.character_kind.is_empty() or not item.visible or item.inside(): return false
-	return item.get_parent() == world._cargo_layer and item != world._dragged_cargo and not item.is_moving() and item.walk_goal.is_empty()
+	return item.get_parent() == world._cargo_layer and item != world._dragged_cargo and not item.is_moving() and item.walk_goal.is_empty() \
+			and not world._walks.gazing.holds(item) # Looking up at the observatory.
 
 
 ## Figures standing near a road not too far away, the best ones first: rather ahead of the
