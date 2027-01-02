@@ -1501,13 +1501,32 @@ func _sliced_build_checks() -> void:
 	await process_frame
 
 
+## The build's clock is the test's own, so its times do not depend on the computer: 3 ms of
+## work in every phase, a little at every stop inside one and a whole frame for every wait.
+class ClockedView extends InterruptedView:
+	var clock := 0
+	var closed := 0
+	func _init() -> void:
+		ready.connect(func(): get_tree().process_frame.connect(func(): clock += 16000 if build_running else 0))
+	func _ticks() -> int:
+		return clock
+	func _phase(name: String) -> void:
+		clock += 3000
+		await super._phase(name)
+	func yield_if_due(spent := slice_usec) -> void:
+		# The stop that closes a phase comes after its time was taken: no work there.
+		if build_phases.size() == closed: clock += 100
+		closed = build_phases.size()
+		await super.yield_if_due(spent)
+
+
 ## A real season change or edit in the middle of a build in slices, early and right before
 ## its last sync: one build holds the guard to its end and is whole, the change follows.
 func _edit_during_build_checks(state: State, whole: WorldView, expected: Array) -> void:
 	var before: String = state.read_geometry().season
 	var after := "winter" if before != "winter" else "summer"
 	for moment in ["scenery_water", "character_templates"]:
-		var view := InterruptedView.new()
+		var view := ClockedView.new()
 		view.model_lod_enabled = true
 		view.slice_usec = 4000
 		view.incremental_build = true
