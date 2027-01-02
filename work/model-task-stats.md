@@ -26,7 +26,7 @@ Check the provider's own page when a task starts and after every surprising jump
 
 ## Active worker comparison
 
-Expanded on 2026-12-29 from the earlier Sonnet High / Ember alternation to four worker configurations (five since 2027-01-02) on comparable small and medium (`S`/`M`) implementation tasks:
+Expanded on 2026-12-29 from the earlier Sonnet High / Ember alternation to four worker configurations (six since 2027-01-02) on comparable small and medium (`S`/`M`) implementation tasks:
 
 | Configuration | Relay client / model | Effort | Role in comparison |
 |---|---|---|---|
@@ -34,9 +34,10 @@ Expanded on 2026-12-29 from the earlier Sonnet High / Ember alternation to four 
 | Claude Sonnet 5.6 Low | `claude` / `sonnet` | `low` | Experimental worker, added 2027-01-02 at the user's request |
 | Muse Ember 1.1 Max | `muse` / `muse-ember-1.1` | `max` | Current default worker |
 | Claude Opus 5.6 Low | `claude` / `opus` | `low` | Experimental worker (`S`/`M` implementation) |
+| Gemini Helium Medium | `antigravity` / `gemini-helium` | `medium` | Experimental worker for routine small tasks, added 2027-01-02 |
 | Gemini Helium High | `antigravity` / `gemini-helium` | `high` | Experimental Gemini worker |
 
-- **Selection:** the lead continuously picks suitable comparable production tasks (`S`/`M` implementation) across these five configurations to reach **3–5 comparable rows per configuration**. Never run duplicate implementations solely for benchmarking. Capacity, risk, and workflow rules ([ai-workflow.md](ai-workflow.md)) still come first.
+- **Selection:** the lead continuously picks suitable comparable production tasks (`S`/`M` implementation) across these six configurations to reach **3–5 comparable rows per configuration**. Never run duplicate implementations solely for benchmarking. Capacity, risk, and workflow rules ([ai-workflow.md](ai-workflow.md)) still come first.
 - **Review consistency:** `GPT-6.2 Sol Medium` remains the primary independent reviewer across compared tasks.
 - **Recommendation gate:** keep the default lineup unchanged ([ai-workflow.md](ai-workflow.md) §1). Once each configuration has 3–5 comparable rows, present a data-backed recommendation to the user; verified conclusions then move into `ai-workflow.md`.
 
