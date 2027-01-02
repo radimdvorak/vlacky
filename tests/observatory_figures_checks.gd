@@ -35,6 +35,7 @@ static func run(t) -> void:
 	await _sent_from_3d(t)
 	await _stay_on_the_clock(t)
 	await _review_findings(t)
+	await _second_review(t)
 
 
 ## A world with a tower at `AT`, a footpath from its door to the left, and figures along it.
@@ -1005,7 +1006,7 @@ static func _sent_from_3d(t) -> void:
 	Support.settle_animations(t)
 	three[0].play_time = Gazing.STAY_MAX + 1.0
 	around._walks.gazing.step(0.1)
-	Support.settle_animations(t)
+	for i in 10: Support.advance_animations(t, 0.5)
 	var out_at: Vector2 = tall.to_local(three[0].global_position)
 	t._check(not three[0].inside() and out_at.y > Gazing.SPOT_Y, "Between two lookers it comes out forward, not along the wall (%s)" % out_at)
 	for slot in ["look_left", "enter"]:
@@ -1148,3 +1149,66 @@ static func _review_findings(t) -> void:
 		var local: Vector2 = tower.to_local(person.global_position)
 		if not person.inside() and absf(local.x) < 18.0 and local.y < 24.0 and local.y > -40.0: through = true
 	t._check(not through, "No walk goes through the back wall")
+
+
+## Second review: a platform that fills up on the way, and the ways through the door.
+static func _second_review(t) -> void:
+	await t._fresh()
+	var world = t._world
+	world._walks.set_process(false)
+	t._tool(Action.ROAD)
+	t._stroke([Vector2(200, 350), Vector2(1100, 350)])
+	t._control_tap(Action.ROADS, true)
+	await t.process_frame
+	t._control_tap(Action.BUS_STOP, true)
+	t._stroke([Vector2(600, 410)])
+	var stop = world._features.filter(func(f): return f.kind == "bus_stop")[0]
+	for i in 40:
+		var free = world._helpers.free_spot(stop)
+		if free == null: break
+		t._walker_at(Vector2(100, 600)).place(stop, free, false)
+	t._check(world._helpers.free_spot(stop) == null, "The platform is full")
+	var late = t._walker_at(Vector2(600, 500))
+	late.journey_wish = "garden"
+	world._walks._arrive(late, {"feature": stop.get_instance_id(), "slot": "platform", "dest": stop, "transfer": true, "point": stop.global_position})
+	t._check(late.journey_wish.is_empty() and late.walk_goal.is_empty(), "A full platform at the end of the walk ends the journey")
+
+	# Sent to the door from behind the tower.
+	var setup: Array = await _world_with_tower(t)
+	world = setup[0]
+	var tower = setup[1]
+	world._walks.set_process(false)
+	var person = world._cargo[0]
+	person.place(world._cargo_layer, world._cargo_layer.to_local(tower.to_global(Vector2(0, -110))), false)
+	world.request_figure_move(person.get_instance_id(), tower.get_instance_id(), "enter", true)
+	var through := _crosses_wall(t, world, person, tower, 1.0)
+	t._check(not through and person.inside() and not person.visible, "Sent from behind it goes in from the front, not through the wall")
+
+	# Coming out with the front taken and a footpath only behind the tower.
+	world._walks.gazing._due = 1000.0
+	var door: Vector2 = tower.door_local()
+	var front := Vector2(0, Gazing.SPOT_Y)
+	var taken: Array = []
+	for away in Gazing.AWAY:
+		taken.append(door + away)
+		taken.append(front + away)
+	for away in Gazing.OUT: taken.append(door + away)
+	for local in taken: t._walker_at(Vector2(100, 600)).place(world._cargo_layer, world._cargo_layer.to_local(tower.to_global(local)), false)
+	world._walkways.paths.clear()
+	var back: float = tower.to_global(Vector2(0, -75)).y
+	world._walkways.paths.append(PackedVector2Array([Vector2(tower.position.x - 60, back), Vector2(tower.position.x + 10, back)]))
+	world._walkways.refresh()
+	person.play_time = Gazing.STAY_MAX + 1.0
+	world._walks.gazing.step(0.1)
+	through = _crosses_wall(t, world, person, tower, 5.0)
+	t._check(not through and person.inside(), "With no clear way out it waits inside")
+
+
+## Whether the figure is ever seen in the wall while its steps play out.
+static func _crosses_wall(t, world, person, tower, seconds: float) -> bool:
+	var through := false
+	for i in int(seconds / 0.05):
+		var local: Vector2 = tower.to_local(person.global_position)
+		if person.visible and absf(local.x) < 25.0 and local.y < 24.0 and local.y > -40.0: through = true
+		Support.advance_animations(t, 0.05)
+	return through
