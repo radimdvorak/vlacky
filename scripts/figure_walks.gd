@@ -287,6 +287,7 @@ func _doors(item, doors: Array) -> Array:
 ## figure's `start()` plans journeys for the others — pushes a fresh
 ## session and restores this one afterwards.
 func _begin_session_for(item_id: int) -> void:
+	gazing.begin_pass()
 	_session_stack.append([_session, _session_yards_token])
 	_session = {
 		"item_id": item_id,
@@ -312,6 +313,7 @@ func _begin_session_for(item_id: int) -> void:
 
 
 func _end_session_for(_item_id: int) -> void:
+	gazing.end_pass()
 	_end_yards(_session_yards_token)
 	if _session_stack.is_empty():
 		_session = {}
@@ -1435,7 +1437,7 @@ func _step(item, spot: Dictionary, points: Array, index: int) -> void:
 	# Something may have been built across the open ground before an observatory's spot
 	# since the way was planned: look once more before setting foot on it. A blocked
 	# visit ends here and the figure goes on like any other.
-	if index == points.size() - 1 and spot.get("slot", "") in TowerGazing.SPOTS and not spot.has("checked"):
+	if index == points.size() - 1 and (spot.get("slot", "") in TowerGazing.SPOTS or spot.get("slot", "") == TowerGazing.ENTER) and not spot.has("checked"):
 		spot["checked"] = true
 		if not ground_clear(points[index]) or not _approach_clear(item.global_position, points[index], item, goal_node, false, true):
 			_walkers.erase(item)
@@ -1550,7 +1552,10 @@ func restore_goal(item, record: Dictionary) -> void:
 	var node = null
 	if feature >= 0 and feature < world._features.size(): node = world._features[feature]
 	elif station >= 0 and station < world._all_stations().size(): node = world._all_stations()[station]
+	# The observatory's goals only make sense for a figure at a tower (a damaged save).
+	if node != null and (slot in TowerGazing.SPOTS or slot == TowerGazing.ENTER) and (item.character_kind.is_empty() or not ("kind" in node and node.kind == "observatory")): node = null
 	if node != null: item.walk_goal = {"node": node, "slot": slot}
+	else: item.journey_wish = ""
 
 
 ## After a world or a history state was put back: figures that were walking set off again
@@ -1570,10 +1575,11 @@ func resume_all() -> void:
 		item.walk_goal = {}
 		if not is_instance_valid(item) or item.get_parent() != world._cargo_layer or not is_instance_valid(goal.node): continue
 		var spot := _spot_of(item, goal)
-		if spot.is_empty(): continue
-		if world._walkways == null: continue
-		var planned := _plan_route(item, spot, item.global_position, REACH_APPROACH, goal.node, {})
-		if planned.is_empty(): continue
+		var planned := _plan_route(item, spot, item.global_position, REACH_APPROACH, goal.node, {}) if not spot.is_empty() and world._walkways != null else {}
+		if planned.is_empty():
+			# The journey this walk belonged to is over.
+			item.journey_wish = ""
+			continue
 		_set_off(item, planned.spot, planned.route)
 
 
@@ -1628,6 +1634,8 @@ func _halt(item) -> void:
 	else:
 		item.place(world._cargo_layer, item.position, false)
 	item.walk_goal = {}
+	# A cancelled walk ends the journey it was the last leg of.
+	item.journey_wish = ""
 
 
 ## Whether `node` still belongs to the living world: valid, visible and still
