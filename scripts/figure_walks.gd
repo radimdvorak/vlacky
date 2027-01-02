@@ -1422,6 +1422,15 @@ func _step(item, spot: Dictionary, points: Array, index: int) -> void:
 		_arrive(item, spot)
 		return
 	var target: Vector2 = world._cargo_layer.to_local(points[index])
+	# Something may have been built across the open ground before an observatory's spot
+	# since the way was planned: look once more before setting foot on it. A blocked
+	# visit ends here and the figure goes on like any other.
+	if index == points.size() - 1 and spot.get("slot", "") in TowerGazing.SPOTS and not spot.has("checked"):
+		spot["checked"] = true
+		if not ground_clear(points[index]) or not _approach_clear(item.global_position, points[index], item, goal_node, false, true):
+			_walkers.erase(item)
+			_halt(item)
+			return
 	# A train near a board crossing: wait calmly before it, never on the rails.
 	if world._walkways != null and world._walkways.rail_wait(item.global_position, world._cargo_layer.to_global(target)):
 		item.walk_to(item.position, 0.15, func() -> void: _step(item, spot, points, index))

@@ -20,6 +20,9 @@ static func run(t) -> void:
 	await _passer_by(t)
 	await _left_alone(t)
 	await _replays(t)
+	await _blocked_visitor_leaves_later(t)
+	await _built_across_the_way(t)
+	await _restored_on_bad_ground(t)
 
 
 ## A world with a tower at `AT`, a footpath from its door to the left, and figures along it.
@@ -464,3 +467,77 @@ static func _replays(t) -> void:
 	t._check(runs[0] == runs[1], "A loaded world replays its visits alike")
 	world._reset_world()
 	t._check(world._walks.gazing._due < 0.0 and world._walks.gazing._rng.seed == Gazing.SEED and world._walks.gazing._visits.is_empty(), "A new world starts the visits afresh")
+
+
+static func _blocked_visitor_leaves_later(t) -> void:
+	var setup: Array = await _world_with_tower(t)
+	var world = setup[0]
+	var tower = setup[1]
+	world._walks.set_process(false)
+	var person = world._cargo[0]
+	_send(world)
+	_walk_out(t, world)
+	var at: Vector2 = person.global_position
+	world._roads.replace([PackedVector2Array([Vector2(200, at.y), Vector2(1200, at.y)])])
+	var gazing = world._walks.gazing
+	for i in 240:
+		gazing.step(0.5)
+		Support.advance_animations(t, 0.5)
+	t._check(person.global_position.distance_to(at) < 0.5 and gazing.holds(person), "A boxed-in visitor waits, neither moved nor forgotten")
+	world._roads.replace([])
+	for i in 50:
+		gazing.step(0.5)
+		Support.advance_animations(t, 0.5)
+	t._check(_at_spot(person, tower).is_empty() and gazing._visits.is_empty(), "Once the road is gone the blocked visitor leaves the spot")
+
+
+## A road laid across the last link, and over a link of a few pixels, while the walk is on.
+static func _built_across_the_way(t) -> void:
+	for short in [false, true]:
+		var setup: Array = await _world_with_tower(t)
+		var world = setup[0]
+		var tower = setup[1]
+		world._walks.set_process(false)
+		var person = world._cargo[0]
+		var spot: Vector2 = tower.to_global(Gazing.SPOTS["look_left"])
+		var end := spot + Vector2(0, 3) if short else spot + Vector2(0, 110)
+		world._walkways.paths[0] = PackedVector2Array([Vector2(300, end.y), end])
+		world._walkways.refresh()
+		person.place(world._cargo_layer, Vector2(300, end.y), false)
+		# Only the left spot is free: the right one is held.
+		t._walker_at(tower.to_global(Gazing.SPOTS["look_right"]))
+		_send(world)
+		t._check(person.walk_goal.get("slot") == "look_left", "The figure sets off for the left spot")
+		var across: float = spot.y if short else spot.y + 55.0
+		world._roads.replace([PackedVector2Array([Vector2(200, across), Vector2(1200, across)])])
+		_walk_out(t, world)
+		t._check(person.global_position.distance_to(spot) > (0.5 if short else 60.0) and person.walk_goal.is_empty() and not person.is_moving() and not world._walks.gazing.holds(person), "A road built on the way stops the visit before the last link (%s)" % ("short" if short else "long"))
+
+
+static func _restored_on_bad_ground(t) -> void:
+	for case in ["house", "company"]:
+		var setup: Array = await _world_with_tower(t)
+		var world = setup[0]
+		var tower = setup[1]
+		world._walks.set_process(false)
+		_send(world)
+		_walk_out(t, world)
+		var spot: Vector2 = world._cargo[0].global_position
+		if case == "house":
+			t._tool(Action.COTTAGE)
+			t._stroke([Vector2(300, 150)])
+			world._features.filter(func(feature): return feature.is_house())[0].position = spot
+		else:
+			t._walker_at(spot)
+		var data := Main.WorldStore.capture(world)
+		await t._fresh()
+		world = t._world
+		world._walks.set_process(false)
+		Main.WorldStore.restore(world, data)
+		Support.settle_animations(t)
+		var gazing = world._walks.gazing
+		var there: Array = world._cargo.filter(func(item): return item.global_position.distance_to(spot) < 0.5)
+		if case == "house":
+			t._check(there.is_empty() and gazing._visits.is_empty(), "A restored figure under a building starts no look and steps out")
+		else:
+			t._check(there.size() == 1 and gazing._visits.size() == 1, "Of two restored figures on one spot only one looks, the other steps off")

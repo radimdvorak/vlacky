@@ -28,6 +28,8 @@ const AWAY_NODES_REACH := 170.0
 ## Room kept to other figures and to the spots when stepping away.
 const AWAY_CLEAR := 24.0
 const AWAY_TRIES := 3
+## Still boxed in after those tries, it goes on trying this seldom until there is a way.
+const BLOCKED_WAIT := 15.0
 ## A figure this exactly on a spot in a restored world was looking up when it was saved.
 const ON_SPOT := 0.5
 const SEED := 20270102
@@ -83,7 +85,7 @@ func resume_visits() -> void:
 		var at: Vector2 = world._cargo_layer.to_global(item.saved_position())
 		for tower in towers:
 			for slot in SPOTS:
-				if tower.to_global(SPOTS[slot]).distance_to(at) < ON_SPOT: _look(item, tower)
+				if tower.to_global(SPOTS[slot]).distance_to(at) < ON_SPOT: _take_spot(item, tower)
 
 
 func _towers() -> Array:
@@ -166,17 +168,24 @@ func _may_go(item, towers: Array) -> bool:
 	return not _by_a_spot(item.global_position, towers, TAKEN_REACH)
 
 
-## The walk has reached its spot: the look starts, unless somebody was put there meanwhile
-## or the world was built over it.
+## The walk has reached its spot.
 func arrive(item, goal: Dictionary) -> void:
 	var tower = instance_from_id(goal.feature)
 	if tower == null:
 		walks.step_aside(item)
 		return
-	if not walks.ground_clear(item.global_position) or _stayed_on(item, item.global_position):
-		_leave(item, tower)
-		return
-	_look(item, tower)
+	_take_spot(item, tower)
+
+
+## A figure on a spot looks up, unless somebody stays there or the world was built over it:
+## then it steps off, or waits there for a way out.
+func _take_spot(item, tower: Node2D) -> void:
+	if walks.ground_clear(item.global_position) and not _stayed_on(item, item.global_position):
+		_look(item, tower)
+	elif not _leave(item, tower):
+		_look(item, tower)
+		_visits.back().left = BLOCKED_WAIT
+		_visits.back().tries = AWAY_TRIES
 
 
 func _look(item, tower: Node2D) -> void:
@@ -187,6 +196,15 @@ func _look(item, tower: Node2D) -> void:
 
 ## A few steps to free ground off the spots; false when there is none to walk to straight.
 func _leave(item, tower: Node2D) -> bool:
+	# One planning session, so that the obstacles are listed once for all the choices.
+	var id: int = item.get_instance_id()
+	walks._begin_session_for(id)
+	var left := _step_off(item, tower)
+	walks._end_session_for(id)
+	return left
+
+
+func _step_off(item, tower: Node2D) -> bool:
 	var world = walks.world
 	var from: Vector2 = item.global_position
 	var local := tower.to_local(from)
@@ -229,10 +247,12 @@ func step(delta: float) -> void:
 		if world.simulation_paused: continue
 		visit.left -= delta
 		if visit.left > 0.0: continue
+		if _leave(item, visit.tower):
+			_visits.erase(visit)
+			continue
+		# Boxed in: it stays and tries again, soon at first and then now and again.
 		visit.tries += 1
-		# Boxed in: it looks a little longer and tries again, but not for ever.
-		if _leave(item, visit.tower) or visit.tries >= AWAY_TRIES: _visits.erase(visit)
-		else: visit.left = RETRY_WAIT
+		visit.left = RETRY_WAIT if visit.tries < AWAY_TRIES else BLOCKED_WAIT
 
 
 func _lasts(visit: Dictionary) -> bool:
