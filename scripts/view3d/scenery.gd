@@ -1686,6 +1686,8 @@ func sync_observatories(observatories: Array = []) -> void:
 		var telescope: Node3D = built.telescope
 		var shown := open_amount > 0.02
 		if telescope.visible != shown: telescope.visible = shown
+		var inner_node: MeshInstance3D = built.inner
+		if inner_node.visible != shown: inner_node.visible = shown
 		var glass: MeshInstance3D = built.glass
 		if glass.material_override != wanted_glass: glass.material_override = wanted_glass
 		var inner: MeshInstance3D = built.inner
@@ -2161,7 +2163,7 @@ func _observatory(feature) -> void:
 	_observatories[feature.id] = built
 	var root: Node3D = built.root
 	if view.fake_shadows and not view.painted_shadows:
-		var origin: Vector2 = feature.transform.origin
+		var origin: Vector2 = built.get("center2d", feature.transform.origin)
 		_blob(Vector2i(floori(origin.x / CELL / 16.0), floori(origin.y / CELL / 16.0)), origin, 1.5, 1.7, -0.004, view.Palette.ground(geometry.season).darkened(0.32))
 	if view.painted_shadows:
 		var points := PackedVector3Array()

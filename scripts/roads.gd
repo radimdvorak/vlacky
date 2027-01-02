@@ -1650,7 +1650,7 @@ func rail_conflicts(points: PackedVector2Array, first_only := false) -> Array[Ve
 
 func rail_overlaps(points: PackedVector2Array) -> bool:
 	for feature in world._features:
-		if feature.kind not in ["bus_terminal", "playground", "lamp", "garden", "snowman"]: continue
+		if feature.kind not in ["bus_terminal", "playground", "lamp", "garden", "snowman", "observatory"]: continue
 		for i in points.size() - 1:
 			if feature.blocks_segment(points[i], points[i + 1], 20): return true
 	for i in points.size() - 1:

@@ -5,8 +5,17 @@ extends RefCounted
 ## toward the viewer (the door faces +Y, like a house front). The dome slit
 ## follows `dome_turn`; the shutter slides sideways off it by `dome_open`.
 const ChristmasArt := preload("res://scripts/christmas_art.gd")
-const FOOTPRINT := Rect2(-36, -12, 72, 44)
-const BOUNDS := Rect2(-44, -86, 88, 124)
+## Shared ground dimensions (the one source placement, walking, Free Drive,
+## trees and the 3D model all read): the 3D wall radius and step reach in
+## metres, and where the tower axis meets the ground in this drawing. Map
+## units are WorldScale pixels (50 per metre); the footprint runs from the
+## wall's back edge through the ground centre to the step's front edge.
+const PX_PER_M := 50.0
+const WALL_R_M := 0.66
+const STEP_FRONT_M := 0.93
+const GROUND_CENTER := Vector2(0, 16)
+const FOOTPRINT := Rect2(-36, -17, 72, 79.5)
+const BOUNDS := Rect2(-44, -86, 88, 150)
 const BLOCK := FOOTPRINT
 const FENCE: Array = []
 const WALL := Color("eee6d3")

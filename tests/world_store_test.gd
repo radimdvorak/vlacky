@@ -1339,6 +1339,7 @@ func _warehouse_save() -> void:
 	var obs := Main.Observatory.new()
 	obs.world = _world
 	obs.position = Vector2(300, 700)
+	obs.rotation = 0.7
 	obs.dome_open = 1.0
 	obs.dome_turn = 2.0
 	_world.add_child(obs)
@@ -1359,6 +1360,16 @@ func _warehouse_save() -> void:
 	_write_text(path + ".v45obs", Store.encode(v45obs))
 	var v45_loaded := Store.load_world(path + ".v45obs")
 	_check(v45_loaded.status == "loaded" and int(v45_loaded.data.version) == 46 and v45_loaded.data.features.any(func(f): return f.kind == "observatory"), "A v45-shaped file with an observatory upgrades to v46")
+	_check(obs_records.size() == 1 and is_equal_approx(float(obs_records[0].rotation), 0.7), "The saved observatory record carries its rotation")
+	var bad := obs_snapshot.duplicate(true)
+	for record in bad.features:
+		if record.get("kind") == "observatory":
+			record["rotation"] = "broken"
+	_check(not Store.validate(bad), "A malformed observatory record is rejected")
+	await _fresh_world(path)
+	var restored_obs: Array = _world._features.filter(func(f): return f.kind == "observatory")
+	_check(restored_obs.size() == 1 and is_equal_approx(float(restored_obs[0].rotation), 0.7) and restored_obs[0].position.is_equal_approx(Vector2(300, 700)), "Restored observatory keeps its rotated placement")
+	_check(restored_obs.size() == 1 and is_equal_approx(restored_obs[0].dome_open, 0.0) and is_equal_approx(restored_obs[0].dome_turn, 0.0), "Restored observatory starts with a closed dome")
 
 
 func _manual_bus_autosave() -> void:

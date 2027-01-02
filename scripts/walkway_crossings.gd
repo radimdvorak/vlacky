@@ -1240,7 +1240,7 @@ static func _free_of_buildings(world, from: Vector2, to: Vector2, anchored_ends:
 			for point in samples:
 				if feature.covers(point): return false
 			continue
-		elif feature.is_house() or kind in ["garden", "playground"]: rect = feature.placement_footprint()
+		elif feature.is_house() or kind in ["garden", "playground", "observatory"]: rect = feature.placement_footprint()
 		elif kind in FeatureKinds.ROAD_BUILDINGS: rect = feature.BOUNDS
 		else: continue
 		if _hits_box(feature, rect.grow(4.0), samples, anchored_ends, 14.0): return false

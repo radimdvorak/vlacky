@@ -6688,7 +6688,7 @@ func _displayed_feature_valid() -> bool:
 	# world changed under it since the preview solve, refuse rather
 	# than commit a strip that no longer belongs there.
 	if not _aid_entrance_walkway.is_empty() and _entrance_for_snap(_aid_magnet_snap) != _aid_entrance_walkway: return false
-	if _feature_preview.kind in ["garden", "playground", "observatory"]: return BuildingAids.plot_placement_valid(self, _feature_preview)
+	if _feature_preview.kind in ["garden", "playground"]: return BuildingAids.plot_placement_valid(self, _feature_preview)
 	return BuildingAids.house_placement_valid(self, _feature_preview, true)
 
 
@@ -6774,12 +6774,17 @@ func _update_feature(pos: Vector2) -> void:
 		if _feature_original != null and _feature_original.kind in ["parking", "fuel"]: _feature_original.pose_cars(_feature_preview.transform)
 	if _feature_preview.kind == "lamp":
 		_feature_valid = _feature_preview.place_near(pos, false, {}, _aid_feature_grid_mode)
-	elif _feature_preview.kind in ["rocks", "playground", "garden", "observatory"]:
+	elif _feature_preview.kind in ["rocks", "playground", "garden"]:
 		# Assisted plots use the exact footprints; free placement keeps its own rules.
 		_feature_valid = BuildingAids.plot_placement_valid(self, _feature_preview) if _aid_feature_grid else _feature_preview.can_place()
 	elif _feature_preview.can_rotate():
+		# One validation for the observatory: the house solver's pose is what
+		# preview, Grid and Magnet release all judge (free placement keeps
+		# the tower's full collision rules).
 		if _aid_feature_grid:
 			_feature_valid = BuildingAids.house_placement_valid(self, _feature_preview, true)
+		elif _feature_preview.kind == "observatory":
+			_feature_valid = _feature_preview.can_place()
 		else:
 			_feature_valid = not _streams.footprint_wet(_feature_preview, _feature_preview.placement_footprint()) and not _roads.footprint_blocked(_feature_preview, _feature_preview.placement_footprint())
 	if _feature_preview.kind not in ["animal", "bus_stop", "parking", "fuel", "depot", "bus_terminal", "warehouse", "pier"] and not _feature_preview.can_rotate():

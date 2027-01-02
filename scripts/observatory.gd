@@ -24,14 +24,21 @@ func _init() -> void: kind = "observatory"
 func _ready() -> void:
 	super._ready()
 	z_index = 3
-	set_process(not preview)
+	# Processing stays on for the preview node too: placement promotes the
+	# same node, and `step` already ignores previews, paused worlds and
+	# hidden towers, so the dome animates from the first night onward.
 
 
 ## The plot rules (water, roads, rails, other buildings) plus no footpath
-## through the solid tower; a move ignores the entrance path it sheds.
+## through the solid tower. The tower's own entrance footpath never blocks
+## it, whichever node carries the pose: the preview, a Hand move or the
+## rotation handle (where `_feature_original` is the tower itself).
 func can_place() -> bool:
 	if not super.can_place(): return false
-	return not world._walkways.footprint_blocked(self, placement_footprint(), BuildingAids.own_entrance_paths(world, world._feature_original))
+	var skip: Dictionary = BuildingAids.own_entrance_paths(world, self)
+	for path in BuildingAids.own_entrance_paths(world, world._feature_original):
+		skip[path] = true
+	return not world._walkways.footprint_blocked(self, placement_footprint(), skip)
 
 
 func can_rotate() -> bool: return true
@@ -40,8 +47,9 @@ func placement_footprint() -> Rect2: return BLOCK
 func house_hit(point: Vector2) -> bool: return BOUNDS.has_point(to_local(point))
 
 
-## The front door in the tower's frame; residents of part 3 will use it too.
-func door_local() -> Vector2: return Vector2(0, 18)
+## The front door in the tower's frame, at the step's front edge where the
+## entrance footpath starts; residents of part 3 will use it too.
+func door_local() -> Vector2: return Art.GROUND_CENTER + Vector2(0, Art.STEP_FRONT_M * Art.PX_PER_M)
 
 
 func door_global() -> Vector2: return to_global(door_local())
