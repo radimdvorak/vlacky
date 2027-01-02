@@ -16,6 +16,7 @@ var dome_open := 0.0
 var dome_wanted := 0.0
 ## Dome azimuth in radians; turns very slowly at night. Live state.
 var dome_turn := 0.0
+var _last_inside := 0
 
 
 func _init() -> void: kind = "observatory"
@@ -80,6 +81,14 @@ func door_local() -> Vector2: return Vector2(0, Art.STEP_FRONT_PX)
 func door_global() -> Vector2: return to_global(door_local())
 
 
+## Number of figures currently inside (matches `Cargo.TOWER` / `TowerGazing.inside_count`).
+func inside_count() -> int:
+	var count := 0
+	for child in get_children():
+		if "play_slot" in child and child.play_slot == "observatory": count += 1
+	return count
+
+
 func refresh() -> void:
 	queue_redraw()
 
@@ -114,6 +123,10 @@ func step(delta: float) -> void:
 	if world != null and world._day_phase == "night":
 		dome_turn = fposmod(dome_turn + TURN_SPEED * delta, TAU)
 		changed = true
+	var inside := inside_count()
+	if inside != _last_inside:
+		_last_inside = inside
+		changed = true
 	if changed: queue_redraw()
 
 
@@ -122,7 +135,7 @@ func _draw() -> void:
 	var season: String = world._season if world != null else "summer"
 	var evening: bool = world != null and world._evening
 	var christmas: bool = world != null and world.christmas_active()
-	Art.draw(canvas, season, evening, christmas, dome_open, dome_turn)
+	Art.draw(canvas, season, evening, christmas, dome_open, dome_turn, inside_count())
 	canvas.finish()
 	# The same ring a free door shows while a figure is carried.
 	if door_hint > 0:
