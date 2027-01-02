@@ -664,11 +664,11 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	await _click_tool(Action.CONFIRM_RESET)
-	await create_timer(0.4).timeout
+	await _await_autosaves()
 	var reset_data := Store.load_world(reset_path)
 	_check(reset_data.status == "loaded" and reset_data.data.tracks.is_empty() and reset_data.data.trains.is_empty(), "Confirmed reset autosaves an empty world")
 	_world._undo_last_track()
-	await create_timer(0.4).timeout
+	await _await_autosaves()
 	_check(Store.load_world(reset_path).data.trains.size() == 1, "Undo reset autosaves restored railway")
 	await _click_tool(Action.RESET)
 	await process_frame
@@ -1675,6 +1675,12 @@ func _background_saves() -> void:
 	await _fresh_world(path)
 
 
+## Waits until the scheduled autosave of the last edit has reached the disk.
+func _await_autosaves() -> void:
+	var deadline := Time.get_ticks_msec() + 5000
+	while (_world._save_dirty or _world._save_job.active()) and Time.get_ticks_msec() < deadline: await process_frame
+
+
 func _autosave_frequency() -> void:
 	var path := _directory.path_join("frequency.json")
 	await _fresh_world(path, false)
@@ -1685,22 +1691,22 @@ func _autosave_frequency() -> void:
 	_world._checkpoint_timer.stop()
 	_world.record_object_history = true
 	_line(Vector2(200, 350), Vector2(900, 350))
-	await create_timer(0.02).timeout
-	_check(not FileAccess.file_exists(path), "Completed edit waits for a quiet period before saving")
-	await create_timer(0.10).timeout
-	# The debounce starts a worker; its atomic rename may finish just after
-	# this timer when other suites are running. Wait only for a started job,
-	# keeping the real quiet-period and scheduling assertions intact.
+	# The quiet period is read from the timer: on a busy machine a fixed short wait can outlast it.
+	_check(not _world._save_timer.is_stopped() and is_equal_approx(_world._save_timer.wait_time, 0.05) and not _world._save_job.active() and not FileAccess.file_exists(path), "Completed edit waits for a quiet period before saving")
+	# The debounce starts a worker; wait for its atomic rename.
 	var write_deadline := Time.get_ticks_msec() + 5000
-	while _world._save_job.active() and Time.get_ticks_msec() < write_deadline: await process_frame
+	while (not FileAccess.file_exists(path) or _world._save_job.active()) and Time.get_ticks_msec() < write_deadline: await process_frame
 	_check(Store.load_world(path).status == "loaded", "First batched edit is saved after the real debounce timer")
 	var initial := FileAccess.get_file_as_string(path)
-	var first_start: int = _world._last_autosave_msec
+	# The minimum interval is measured from here, as if that snapshot had only just started.
+	var first_start := Time.get_ticks_msec()
+	_world._last_autosave_msec = first_start
 	_world._set_evening(true)
 	_world._set_season("autumn")
-	await create_timer(0.10).timeout
-	_check(_world._last_autosave_msec == first_start and FileAccess.get_file_as_string(path) == initial, "Rapid edits cannot start a second snapshot before the minimum interval")
-	await create_timer(0.25).timeout
+	write_deadline = first_start + 5000
+	while _world._last_autosave_msec == first_start and Time.get_ticks_msec() < write_deadline: await process_frame
+	_check(_world._last_autosave_msec - first_start >= 300, "Rapid edits cannot start a second snapshot before the minimum interval")
+	while _world._save_job.active() and Time.get_ticks_msec() < write_deadline: await process_frame
 	var saved := Store.load_world(path)
 	_check(saved.status == "loaded" and saved.data.evening and saved.data.season == "autumn", "A burst of edits coalesces into the newest completed world")
 	_check(_same(Store.load_world(path + ".bak").data, JSON.parse_string(initial)), "One edit burst produces a single replacement and preserves its previous backup")
