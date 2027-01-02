@@ -7465,7 +7465,7 @@ static func _2d_picture_cache_checks(check: Callable) -> void:
 						cases += 1
 						if first == direct and again == direct: same += 1
 		check.call(same == cases, "The cached 2D %s adds the same triangles as drawing it (%d/%d)" % [kind, same, cases])
-	var specs: Array = ["garden", "house", "playground", "boat", "car", "crate", "crate_gift", "bus1", "trip2", "boat0", "bus1>garden", "car>bus1", "garden|c", "bus1>garden|c", "house|l", "house|r", "trip2>playground|l"]
+	var specs: Array = ["garden", "house", "playground", "observatory", "boat", "car", "crate", "crate_gift", "bus1", "trip2", "boat0", "bus1>garden", "bus1>observatory", "trip2>observatory", "boat0>observatory", "car>bus1", "car>observatory", "observatory|c", "car>observatory|c", "trip2>observatory|c", "garden|c", "bus1>garden|c", "house|l", "house|r", "observatory|l", "observatory|r", "trip2>playground|l"]
 	var same_bubbles := 0
 	var bubble_cases := 0
 	for spec in specs:
