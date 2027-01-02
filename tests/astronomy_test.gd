@@ -2481,6 +2481,7 @@ func _observatory_entry_checks() -> void:
 		_tap(at)
 		first.step(3.0)
 		await _until(func(): return explorer.active, 10.0)
+		# Not awaited: the press lands while the rebuild runs.
 		view._prepare(view.mode, view.subject_id)
 		_check(view.preparing and explorer.approaching, "A rebuild runs during the glide (%s)" % way)
 		if way == "Back": TestSupport.press_back(_world)

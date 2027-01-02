@@ -396,7 +396,7 @@ func _crate_undo() -> void:
 	_world._cargo.append(crate)
 	# The child carries the crate onto the platform.
 	_stroke([crate.global_position, station.to_global(Vector2(-100, -52))])
-	_support_animations()
+	await _support_animations()
 	_check(crate.get_parent() == station, "The crate lies on the platform")
 	await _simulate(20.0)
 	_check(not crate.visible and crate not in _world._cargo, "A person on the platform takes the crate of apples")

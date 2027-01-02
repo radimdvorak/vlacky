@@ -1444,6 +1444,7 @@ func _sliced_build_checks() -> void:
 	_check(_static_digest(whole) == expected, "Taking the edit back gives the first world again")
 
 	# The world is replaced in the middle of a slice; a second request must not restart it.
+	# Neither rebuild is awaited: the checks act while the first one runs.
 	sliced.rebuild(state)
 	for i in 5: await process_frame
 	var running: bool = sliced.build_running
